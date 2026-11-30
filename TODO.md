@@ -99,7 +99,10 @@ their tests.
   fallback font, which measures in its own way. Long words are already cut
   by a binary search (bigTableRunesThatFit, bigTableCut). Measure first: the
   gain is for fields long enough to wrap over several lines. Swift's Font to
-  be checked for run and joinRuns.
+  be checked for run and joinRuns. Done already in two copies of BigTable:
+  the tools Worker's CSV to PDF (pdfjet-website f591aa7, about 30% faster on
+  500 KB) and, after the launch, Forms' Collect (pdfjet-forms
+  src/pdf/BigTable.ts, its TODO in pdfjet-forms-server).
 
 - **Korean line breaking by design.** isCJK, which chooses how TextBlock
   breaks a line, counts the Hangul jamo (U+1100 to U+11FF) but not the
