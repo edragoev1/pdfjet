@@ -287,10 +287,10 @@ mkdir -p examples/pro/ltv
 cp pro-src/tests/ltv-server.py pro-src/tests/data/ltv-* examples/pro/ltv/
 # The packages are under PDFjet Pro's commercial license, so the server's
 # copy carries the header of the packaged examples, not the repository's.
-sed -i -e '/^# Licensed under the GNU Affero General Public License/,/^# SPDX-License-Identifier: AGPL-3.0-only/c\
+sed -i -e '/^# All rights reserved. Used only under a license from PDFjet Software\./,/^# SPDX-License-Identifier: LicenseRef-PDFjet-Pro/c\
 # A test server of PDFjet Pro, for the packages of PDFjet.' examples/pro/ltv/ltv-server.py
-if grep -q AGPL examples/pro/ltv/ltv-server.py; then
-    echo "examples/pro/ltv/ltv-server.py still names the AGPL." >&2
+if grep -q -e 'LicenseRef-PDFjet-Pro' -e 'root of this repository' examples/pro/ltv/ltv-server.py; then
+    echo "examples/pro/ltv/ltv-server.py still has the repository's header." >&2
     exit 1
 fi
 # The licenses of the hyphenation patterns built into PDFjet.dll, beside it,
