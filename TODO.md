@@ -103,6 +103,15 @@ their tests.
   of BigTable, CSV to PDF (pdfjet-website f591aa7, about 30% faster on
   500 KB). Not planned for Forms' copy (pdfjet-forms src/pdf/BigTable.ts),
   whose fields are short answers (the owner, 30 November 2026).
+- **9.2.3: TextFrame's skip().** drawOn with no page measures and keeps
+  where the frame was, so nothing tells where a column of a given height
+  would end. skip(): as drawOn with no page, nothing drawn and nothing
+  tagged, but the frame moved on past what fits, as drawOn with a page
+  moves it. Balanced columns become exact and cheap: a height tried,
+  skipped column by column, and hasMoreText says whether the text fits;
+  today the bottoms of all the lines are measured, one drawOn a line
+  (the owner, 5 December 2026). In the four ports and pdfjet-worker's
+  Rust and TypeScript TextFrames, as one change.
 
 - **Korean line breaking by design.** isCJK, which chooses how TextBlock
   breaks a line, counts the Hangul jamo (U+1100 to U+11FF) but not the
