@@ -322,11 +322,29 @@ func (tf *TextFrame) DrawOnPages(pdf *PDF, pages *[]*Page, pageSize pagesize.Pag
 // text when the frame has no height; GetTextBottom gives the bottom of the text
 // in either case.
 func (tf *TextFrame) DrawOn(page *Page) [2]float32 {
+	return tf.flow(page, page == nil)
+}
+
+// Skip skips the text that fits in this frame: goes past it as DrawOn(page)
+// does, drawing nothing, so that the next DrawOn or Skip goes on after it.
+// With SetHeight and HasMoreText it tells how much of the text a column of a
+// height takes: for columns of one height, the text shared out evenly among
+// them, the shortest height at which none is left. It returns what DrawOn
+// returns.
+func (tf *TextFrame) Skip() [2]float32 {
+	return tf.flow(nil, false)
+}
+
+// flow draws the text on the page, or with none only places it; it keeps the
+// text, where the frame started, when measured.
+func (tf *TextFrame) flow(page *Page, measured bool) [2]float32 {
 	if !finite(tf.x, tf.y, tf.w, tf.h) {
 		// No word is placed at NaN, and the frame hung (the review of 30
 		// October 2026)
 		if page != nil {
 			page.pdf.fail("The text frame's location and size must be numbers, not NaN or infinite.")
+		}
+		if !measured {
 			tf.paragraphIndex = len(tf.paragraphs) // No more text to ask for
 		}
 		return [2]float32{tf.x + tf.w, tf.y}
@@ -335,7 +353,7 @@ func (tf *TextFrame) DrawOn(page *Page) [2]float32 {
 	startLine := tf.lineIndex
 	continued := startLine > 0 || tf.tokens != nil
 	var startTokens []string
-	if page == nil && tf.tokens != nil {
+	if measured && tf.tokens != nil {
 		// Measured, not drawn, so the text is kept: copied only then, as for
 		// every frame it made the time grow with the square of the words
 		startTokens = make([]string, len(tf.tokens))
@@ -363,7 +381,7 @@ func (tf *TextFrame) DrawOn(page *Page) [2]float32 {
 		rect.DrawOn(page)
 	}
 
-	if page == nil {
+	if measured {
 		tf.paragraphIndex = startParagraph
 		tf.lineIndex = startLine
 		tf.tokens = startTokens

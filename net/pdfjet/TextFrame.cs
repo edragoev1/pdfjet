@@ -338,11 +338,31 @@ public class TextFrame : IDrawable {
     /// bottom of the text in either case.
     /// </summary>
     public float[] DrawOn(Page page) {
+        return Flow(page, page == null);
+    }
+
+    /// <summary>
+    /// Skips the text that fits in this frame: goes past it as DrawOn(page)
+    /// does, drawing nothing, so that the next DrawOn or Skip goes on after it.
+    /// With SetHeight and HasMoreText it tells how much of the text a column of
+    /// a height takes: for columns of one height, the text shared out evenly
+    /// among them, the shortest height at which none is left. Returns what
+    /// DrawOn returns.
+    /// </summary>
+    public float[] Skip() {
+        return Flow(null, false);
+    }
+
+    // The text drawn on the page, or with none only placed; kept, where the
+    // frame started, when measured
+    private float[] Flow(Page page, bool measured) {
         if (!Finite(x) || !Finite(y) || !Finite(w) || !Finite(h)) {
             // No word is placed at NaN, and the frame hung (the review of 30
             // October 2026)
-            if (page != null) {
+            if (!measured) {
                 paragraphIndex = paragraphs.Count;  // No more text to ask for
+            }
+            if (page != null) {
                 page.pdf.Fail(new ArgumentException("The text frame's location and size must be numbers, not NaN or infinite."));
             }
             return new float[] {x + w, y};
@@ -352,7 +372,7 @@ public class TextFrame : IDrawable {
         bool continued = startLine > 0 || tokens != null;
         // Measured, not drawn, so the text is kept: copied only then, as for
         // every frame it made the time grow with the square of the words
-        List<String> startTokens = (page != null || tokens == null) ? null : new List<String>(tokens);
+        List<String> startTokens = (!measured || tokens == null) ? null : new List<String>(tokens);
         int startToken = tokenIndex;
 
         elementParagraph = null;
@@ -372,7 +392,7 @@ public class TextFrame : IDrawable {
             rect.DrawOn(page);
         }
 
-        if (page == null) {
+        if (measured) {
             paragraphIndex = startParagraph;
             lineIndex = startLine;
             tokens = startTokens;

@@ -1235,3 +1235,45 @@ func TestTextFrameALetterWithManyMarksWiderThanTheFrameKeepsThemAll(t *testing.T
 		t.Errorf("%d characters drawn of %d", utf8.RuneCountInString(strings.Join(texts, "")), utf8.RuneCountInString(letter+" end "))
 	}
 }
+
+// Skip goes past what fits as DrawOn(page) does, drawing nothing: the next
+// DrawOn goes on from the same place (5 December 2026, for columns
+// balanced).
+func TestTextFrameSkipGoesOnAsDrawOnDoes(t *testing.T) {
+	pdf := testNewPDF()
+	font := testHelvetica(pdf)
+	words := strings.Repeat("Words of a column, a line of them, and more words after. ", 12)
+	frameOf := func(text string, w, h float32) *TextFrame {
+		frame := NewTextFrameFromParagraphs([]*Paragraph{
+			NewParagraph().Add(NewTextLine(font, text)),
+			NewParagraph().Add(NewTextLine(font, text)),
+		}).SetWidth(w).SetHeight(h)
+		frame.SetLocation(10, 10)
+		return frame
+	}
+	drawn := frameOf(words, 150, 80)
+	skipped := frameOf(words, 150, 80)
+	page := NewPage(pdf, testLetterPortrait())
+	columns := 0
+	for drawn.HasMoreText() {
+		a := drawn.DrawOn(page)
+		b := skipped.Skip()
+		if a != b || drawn.GetTextBottom() != skipped.GetTextBottom() || drawn.HasMoreText() != skipped.HasMoreText() {
+			t.Fatalf("column %d: drawn %v %v, skipped %v %v", columns, a, drawn.GetTextBottom(), b, skipped.GetTextBottom())
+		}
+		columns++
+	}
+	if columns <= 3 {
+		t.Errorf("the text in %d columns", columns)
+	}
+	// Measuring keeps the place; skipping does not
+	measured := frameOf("one two three", 300, 100)
+	measured.DrawOn(nil)
+	if !measured.HasMoreText() {
+		t.Error("measuring went on")
+	}
+	measured.Skip()
+	if measured.HasMoreText() {
+		t.Error("skipping did not go on")
+	}
+}

@@ -998,4 +998,39 @@ import Testing
         #expect(texts.first.map { Array($0.unicodeScalars) } == Array((letter + " ").unicodeScalars))
         #expect(Array(texts.joined().unicodeScalars) == Array((letter + " end ").unicodeScalars))
     }
+
+    // skip goes past what fits as drawOn(page) does, drawing nothing: the
+    // next drawOn goes on from the same place (5 December 2026, for columns
+    // balanced).
+    @Test func skipGoesOnAsDrawOnDoes() {
+        let pdf = TestSupport.newPDF()
+        let font = TestSupport.helvetica(pdf)
+        let words = String(repeating: "Words of a column, a line of them, and more words after. ", count: 12)
+        func frame(_ text: String, _ width: Float, _ height: Float) -> TextFrame {
+            let frame = TextFrame([Paragraph(TextLine(font, text)), Paragraph(TextLine(font, text))])
+            frame.setLocation(10, 10)
+            frame.setWidth(width)
+            frame.setHeight(height)
+            return frame
+        }
+        let drawn = frame(words, 150, 80)
+        let skipped = frame(words, 150, 80)
+        let page = Page(pdf, Letter.PORTRAIT)
+        var columns = 0
+        while drawn.hasMoreText() {
+            let a = drawn.drawOn(page)
+            let b = skipped.skip()
+            #expect(a == b)
+            #expect(drawn.getTextBottom() == skipped.getTextBottom())
+            #expect(drawn.hasMoreText() == skipped.hasMoreText())
+            columns += 1
+        }
+        #expect(columns > 3, "the text in \(columns) columns")
+        // Measuring keeps the place; skipping does not
+        let measured = frame("one two three", 300, 100)
+        measured.drawOn(nil)
+        #expect(measured.hasMoreText())
+        measured.skip()
+        #expect(!measured.hasMoreText())
+    }
 }

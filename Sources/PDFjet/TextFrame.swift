@@ -321,11 +321,33 @@ public class TextFrame : Drawable {
     ///
     @discardableResult
     public func drawOn(_ page: Page?) -> [Float] {
+        return flow(page, page == nil)
+    }
+
+    ///
+    /// Skips the text that fits in this frame: goes past it as drawOn(page)
+    /// does, drawing nothing, so that the next drawOn or skip goes on after it.
+    /// With setHeight and hasMoreText it tells how much of the text a column of
+    /// a height takes: for columns of one height, the text shared out evenly
+    /// among them, the shortest height at which none is left.
+    ///
+    /// - Returns: what drawOn returns.
+    ///
+    @discardableResult
+    public func skip() -> [Float] {
+        return flow(nil, false)
+    }
+
+    // The text drawn on the page, or with none only placed; kept, where the
+    // frame started, when measured
+    private func flow(_ page: Page?, _ measured: Bool) -> [Float] {
         if !x.isFinite || !y.isFinite || !w.isFinite || !h.isFinite {
             // No word is placed at NaN, and the frame hung (the review of 30
             // October 2026)
             if let page = page {
                 page.pdf.fail("The text frame's location and size must be numbers, not NaN or infinite.")
+            }
+            if !measured {
                 paragraphIndex = paragraphs.count   // No more text to ask for
             }
             return [x + w, y]
@@ -335,7 +357,7 @@ public class TextFrame : Drawable {
         let continued = startLine > 0 || tokens != nil
         // Measured, not drawn, so the text is kept: held only then, as for
         // every frame it made the words copied at the first change
-        let startTokens = (page == nil) ? tokens : nil
+        let startTokens = measured ? tokens : nil
         let startToken = tokenIndex
 
         elementParagraph = nil
@@ -358,7 +380,7 @@ public class TextFrame : Drawable {
             rect.drawOn(page)
         }
 
-        if page == nil {
+        if measured {
             paragraphIndex = startParagraph
             lineIndex = startLine
             tokens = startTokens

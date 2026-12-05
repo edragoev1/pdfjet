@@ -1100,4 +1100,40 @@ class TextFrameTest {
         assertEquals(letter + " ", texts.get(0));
         assertEquals(letter + " end ", String.join("", texts));
     }
+
+    // skip goes past what fits as drawOn(page) does, drawing nothing: the
+    // next drawOn goes on from the same place (5 December 2026, for columns
+    // balanced).
+    @Test
+    void skipGoesOnAsDrawOnDoes() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = TestSupport.helvetica(pdf);
+        StringBuilder many = new StringBuilder();
+        for (int i = 0; i < 12; i++) {
+            many.append("Words of a column, a line of them, and more words after. ");
+        }
+        String words = many.toString();
+        TextFrame drawn = new TextFrame(Arrays.asList(new Paragraph(new TextLine(font, words)),
+                new Paragraph(new TextLine(font, words)))).setLocation(10f, 10f).setWidth(150f).setHeight(80f);
+        TextFrame skipped = new TextFrame(Arrays.asList(new Paragraph(new TextLine(font, words)),
+                new Paragraph(new TextLine(font, words)))).setLocation(10f, 10f).setWidth(150f).setHeight(80f);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        int columns = 0;
+        while (drawn.hasMoreText()) {
+            float[] a = drawn.drawOn(page);
+            float[] b = skipped.skip();
+            assertEquals(a[1], b[1], TestSupport.DELTA);
+            assertEquals(drawn.getTextBottom(), skipped.getTextBottom(), TestSupport.DELTA);
+            assertEquals(drawn.hasMoreText(), skipped.hasMoreText());
+            columns++;
+        }
+        assertTrue(columns > 3, "the text in " + columns + " columns");
+        // Measuring keeps the place; skipping does not
+        TextFrame measured = new TextFrame(Arrays.asList(new Paragraph(new TextLine(font, "one two three"))))
+                .setLocation(0f, 0f).setWidth(300f).setHeight(100f);
+        measured.drawOn(null);
+        assertTrue(measured.hasMoreText());
+        measured.skip();
+        assertFalse(measured.hasMoreText());
+    }
 }

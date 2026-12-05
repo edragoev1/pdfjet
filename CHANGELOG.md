@@ -10,7 +10,15 @@ This is the first entry in this file; earlier releases were not tracked here.
 ## v9.2.2 — customer builds, not released
 
 The faults found after 9.2.1 and small improvements, given to the customers
-who need them before 9.2.3 (TODO.md, "The numbers"). Nothing yet.
+who need them before 9.2.3 (TODO.md, "The numbers").
+
+- **`TextFrame.skip()`** (`Skip()` in C# and Go): goes past the text that
+  fits in the frame as `drawOn(page)` does, drawing nothing, so that the
+  next `drawOn` or `skip` goes on after it. `drawOn(null)` measures and keeps
+  the frame where it was, so nothing told where a column of a given height
+  would end; with `skip`, `setHeight` and `hasMoreText`, columns of one
+  height that share a text out evenly are found exactly: the shortest height
+  at which no text is left.
 
 ## v9.2.1 — 2026-11-23
 

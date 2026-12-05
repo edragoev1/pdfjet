@@ -1065,5 +1065,43 @@ public class TextFrameTest {
         Assert.Equal(letter + " ", texts[0]);
         Assert.Equal(letter + " end ", string.Join("", texts));
     }
+
+    // Skip goes past what fits as DrawOn(page) does, drawing nothing: the
+    // next DrawOn goes on from the same place (5 December 2026, for columns
+    // balanced).
+    [Fact]
+    public void SkipGoesOnAsDrawOnDoes() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = TestSupport.Helvetica(pdf);
+        string words = string.Concat(System.Linq.Enumerable.Repeat(
+                "Words of a column, a line of them, and more words after. ", 12));
+        TextFrame Of(string text, float width, float height) {
+            TextFrame frame = new TextFrame(new List<Paragraph> {
+                new Paragraph(new TextLine(font, text)), new Paragraph(new TextLine(font, text))});
+            frame.SetLocation(10f, 10f);
+            frame.SetWidth(width);
+            frame.SetHeight(height);
+            return frame;
+        }
+        TextFrame drawn = Of(words, 150f, 80f);
+        TextFrame skipped = Of(words, 150f, 80f);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        int columns = 0;
+        while (drawn.HasMoreText()) {
+            float[] a = drawn.DrawOn(page);
+            float[] b = skipped.Skip();
+            Assert.Equal(a[1], b[1], 3);
+            Assert.Equal(drawn.GetTextBottom(), skipped.GetTextBottom(), 3);
+            Assert.Equal(drawn.HasMoreText(), skipped.HasMoreText());
+            columns++;
+        }
+        Assert.True(columns > 3, "the text in " + columns + " columns");
+        // Measuring keeps the place; skipping does not
+        TextFrame measured = Of("one two three", 300f, 100f);
+        measured.DrawOn(null);
+        Assert.True(measured.HasMoreText());
+        measured.Skip();
+        Assert.False(measured.HasMoreText());
+    }
 }
 }

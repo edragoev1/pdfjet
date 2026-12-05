@@ -367,11 +367,34 @@ public class TextFrame implements Drawable {
      * @throws Exception if an input or output exception occurred.
      */
     public float[] drawOn(Page page) throws Exception {
+        return draw(page, page == null);
+    }
+
+    /**
+     * Skips the text that fits in this frame: goes past it as drawOn(page)
+     * does, drawing nothing, so that the next drawOn or skip goes on after
+     * it. With setHeight and hasMoreText it tells how much of the text a
+     * column of a height takes: for columns of one height, the text shared
+     * out evenly among them, the shortest height at which none is left.
+     *
+     * @return the x and y coordinates of the bottom right corner of this frame,
+     *     or of the text when the frame has no height, as drawOn's.
+     * @throws Exception if an input or output exception occurred.
+     */
+    public float[] skip() throws Exception {
+        return draw(null, false);
+    }
+
+    // The text drawn on the page, or with none only placed; kept, where the
+    // frame started, when measured
+    private float[] draw(Page page, boolean measured) throws Exception {
         if (!finite(x) || !finite(y) || !finite(w) || !finite(h)) {
             // No word is placed at NaN, and the frame hung (the review of 30
             // October 2026)
-            if (page != null) {
+            if (!measured) {
                 paragraphIndex = paragraphs.size(); // No more text to ask for
+            }
+            if (page != null) {
                 page.pdf.fail(new IllegalArgumentException("The text frame's location and size must be numbers, not NaN or infinite."));
             }
             return new float[] {x + w, y};
@@ -381,7 +404,7 @@ public class TextFrame implements Drawable {
         boolean continued = startLine > 0 || tokens != null;
         // Measured, not drawn, so the text is kept: copied only then, as for
         // every frame it made the time grow with the square of the words
-        List<String> startTokens = (page != null || tokens == null) ? null : new ArrayList<String>(tokens);
+        List<String> startTokens = (!measured || tokens == null) ? null : new ArrayList<String>(tokens);
         int startToken = tokenIndex;
 
         elementParagraph = null;
@@ -404,7 +427,7 @@ public class TextFrame implements Drawable {
             rect.drawOn(page);
         }
 
-        if (page == null) {
+        if (measured) {
             paragraphIndex = startParagraph;
             lineIndex = startLine;
             tokens = startTokens;
