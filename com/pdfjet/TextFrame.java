@@ -128,6 +128,8 @@ public class TextFrame implements Drawable {
     private TextLine rowLine;
     private TextLine spacingLine;   // The text line that set nextBaseline, for rowLine
     private TextLine rowTallest;    // The tallest text line of the row drawn last
+    private TextLine baseLine;      // The paragraph's main text: its text line of the most characters
+    private Paragraph baseOf;       // The paragraph of baseLine
     private float nextBaseline;
     private boolean startsParagraph;    // The next row starts a paragraph
     private float rowBottom;            // The bottom of the last row drawn
@@ -510,6 +512,10 @@ public class TextFrame implements Drawable {
                     drawRow(page, false);
                     return Math.max(bottom, rowBottom);
                 }
+                if (lineIndex == 0 && baseOf != paragraph) {
+                    baseLine = mainText(paragraph);
+                    baseOf = paragraph;
+                }
                 if (tokens == null) {
                     if (lineIndex == 0) {
                         paragraph.x1 = x;
@@ -553,7 +559,14 @@ public class TextFrame implements Drawable {
             if (!paragraph.lines.isEmpty()) {
                 // The next paragraph starts below the descent of this one, after the gap.
                 TextLine lastLine = paragraph.lines.get(paragraph.lines.size() - 1);
-                nextBaseline = yText + lastLine.font.getDescent(lastLine.fontSize);
+                float descent = lastLine.font.getDescent(lastLine.fontSize);
+                // A larger text in the last row: the next paragraph under its
+                // descent, the deeper
+                TextLine tallest = tallerThanBase();
+                if (tallest != null) {
+                    descent = Math.max(descent, tallest.font.getDescent(tallest.fontSize));
+                }
+                nextBaseline = yText + descent;
                 startsParagraph = true;
             }
             paragraphIndex++;
@@ -913,11 +926,45 @@ public class TextFrame implements Drawable {
 
     // Sets the baseline of the next row in the paragraph: below the row drawn
     // last by its tallest text, as a row is as tall as its tallest text, or by
-    // the text line when the row had no text.
+    // the text line when the row had no text. When the tallest text is larger
+    // than the paragraph's main text, only the part of its advance under the
+    // baseline counts, and then the main text's ascent: a large word makes
+    // its own row taller, not the rows after it.
     private void spaceAfterRow(TextLine textLine) {
+        TextLine taller = tallerThanBase();
+        if (taller != null) {
+            float below = lineAdvance(taller) - taller.font.getAscent(taller.fontSize);
+            nextBaseline = yText + (below + baseLine.font.getAscent(baseLine.fontSize));
+            spacingLine = baseLine;
+            return;
+        }
         TextLine tallest = (rowTallest != null) ? rowTallest : textLine;
         nextBaseline = yText + lineAdvance(tallest);
         spacingLine = tallest;
+    }
+
+    // The row's tallest text line when its ascent is above that of the
+    // paragraph's main text, or null.
+    private TextLine tallerThanBase() {
+        if (rowTallest == null || baseLine == null || !baseOf.lines.contains(rowTallest)) {
+            return null;
+        }
+        return rowTallest.font.getAscent(rowTallest.fontSize) > baseLine.font.getAscent(baseLine.fontSize)
+                ? rowTallest : null;
+    }
+
+    // The paragraph's text line of the most characters, the first of them.
+    private static TextLine mainText(Paragraph paragraph) {
+        TextLine best = null;
+        int most = 0;
+        for (TextLine line : paragraph.lines) {
+            int n = line.text.codePointCount(0, line.text.length());
+            if (best == null || n > most) {
+                best = line;
+                most = n;
+            }
+        }
+        return best;
     }
 
     // How far the baseline of the next row is below the text line's: its height

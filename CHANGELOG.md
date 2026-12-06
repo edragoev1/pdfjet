@@ -19,6 +19,19 @@ who need them before 9.2.3 (TODO.md, "The numbers").
   would end; with `skip`, `setHeight` and `hasMoreText`, columns of one
   height that share a text out evenly are found exactly: the shortest height
   at which no text is left.
+- **`TextFrame`: a larger word makes only its own row taller.** A paragraph
+  of 11 pt text with a 24 pt word in it had the row after the word's as far
+  below it as a row of 24 pt text would be: an empty line's room. Now the
+  next row is under it by the part of the larger text's advance below its
+  baseline and the ascent of the paragraph's main text (its text line of the
+  most characters), and the next paragraph starts under the larger text's
+  descent. Rows whose text is no larger than the main text are spaced as
+  before, to the bit: smaller inline code too (4 November 2026). Found
+  laying out PDFjet Write's words in their own fonts and sizes.
+
+  Behavior change: rows after a row with larger text are closer, as in a
+  word processor. Example: 11 pt text with a 24 pt word, its next row 17.9
+  pt under it, not 31.2.
 
 ## v9.2.1 — 2026-11-23
 

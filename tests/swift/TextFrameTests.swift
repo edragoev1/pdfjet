@@ -777,6 +777,44 @@ import Testing
         }
     }
 
+    // A larger word makes its own row taller, not the rows after it: the row
+    // after it is under it by the part of the word's advance below its
+    // baseline and the ascent of the paragraph's main text, the rows after
+    // that by the main text's advance (6 December 2026: a 24 pt word in 11 pt
+    // text left an empty line's room under its row).
+    @Test func aLargerWordMakesOnlyItsOwnRowTaller() throws {
+        let pdf = TestSupport.newPDF()
+        let font = TestSupport.helvetica(pdf)
+        let big = TestSupport.helvetica(pdf)
+        let paragraph = Paragraph()
+        paragraph.add(TextLine(font, "Some words of text before the ").setFontSize(11))
+        paragraph.add(TextLine(big, "BIG").setFontSize(24))
+        paragraph.add(TextLine(font, " word, and many more words after it, so that the paragraph wraps"
+                + " into several rows of text in a narrow frame.").setFontSize(11))
+        let page = Page(pdf, Letter.PORTRAIT)
+        TextFrame([paragraph]).setLocation(10, 100).setWidth(160).drawOn(page)
+        let content = TestSupport.content(page)
+        let td = try NSRegularExpression(pattern: "[-0-9.]+ ([-0-9.]+) Td\\n")
+        var rows = [Double]()
+        for m in td.matches(in: content, range: NSRange(content.startIndex..., in: content)) {
+            let y = Double(content[Range(m.range(at: 1), in: content)!])!
+            if rows.last != y {
+                rows.append(y)
+            }
+        }
+        try #require(rows.count >= 5, "\(rows.count) rows")
+        let advance = Double(font.getBodyHeight(11) + font.getLineGap(11))
+        let under = Double(big.getBodyHeight(24) + big.getLineGap(24) - big.getAscent(24)) + Double(font.getAscent(11))
+        // The word on the second row: that row lowered for it, the third under
+        // it by its descent, the rest the main text's advance apart
+        #expect(rows[0] - rows[1] > advance + 5, "the large word's row lowered")
+        #expect(abs(rows[1] - rows[2] - under) <= 0.02, "the row under the large word \(rows[1] - rows[2]) below it, want \(under)")
+        for i in 3..<rows.count {
+            let gap = rows[i - 1] - rows[i]
+            #expect(abs(gap - advance) <= 0.02, "rows \(i - 1) and \(i) \(gap) apart, want \(advance)")
+        }
+    }
+
     // The alternate description of a text line in a paragraph, of a tagged
     // document, is of one Span among the words, however many rows it wraps into.
     @Test func aTextLineInATaggedParagraphKeepsItsDescription() throws {

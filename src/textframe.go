@@ -13,6 +13,7 @@ package pdfjet
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -101,8 +102,10 @@ type TextFrame struct {
 	// of the size, are evenly apart wherever the code falls, and a larger word
 	// still has its room.
 	rowLine         *TextLine
-	spacingLine     *TextLine // The text line that set nextBaseline, for rowLine
-	rowTallest      *TextLine // The tallest text line of the row drawn last
+	spacingLine     *TextLine  // The text line that set nextBaseline, for rowLine
+	rowTallest      *TextLine  // The tallest text line of the row drawn last
+	baseLine        *TextLine  // The paragraph's main text: its text line of the most characters
+	baseOf          *Paragraph // The paragraph of baseLine
 	nextBaseline    float32
 	startsParagraph bool    // The next row starts a paragraph
 	rowBottom       float32 // The bottom of the last row drawn
@@ -414,6 +417,10 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 				tf.drawRow(page, false)
 				return max(bottom, tf.rowBottom)
 			}
+			if tf.lineIndex == 0 && tf.baseOf != paragraph {
+				tf.baseLine = mainText(paragraph)
+				tf.baseOf = paragraph
+			}
 			if tf.tokens == nil {
 				if tf.lineIndex == 0 {
 					paragraph.x1 = tf.x
@@ -457,7 +464,13 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 		if len(paragraph.lines) > 0 {
 			// The next paragraph starts below the descent of this one, after the gap.
 			lastLine := paragraph.lines[len(paragraph.lines)-1]
-			tf.nextBaseline = tf.yText + lastLine.font.GetDescent(lastLine.fontSize)
+			descent := lastLine.font.GetDescent(lastLine.fontSize)
+			// A larger text in the last row: the next paragraph under its
+			// descent, the deeper
+			if tallest := tf.tallerThanBase(); tallest != nil {
+				descent = max(descent, tallest.font.GetDescent(tallest.fontSize))
+			}
+			tf.nextBaseline = tf.yText + descent
 			tf.startsParagraph = true
 		}
 		tf.paragraphIndex++
@@ -804,14 +817,49 @@ func (tf *TextFrame) drawRow(page *Page, lastRowOfParagraph bool) {
 
 // spaceAfterRow sets the baseline of the next row in the paragraph: below the
 // row drawn last by its tallest text, as a row is as tall as its tallest
-// text, or by the text line when the row had no text.
+// text, or by the text line when the row had no text. When the tallest text
+// is larger than the paragraph's main text, only the part of its advance
+// under the baseline counts, and then the main text's ascent: a large word
+// makes its own row taller, not the rows after it.
 func (tf *TextFrame) spaceAfterRow(textLine *TextLine) {
+	if tallest := tf.tallerThanBase(); tallest != nil {
+		below := float32(tf.lineAdvance(tallest) - tallest.font.GetAscent(tallest.fontSize))
+		tf.nextBaseline = tf.yText + float32(below+tf.baseLine.font.GetAscent(tf.baseLine.fontSize))
+		tf.spacingLine = tf.baseLine
+		return
+	}
 	tallest := textLine
 	if tf.rowTallest != nil {
 		tallest = tf.rowTallest
 	}
 	tf.nextBaseline = tf.yText + tf.lineAdvance(tallest)
 	tf.spacingLine = tallest
+}
+
+// tallerThanBase is the row's tallest text line when its ascent is above
+// that of the paragraph's main text, or nil.
+func (tf *TextFrame) tallerThanBase() *TextLine {
+	t, b := tf.rowTallest, tf.baseLine
+	if t == nil || b == nil || !slices.Contains(tf.baseOf.lines, t) {
+		return nil
+	}
+	if t.font.GetAscent(t.fontSize) > b.font.GetAscent(b.fontSize) {
+		return t
+	}
+	return nil
+}
+
+// mainText is the paragraph's text line of the most characters, the first
+// of them.
+func mainText(paragraph *Paragraph) *TextLine {
+	var best *TextLine
+	most := 0
+	for _, line := range paragraph.lines {
+		if n := utf8.RuneCountInString(line.text); best == nil || n > most {
+			best, most = line, n
+		}
+	}
+	return best
 }
 
 // lineAdvance is how far the baseline of the next row is below the text

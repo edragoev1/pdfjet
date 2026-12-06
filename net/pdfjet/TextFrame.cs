@@ -81,6 +81,8 @@ public class TextFrame : IDrawable {
     private TextLine rowLine;
     private TextLine spacingLine;   // The text line that set nextBaseline, for rowLine
     private TextLine rowTallest;    // The tallest text line of the row drawn last
+    private TextLine baseLine;      // The paragraph's main text: its text line of the most characters
+    private Paragraph baseOf;       // The paragraph of baseLine
     private float nextBaseline;
     private bool startsParagraph;   // The next row starts a paragraph
     private float rowBottom;        // The bottom of the last row drawn
@@ -425,6 +427,10 @@ public class TextFrame : IDrawable {
                     DrawRow(page, false);
                     return Math.Max(bottom, rowBottom);
                 }
+                if (lineIndex == 0 && baseOf != paragraph) {
+                    baseLine = MainText(paragraph);
+                    baseOf = paragraph;
+                }
                 if (tokens == null) {
                     if (lineIndex == 0) {
                         paragraph.x1 = x;
@@ -468,7 +474,14 @@ public class TextFrame : IDrawable {
             if (paragraph.lines.Count > 0) {
                 // The next paragraph starts below the descent of this one, after the gap.
                 TextLine lastLine = paragraph.lines[paragraph.lines.Count - 1];
-                nextBaseline = yText + lastLine.font.GetDescent(lastLine.fontSize);
+                float descent = lastLine.font.GetDescent(lastLine.fontSize);
+                // A larger text in the last row: the next paragraph under its
+                // descent, the deeper
+                TextLine tallest = TallerThanBase();
+                if (tallest != null) {
+                    descent = Math.Max(descent, tallest.font.GetDescent(tallest.fontSize));
+                }
+                nextBaseline = yText + descent;
                 startsParagraph = true;
             }
             paragraphIndex++;
@@ -825,11 +838,51 @@ public class TextFrame : IDrawable {
 
     // Sets the baseline of the next row in the paragraph: below the row drawn
     // last by its tallest text, as a row is as tall as its tallest text, or by
-    // the text line when the row had no text.
+    // the text line when the row had no text. When the tallest text is larger
+    // than the paragraph's main text, only the part of its advance under the
+    // baseline counts, and then the main text's ascent: a large word makes
+    // its own row taller, not the rows after it.
     private void SpaceAfterRow(TextLine textLine) {
+        TextLine taller = TallerThanBase();
+        if (taller != null) {
+            float below = LineAdvance(taller) - taller.font.GetAscent(taller.fontSize);
+            nextBaseline = yText + (below + baseLine.font.GetAscent(baseLine.fontSize));
+            spacingLine = baseLine;
+            return;
+        }
         TextLine tallest = rowTallest ?? textLine;
         nextBaseline = yText + LineAdvance(tallest);
         spacingLine = tallest;
+    }
+
+    // The row's tallest text line when its ascent is above that of the
+    // paragraph's main text, or null.
+    private TextLine TallerThanBase() {
+        TextLine t = rowTallest;
+        if (t == null || baseLine == null || !baseOf.lines.Exists(l => ReferenceEquals(l, t))) {
+            return null;
+        }
+        return t.font.GetAscent(t.fontSize) > baseLine.font.GetAscent(baseLine.fontSize) ? t : null;
+    }
+
+    // The paragraph's text line of the most characters (code points), the
+    // first of them.
+    private static TextLine MainText(Paragraph paragraph) {
+        TextLine best = null;
+        int most = 0;
+        foreach (TextLine line in paragraph.lines) {
+            int n = 0;
+            foreach (char c in line.text) {
+                if (!char.IsLowSurrogate(c)) {
+                    n++;
+                }
+            }
+            if (best == null || n > most) {
+                best = line;
+                most = n;
+            }
+        }
+        return best;
     }
 
     // How far the baseline of the next row is below the text line's: its height

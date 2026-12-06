@@ -963,6 +963,51 @@ func TestTextFrameRowsWithSmallerCodeAreEvenlyApart(t *testing.T) {
 	}
 }
 
+// A larger word makes its own row taller, not the rows after it: the row
+// after it is under it by the part of the word's advance below its baseline
+// and the ascent of the paragraph's main text, the rows after that by the
+// main text's advance (6 December 2026: a 24 pt word in 11 pt text left an
+// empty line's room under its row). The paragraph after it starts under the
+// word's descent.
+func TestTextFrameALargerWordMakesOnlyItsOwnRowTaller(t *testing.T) {
+	doc := testNewDoc()
+	font := testHelvetica(doc.pdf)
+	big := testHelvetica(doc.pdf)
+	paragraph := NewParagraph().
+		Add(NewTextLine(font, "Some words of text before the ").SetFontSize(11)).
+		Add(NewTextLine(big, "BIG").SetFontSize(24)).
+		Add(NewTextLine(font, " word, and many more words after it, so that the paragraph wraps into several rows of text in a narrow frame.").SetFontSize(11))
+	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph}).SetWidth(160)
+	frame.SetLocation(10, 100)
+	page := NewPage(doc.pdf, letter.Portrait())
+	frame.DrawOn(page)
+	var rows []float64
+	for _, m := range regexp.MustCompile(`([\d.]+) ([\d.]+) Td`).FindAllStringSubmatch(testContent(page), -1) {
+		y, _ := strconv.ParseFloat(m[2], 64)
+		if len(rows) == 0 || rows[len(rows)-1] != y {
+			rows = append(rows, y)
+		}
+	}
+	if len(rows) < 5 {
+		t.Fatalf("%d rows", len(rows))
+	}
+	advance := float64(font.GetBodyHeight(11) + font.GetLineGap(11))
+	under := float64(big.GetBodyHeight(24)+big.GetLineGap(24)-big.GetAscent(24)) + float64(font.GetAscent(11))
+	// The word on the second row: that row lowered for it, the third under
+	// it by its descent, the rest the main text's advance apart
+	if gap := rows[0] - rows[1]; gap < advance+5 {
+		t.Errorf("the large word's row %v below the first, want it lowered", gap)
+	}
+	if gap := rows[1] - rows[2]; math.Abs(gap-under) > 0.02 {
+		t.Errorf("the row under the large word %v below it, want %v", gap, under)
+	}
+	for i := 3; i < len(rows); i++ {
+		if gap := rows[i-1] - rows[i]; math.Abs(gap-advance) > 0.02 {
+			t.Errorf("rows %d and %d %v apart, want %v", i-1, i, gap, advance)
+		}
+	}
+}
+
 // The alternate description of a text line in a paragraph, of a tagged
 // document, is of one Span among the words, however many rows it wraps into.
 func TestTextFrameATextLineInATaggedParagraphKeepsItsDescription(t *testing.T) {

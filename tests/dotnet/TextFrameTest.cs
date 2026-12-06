@@ -825,6 +825,44 @@ public class TextFrameTest {
         }
     }
 
+    // A larger word makes its own row taller, not the rows after it: the row
+    // after it is under it by the part of the word's advance below its
+    // baseline and the ascent of the paragraph's main text, the rows after
+    // that by the main text's advance (6 December 2026: a 24 pt word in 11 pt
+    // text left an empty line's room under its row).
+    [Fact]
+    public void ALargerWordMakesOnlyItsOwnRowTaller() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = TestSupport.Helvetica(pdf);
+        Font big = TestSupport.Helvetica(pdf);
+        Paragraph paragraph = new Paragraph();
+        paragraph.Add(new TextLine(font, "Some words of text before the ").SetFontSize(11f));
+        paragraph.Add(new TextLine(big, "BIG").SetFontSize(24f));
+        paragraph.Add(new TextLine(font, " word, and many more words after it, so that the paragraph wraps"
+                + " into several rows of text in a narrow frame.").SetFontSize(11f));
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        new TextFrame(new List<Paragraph> {paragraph}).SetLocation(10f, 100f).SetWidth(160f).DrawOn(page);
+        List<double> rows = new List<double>();
+        foreach (Match m in new Regex("[-0-9.]+ ([-0-9.]+) Td\n").Matches(TestSupport.Content(page))) {
+            double y = double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            if (rows.Count == 0 || rows[rows.Count - 1] != y) {
+                rows.Add(y);
+            }
+        }
+        Assert.True(rows.Count >= 5, rows.Count + " rows");
+        double advance = font.GetBodyHeight(11f) + font.GetLineGap(11f);
+        double under = (big.GetBodyHeight(24f) + big.GetLineGap(24f) - big.GetAscent(24f)) + font.GetAscent(11f);
+        // The word on the second row: that row lowered for it, the third under
+        // it by its descent, the rest the main text's advance apart
+        Assert.True(rows[0] - rows[1] > advance + 5, "the large word's row lowered");
+        Assert.True(Math.Abs(rows[1] - rows[2] - under) <= 0.02,
+                "the row under the large word " + (rows[1] - rows[2]) + " below it, want " + under);
+        for (int i = 3; i < rows.Count; i++) {
+            double gap = rows[i - 1] - rows[i];
+            Assert.True(Math.Abs(gap - advance) <= 0.02, "rows " + (i - 1) + " and " + i + " " + gap + " apart");
+        }
+    }
+
     // The alternate description of a text line in a paragraph, of a tagged
     // document, is of one Span among the words, however many rows it wraps into.
     [Fact]

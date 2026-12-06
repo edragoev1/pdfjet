@@ -864,6 +864,44 @@ class TextFrameTest {
         }
     }
 
+    // A larger word makes its own row taller, not the rows after it: the row
+    // after it is under it by the part of the word's advance below its
+    // baseline and the ascent of the paragraph's main text, the rows after
+    // that by the main text's advance (6 December 2026: a 24 pt word in 11 pt
+    // text left an empty line's room under its row).
+    @Test
+    void aLargerWordMakesOnlyItsOwnRowTaller() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = TestSupport.helvetica(pdf);
+        Font big = TestSupport.helvetica(pdf);
+        Paragraph paragraph = new Paragraph();
+        paragraph.add(new TextLine(font, "Some words of text before the ").setFontSize(11f));
+        paragraph.add(new TextLine(big, "BIG").setFontSize(24f));
+        paragraph.add(new TextLine(font, " word, and many more words after it, so that the paragraph wraps"
+                + " into several rows of text in a narrow frame.").setFontSize(11f));
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        new TextFrame(Arrays.asList(paragraph)).setLocation(10f, 100f).setWidth(160f).drawOn(page);
+        java.util.List<Double> rows = new java.util.ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[-0-9.]+ ([-0-9.]+) Td\n")
+                .matcher(TestSupport.content(page));
+        while (m.find()) {
+            double y = Double.parseDouble(m.group(1));
+            if (rows.isEmpty() || rows.get(rows.size() - 1) != y) {
+                rows.add(y);
+            }
+        }
+        assertTrue(rows.size() >= 5, rows.size() + " rows");
+        double advance = font.getBodyHeight(11f) + font.getLineGap(11f);
+        double under = (big.getBodyHeight(24f) + big.getLineGap(24f) - big.getAscent(24f)) + font.getAscent(11f);
+        // The word on the second row: that row lowered for it, the third under
+        // it by its descent, the rest the main text's advance apart
+        assertTrue(rows.get(0) - rows.get(1) > advance + 5, "the large word's row lowered");
+        assertEquals(under, rows.get(1) - rows.get(2), 0.02, "the row under the large word");
+        for (int i = 3; i < rows.size(); i++) {
+            assertEquals(advance, rows.get(i - 1) - rows.get(i), 0.02, "rows " + (i - 1) + " and " + i);
+        }
+    }
+
     // The alternate description of a text line in a paragraph, of a tagged
     // document, is of one Span among the words, however many rows it wraps into.
     @Test

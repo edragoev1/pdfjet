@@ -75,6 +75,8 @@ public class TextFrame : Drawable {
     private var rowLine: TextLine?
     private var spacingLine: TextLine?  // The text line that set nextBaseline, for rowLine
     private var rowTallest: TextLine?   // The tallest text line of the row drawn last
+    private var baseLine: TextLine?     // The paragraph's main text: its text line of the most characters
+    private var baseOf: Paragraph?      // The paragraph of baseLine
     private var nextBaseline: Float = 0.0
     private var startsParagraph = false     // The next row starts a paragraph
     private var rowBottom: Float = 0.0      // The bottom of the last row drawn
@@ -413,6 +415,10 @@ public class TextFrame : Drawable {
                     drawRow(page, false)
                     return max(bottom, rowBottom)
                 }
+                if lineIndex == 0 && baseOf !== paragraph {
+                    baseLine = TextFrame.mainText(paragraph)
+                    baseOf = paragraph
+                }
                 if tokens == nil {
                     if lineIndex == 0 {
                         paragraph.x1 = x
@@ -455,7 +461,13 @@ public class TextFrame : Drawable {
             rowOpen = false
             if let lastLine = paragraph.lines.last {
                 // The next paragraph starts below the descent of this one, after the gap.
-                nextBaseline = yText + lastLine.font!.getDescent(lastLine.fontSize)
+                var descent = lastLine.font!.getDescent(lastLine.fontSize)
+                // A larger text in the last row: the next paragraph under its
+                // descent, the deeper
+                if let tallest = tallerThanBase() {
+                    descent = max(descent, tallest.font!.getDescent(tallest.fontSize))
+                }
+                nextBaseline = yText + descent
                 startsParagraph = true
             }
             paragraphIndex += 1
@@ -850,11 +862,46 @@ public class TextFrame : Drawable {
 
     // Sets the baseline of the next row in the paragraph: below the row drawn
     // last by its tallest text, as a row is as tall as its tallest text, or by
-    // the text line when the row had no text.
+    // the text line when the row had no text. When the tallest text is larger
+    // than the paragraph's main text, only the part of its advance under the
+    // baseline counts, and then the main text's ascent: a large word makes
+    // its own row taller, not the rows after it.
     private func spaceAfterRow(_ textLine: TextLine) {
+        if let taller = tallerThanBase(), let base = baseLine {
+            let below: Float = lineAdvance(taller) - taller.font!.getAscent(taller.fontSize)
+            let rise: Float = below + base.font!.getAscent(base.fontSize)
+            nextBaseline = yText + rise
+            spacingLine = base
+            return
+        }
         let tallest = rowTallest ?? textLine
         nextBaseline = yText + lineAdvance(tallest)
         spacingLine = tallest
+    }
+
+    // The row's tallest text line when its ascent is above that of the
+    // paragraph's main text, or nil.
+    private func tallerThanBase() -> TextLine? {
+        guard let t = rowTallest, let b = baseLine, let p = baseOf,
+              p.lines.contains(where: { $0 === t }) else {
+            return nil
+        }
+        return t.font!.getAscent(t.fontSize) > b.font!.getAscent(b.fontSize) ? t : nil
+    }
+
+    // The paragraph's text line of the most characters (code points), the
+    // first of them.
+    private static func mainText(_ paragraph: Paragraph) -> TextLine? {
+        var best: TextLine? = nil
+        var most = 0
+        for line in paragraph.lines {
+            let n = line.text?.unicodeScalars.count ?? 0
+            if best == nil || n > most {
+                best = line
+                most = n
+            }
+        }
+        return best
     }
 
     // How far the baseline of the next row is below the text line's: its height
