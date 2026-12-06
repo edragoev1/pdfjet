@@ -933,7 +933,11 @@ public class TextFrame implements Drawable {
     private void spaceAfterRow(TextLine textLine) {
         TextLine taller = tallerThanBase();
         if (taller != null) {
-            float below = lineAdvance(taller) - taller.font.getAscent(taller.fontSize);
+            // Never less than the main text's own: a word a little taller
+            // in a font of less descent does not bring the next row closer
+            float below = Math.max(
+                    lineAdvance(taller) - taller.font.getAscent(taller.fontSize),
+                    lineAdvance(baseLine) - baseLine.font.getAscent(baseLine.fontSize));
             nextBaseline = yText + (below + baseLine.font.getAscent(baseLine.fontSize));
             spacingLine = baseLine;
             return;

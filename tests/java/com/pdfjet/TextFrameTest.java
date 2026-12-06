@@ -902,6 +902,41 @@ class TextFrameTest {
         }
     }
 
+    // A word a little taller than the main text, in a font of less descent
+    // (Times 11 among Courier 11): the rows after it no closer than the main
+    // text's advance (6 December 2026, a word in Gentium among Domitian).
+    @Test
+    void aWordALittleTallerDoesNotBringTheNextRowCloser() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = new Font(pdf, CoreFont.COURIER);
+        Font word = new Font(pdf, CoreFont.TIMES_ROMAN);
+        assertTrue(word.getAscent(11f) > font.getAscent(11f)
+                && word.getBodyHeight(11f) + word.getLineGap(11f) > font.getBodyHeight(11f) + font.getLineGap(11f)
+                && word.getBodyHeight(11f) + word.getLineGap(11f) - word.getAscent(11f)
+                        < font.getBodyHeight(11f) + font.getLineGap(11f) - font.getAscent(11f),
+                "the fonts no longer make the case");
+        Paragraph paragraph = new Paragraph();
+        paragraph.add(new TextLine(word, "Word").setFontSize(11f));
+        paragraph.add(new TextLine(font, " and many more words after it, so that the paragraph wraps into"
+                + " several rows.").setFontSize(11f));
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        new TextFrame(Arrays.asList(paragraph)).setLocation(10f, 100f).setWidth(200f).drawOn(page);
+        java.util.List<Double> rows = new java.util.ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[-0-9.]+ ([-0-9.]+) Td\n")
+                .matcher(TestSupport.content(page));
+        while (m.find()) {
+            double y = Double.parseDouble(m.group(1));
+            if (rows.isEmpty() || rows.get(rows.size() - 1) != y) {
+                rows.add(y);
+            }
+        }
+        assertTrue(rows.size() >= 3, rows.size() + " rows");
+        double advance = font.getBodyHeight(11f) + font.getLineGap(11f);
+        for (int i = 1; i < rows.size(); i++) {
+            assertEquals(advance, rows.get(i - 1) - rows.get(i), 0.02, "rows " + (i - 1) + " and " + i);
+        }
+    }
+
     // The alternate description of a text line in a paragraph, of a tagged
     // document, is of one Span among the words, however many rows it wraps into.
     @Test

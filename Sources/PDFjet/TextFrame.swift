@@ -868,7 +868,11 @@ public class TextFrame : Drawable {
     // its own row taller, not the rows after it.
     private func spaceAfterRow(_ textLine: TextLine) {
         if let taller = tallerThanBase(), let base = baseLine {
-            let below: Float = lineAdvance(taller) - taller.font!.getAscent(taller.fontSize)
+            // Never less than the main text's own: a word a little taller
+            // in a font of less descent does not bring the next row closer
+            let below: Float = max(
+                lineAdvance(taller) - taller.font!.getAscent(taller.fontSize),
+                lineAdvance(base) - base.font!.getAscent(base.fontSize))
             let rise: Float = below + base.font!.getAscent(base.fontSize)
             nextBaseline = yText + rise
             spacingLine = base

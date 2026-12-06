@@ -823,7 +823,10 @@ func (tf *TextFrame) drawRow(page *Page, lastRowOfParagraph bool) {
 // makes its own row taller, not the rows after it.
 func (tf *TextFrame) spaceAfterRow(textLine *TextLine) {
 	if tallest := tf.tallerThanBase(); tallest != nil {
-		below := float32(tf.lineAdvance(tallest) - tallest.font.GetAscent(tallest.fontSize))
+		// Never less than the main text's own: a word a little taller in
+		// a font of less descent does not bring the next row closer
+		below := max(float32(tf.lineAdvance(tallest)-tallest.font.GetAscent(tallest.fontSize)),
+			float32(tf.lineAdvance(tf.baseLine)-tf.baseLine.font.GetAscent(tf.baseLine.fontSize)))
 		tf.nextBaseline = tf.yText + float32(below+tf.baseLine.font.GetAscent(tf.baseLine.fontSize))
 		tf.spacingLine = tf.baseLine
 		return

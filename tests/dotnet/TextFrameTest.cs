@@ -863,6 +863,40 @@ public class TextFrameTest {
         }
     }
 
+    // A word a little taller than the main text, in a font of less descent
+    // (Times 11 among Courier 11): the rows after it no closer than the main
+    // text's advance (6 December 2026, a word in Gentium among Domitian).
+    [Fact]
+    public void AWordALittleTallerDoesNotBringTheNextRowCloser() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = new Font(pdf, CoreFont.COURIER);
+        Font word = new Font(pdf, CoreFont.TIMES_ROMAN);
+        Assert.True(word.GetAscent(11f) > font.GetAscent(11f)
+                && word.GetBodyHeight(11f) + word.GetLineGap(11f) > font.GetBodyHeight(11f) + font.GetLineGap(11f)
+                && word.GetBodyHeight(11f) + word.GetLineGap(11f) - word.GetAscent(11f)
+                        < font.GetBodyHeight(11f) + font.GetLineGap(11f) - font.GetAscent(11f),
+                "the fonts no longer make the case");
+        Paragraph paragraph = new Paragraph();
+        paragraph.Add(new TextLine(word, "Word").SetFontSize(11f));
+        paragraph.Add(new TextLine(font, " and many more words after it, so that the paragraph wraps into"
+                + " several rows.").SetFontSize(11f));
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        new TextFrame(new List<Paragraph> {paragraph}).SetLocation(10f, 100f).SetWidth(200f).DrawOn(page);
+        List<double> rows = new List<double>();
+        foreach (Match m in new Regex("[-0-9.]+ ([-0-9.]+) Td\n").Matches(TestSupport.Content(page))) {
+            double y = double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            if (rows.Count == 0 || rows[rows.Count - 1] != y) {
+                rows.Add(y);
+            }
+        }
+        Assert.True(rows.Count >= 3, rows.Count + " rows");
+        double advance = font.GetBodyHeight(11f) + font.GetLineGap(11f);
+        for (int i = 1; i < rows.Count; i++) {
+            double gap = rows[i - 1] - rows[i];
+            Assert.True(Math.Abs(gap - advance) <= 0.02, "rows " + (i - 1) + " and " + i + " " + gap + " apart, want " + advance);
+        }
+    }
+
     // The alternate description of a text line in a paragraph, of a tagged
     // document, is of one Span among the words, however many rows it wraps into.
     [Fact]

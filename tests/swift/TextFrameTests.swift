@@ -815,6 +815,40 @@ import Testing
         }
     }
 
+    // A word a little taller than the main text, in a font of less descent
+    // (Times 11 among Courier 11): the rows after it no closer than the main
+    // text's advance (6 December 2026, a word in Gentium among Domitian).
+    @Test func aWordALittleTallerDoesNotBringTheNextRowCloser() throws {
+        let pdf = TestSupport.newPDF()
+        let font = try Font(pdf, CoreFont.COURIER)
+        let word = try Font(pdf, CoreFont.TIMES_ROMAN)
+        let below = { (f: Font) -> Float in f.getBodyHeight(11) + f.getLineGap(11) - f.getAscent(11) }
+        try #require(word.getAscent(11) > font.getAscent(11)
+                && word.getBodyHeight(11) + word.getLineGap(11) > font.getBodyHeight(11) + font.getLineGap(11)
+                && below(word) < below(font), "the fonts no longer make the case")
+        let paragraph = Paragraph()
+        paragraph.add(TextLine(word, "Word").setFontSize(11))
+        paragraph.add(TextLine(font, " and many more words after it, so that the paragraph wraps into"
+                + " several rows.").setFontSize(11))
+        let page = Page(pdf, Letter.PORTRAIT)
+        TextFrame([paragraph]).setLocation(10, 100).setWidth(200).drawOn(page)
+        let content = TestSupport.content(page)
+        let td = try NSRegularExpression(pattern: "[-0-9.]+ ([-0-9.]+) Td\\n")
+        var rows = [Double]()
+        for m in td.matches(in: content, range: NSRange(content.startIndex..., in: content)) {
+            let y = Double(content[Range(m.range(at: 1), in: content)!])!
+            if rows.last != y {
+                rows.append(y)
+            }
+        }
+        try #require(rows.count >= 3, "\(rows.count) rows")
+        let advance = Double(font.getBodyHeight(11) + font.getLineGap(11))
+        for i in 1..<rows.count {
+            let gap = rows[i - 1] - rows[i]
+            #expect(abs(gap - advance) <= 0.02, "rows \(i - 1) and \(i) \(gap) apart, want \(advance)")
+        }
+    }
+
     // The alternate description of a text line in a paragraph, of a tagged
     // document, is of one Span among the words, however many rows it wraps into.
     @Test func aTextLineInATaggedParagraphKeepsItsDescription() throws {

@@ -33,6 +33,12 @@ who need them before 9.2.3 (TODO.md, "The numbers").
   word processor. Example: 11 pt text with a 24 pt word, its next row 17.9
   pt under it, not 31.2.
 
+  Never closer than the main text's own spacing (6 December 2026): a word
+  a little taller than the main text, in a font with less room below its
+  baseline (a word in Gentium among Domitian, Times among Courier), brought
+  the next row up to 2.7 pt closer than with the word smaller. The room
+  below the row is now the larger of the word's and the main text's.
+
 ## v9.2.1 — 2026-11-23
 
 The release notes, the most important first; every change in detail follows,

@@ -845,7 +845,11 @@ public class TextFrame : IDrawable {
     private void SpaceAfterRow(TextLine textLine) {
         TextLine taller = TallerThanBase();
         if (taller != null) {
-            float below = LineAdvance(taller) - taller.font.GetAscent(taller.fontSize);
+            // Never less than the main text's own: a word a little taller
+            // in a font of less descent does not bring the next row closer
+            float below = Math.Max(
+                    LineAdvance(taller) - taller.font.GetAscent(taller.fontSize),
+                    LineAdvance(baseLine) - baseLine.font.GetAscent(baseLine.fontSize));
             nextBaseline = yText + (below + baseLine.font.GetAscent(baseLine.fontSize));
             spacingLine = baseLine;
             return;

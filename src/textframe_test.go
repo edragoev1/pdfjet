@@ -1008,6 +1008,42 @@ func TestTextFrameALargerWordMakesOnlyItsOwnRowTaller(t *testing.T) {
 	}
 }
 
+// A word a little taller than the main text, in a font of less descent
+// (Times 11 among Courier 11): the rows after it no closer than the main
+// text's advance (6 December 2026, a word in Gentium among Domitian).
+func TestTextFrameAWordALittleTallerDoesNotBringTheNextRowCloser(t *testing.T) {
+	doc := testNewDoc()
+	font := NewCoreFont(doc.pdf, corefont.Courier())
+	word := NewCoreFont(doc.pdf, corefont.TimesRoman())
+	if !(word.GetAscent(11) > font.GetAscent(11) && word.GetBodyHeight(11)+word.GetLineGap(11) > font.GetBodyHeight(11)+font.GetLineGap(11) &&
+		word.GetBodyHeight(11)+word.GetLineGap(11)-word.GetAscent(11) < font.GetBodyHeight(11)+font.GetLineGap(11)-font.GetAscent(11)) {
+		t.Fatal("the fonts no longer make the case")
+	}
+	paragraph := NewParagraph().
+		Add(NewTextLine(word, "Word").SetFontSize(11)).
+		Add(NewTextLine(font, " and many more words after it, so that the paragraph wraps into several rows.").SetFontSize(11))
+	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph}).SetWidth(200)
+	frame.SetLocation(10, 100)
+	page := NewPage(doc.pdf, letter.Portrait())
+	frame.DrawOn(page)
+	var rows []float64
+	for _, m := range regexp.MustCompile(`([\d.]+) ([\d.]+) Td`).FindAllStringSubmatch(testContent(page), -1) {
+		y, _ := strconv.ParseFloat(m[2], 64)
+		if len(rows) == 0 || rows[len(rows)-1] != y {
+			rows = append(rows, y)
+		}
+	}
+	if len(rows) < 3 {
+		t.Fatalf("%d rows", len(rows))
+	}
+	advance := float64(font.GetBodyHeight(11) + font.GetLineGap(11))
+	for i := 1; i < len(rows); i++ {
+		if gap := rows[i-1] - rows[i]; math.Abs(gap-advance) > 0.02 {
+			t.Errorf("rows %d and %d %v apart, want %v", i-1, i, gap, advance)
+		}
+	}
+}
+
 // The alternate description of a text line in a paragraph, of a tagged
 // document, is of one Span among the words, however many rows it wraps into.
 func TestTextFrameATextLineInATaggedParagraphKeepsItsDescription(t *testing.T) {
