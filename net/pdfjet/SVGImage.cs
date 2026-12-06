@@ -36,7 +36,12 @@ namespace PDFjet.NET {
 /// height, viewBox and preserveAspectRatio of the svg element give the size of
 /// the image, and what is drawn outside it is cut off, as a browser does, and so
 /// is what a symbol, a marker or a nested svg draws outside its viewport, unless
-/// its overflow is visible or auto. A clipPath clips with its shapes or, when it has
+/// its overflow is visible or auto.
+/// A width or height in px, or with no unit, is that many points, where a
+/// browser draws a px as three quarters of a point: a 24 px icon is 24
+/// points wide, as in earlier releases. A size in in, mm, cm, pt or pc is
+/// exact, so use one of those when the printed size matters.
+/// A clipPath clips with its shapes or, when it has
 /// none, with its text elements, in those fonts, by the text rendering mode 7 of
 /// a PDF. A text cannot be in one path with other shapes, as a text object holds
 /// no path and clip paths do not add up, so the texts of a clipPath that has
