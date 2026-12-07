@@ -90,7 +90,7 @@ their tests.
   document. An image whose decoded and deflated data a second PDF can take
   as it is would make such a batch several times faster. To design,
   measured in the four ports first.
-- **9.2.3, a candidate: BigTable's wrapping measured as the line grows.**
+- **DONE 7 December 2026 (in 9.2.3): BigTable's wrapping measured as the line grows.**
   With SetWrapText, bigTableWrap measures the whole line again for each word
   it adds (`m.width(line + " " + word)`), so a field costs about the square
   of its words. TextBlock's way (Font's run and joinRuns): each word's run

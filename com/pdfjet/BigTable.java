@@ -1322,6 +1322,9 @@ public class BigTable {
     // between its characters, code points, at least one on a line. An empty
     // text, or one of spaces, is one empty line.
     static String[] wrap(String text, Measure m, float width) {
+        if (m.byRuns()) {
+            return wrapByRuns(text, m, width);
+        }
         List<String> lines = new ArrayList<String>(1);
         String line = "";
         int start = 0;
@@ -1348,26 +1351,86 @@ public class BigTable {
                 line = word;
                 continue;
             }
-            int[] runes = word.codePoints().toArray();
-            int from = 0;
-            while (from < runes.length) {
-                int end = runesThatFit(runes, from, m, width);
-                if (from + end == runes.length) {
-                    line = new String(runes, from, end);
-                    break;
-                }
-                lines.add(new String(runes, from, end));
-                from += end;
-            }
+            line = breakWord(lines, word, m, width);
         }
         lines.add(line);
         return lines.toArray(new String[0]);
     }
 
+    // wrap of a text drawn in the font alone: the line measured as it grows, a
+    // word at a time, by the runs of the font, and built in one buffer, the
+    // same lines to the bit as the line measured and copied whole again for
+    // each word, which made a field cost about the square of its words
+    // (9.2.3), as TextBlock measures its lines.
+    private static String[] wrapByRuns(String text, Measure m, float width) {
+        Font font = m.font;
+        List<String> lines = new ArrayList<String>(1);
+        StringBuilder line = new StringBuilder();
+        Font.Run lineRun = null;
+        Font.Run space = font.run(" ");
+        int start = 0;
+        while (start <= text.length()) {
+            int end = text.indexOf(' ', start);
+            if (end == -1) {
+                end = text.length();
+            }
+            String word = text.substring(start, end);
+            start = end + 1;
+            if (word.isEmpty()) {
+                continue;
+            }
+            Font.Run wordRun = font.run(word);
+            if (line.length() > 0) {
+                Font.Run joined = font.joinRuns(font.joinRuns(lineRun, space), wordRun);
+                float w = font.runWidth(joined, font.size);
+                if (w < 0f) {
+                    // Too many units to sum exactly: the line measured whole
+                    w = m.width(line + " " + word);
+                }
+                if (w <= width) {
+                    line.append(' ').append(word);
+                    lineRun = joined;
+                    continue;
+                }
+                lines.add(line.toString());
+                line.setLength(0);
+            }
+            float w = font.runWidth(wordRun, font.size);
+            if (w < 0f) {
+                w = m.width(word);
+            }
+            if (w <= width) {
+                line.append(word);
+                lineRun = wordRun;
+                continue;
+            }
+            String rest = breakWord(lines, word, m, width);
+            line.append(rest);
+            lineRun = font.run(rest);
+        }
+        lines.add(line.toString());
+        return lines.toArray(new String[0]);
+    }
+
+    // Appends the lines of a word wider than the width, broken between its
+    // code points, and returns the rest of it, which fits on a line.
+    private static String breakWord(List<String> lines, String word, Measure m, float width) {
+        int[] runes = word.codePoints().toArray();
+        int from = 0;
+        while (true) {
+            int end = runesThatFit(runes, from, m, width);
+            if (from + end == runes.length) {
+                return new String(runes, from, end);
+            }
+            lines.add(new String(runes, from, end));
+            from += end;
+        }
+    }
+
     // How many of the code points, from the one at from, fit the width: at
     // least one, so that a column too narrow for a character still draws the
     // text, a character on each line.
-    private static int runesThatFit(int[] runes, int from, Measure m, float width) {
+    static int runesThatFit(int[] runes, int from, Measure m, float width) {
         int end = 1;
         int high = runes.length - from;
         // The search goes no further than the first start of the code points,
@@ -1595,6 +1658,13 @@ public class BigTable {
         Measure(Font font, Font fallback) {
             this.font = font;
             this.fallback = fallback;
+        }
+
+        // Whether the text can be measured by the runs of the font: with no
+        // fallback font, which measures in its own way, and a font whose
+        // widths are sums of whole font units.
+        boolean byRuns() {
+            return fallback == null && font.measuresByRuns();
         }
 
         float width(String text) {

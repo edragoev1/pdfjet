@@ -337,5 +337,89 @@ import Testing
             _ = BigTable.wrapText(String(repeating: "x", count: n), m, 100)
         }
     }
+
+    // wrapText of 9.2.1, which measured the whole line again for each word:
+    // the reference the runs must give the same lines as.
+    private static func wrapWhole(_ text: String, _ m: BigTable.TextMeasure, _ width: Float) -> [String] {
+        var lines = [String]()
+        var line = ""
+        for piece in text.unicodeScalars.split(separator: " ", omittingEmptySubsequences: true) {
+            let characters = Array(piece)
+            let word = BigTable.string(characters[...])
+            if !line.isEmpty {
+                let candidate = line + " " + word
+                if m.width(candidate) <= width {
+                    line = candidate
+                    continue
+                }
+                lines.append(line)
+                line = ""
+            }
+            if m.width(word) <= width {
+                line = word
+                continue
+            }
+            var rest = characters[...]
+            while !rest.isEmpty {
+                let end = BigTable.charactersThatFit(rest, m, width)
+                if end == rest.count {
+                    line = BigTable.string(rest)
+                    break
+                }
+                lines.append(BigTable.string(rest.prefix(end)))
+                rest = rest.dropFirst(end)
+            }
+        }
+        lines.append(line)
+        return lines
+    }
+
+    // A seeded generator, so that a failure can be found again
+    private struct Seeded: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return state
+        }
+    }
+
+    // The lines measured by runs are the lines measured whole, to the bit:
+    // random fields of words, kerned pairs, long words and spaces, in fonts
+    // with and without kerning, at widths where a word decides by a hair.
+    @Test func wrapByRunsIsTheSameAsMeasuredWhole() throws {
+        let memory = MemoryPDF()
+        var rng = Seeded(state: 923)
+        let pieces = ["AV", "To", "Wa", "y.", "fi", "LT", "word", "Ünïcödé", "Ж", "€12.50",
+                "supercalifragilisticexpialidocious", "", "a", "W", "—", "Tj", "7", "ff"]
+        let files = ["fonts/IBMPlexSans/IBMPlexSans-Regular.otf", "fonts/IBMPlexSerif/IBMPlexSerif-Italic.otf",
+                "fonts/CascadiaMono/CascadiaMono-Regular.otf"]
+        for file in files {
+            for kern in [true, false] {
+                let font = try Font(memory.pdf, TestSupport.open(file)).setKernPairs(kern).setSize(9.5)
+                let m = BigTable.TextMeasure(font: font, fallback: nil)
+                #expect(m.byRuns(), "\(file): not measured by runs")
+                for _ in 0..<200 {
+                    let words = (0..<Int.random(in: 1...40, using: &rng)).map { _ in
+                        pieces.randomElement(using: &rng)! + pieces.randomElement(using: &rng)!
+                    }
+                    let text = words.joined(separator: " ")
+                    var width: Float = 0
+                    let scalars = Array(text.unicodeScalars)
+                    if !scalars.isEmpty {
+                        width = m.width(BigTable.string(scalars[0..<Int.random(in: 1...scalars.count, using: &rng)]))
+                    }
+                    if Int.random(in: 0..<3, using: &rng) == 0 {
+                        width = Float(Int.random(in: 1...200, using: &rng))
+                    }
+                    let want = BigTableWrapTests.wrapWhole(text, m, width)
+                    let got = BigTable.wrapText(text, m, width)
+                    #expect(got == want, "\(file) kern \(kern), \"\(text)\" at \(width)")
+                    if got != want {
+                        return
+                    }
+                }
+            }
+        }
+    }
 }
 

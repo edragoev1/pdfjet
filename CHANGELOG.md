@@ -12,6 +12,12 @@ This is the first entry in this file; earlier releases were not tracked here.
 The faults found after 9.2.1 and small improvements, given to the customers
 who need them before 9.2.3 (TODO.md, "The numbers").
 
+- **BigTable's wrapped fields are measured as their lines grow**, a word at
+  a time, by the runs of the font, as TextBlock measures its lines, where each
+  word measured and copied the whole line again: a field cost about the
+  square of its words in a wide column. The same lines to the bit, so every
+  PDF stays the same; a line of 8,000 words took 66 ms and now 0.23 ms (Go).
+  Without a fallback font, which measures in its own way; in all four ports.
 - **A right to left text block with no room for text** (a padding of half
   its width or more) no longer ends with an empty line, which made it a line
   taller: each letter of a word is still a line of its own, in all four

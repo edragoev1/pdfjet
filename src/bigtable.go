@@ -1213,6 +1213,9 @@ func (bt *BigTable) wrapFields(fields []string, header bool) ([][]string, int) {
 // width broken between its characters, at least one on a line. An empty text,
 // or one of spaces, is one empty line.
 func bigTableWrap(text string, m bigTableMeasure, width float32) []string {
+	if m.byRuns() {
+		return bigTableWrapByRuns(text, m, width)
+	}
 	lines := make([]string, 0, 1)
 	line := ""
 	for _, word := range strings.Split(text, " ") {
@@ -1231,18 +1234,70 @@ func bigTableWrap(text string, m bigTableMeasure, width float32) []string {
 			line = word
 			continue
 		}
-		runes := []rune(word)
-		for len(runes) > 0 {
-			end := bigTableRunesThatFit(runes, m, width)
-			if end == len(runes) {
-				line = string(runes)
-				break
-			}
-			lines = append(lines, string(runes[:end]))
-			runes = runes[end:]
-		}
+		line = bigTableBreakWord(&lines, word, m, width)
 	}
 	return append(lines, line)
+}
+
+// bigTableWrapByRuns is bigTableWrap of a text drawn in the font alone: the
+// line measured as it grows, a word at a time, by the runs of the font, and
+// built in one buffer, the same lines to the bit as the line measured and
+// copied whole again for each word, which made a field cost about the square
+// of its words (9.2.3), as TextBlock measures its lines.
+func bigTableWrapByRuns(text string, m bigTableMeasure, width float32) []string {
+	lines := make([]string, 0, 1)
+	var line strings.Builder
+	var lineRun textRun
+	space := m.font.run(" ")
+	for _, word := range strings.Split(text, " ") {
+		if word == "" {
+			continue
+		}
+		wordRun := m.font.run(word)
+		if line.Len() > 0 {
+			joined := m.font.joinRuns(m.font.joinRuns(lineRun, space), wordRun)
+			w := m.font.runWidth(joined, m.font.size)
+			if w < 0 {
+				// Too many units to sum exactly: the line measured whole
+				w = m.width(line.String() + " " + word)
+			}
+			if w <= width {
+				line.WriteByte(' ')
+				line.WriteString(word)
+				lineRun = joined
+				continue
+			}
+			lines = append(lines, line.String())
+			line.Reset()
+		}
+		w := m.font.runWidth(wordRun, m.font.size)
+		if w < 0 {
+			w = m.width(word)
+		}
+		if w <= width {
+			line.WriteString(word)
+			lineRun = wordRun
+			continue
+		}
+		rest := bigTableBreakWord(&lines, word, m, width)
+		line.WriteString(rest)
+		lineRun = m.font.run(rest)
+	}
+	return append(lines, line.String())
+}
+
+// bigTableBreakWord appends the lines of a word wider than the width, broken
+// between its characters, and returns the rest of it, which fits on a line.
+func bigTableBreakWord(lines *[]string, word string, m bigTableMeasure, width float32) string {
+	runes := []rune(word)
+	for {
+		end := bigTableRunesThatFit(runes, m, width)
+		if end == len(runes) {
+			return string(runes)
+		}
+		*lines = append(*lines, string(runes[:end]))
+		runes = runes[end:]
+	}
 }
 
 // bigTableRunesThatFit returns how many of the runes, from the first, fit the
@@ -1461,6 +1516,13 @@ func (bt *BigTable) countWrappedPages() int {
 type bigTableMeasure struct {
 	font     *Font
 	fallback *Font
+}
+
+// byRuns returns true if the text can be measured by the runs of the font:
+// with no fallback font, which measures in its own way, and a font whose
+// widths are sums of whole font units.
+func (m bigTableMeasure) byRuns() bool {
+	return m.fallback == nil && m.font.measuresByRuns()
 }
 
 func (m bigTableMeasure) width(text string) float32 {

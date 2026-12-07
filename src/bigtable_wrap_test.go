@@ -365,3 +365,93 @@ func TestBigTableWrapALongWordTakesLinearTime(t *testing.T) {
 		bigTableWrap(strings.Repeat("x", n), m, 100)
 	})
 }
+
+// bigTableWrapWhole is bigTableWrap of 9.2.1, which measured the whole line
+// again for each word: the reference the runs must give the same lines as.
+func bigTableWrapWhole(text string, m bigTableMeasure, width float32) []string {
+	lines := make([]string, 0, 1)
+	line := ""
+	for _, word := range strings.Split(text, " ") {
+		if word == "" {
+			continue
+		}
+		if line != "" {
+			if candidate := line + " " + word; m.width(candidate) <= width {
+				line = candidate
+				continue
+			}
+			lines = append(lines, line)
+			line = ""
+		}
+		if m.width(word) <= width {
+			line = word
+			continue
+		}
+		runes := []rune(word)
+		for len(runes) > 0 {
+			end := bigTableRunesThatFit(runes, m, width)
+			if end == len(runes) {
+				line = string(runes)
+				break
+			}
+			lines = append(lines, string(runes[:end]))
+			runes = runes[end:]
+		}
+	}
+	return append(lines, line)
+}
+
+// The lines measured by runs are the lines measured whole, to the bit: random
+// fields of words, kerned pairs, long words and spaces, in fonts with and
+// without kerning, at widths where a word decides by a hair
+func TestBigTableWrapByRunsIsTheSameAsMeasuredWhole(t *testing.T) {
+	pdf := testNewPDF()
+	rng := rand.New(rand.NewSource(923))
+	pieces := []string{"AV", "To", "Wa", "y.", "fi", "LT", "word", "Ünïcödé", "Ж", "€12.50",
+		"supercalifragilisticexpialidocious", "", "a", "W", "—", "Tj", "7", "ff"}
+	for _, file := range []string{"IBMPlexSans/IBMPlexSans-Regular.otf", "IBMPlexSerif/IBMPlexSerif-Italic.otf",
+		"CascadiaMono/CascadiaMono-Regular.otf"} {
+		for _, kern := range []bool{true, false} {
+			font := NewFontFromFile(pdf, testRepoPath(t, "fonts/"+file)).SetKernPairs(kern)
+			font.SetSize(9.5)
+			m := bigTableMeasure{font: font}
+			if !m.byRuns() {
+				t.Fatalf("%s: not measured by runs", file)
+			}
+			for i := 0; i < 3000; i++ {
+				words := make([]string, 1+rng.Intn(40))
+				for j := range words {
+					words[j] = pieces[rng.Intn(len(pieces))] + pieces[rng.Intn(len(pieces))]
+				}
+				text := strings.Join(words, " ")
+				// The width of a start of the text, so that a line fills it exactly
+				width := float32(0)
+				if runes := []rune(text); len(runes) > 0 {
+					width = m.width(string(runes[:1+rng.Intn(len(runes))]))
+				}
+				if rng.Intn(3) == 0 {
+					width = float32(1 + rng.Intn(200))
+				}
+				got := bigTableWrap(text, m, width)
+				want := bigTableWrapWhole(text, m, width)
+				if fmt.Sprint(got) != fmt.Sprint(want) {
+					t.Fatalf("%s kern %v, %q at %v:\n got  %q\n want %q", file, kern, text, width, got, want)
+				}
+			}
+		}
+	}
+}
+
+// The wrapping of a long field in a wide column, measured by runs: go test
+// -bench BigTableWrap. A line of 8,000 words took 66 ms measured whole again
+// for each word, and 0.23 ms by runs (7 December 2026); the lines are the same
+// (TestBigTableWrapByRunsIsTheSameAsMeasuredWhole).
+func BenchmarkBigTableWrapALongLine(b *testing.B) {
+	pdf := testNewPDF()
+	font := NewFontFromFile(pdf, "fonts/IBMPlexSans/IBMPlexSans-Regular.otf")
+	m := bigTableMeasure{font: font}
+	text := strings.Repeat("a ", 8000)
+	for b.Loop() {
+		bigTableWrap(text, m, 1e9)
+	}
+}

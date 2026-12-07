@@ -1029,7 +1029,7 @@ public class BigTable {
         return BigTable.string(characters[0..<end]) + ELLIPSIS
     }
 
-    private static func string(_ scalars: ArraySlice<Unicode.Scalar>) -> String {
+    static func string(_ scalars: ArraySlice<Unicode.Scalar>) -> String {
         var view = String.UnicodeScalarView()
         view.append(contentsOf: scalars)
         return String(view)
@@ -1140,6 +1140,9 @@ public class BigTable {
     // spaces, is one empty line. The text is split at the space character and
     // broken between code points, as in the other ports.
     static func wrapText(_ text: String, _ m: TextMeasure, _ width: Float) -> [String] {
+        if m.byRuns() {
+            return wrapTextByRuns(text, m, width)
+        }
         var lines = [String]()
         var line = ""
         for piece in text.unicodeScalars.split(separator: " ", omittingEmptySubsequences: true) {
@@ -1158,25 +1161,79 @@ public class BigTable {
                 line = word
                 continue
             }
-            var rest = characters[...]
-            while !rest.isEmpty {
-                let end = BigTable.charactersThatFit(rest, m, width)
-                if end == rest.count {
-                    line = BigTable.string(rest)
-                    break
-                }
-                lines.append(BigTable.string(rest.prefix(end)))
-                rest = rest.dropFirst(end)
-            }
+            line = BigTable.breakWord(&lines, characters[...], m, width)
         }
         lines.append(line)
         return lines
     }
 
+    // wrapText of a text drawn in the font alone: the line measured as it
+    // grows, a word at a time, by the runs of the font, and appended to, the
+    // same lines to the bit as the line measured and copied whole again for
+    // each word, which made a field cost about the square of its words
+    // (9.2.3), as TextBlock measures its lines.
+    private static func wrapTextByRuns(_ text: String, _ m: TextMeasure, _ width: Float) -> [String] {
+        let font = m.font
+        var lines = [String]()
+        var line = ""
+        var lineRun = font.run("")
+        let space = font.run(" ")
+        for piece in text.unicodeScalars.split(separator: " ", omittingEmptySubsequences: true) {
+            let characters = Array(piece)
+            let word = BigTable.string(characters[...])
+            let wordRun = font.run(word)
+            if !line.isEmpty {
+                let joined = font.joinRuns(font.joinRuns(lineRun, space), wordRun)
+                var w = font.runWidth(joined, font.size)
+                if w < 0 {
+                    // Too many units to sum exactly: the line measured whole
+                    w = m.width(line + " " + word)
+                }
+                if w <= width {
+                    line.append(" ")
+                    line.append(word)
+                    lineRun = joined
+                    continue
+                }
+                lines.append(line)
+                line = ""
+            }
+            var w = font.runWidth(wordRun, font.size)
+            if w < 0 {
+                w = m.width(word)
+            }
+            if w <= width {
+                line = word
+                lineRun = wordRun
+                continue
+            }
+            line = BigTable.breakWord(&lines, characters[...], m, width)
+            lineRun = font.run(line)
+        }
+        lines.append(line)
+        return lines
+    }
+
+    // Appends the lines of a word wider than the width, broken between its
+    // characters, and returns the rest of it, which fits on a line.
+    private static func breakWord(
+            _ lines: inout [String], _ characters: ArraySlice<Unicode.Scalar>, _ m: TextMeasure,
+            _ width: Float) -> String {
+        var rest = characters
+        while true {
+            let end = BigTable.charactersThatFit(rest, m, width)
+            if end == rest.count {
+                return BigTable.string(rest)
+            }
+            lines.append(BigTable.string(rest.prefix(end)))
+            rest = rest.dropFirst(end)
+        }
+    }
+
     // How many of the characters, from the first, fit the width: at least
     // one, so that a column too narrow for a character still draws the text,
     // a character on each line.
-    private static func charactersThatFit(
+    static func charactersThatFit(
             _ characters: ArraySlice<Unicode.Scalar>, _ m: TextMeasure, _ width: Float) -> Int {
         var end = 1
         var high = characters.count
@@ -1386,6 +1443,13 @@ public class BigTable {
     struct TextMeasure {
         let font: Font
         let fallback: Font?
+
+        // Whether the text can be measured by the runs of the font: with no
+        // fallback font, which measures in its own way, and a font whose
+        // widths are sums of whole font units.
+        func byRuns() -> Bool {
+            return fallback == nil && font.measuresByRuns()
+        }
 
         func width(_ text: String) -> Float {
             guard let fallback = fallback else {

@@ -408,4 +408,80 @@ class BigTableWrapTest {
         final BigTable.Measure m = new BigTable.Measure(TestSupport.helvetica(pdf), null);
         TestSupport.assertLinearTime(20000, n -> BigTable.wrap(repeat("x", n), m, 100f));
     }
+
+    // wrap of 9.2.1, which measured the whole line again for each word: the
+    // reference the runs must give the same lines as.
+    private static String[] wrapWhole(String text, BigTable.Measure m, float width) {
+        List<String> lines = new ArrayList<String>(1);
+        String line = "";
+        for (String word : text.split(" ", -1)) {
+            if (word.isEmpty()) {
+                continue;
+            }
+            if (!line.isEmpty()) {
+                String candidate = line + " " + word;
+                if (m.width(candidate) <= width) {
+                    line = candidate;
+                    continue;
+                }
+                lines.add(line);
+                line = "";
+            }
+            if (m.width(word) <= width) {
+                line = word;
+                continue;
+            }
+            int[] runes = word.codePoints().toArray();
+            int from = 0;
+            while (from < runes.length) {
+                int end = BigTable.runesThatFit(runes, from, m, width);
+                if (from + end == runes.length) {
+                    line = new String(runes, from, end);
+                    break;
+                }
+                lines.add(new String(runes, from, end));
+                from += end;
+            }
+        }
+        lines.add(line);
+        return lines.toArray(new String[0]);
+    }
+
+    // The lines measured by runs are the lines measured whole, to the bit:
+    // random fields of words, kerned pairs, long words and spaces, in fonts
+    // with and without kerning, at widths where a word decides by a hair.
+    @Test
+    void wrapByRunsIsTheSameAsMeasuredWhole() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Random rng = new Random(923);
+        String[] pieces = {"AV", "To", "Wa", "y.", "fi", "LT", "word", "Ünïcödé", "Ж", "€12.50",
+                "supercalifragilisticexpialidocious", "", "a", "W", "—", "Tj", "7", "ff"};
+        String[] files = {"fonts/IBMPlexSans/IBMPlexSans-Regular.otf", "fonts/IBMPlexSerif/IBMPlexSerif-Italic.otf",
+                "fonts/CascadiaMono/CascadiaMono-Regular.otf"};
+        for (String file : files) {
+            for (boolean kern : new boolean[] {true, false}) {
+                Font font = new Font(pdf, TestSupport.open(file)).setKernPairs(kern);
+                font.setSize(9.5f);
+                BigTable.Measure m = new BigTable.Measure(font, null);
+                assertTrue(m.byRuns(), file + ": not measured by runs");
+                for (int i = 0; i < 3000; i++) {
+                    String[] words = new String[1 + rng.nextInt(40)];
+                    for (int j = 0; j < words.length; j++) {
+                        words[j] = pieces[rng.nextInt(pieces.length)] + pieces[rng.nextInt(pieces.length)];
+                    }
+                    String text = String.join(" ", words);
+                    float width = 0f;
+                    int[] runes = text.codePoints().toArray();
+                    if (runes.length > 0) {
+                        width = m.width(new String(runes, 0, 1 + rng.nextInt(runes.length)));
+                    }
+                    if (rng.nextInt(3) == 0) {
+                        width = 1 + rng.nextInt(200);
+                    }
+                    assertArrayEquals(wrapWhole(text, m, width), BigTable.wrap(text, m, width),
+                            file + " kern " + kern + ", \"" + text + "\" at " + width);
+                }
+            }
+        }
+    }
 }

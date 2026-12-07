@@ -1179,7 +1179,7 @@ namespace PDFjet.NET {
         }
 
         // Where each code point of the text starts, and where the text ends.
-        private static List<int> CodePointStarts(string text) {
+        internal static List<int> CodePointStarts(string text) {
             List<int> starts = new List<int>(text.Length + 1);
             for (int i = 0; i < text.Length; i += Util.CharCount(text, i)) {
                 starts.Add(i);
@@ -1193,6 +1193,9 @@ namespace PDFjet.NET {
         // width broken between its characters, its code points, at least one on
         // a line. An empty text, or one of spaces, is one empty line.
         internal static string[] Wrap(string text, TextMeasure m, float width) {
+            if (m.ByRuns()) {
+                return WrapByRuns(text, m, width);
+            }
             List<string> lines = new List<string>(1);
             string line = "";
             foreach (string word in text.Split(' ')) {
@@ -1212,27 +1215,81 @@ namespace PDFjet.NET {
                     line = word;
                     continue;
                 }
-                List<int> starts = CodePointStarts(word);
-                int first = 0;                  // The first code point left
-                int last = starts.Count - 1;    // The code points of the word
-                while (first < last) {
-                    int end = CodePointsThatFit(word, starts, first, m, width);
-                    if (first + end == last) {
-                        line = word.Substring(starts[first]);
-                        break;
-                    }
-                    lines.Add(word.Substring(starts[first], starts[first + end] - starts[first]));
-                    first += end;
-                }
+                line = BreakWord(lines, word, m, width);
             }
             lines.Add(line);
             return lines.ToArray();
         }
 
+        // Wrap of a text drawn in the font alone: the line measured as it
+        // grows, a word at a time, by the runs of the font, and built in one
+        // buffer, the same lines to the bit as the line measured and copied
+        // whole again for each word, which made a field cost about the square
+        // of its words (9.2.3), as TextBlock measures its lines.
+        private static string[] WrapByRuns(string text, TextMeasure m, float width) {
+            Font font = m.font;
+            List<string> lines = new List<string>(1);
+            StringBuilder line = new StringBuilder();
+            Font.Run lineRun = default(Font.Run);
+            Font.Run space = font.TextRun(" ");
+            foreach (string word in text.Split(' ')) {
+                if (word.Length == 0) {
+                    continue;
+                }
+                Font.Run wordRun = font.TextRun(word);
+                float w;
+                if (line.Length > 0) {
+                    Font.Run joined = font.JoinRuns(font.JoinRuns(lineRun, space), wordRun);
+                    w = font.RunWidth(joined, font.size);
+                    if (w < 0f) {
+                        // Too many units to sum exactly: the line measured whole
+                        w = m.Width(line + " " + word);
+                    }
+                    if (w <= width) {
+                        line.Append(' ').Append(word);
+                        lineRun = joined;
+                        continue;
+                    }
+                    lines.Add(line.ToString());
+                    line.Clear();
+                }
+                w = font.RunWidth(wordRun, font.size);
+                if (w < 0f) {
+                    w = m.Width(word);
+                }
+                if (w <= width) {
+                    line.Append(word);
+                    lineRun = wordRun;
+                    continue;
+                }
+                string rest = BreakWord(lines, word, m, width);
+                line.Append(rest);
+                lineRun = font.TextRun(rest);
+            }
+            lines.Add(line.ToString());
+            return lines.ToArray();
+        }
+
+        // Adds the lines of a word wider than the width, broken between its
+        // code points, and returns the rest of it, which fits on a line.
+        private static string BreakWord(List<string> lines, string word, TextMeasure m, float width) {
+            List<int> starts = CodePointStarts(word);
+            int first = 0;                  // The first code point left
+            int last = starts.Count - 1;    // The code points of the word
+            while (true) {
+                int end = CodePointsThatFit(word, starts, first, m, width);
+                if (first + end == last) {
+                    return word.Substring(starts[first]);
+                }
+                lines.Add(word.Substring(starts[first], starts[first + end] - starts[first]));
+                first += end;
+            }
+        }
+
         // Returns how many of the code points of the word from the first fit the
         // width: at least one, so that a column too narrow for a character still
         // draws the text, a character on each line.
-        private static int CodePointsThatFit(string word, List<int> starts, int first, TextMeasure m, float width) {
+        internal static int CodePointsThatFit(string word, List<int> starts, int first, TextMeasure m, float width) {
             int end = 1;
             int high = starts.Count - 1 - first;
             // The search goes no further than the first start of the code
@@ -1452,6 +1509,13 @@ namespace PDFjet.NET {
             internal TextMeasure(Font font, Font fallback) {
                 this.font = font;
                 this.fallback = fallback;
+            }
+
+            // Whether the text can be measured by the runs of the font: with
+            // no fallback font, which measures in its own way, and a font
+            // whose widths are sums of whole font units.
+            internal bool ByRuns() {
+                return fallback == null && font.MeasuresByRuns();
             }
 
             internal float Width(string text) {

@@ -326,5 +326,85 @@ public sealed class BigTableWrapTimingTest {
             table.DrawOn(pdf, new List<Page>(), Letter.PORTRAIT);
         });
     }
+
+    // Wrap of 9.2.1, which measured the whole line again for each word: the
+    // reference the runs must give the same lines as.
+    private static string[] WrapWhole(string text, BigTable.TextMeasure m, float width) {
+        List<string> lines = new List<string>(1);
+        string line = "";
+        foreach (string word in text.Split(' ')) {
+            if (word.Length == 0) {
+                continue;
+            }
+            if (line.Length != 0) {
+                string candidate = line + " " + word;
+                if (m.Width(candidate) <= width) {
+                    line = candidate;
+                    continue;
+                }
+                lines.Add(line);
+                line = "";
+            }
+            if (m.Width(word) <= width) {
+                line = word;
+                continue;
+            }
+            List<int> starts = BigTable.CodePointStarts(word);
+            int first = 0;
+            int last = starts.Count - 1;
+            while (first < last) {
+                int end = BigTable.CodePointsThatFit(word, starts, first, m, width);
+                if (first + end == last) {
+                    line = word.Substring(starts[first]);
+                    break;
+                }
+                lines.Add(word.Substring(starts[first], starts[first + end] - starts[first]));
+                first += end;
+            }
+        }
+        lines.Add(line);
+        return lines.ToArray();
+    }
+
+    // The lines measured by runs are the lines measured whole, to the bit:
+    // random fields of words, kerned pairs, long words and spaces, in fonts
+    // with and without kerning, at widths where a word decides by a hair.
+    [Fact]
+    public void WrapByRunsIsTheSameAsMeasuredWhole() {
+        PDF pdf = TestSupport.NewPDF();
+        Random rng = new Random(923);
+        string[] pieces = {"AV", "To", "Wa", "y.", "fi", "LT", "word", "Ünïcödé", "Ж", "€12.50",
+                "supercalifragilisticexpialidocious", "", "a", "W", "—", "Tj", "7", "ff"};
+        string[] files = {"fonts/IBMPlexSans/IBMPlexSans-Regular.otf", "fonts/IBMPlexSerif/IBMPlexSerif-Italic.otf",
+                "fonts/CascadiaMono/CascadiaMono-Regular.otf"};
+        foreach (string file in files) {
+            foreach (bool kern in new bool[] {true, false}) {
+                Font font = new Font(pdf, TestSupport.Open(file)).SetKernPairs(kern);
+                font.SetSize(9.5f);
+                BigTable.TextMeasure m = new BigTable.TextMeasure(font, null);
+                Assert.True(m.ByRuns(), file + ": not measured by runs");
+                for (int i = 0; i < 3000; i++) {
+                    string[] words = new string[1 + rng.Next(40)];
+                    for (int j = 0; j < words.Length; j++) {
+                        words[j] = pieces[rng.Next(pieces.Length)] + pieces[rng.Next(pieces.Length)];
+                    }
+                    string text = string.Join(" ", words);
+                    float width = 0f;
+                    List<int> starts = BigTable.CodePointStarts(text);
+                    if (starts.Count > 1) {
+                        int n = 1 + rng.Next(starts.Count - 1);
+                        width = m.Width(text.Substring(0, starts[n]));
+                    }
+                    if (rng.Next(3) == 0) {
+                        width = 1 + rng.Next(200);
+                    }
+                    string[] want = WrapWhole(text, m, width);
+                    string[] got = BigTable.Wrap(text, m, width);
+                    Assert.True(string.Join("|", want) == string.Join("|", got),
+                            file + " kern " + kern + ", \"" + text + "\" at " + width);
+                }
+            }
+        }
+    }
 }
 }
