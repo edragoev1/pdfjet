@@ -465,5 +465,56 @@ class TextBlockTest {
         org.junit.jupiter.api.Assertions.assertArrayEquals(
                 new String[] {"\u2003-", "abcdefghij", "klmnopqrst", "uvwxyz"}, texts);
     }
-}
 
+    // A sentence of the Constitution of Korea (article 10)
+    private static final String KOREAN = "모든 국민은 인간으로서의 존엄과 가치를 가지며, 행복을 추구할 권리를 가진다.";
+
+    // Its syllables written as their letters, Hangul Jamo, as text decomposed
+    // (NFD) has them: macOS's file names, for one.
+    private static String hangulDecomposed(String s) {
+        StringBuilder b = new StringBuilder();
+        for (int k = 0; k < s.length(); k++) {
+            char ch = s.charAt(k);
+            if (ch < 0xAC00 || ch > 0xD7A3) {
+                b.append(ch);
+                continue;
+            }
+            int i = ch - 0xAC00;
+            b.append((char) (0x1100 + i / 588));
+            b.append((char) (0x1161 + i % 588 / 28));
+            if (i % 28 != 0) {
+                b.append((char) (0x11A7 + i % 28));
+            }
+        }
+        return b.toString();
+    }
+
+    @Test
+    void koreanBreaksAtItsSpacesKeepingItsWordsWhole() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = new Font(pdf, TestSupport.open("fonts/IBMPlexSansKR/IBMPlexSansKR-Regular.otf"));
+        java.lang.reflect.Method getTextLines = TextBlock.class.getDeclaredMethod("getTextLines");
+        getTextLines.setAccessible(true);
+        for (String text : new String[] {KOREAN, hangulDecomposed(KOREAN)}) {
+            assertFalse(Util.isCJK(text), "Korean is counted as Chinese or Japanese: " + text);
+            for (float width : new float[] {100f, 150f, 200f}) {
+                TextBlock block = new TextBlock(font, text).setWidth(width);
+                TextLine[] lines = (TextLine[]) getTextLines.invoke(block);
+                java.util.List<String> words = new java.util.ArrayList<>();
+                for (TextLine line : lines) {
+                    for (String word : line.text.trim().split(" +")) {
+                        if (!word.isEmpty()) {
+                            words.add(word);
+                        }
+                    }
+                }
+                // A word cut would be two words here, or a part of one
+                assertEquals(java.util.Arrays.asList(text.split(" ")), words, "at " + width + ", a word is cut");
+                if (text.equals(KOREAN)) {
+                    assertTrue(lines.length >= 2, "at " + width + ", " + lines.length + " line");
+                }
+            }
+        }
+        assertTrue(Util.isCJK("日本語の文書") && Util.isCJK("中文文件"), "Japanese or Chinese is not counted");
+    }
+}

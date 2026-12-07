@@ -20,6 +20,15 @@ who need them before 9.2.3 (TODO.md, "The numbers").
   (Example_32), files attached to a page (Example_42), encryption
   (Example_47), and existing PDFs read, merged and split (Example_48 to 50).
   The default of `new PDF(...)` is unchanged, a PDF with no compliance.
+- **Korean breaks at its spaces, on purpose**, keeping its words whole
+  (keep-all), as Korean documents mostly do. It did so by chance: the test
+  of a Chinese or Japanese line, which breaks between its characters,
+  counted Hangul's letters (Jamo, U+1100 to U+11FF) and not its syllables.
+  Now Korean is not counted at all, and a test in each port keeps it so.
+
+  Behavior change: Korean written as letters rather than syllables, as
+  decomposed (NFD) text has it, breaks at its spaces too, where a line
+  could end inside a syllable.
 - **BigTable's wrapped fields are measured as their lines grow**, a word at
   a time, by the runs of the font, as TextBlock measures its lines, where each
   word measured and copied the whole line again: a field cost about the

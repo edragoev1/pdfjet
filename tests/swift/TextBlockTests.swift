@@ -358,5 +358,53 @@ import Testing
             #expect(Array(Util.lowerAsJava(text).unicodeScalars) == Array(java.unicodeScalars), "\(text)")
         }
     }
-}
 
+    // A sentence of the Constitution of Korea (article 10)
+    static let korean = "모든 국민은 인간으로서의 존엄과 가치를 가지며, 행복을 추구할 권리를 가진다."
+
+    // Its syllables written as their letters, Hangul Jamo, as text decomposed
+    // (NFD) has them: macOS's file names, for one. Swift compares strings by
+    // their canonical form, so the two are compared by their scalars below.
+    static func hangulDecomposed(_ s: String) -> String {
+        var out = String.UnicodeScalarView()
+        for scalar in s.unicodeScalars {
+            let ch = scalar.value
+            if ch < 0xAC00 || ch > 0xD7A3 {
+                out.append(scalar)
+                continue
+            }
+            let i = ch - 0xAC00
+            out.append(Unicode.Scalar(0x1100 + i / 588)!)
+            out.append(Unicode.Scalar(0x1161 + i % 588 / 28)!)
+            if i % 28 != 0 {
+                out.append(Unicode.Scalar(0x11A7 + i % 28)!)
+            }
+        }
+        return String(out)
+    }
+
+    @Test func koreanBreaksAtItsSpacesKeepingItsWordsWhole() throws {
+        let pdf = TestSupport.newPDF()
+        let font = try Font(pdf, TestSupport.open("fonts/IBMPlexSansKR/IBMPlexSansKR-Regular.otf"))
+        for (decomposed, text) in [(false, Self.korean), (true, Self.hangulDecomposed(Self.korean))] {
+            #expect(text.unicodeScalars.count > Self.korean.unicodeScalars.count || !decomposed)
+            #expect(!text.isCJK(), "Korean is counted as Chinese or Japanese: \(text)")
+            for width: Float in [100, 150, 200] {
+                let lines = TextBlock(font, text).setWidth(width).layout().textLines
+                var words: [[Unicode.Scalar]] = []
+                for line in lines {
+                    for word in line.text!.split(separator: " ") {
+                        words.append(Array(word.unicodeScalars))
+                    }
+                }
+                // A word cut would be two words here, or a part of one
+                let want = text.split(separator: " ").map { Array($0.unicodeScalars) }
+                #expect(words == want, "at \(width), a word is cut")
+                if !decomposed {
+                    #expect(lines.count >= 2, "at \(width), \(lines.count) line")
+                }
+            }
+        }
+        #expect("日本語の文書".isCJK() && "中文文件".isCJK(), "Japanese or Chinese is not counted")
+    }
+}

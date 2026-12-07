@@ -580,3 +580,54 @@ func TestTheLowerCaseIsJavas(t *testing.T) {
 		}
 	}
 }
+
+// testKorean is a sentence of the Constitution of Korea (article 10), and
+// testHangulDecomposed its syllables written as their letters, Hangul Jamo,
+// as text decomposed (NFD) has them: macOS's file names, for one.
+const testKorean = "모든 국민은 인간으로서의 존엄과 가치를 가지며, 행복을 추구할 권리를 가진다."
+
+func testHangulDecomposed(s string) string {
+	var b strings.Builder
+	for _, ch := range s {
+		if ch < 0xAC00 || ch > 0xD7A3 {
+			b.WriteRune(ch)
+			continue
+		}
+		i := int(ch - 0xAC00)
+		b.WriteRune(rune(0x1100 + i/588))
+		b.WriteRune(rune(0x1161 + i%588/28))
+		if i%28 != 0 {
+			b.WriteRune(rune(0x11A7 + i%28))
+		}
+	}
+	return b.String()
+}
+
+func TestTextBlockKoreanBreaksAtItsSpacesKeepingItsWordsWhole(t *testing.T) {
+	font := NewFontFromFile(testNewPDF(),
+		testRepoPath(t, "resources/fonts/world/IBMPlexSansKR/IBMPlexSansKR-Regular.otf"))
+	for _, text := range []string{testKorean, testHangulDecomposed(testKorean)} {
+		if isCJK(text) {
+			t.Errorf("Korean is counted as Chinese or Japanese: %q", text)
+		}
+		for _, width := range []float32{100, 150, 200} {
+			block := NewTextBlock(font, text).SetWidth(width)
+			block.SetLocation(0, 0)
+			var words []string
+			lines := block.getTextLines()
+			for _, line := range lines {
+				words = append(words, strings.Fields(line.text)...)
+			}
+			// A word cut would be two words here, or a part of one
+			if fmt.Sprint(words) != fmt.Sprint(strings.Fields(text)) {
+				t.Errorf("at %v, a word is cut: %q", width, words)
+			}
+			if text == testKorean && len(lines) < 2 {
+				t.Errorf("at %v, %d line", width, len(lines))
+			}
+		}
+	}
+	if !isCJK("日本語の文書") || !isCJK("中文文件") {
+		t.Error("Japanese or Chinese is not counted")
+	}
+}

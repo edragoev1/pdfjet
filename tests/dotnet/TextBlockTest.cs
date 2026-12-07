@@ -454,5 +454,49 @@ public class TextBlockTest {
             Assert.Equal(cases[i, 1], (String) lower.Invoke(null, new object[] {cases[i, 0]}));
         }
     }
+
+    // A sentence of the Constitution of Korea (article 10)
+    private const string Korean = "모든 국민은 인간으로서의 존엄과 가치를 가지며, 행복을 추구할 권리를 가진다.";
+
+    // Its syllables written as their letters, Hangul Jamo, as text decomposed
+    // (NFD) has them: macOS's file names, for one.
+    private static string HangulDecomposed(string s) {
+        var b = new System.Text.StringBuilder();
+        foreach (char ch in s) {
+            if (ch < 0xAC00 || ch > 0xD7A3) {
+                b.Append(ch);
+                continue;
+            }
+            int i = ch - 0xAC00;
+            b.Append((char) (0x1100 + i / 588));
+            b.Append((char) (0x1161 + i % 588 / 28));
+            if (i % 28 != 0) {
+                b.Append((char) (0x11A7 + i % 28));
+            }
+        }
+        return b.ToString();
+    }
+
+    [Fact]
+    public void KoreanBreaksAtItsSpacesKeepingItsWordsWhole() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSansKR/IBMPlexSansKR-Regular.otf"));
+        foreach (string text in new string[] {Korean, HangulDecomposed(Korean)}) {
+            Assert.False(Util.IsCJK(text), "Korean is counted as Chinese or Japanese: " + text);
+            foreach (float width in new float[] {100f, 150f, 200f}) {
+                TextLine[] lines = new TextBlock(font, text).SetWidth(width).Layout().textLines;
+                var words = new List<string>();
+                foreach (TextLine line in lines) {
+                    words.AddRange(line.text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+                }
+                // A word cut would be two words here, or a part of one
+                Assert.Equal(text.Split(' '), words);
+                if (text == Korean) {
+                    Assert.True(lines.Length >= 2, "at " + width + ", " + lines.Length + " line");
+                }
+            }
+        }
+        Assert.True(Util.IsCJK("日本語の文書") && Util.IsCJK("中文文件"), "Japanese or Chinese is not counted");
+    }
 }
 }

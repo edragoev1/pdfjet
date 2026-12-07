@@ -388,8 +388,13 @@ func excerptOfLine(line string) string {
 }
 
 // isCJK returns true if more than half of the characters of the string are
-// CJK Unified Ideographs (4E00 - 9FD5), Hiragana (3040 - 309F), Katakana
-// (30A0 - 30FF) or Hangul Jamo (1100 - 11FF).
+// Chinese or Japanese: CJK Unified Ideographs (3400-4DBF, 4E00-9FFF,
+// F900-FAFF, 20000-3FFFF), Hiragana (3040-309F) or Katakana (30A0-30FF).
+// Such a line breaks between its characters. Korean is not counted, on
+// purpose: it has spaces between its words, and breaks at them, keeping
+// its words whole (keep-all), as Korean documents mostly do; its
+// decomposed letters (Hangul Jamo, 1100-11FF) too, which a break between
+// would split a syllable.
 func isCJK(s string) bool {
 	numOfCJK := 0
 	count := 0
@@ -400,8 +405,7 @@ func isCJK(s string) bool {
 			(ch >= 0xF900 && ch <= 0xFAFF) ||
 			(ch >= 0x20000 && ch <= 0x3FFFF) ||
 			(ch >= 0x3040 && ch <= 0x309F) ||
-			(ch >= 0x30A0 && ch <= 0x30FF) ||
-			(ch >= 0x1100 && ch <= 0x11FF) {
+			(ch >= 0x30A0 && ch <= 0x30FF) {
 			numOfCJK++
 		}
 	}

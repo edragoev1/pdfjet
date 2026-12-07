@@ -104,7 +104,9 @@ their tests.
   500 KB). Not planned for Forms' copy (pdfjet-forms src/pdf/BigTable.ts),
   whose fields are short answers (the owner, 30 November 2026).
 
-- **Korean line breaking by design.** isCJK, which chooses how TextBlock
+- **DONE 7 December 2026 (in 9.2.3): Korean line breaking by design.** Korean is
+  not counted by isCJK, on purpose, and breaks at its spaces; a test in each port.
+  The note as it was: isCJK, which chooses how TextBlock
   breaks a line, counts the Hangul jamo (U+1100 to U+11FF) but not the
   11,172 syllables (U+AC00 to U+D7A3), in the four ports. So Korean breaks
   at its spaces, as English does: keep-all, which Korean documents mostly
