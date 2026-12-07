@@ -7,10 +7,10 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
-## v9.2.2 — customer builds, not released
+## v9.2.3 — 2026-12-15
 
-The faults found after 9.2.1 and small improvements, given to the customers
-who need them before 9.2.3 (TODO.md, "The numbers").
+The faults found after 9.2.1, smaller tagged tables, and the examples, the
+README and the guides on PDF/A-3a and PDF/UA-1.
 
 - **The examples, the README and the guides write PDF/A-3a and PDF/UA-1**
   (`Compliance.PDF_A_3A_UA_1`), archival and accessible, as every document
@@ -53,7 +53,7 @@ who need them before 9.2.3 (TODO.md, "The numbers").
   its width or more) no longer ends with an empty line, which made it a line
   taller: each letter of a word is still a line of its own, in all four
   ports.
-- **The Producer of a PDF is "PDFjet 9.2.2"**, without the "v" of before
+- **The Producer of a PDF is "PDFjet 9.2.3"**, without the "v" of before
   ("PDFjet v9.2.1"), in all four ports: the number as people read it. The
   release zips are named the same way, PDFjet-ForJava-Pro-9.2.3.zip; the git
   tags keep their v (v9.2.3), which Go's modules need.

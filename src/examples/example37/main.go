@@ -172,7 +172,7 @@ func drawDataMatrix(pdf *pdfjet.PDF) {
 	caption.SetLocation(300.0, xy[1]+20.0)
 	caption.DrawOn(page)
 
-	barcode = datamatrix.NewDataMatrixWithShape("PDFjet 9.2.2", datamatrix.Rectangle)
+	barcode = datamatrix.NewDataMatrixWithShape("PDFjet 9.2.3", datamatrix.Rectangle)
 	barcode.SetLocation(50.0, 250.0)
 	barcode.SetModuleLength(4.0)
 	barcode.SetModuleColor(color.Blue)
