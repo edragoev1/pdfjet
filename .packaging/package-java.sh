@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds .commercial-packages/PDFjet-ForJava-Pro-vX.Y.Z.zip, a self-contained
+# Builds .commercial-packages/PDFjet-ForJava-Pro-X.Y.Z.zip, a self-contained
 # package for Java clients: PDFjet.jar, the Javadoc reference, the examples
 # with the PDFs they create, the files they read (resources/data, images,
 # PngSuite), the fonts PDFjet carries (resources/fonts, which PDFjet.jar reads
@@ -13,9 +13,9 @@
 # The package for buyers, Solo and Team, is PDFjet Pro: the library and PDFjet
 # Pro (the owner, 12 October 2026: "The whole reason to buy the packaged version
 # is to get the Pro"), with the commercial license agreement of pdfjet.com as
-# its LICENSE: .commercial-packages/PDFjet-ForJava-Pro-vX.Y.Z.zip.
+# its LICENSE: .commercial-packages/PDFjet-ForJava-Pro-X.Y.Z.zip.
 #
-# It also builds .commercial-packages/PDFjet-ForJava-Core-vX.Y.Z.zip, PDFjet
+# It also builds .commercial-packages/PDFjet-ForJava-Core-X.Y.Z.zip, PDFjet
 # Core: the library and its examples, with no PDFjet Pro, under the MIT
 # License of this repository, which the library is (the owner, 12 October
 # 2026).
@@ -45,10 +45,11 @@ elif [ "$(git rev-parse HEAD)" != "$(git rev-parse -q --verify "refs/tags/$VERSI
     echo "HEAD is $(git describe --tags --always HEAD), not the tag $VERSION: check out the tag, or set PDFJET_DRAFT=1."
     exit 1
 fi
-NAME="PDFjet-ForJava-Pro-$VERSION$DRAFT"
+# The zips are named by the version without the v of its tag (7 December 2026)
+NAME="PDFjet-ForJava-Pro-${VERSION#v}$DRAFT"
 STAGE="build/package-java/$NAME"
 ZIP="$PWD/.commercial-packages/$NAME.zip"
-CORE_NAME="PDFjet-ForJava-Core-$VERSION$DRAFT"
+CORE_NAME="PDFjet-ForJava-Core-${VERSION#v}$DRAFT"
 REPO=$PWD
 PRO=${PDFJET_PRO:-$(cd .. && pwd)/pdfjet-pro}
 if ! git -C "$PRO" rev-parse --verify -q HEAD > /dev/null; then

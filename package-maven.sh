@@ -11,7 +11,7 @@
 # each signed with the owner's GPG key and with its MD5, SHA-1, SHA-256 and
 # SHA-512 checksums, in the layout of the repository, both in one zip.
 #
-#   ./package-maven.sh 9.1.1 ~/Projects/PDFjet-ForJava-Core-v9.1.1.zip
+#   ./package-maven.sh 9.2.3 ~/Projects/PDFjet-ForJava-Core-9.2.3.zip
 #
 # Run it with HEAD at the tag v9.1.1: the jars, the sources and the POMs are
 # all of the tag, once util/check-version.sh has passed it. It writes
@@ -55,7 +55,7 @@ fi
 # The entries of the jars made here have the time of the tag's commit, so that
 # two bundles of a release are the same (review of 17 October 2026)
 date=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "$ref")
-top="PDFjet-ForJava-Core-v$version"
+top="PDFjet-ForJava-Core-$version"
 if [ -n "$draft" ] && [[ $(unzip -Z1 "$zip") == *"$top-draft/PDFjet.jar"* ]]; then
     top=$top-draft
 fi
