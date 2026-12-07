@@ -13,11 +13,16 @@ developers.
 
 2. Redistributable Code
 
-The following file
+The following files
 
   - PDFjet.dll
+  - PDFjet.HarfBuzz.dll
+  - net48/PDFjet.dll, with the four Microsoft DLLs beside it for .NET Framework
+    4.8 (System.Buffers.dll, System.Memory.dll, System.Numerics.Vectors.dll and
+    System.Runtime.CompilerServices.Unsafe.dll), which come under Microsoft's
+    license
 
-contains portions of the Software designated as "Redistributable Code". You are
+contain portions of the Software designated as "Redistributable Code". You are
 hereby granted the right to distribute royalty-free the "Redistributable Code"
 as part of your product(s) and application(s) only if:
 
