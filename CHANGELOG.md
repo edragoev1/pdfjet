@@ -14,8 +14,8 @@ who need them before 9.2.3 (TODO.md, "The numbers").
 
 - **The examples, the README and the guides write PDF/A-3a and PDF/UA-1**
   (`Compliance.PDF_A_3A_UA_1`), archival and accessible, as every document
-  people read, keep or send should be: 77 of the 85 examples, where 68 were
-  PDF/UA-1 only and one PDF/A-1a, in the four ports. The other eight show what
+  people read, keep or send should be: 78 of the 85 examples, where 68 were
+  PDF/UA-1 only, one PDF/A-1a and nine already so, in the four ports. The other seven show what
   PDF/A forbids or cannot promise: the core fonts (Example_05), a CMYK JPEG
   (Example_32), files attached to a page (Example_42), encryption
   (Example_47), and existing PDFs read, merged and split (Example_48 to 50).
