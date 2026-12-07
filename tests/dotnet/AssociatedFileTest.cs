@@ -191,7 +191,9 @@ public class AssociatedFileTest {
         // Tagged, as PDF/UA asks, where PDF/A-3a alone is not
         Assert.True(TestSupport.Content(page).Contains("BDC"), "the text is not tagged");
         string raw = Document(pdf, stream, "factur-x.xml");
-        foreach (string want in new string[] {"<pdfuaid:part>1</pdfuaid:part>", "<pdfaid:part>3</pdfaid:part>", "<pdfaid:conformance>A</pdfaid:conformance>", "<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>", "/StructTreeRoot", "/OutputIntents", "/AF ["}) {
+        foreach (string want in new string[] {"<pdfuaid:part>1</pdfuaid:part>", "<pdfaid:part>3</pdfaid:part>",
+                "<pdfaid:conformance>A</pdfaid:conformance>", "<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>",
+                "/StructTreeRoot", "/OutputIntents", "/AF ["}) {
             Assert.True(raw.Contains(want), want);
         }
     }
@@ -204,7 +206,8 @@ public class AssociatedFileTest {
             MemoryStream stream = new MemoryStream();
             PDF pdf = new PDF(stream, Compliance.PDF_A_3A_UA_1).SetTitle("Test");
             if (own) {
-                pdf.AddMetadata("<rdf:Description rdf:about=\"\" xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\">\n" +
+                pdf.AddMetadata(
+                        "<rdf:Description rdf:about=\"\" xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\">\n" +
                         "  <pdfaExtension:schemas>\n" +
                         "    <rdf:Bag>\n" +
                         "    </rdf:Bag>\n" +

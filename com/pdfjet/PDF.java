@@ -283,7 +283,8 @@ final public class PDF {
      *  Please note: PDF/A compliance requires all fonts to be embedded in the PDF.
      *
      *  @param os the associated output stream.
-     *  @param compliance must be: Compliance.PDF_UA_1, Compliance.PDF_A_1A to Compliance.PDF_A_3B, or Compliance.PDF_A_3A_UA_1, which is both PDF/A-3a and PDF/UA-1
+     *  @param compliance must be: Compliance.PDF_UA_1, Compliance.PDF_A_1A to Compliance.PDF_A_3B, or
+     * Compliance.PDF_A_3A_UA_1, which is both PDF/A-3a and PDF/UA-1
      *  @throws IOException  If an input or output exception occurred
      */
     public PDF(OutputStream os, Compliance compliance) throws IOException {

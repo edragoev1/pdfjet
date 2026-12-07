@@ -312,7 +312,8 @@ public class SimpleBarChart implements Drawable {
         if (f1 == null || f2 == null) {
             return 0f;      // Without its fonts the chart draws nothing
         }
-        float h = ChartScale.chartTitleTop(f1, f2, title, subtitle) + values.size() * rowHeight() + ChartScale.chartPad(f2);
+        float h = ChartScale.chartTitleTop(f1, f2, title, subtitle) + values.size() * rowHeight() + ChartScale.chartPad(
+                f2);
         if (hasReference()) {
             h += 1.4f * ChartScale.chartSubtitleSize(f2);     // The line's label under the bars
         }
@@ -358,7 +359,8 @@ public class SimpleBarChart implements Drawable {
             separator = ", ";
         }
         if (hasReference()) {
-            sb.append("; ").append(referenceLabel.isEmpty() ? "reference line at " + label(reference) : referenceText());
+            sb.append("; ").append(referenceLabel.isEmpty() ? "reference line at " + label(
+                    reference) : referenceText());
         }
         return sb.append(punctuationAfter(sb, ".")).toString();
     }
@@ -507,7 +509,8 @@ public class SimpleBarChart implements Drawable {
             float width = f2.stringWidth(ChartScale.chartSubtitleSize(f2), text);
             // Centered under the line, within the chart
             float textX = Math.max(x + pad, Math.min(lineX - width / 2f, x + w - pad - width));
-            page.drawString(f2, ChartScale.chartSubtitleSize(f2), text, textX, lineBottom + 1.2f * ChartScale.chartSubtitleSize(f2),
+            page.drawString(f2, ChartScale.chartSubtitleSize(f2), text, textX, lineBottom
+                    + 1.2f * ChartScale.chartSubtitleSize(f2),
                     Util.toRGB(INK), null);
         }
 

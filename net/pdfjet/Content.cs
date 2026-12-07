@@ -91,7 +91,8 @@ public class Content {
     }
 
     /// <summary>Returns all the bytes read from the stream.</summary>
-    /// <summary>Returns the lines of a UTF-8 text file, without a byte order mark and without the line separators; an empty line is an empty string.</summary>
+    /// <summary>Returns the lines of a UTF-8 text file, without a byte order mark and without the line separators; an
+    /// empty line is an empty string.</summary>
     public static List<String> LinesOfTextFile(String fileName) {
         List<String> lines = new List<String>();
         String contents = OfTextFile(fileName);

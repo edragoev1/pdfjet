@@ -566,7 +566,8 @@ class ReviewReaderTest {
                 readError("1 0 obj<</Type/ObjStm/N 1/First 2147483648/Length 9>>stream\n5 0 <<>>\nendstream endobj"));
         // An offset past the end of the stream, which overflowed an int.
         assertEquals("(no error)",
-                readError("1 0 obj<</Type/ObjStm/N 2/First 2147483000/Length 13>>stream\n5 1000 6 1001\nendstream endobj"));
+                readError(
+                "1 0 obj<</Type/ObjStm/N 2/First 2147483000/Length 13>>stream\n5 1000 6 1001\nendstream endobj"));
     }
 
     // Returns the bytes as LZW data with a code for each, in codes that get one
@@ -619,7 +620,8 @@ class ReviewReaderTest {
             data[i] = (byte) (i * i % 251);
         }
         for (int earlyChange : new int[] {1, 0}) {
-            String entries = "/Filter [/ASCIIHexDecode /LZWDecode] /DecodeParms [null << /EarlyChange " + earlyChange + " >>]";
+            String entries = "/Filter [/ASCIIHexDecode /LZWDecode] /DecodeParms [null << /EarlyChange " + earlyChange
+                    + " >>]";
             org.junit.jupiter.api.Assertions.assertArrayEquals(data,
                     streamData(entries, Util.toHexString(lzw(data, earlyChange)) + ">"));
         }

@@ -294,7 +294,8 @@ public sealed class TableTest : IDisposable {
         PDF pdf = TestSupport.NewPDF();
         Font font = TestSupport.Helvetica(pdf);
         float[] expected = new Table().SetTableData(Rows(font, 2, 1), 1).SetLocation(20f, 20f).DrawOn((Page) null);
-        float[] xy = new Table().SetTableData(Rows(font, 2, 1), 5).SetLocation(20f, 20f).DrawOn(new Page(pdf, Letter.PORTRAIT));
+        float[] xy = new Table().SetTableData(Rows(font, 2, 1), 5).SetLocation(20f, 20f).DrawOn(new Page(pdf,
+                Letter.PORTRAIT));
         TestSupport.AssertXY(expected[0], expected[1], xy);
     }
 
@@ -516,7 +517,8 @@ public sealed class TableTest : IDisposable {
         Assert.Single(under);
         string[] ends = under[0].Split(' ');
         Assert.True(float.Parse(ends[0], System.Globalization.CultureInfo.InvariantCulture) <= 50f, under[0]);
-        Assert.True(Math.Abs(50f + table.GetWidth() - float.Parse(ends[1], System.Globalization.CultureInfo.InvariantCulture)) < 0.01f, under[0]);
+        Assert.True(Math.Abs(50f + table.GetWidth() - float.Parse(ends[1],
+                System.Globalization.CultureInfo.InvariantCulture)) < 0.01f, under[0]);
     }
 
     // With SetJoinedBorders(false) each cell strokes its own borders, as
@@ -539,7 +541,8 @@ public sealed class TableTest : IDisposable {
         for (int r = 0; r < rows; r++) {
             List<Cell> row = new List<Cell>();
             for (int c = 0; c < columns; c++) {
-                Cell cell = new Cell(font, (r == 0 && c == 0) ? "spans" : (r < rowspan && c == 0) ? "" : "r" + r + "c" + c);
+                Cell cell = new Cell(font, (r == 0 && c == 0) ? "spans" : (r < rowspan && c == 0) ? "" : "r" + r
+                        + "c" + c);
                 cell.SetWidth(60f);
                 cell.SetBorder(Border.TOP, true);
                 cell.SetBorder(Border.BOTTOM, true);
@@ -1040,7 +1043,8 @@ public sealed class TableTest : IDisposable {
         System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
                 TestSupport.Content(page),
                 "[-0-9.]+ ([-0-9.]+) Td\\n(?:/F\\d+ [0-9.]+ Tf\\n)?\\[<" + TestSupport.Hex(text) + ">\\] TJ");
-        return m.Success ? float.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : float.NaN;
+        return m.Success ? float.Parse(m.Groups[1].Value,
+                System.Globalization.CultureInfo.InvariantCulture) : float.NaN;
     }
 
     // A table of 60 rows, a header row, the rows "r1" to "r58", and a footer

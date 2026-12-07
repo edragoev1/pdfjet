@@ -123,7 +123,8 @@ public final class GS1Parser {
         }
         Integer length = PREDEFINED_LENGTHS.get(ai.substring(0, 2));
         if (length != null && (ai.length() + data.length() != length || !digits(data))) {
-            throw new IllegalArgumentException("The data of (" + ai + ") must be " + (length - ai.length()) + " digits!");
+            throw new IllegalArgumentException("The data of (" + ai + ") must be " + (length - ai.length())
+                    + " digits!");
         }
         boolean gln = ai.length() == 3 && ai.startsWith("41") && ai.charAt(2) <= '7';
         if ((ai.equals("00") || ai.equals("01") || ai.equals("02") || gln) && !checkDigitIsRight(data)) {

@@ -114,7 +114,8 @@ public class Example_36 {
         TextLine label = new TextLine(f2, "ITF-14");
         label.setLocation(70f, 135f);
         label.drawOn(page2);
-        TextLine cartonNote = new TextLine(f1, "The GTIN of a carton, 13 digits and the check digit PDFjet adds, framed by bearer bars");
+        TextLine cartonNote = new TextLine(f1,
+                "The GTIN of a carton, 13 digits and the check digit PDFjet adds, framed by bearer bars");
         cartonNote.setFontSize(10f);
         cartonNote.setTextColor(Color.dimgray);
         cartonNote.setLocation(70f, 152f);

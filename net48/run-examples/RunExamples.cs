@@ -62,7 +62,8 @@ public static class RunExamples {
             bool whole = false;
             if (File.Exists(pdf)) {
                 byte[] bytes = File.ReadAllBytes(pdf);
-                string end = Encoding.ASCII.GetString(bytes, Math.Max(0, bytes.Length - 32), Math.Min(32, bytes.Length));
+                string end = Encoding.ASCII.GetString(bytes, Math.Max(0, bytes.Length - 32), Math.Min(32,
+                        bytes.Length));
                 whole = end.Contains("%%EOF");
             }
             if (error != null || !whole) {

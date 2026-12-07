@@ -311,7 +311,8 @@ class CFFSubsetTest {
         byte[] raw = b.toBytes();
         byte[] font = withTopDict(cff, new CFFSubset.Entry(CFFSubset.FONT_MATRIX, raw, null));
         List<byte[]> whole = (List<byte[]>) parts(font)[0];
-        String want = raws(raw, new byte[] {(byte) 140, (byte) 139, (byte) 139, (byte) 140, (byte) 139, (byte) 139, 12, 7});
+        String want = raws(raw, new byte[] {(byte) 140, (byte) 139, (byte) 139, (byte) 140, (byte) 139, (byte) 139, 12,
+                7});
         byte[] subset = null;
         for (boolean[] used : new boolean[][] {used(otf, "Hello"), null}) {
             subset = CFFSubset.subset(font, used, new boolean[1][]);
@@ -331,7 +332,8 @@ class CFFSubsetTest {
         // twice, or the Font DICT's matrix as the whole one.
         for (boolean[] used : new boolean[][] {used(otf, "Hello"), null}) {
             subset = CFFSubset.subset(cff, used, new boolean[1][]);
-            assertEquals(raws(CFFSubset.THOUSANDTH_MATRIX, CFFSubset.IDENTITY_MATRIX), matrices(subset), "the matrices");
+            assertEquals(raws(CFFSubset.THOUSANDTH_MATRIX, CFFSubset.IDENTITY_MATRIX), matrices(subset),
+                    "the matrices");
         }
     }
 
@@ -679,7 +681,8 @@ class CFFSubsetTest {
                 assertArrayEquals(wholeGlobals.get(j), globals.get(j), "global subroutine " + j + " changed");
             }
         }
-        assertTrue(emptied > 0 && emptied < globals.size(), emptied + " of " + globals.size() + " global subroutines emptied");
+        assertTrue(emptied > 0 && emptied < globals.size(), emptied + " of " + globals.size()
+                + " global subroutines emptied");
     }
 
     @Test

@@ -222,7 +222,8 @@ class MarkdownAdditionsTest {
     void entitiesAreTheirCharacters() throws Exception {
         Markup markup = markup(TestSupport.newPDF());
         assertEquals("Fish & Chips — — — ©   < >",
-                markup.paragraph("Fish &amp; Chips &mdash; &#8212; &#x2014; &copy; &nbsp; &lt; &gt;").lines.get(0).text.trim());
+                markup.paragraph("Fish &amp; Chips &mdash; &#8212; &#x2014; &copy; &nbsp; &lt; &gt;").lines.get(0)
+                .text.trim());
         // Not an entity: an unknown name, no ;, no character, an escaped &
         assertEquals("&bogus; &amp &#0; &#xD800; &#12345678; &amp;",
                 markup.paragraph("&bogus; &amp &#0; &#xD800; &#12345678; \\&amp;").lines.get(0).text.trim());

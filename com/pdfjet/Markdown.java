@@ -656,7 +656,8 @@ public class Markdown {
             }
             int count = Math.min(fit, lines.size() - i);
             new Rect(x, y, width, count * leading + 2f * padding).setFillColor(CODE_BACKGROUND).drawOn(page);
-            float baseline = y + padding + code.getAscent(code.getSize()) + (leading - code.getBodyHeight(code.getSize())) / 2f;
+            float baseline = y + padding + code.getAscent(code.getSize()) + (leading - code.getBodyHeight(
+                    code.getSize())) / 2f;
             for (int j = 0; j < count; j++, i++) {
                 if (!lines.get(i).trim().isEmpty()) {
                     new TextLine(code, lines.get(i)).setStructureType(StructElem.SPAN)
@@ -779,11 +780,14 @@ public class Markdown {
         char cp = Point.CONTROL_POINT_C;
         return Arrays.asList(
                 new Point(x + r, y), new Point((x + side) - r, y),
-                new Point(((x + side) - r) + c, y, cp), new Point(x + side, (y + r) - c, cp), new Point(x + side, y + r),
+                new Point(((x + side) - r) + c, y, cp), new Point(x + side, (y + r) - c, cp), new Point(x + side, y
+                + r),
                 new Point(x + side, (y + side) - r),
-                new Point(x + side, ((y + side) - r) + c, cp), new Point(((x + side) - r) + c, y + side, cp), new Point((x + side) - r, y + side),
+                new Point(x + side, ((y + side) - r) + c, cp), new Point(((x + side) - r) + c, y + side, cp), new Point(
+                (x + side) - r, y + side),
                 new Point(x + r, y + side),
-                new Point((x + r) - c, y + side, cp), new Point(x, ((y + side) - r) + c, cp), new Point(x, (y + side) - r),
+                new Point((x + r) - c, y + side, cp), new Point(x, ((y + side) - r) + c, cp), new Point(x, (y
+                + side) - r),
                 new Point(x, y + r),
                 new Point(x, (y + r) - c, cp), new Point((x + r) - c, y, cp), new Point(x + r, y));
     }

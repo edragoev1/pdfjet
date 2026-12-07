@@ -68,8 +68,10 @@ public class ReviewFollowupTest {
         // The content of the last page, which is written when the PDF is
         string content = TestSupport.Content(pages[pages.Count - 1]);
         // The footer is marked once, as a footer, and not inside a plain artifact
-        int footer = content.IndexOf("/Artifact <</Type /Pagination /Subtype /Footer>> BDC\n", StringComparison.Ordinal);
-        Assert.True(footer >= 0 && footer < content.IndexOf(TestSupport.Hex("Page 2 of 2"), StringComparison.Ordinal), content);
+        int footer = content.IndexOf("/Artifact <</Type /Pagination /Subtype /Footer>> BDC\n",
+                StringComparison.Ordinal);
+        Assert.True(footer >= 0 && footer < content.IndexOf(TestSupport.Hex("Page 2 of 2"), StringComparison.Ordinal),
+                content);
         Assert.DoesNotContain("/Artifact BMC\n/Artifact <<", content);
         pdf.Complete();
     }

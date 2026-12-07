@@ -702,7 +702,8 @@ public class SVGImage implements Drawable {
             state.setProperty(colorMap, declaration[0], declaration[1]);
         }
         if ("inherit".equals(state.overflow)) {
-            state.overflow = (parent.overflow != null) ? parent.overflow : "visible";   // What an element has unless given
+            // What an element has unless given
+            state.overflow = (parent.overflow != null) ? parent.overflow : "visible";
         }
         state.opacity *= state.ownOpacity;
         String transform = attributes.get("transform");

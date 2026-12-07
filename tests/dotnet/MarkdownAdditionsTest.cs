@@ -213,7 +213,8 @@ public class MarkdownAdditionsTest {
     public void EntitiesAreTheirCharacters() {
         Markup markup = NewMarkup(TestSupport.NewPDF());
         Assert.Equal("Fish & Chips — — — © \u00A0 < >",
-                Util.Trim(markup.Paragraph("Fish &amp; Chips &mdash; &#8212; &#x2014; &copy; &nbsp; &lt; &gt;").lines[0].text));
+                Util.Trim(markup.Paragraph("Fish &amp; Chips &mdash; &#8212; &#x2014; &copy; &nbsp; &lt; &gt;")
+                .lines[0].text));
         // Not an entity: an unknown name, no ;, no character, an escaped &
         Assert.Equal("&bogus; &amp &#0; &#xD800; &#12345678; &amp;",
                 Util.Trim(markup.Paragraph("&bogus; &amp &#0; &#xD800; &#12345678; \\&amp;").lines[0].text));

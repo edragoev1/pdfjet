@@ -8,7 +8,8 @@
 namespace PDFjet.NET {
 /// <summary>
 /// Used to specify PDF page with size <strong>JIS B5</strong>, the Japanese B5 of 182 by 257 mm.
-/// For more information about the page size classes - A3, A4, A5, JISB5, Executive, Letter, Legal and Tabloid - see the Page class.
+/// For more information about the page size classes - A3, A4, A5, JISB5, Executive, Letter, Legal and Tabloid - see the
+/// Page class.
 /// </summary>
 public class JISB5 {
     /// <summary>The JISB5 page size in portrait orientation.</summary>

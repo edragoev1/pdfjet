@@ -336,7 +336,8 @@ public class PDFobj {
                 decoded = ApplyDecodeParms(Decoded(Decompressor.InflateStream(decoded, MaxDecodedLength())), i);
             } else if (filter.Equals("/LZWDecode") || filter.Equals("/LZW")) {
                 int earlyChange = GetDecodeParm(GetDecodeParms(i), "/EarlyChange", 1);
-                decoded = ApplyDecodeParms(Decoded(Decompressor.LZWDecode(decoded, MaxDecodedLength(), earlyChange)), i);
+                decoded = ApplyDecodeParms(Decoded(Decompressor.LZWDecode(decoded, MaxDecodedLength(), earlyChange)),
+                        i);
             } else if (filter.Equals("/ASCIIHexDecode") || filter.Equals("/AHx")) {
                 decoded = DecodedHex(Decompressor.ASCIIHexDecode(decoded));
             } else if (filter.Equals("/ASCII85Decode") || filter.Equals("/A85")) {
@@ -591,7 +592,8 @@ public class PDFobj {
     private static int GetDecodeParm(List<String> parms, String key, int defaultValue) {
         int i = parms.IndexOf(key);
         if (i != -1 && i + 1 < parms.Count) {
-            return Int32.TryParse(parms[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : defaultValue;
+            return Int32.TryParse(parms[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+                    ? value : defaultValue;
         }
         return defaultValue;
     }
@@ -1382,7 +1384,8 @@ public class PDFobj {
         int maxGSNumber = 0;
         foreach (String token in obj.dict) {
             if (token.StartsWith("/GS", StringComparison.Ordinal) &&
-                    Int32.TryParse(token.Substring(3), NumberStyles.Integer, CultureInfo.InvariantCulture, out int number)) {
+                    Int32.TryParse(token.Substring(3), NumberStyles.Integer, CultureInfo.InvariantCulture,
+                    out int number)) {
                 maxGSNumber = Math.Max(maxGSNumber, number);
             }
         }

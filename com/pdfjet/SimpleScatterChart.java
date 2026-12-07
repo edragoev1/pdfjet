@@ -625,7 +625,8 @@ public class SimpleScatterChart implements Drawable {
         if (trendLine && axes != null) {
             double[] line = shownTrend(points, axes[0], axes[1]);    // Not one that is not drawn
             if (line != null) {
-                sb.append(line[0] > 0 ? "; the trend rises" : line[0] < 0 ? "; the trend falls" : "; the trend is flat");
+                sb.append(line[0] > 0 ? "; the trend rises" : line[0] < 0
+                        ? "; the trend falls" : "; the trend is flat");
             }
         }
         String note = outsideNote();
@@ -794,7 +795,8 @@ public class SimpleScatterChart implements Drawable {
             page.setTextRotation(0);
         }
         if (!note.isEmpty()) {
-            ChartScale.drawOutsideNote(page, f2, ChartScale.chartSubtitleSize(f2), note, right, x + pad, x + w - pad, y + h - pad);
+            ChartScale.drawOutsideNote(page, f2, ChartScale.chartSubtitleSize(f2), note, right, x + pad, x + w - pad, y
+                    + h - pad);
         }
 
         // The trend line, from the left of the plot to its right, within its

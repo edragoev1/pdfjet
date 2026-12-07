@@ -1067,7 +1067,8 @@ class CFFSubset {
     static final class Strings {
         final List<byte[]> old;     // The String INDEX of the font
         final List<byte[]> kept = new ArrayList<byte[]>();  // The strings named, in the order of their new SIDs
-        final Map<Integer, Integer> sids = new HashMap<Integer, Integer>();  // The new SID of each SID of the font named
+        // The new SID of each SID of the font named
+        final Map<Integer, Integer> sids = new HashMap<Integer, Integer>();
 
         Strings(List<byte[]> old) {
             this.old = old;

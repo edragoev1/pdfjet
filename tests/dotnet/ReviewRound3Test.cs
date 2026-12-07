@@ -28,7 +28,8 @@ public class ReviewRound3Test {
         page.SetTextRenderingMode(0);
         new TextLine(font, "VISIBLE AGAIN").SetLocation(50f, 150f).DrawOn(page);
         string content = TestSupport.Content(page);
-        string before = content.Substring(0, content.IndexOf(TestSupport.Hex("VISIBLE AGAIN"), StringComparison.Ordinal));
+        string before = content.Substring(0, content.IndexOf(TestSupport.Hex("VISIBLE AGAIN"),
+                StringComparison.Ordinal));
         int zero = before.LastIndexOf("0 Tr\n", StringComparison.Ordinal);
         Assert.True(zero != -1 && before.LastIndexOf("3 Tr\n", StringComparison.Ordinal) < zero, content);
     }
@@ -355,7 +356,8 @@ public class ReviewRound3Test {
         column.AddParagraph(paragraph);
         column.DrawOn(page);
         string content = TestSupport.Content(page);
-        TestSupport.AssertNear(13f, TestSupport.PositionOf(content, "sup")[1] - TestSupport.PositionOf(content, "Base")[1], 0.01f);
+        TestSupport.AssertNear(13f, TestSupport.PositionOf(content, "sup")[1] - TestSupport.PositionOf(content,
+                "Base")[1], 0.01f);
     }
 
     // A destination the document names keeps its name, and a bookmark whose
@@ -405,7 +407,8 @@ public class ReviewRound3Test {
                 arc.SetStrokeColor(Color.red);
             }
             Exception e = Assert.Throws<ArgumentException>(() => arc.DrawOn(page));
-            Assert.Equal("The dash pattern \"\" is not an array of non-negative numbers, not all zero, followed by a phase, such as \"[3 3] 0\".", e.Message);
+            Assert.Equal(
+                    "The dash pattern \"\" is not an array of non-negative numbers, not all zero, followed by a phase, such as \"[3 3] 0\".", e.Message);
         }
     }
 
@@ -417,12 +420,14 @@ public class ReviewRound3Test {
             Page page = new Page(TestSupport.NewPDF(), Letter.PORTRAIT);
             Arc arc = new Arc().SetRadius(50f).SetSweep(90f).SetRotation(degrees);
             arc.SetLocation(100f, 100f);
-            Assert.Equal("A coordinate, size or width is NaN, infinite or too large for a PDF.", Assert.Throws<ArgumentException>(() => arc.DrawOn(page)).Message);
+            Assert.Equal("A coordinate, size or width is NaN, infinite or too large for a PDF.",
+                    Assert.Throws<ArgumentException>(() => arc.DrawOn(page)).Message);
 
             Page page2 = new Page(TestSupport.NewPDF(), Letter.PORTRAIT);
             Container container = new Container(100f, 100f).SetRotation(degrees);
             container.Add(new Arc().SetRadius(10f).SetSweep(90f));
-            Assert.Equal("A coordinate, size or width is NaN, infinite or too large for a PDF.", Assert.Throws<ArgumentException>(() => container.DrawOn(page2)).Message);
+            Assert.Equal("A coordinate, size or width is NaN, infinite or too large for a PDF.",
+                    Assert.Throws<ArgumentException>(() => container.DrawOn(page2)).Message);
         }
     }
 
@@ -435,13 +440,17 @@ public class ReviewRound3Test {
         Point end = new Point(100f, 100f);
         var paths = new List<List<Point>> {
             new List<Point> {start, new Point(20f, 20f, Point.CONTROL_POINT_C), end},
-            new List<Point> {start, new Point(20f, 20f, Point.CONTROL_POINT_V), new Point(30f, 30f, Point.CONTROL_POINT_V), end},
-            new List<Point> {start, new Point(20f, 20f, Point.CONTROL_POINT_C), new Point(30f, 30f, Point.CONTROL_POINT_Y), end}};
+            new List<Point> {start, new Point(20f, 20f, Point.CONTROL_POINT_V), new Point(30f, 30f,
+            Point.CONTROL_POINT_V), end},
+            new List<Point> {start, new Point(20f, 20f, Point.CONTROL_POINT_C), new Point(30f, 30f,
+            Point.CONTROL_POINT_Y), end}};
         foreach (List<Point> path in paths) {
             Page page = new Page(TestSupport.NewPDF(), Letter.PORTRAIT);
-            Assert.Equal("A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.", Assert.Throws<ArgumentException>(() => page.DrawPath(path, PathOperator.STROKE)).Message);
+            Assert.Equal(
+                    "A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.", Assert.Throws<ArgumentException>(() => page.DrawPath(path, PathOperator.STROKE)).Message);
             Stamp stamp = new Stamp(TestSupport.NewPDF()).SetSize(200f, 200f);
-            Assert.Equal("A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.", Assert.Throws<ArgumentException>(() => stamp.DrawPath(path, PathOperator.STROKE)).Message);
+            Assert.Equal(
+                    "A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.", Assert.Throws<ArgumentException>(() => stamp.DrawPath(path, PathOperator.STROKE)).Message);
         }
         new Page(TestSupport.NewPDF(), Letter.PORTRAIT).DrawPath(new List<Point> {start,
                 new Point(20f, 20f, Point.CONTROL_POINT_C), new Point(30f, 30f, Point.CONTROL_POINT_C), end},
@@ -479,10 +488,12 @@ public class ReviewRound3Test {
     [Fact]
     public void AStampIsSizedBeforeItIsDrawnOn() {
         Stamp stamp = new Stamp(TestSupport.NewPDF());
-        Assert.Equal("Set the size of the stamp before drawing on it: its y runs down from its top.", Assert.Throws<InvalidOperationException>(() => stamp.FillRect(0f, 0f, 20f, 10f)).Message);
+        Assert.Equal("Set the size of the stamp before drawing on it: its y runs down from its top.",
+                Assert.Throws<InvalidOperationException>(() => stamp.FillRect(0f, 0f, 20f, 10f)).Message);
         Stamp sized = new Stamp(TestSupport.NewPDF()).SetSize(20f, 10f);
         sized.FillRect(0f, 0f, 20f, 10f);
-        Assert.Equal("Set the size of the stamp before drawing on it: its y runs down from its top.", Assert.Throws<InvalidOperationException>(() => sized.SetSize(40f, 20f)).Message);
+        Assert.Equal("Set the size of the stamp before drawing on it: its y runs down from its top.",
+                Assert.Throws<InvalidOperationException>(() => sized.SetSize(40f, 20f)).Message);
         new Stamp(TestSupport.NewPDF()).SetSize(20f, 10f).FillRect(0f, 0f, 20f, 10f).SetSize(40f, 10f);
     }
 
@@ -555,7 +566,8 @@ public class ReviewRound3Test {
         for (int i = 0; i < 8192; i++) {
             new Page(pdf, Letter.PORTRAIT);
         }
-        Assert.Equal("PDF/A-1 limits an array to 8191 entries, and the page tree has 8192: make the document PDF/A-2 or PDF/A-3.", Assert.Throws<InvalidOperationException>(() => pdf.Complete()).Message);
+        Assert.Equal(
+                "PDF/A-1 limits an array to 8191 entries, and the page tree has 8192: make the document PDF/A-2 or PDF/A-3.", Assert.Throws<InvalidOperationException>(() => pdf.Complete()).Message);
 
         string text = new string('a', 16383);
         PDF fits = new PDF(new MemoryStream(), Compliance.PDF_A_2B);
@@ -564,7 +576,8 @@ public class ReviewRound3Test {
         TextLine line = new TextLine(TestSupport.PlexSans(tooLong), text + "a");
         line.SetLocation(10f, 20f);
         Page page = new Page(tooLong, Letter.PORTRAIT);
-        Assert.Equal("A text of more than 16383 characters is a string longer than PDF/A allows, 32767 bytes: draw it as several lines.", Assert.Throws<ArgumentException>(() => line.DrawOn(page)).Message);
+        Assert.Equal(
+                "A text of more than 16383 characters is a string longer than PDF/A allows, 32767 bytes: draw it as several lines.", Assert.Throws<ArgumentException>(() => line.DrawOn(page)).Message);
     }
 
     // An element is tagged with a language of its own only when it has one,
@@ -599,7 +612,8 @@ public class ReviewRound3Test {
                 new string[] {"0", "0", "NaN", "792"}, new string[] {"0", "0", "Infinity", "792"},
                 new string[] {huge, "0", "-" + huge, "792"}}) {
             PDFobj obj = new PDFobj();
-            obj.dict = new List<string> {"<<", "/Type", "/Page", "/MediaBox", "[", box[0], box[1], box[2], box[3], "]", ">>"};
+            obj.dict = new List<string> {"<<", "/Type", "/Page", "/MediaBox", "[", box[0], box[1], box[2], box[3], "]",
+                    ">>"};
             PageSize size = obj.GetPageSize();
             Assert.Equal(612f, size.GetWidth());
             Assert.Equal(792f, size.GetHeight());
@@ -614,10 +628,12 @@ public class ReviewRound3Test {
         PDF pdf = TestSupport.NewPDF();
         Font font = TestSupport.Helvetica(pdf);
         Table table = new Table();
-        table.SetTableData(new List<List<Cell>> {new List<Cell> {new Cell(font, "text").SetVerticalAlignment(Alignment.LEFT)}}, 0);
+        table.SetTableData(new List<List<Cell>> {new List<Cell> {new Cell(font, "text").SetVerticalAlignment(
+                Alignment.LEFT)}}, 0);
         table.SetLocation(50f, 50f);
         Page page = new Page(pdf, Letter.PORTRAIT);
-        Assert.Equal("The vertical alignment of a cell is top, center or bottom.", Assert.Throws<ArgumentException>(() => table.DrawOn(page)).Message);
+        Assert.Equal("The vertical alignment of a cell is top, center or bottom.", Assert.Throws<ArgumentException>(
+                () => table.DrawOn(page)).Message);
     }
 
     // A word of a text column too wide for its line breaks at a soft hyphen,
@@ -663,7 +679,8 @@ public class ReviewRound3Test {
         TextColumn column = new TextColumn();
         column.SetLocation(50f, 100f);
         column.SetWidth(100f);
-        column.AddParagraph(new Paragraph().Add(new TextLine(font, "aaaaaaaaaaaaaaaaa bbbbbbbbbb\u00ADbbbbbbbbbb\u00ADbbbbbbbbbb\u00ADbbbbbbbbbb")));
+        column.AddParagraph(new Paragraph().Add(new TextLine(font,
+                "aaaaaaaaaaaaaaaaa bbbbbbbbbb\u00ADbbbbbbbbbb\u00ADbbbbbbbbbb\u00ADbbbbbbbbbb")));
         Page page = new Page(pdf, Letter.PORTRAIT);
         column.DrawOn(page);
         // aaaaaaaaaaaaaaaaa / bbbbbbbbbb- / bbbbbbbbbb- / bbbbbbbbbb- / bbbbbbbbbb

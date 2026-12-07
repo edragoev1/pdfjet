@@ -116,7 +116,8 @@ class UtilTest {
 
     @Test
     void aQuotedFieldGoesOnOverItsLineBreaksAsSpaces() throws Exception {
-        assertArrayEquals(new String[] {"a", "12 Main St Apt 4", "b"}, firstRecord("a,\"12 Main St\nApt 4\",b\nnext,line"));
+        assertArrayEquals(new String[] {"a", "12 Main St Apt 4", "b"}, firstRecord(
+                "a,\"12 Main St\nApt 4\",b\nnext,line"));
         assertArrayEquals(new String[] {"x\" y"}, firstRecord("\"x\"\"\ny\""));
         assertArrayEquals(new String[] {"a b", "c d"}, firstRecord("\"a\nb\",\"c\nd\""));
         assertArrayEquals(new String[] {"", " ", ""}, firstRecord(",\"\n\",\nnext"));
@@ -131,7 +132,8 @@ class UtilTest {
         for (int i = 0; i < Util.MAX_LINES_IN_RECORD; i++) {
             text.append("\nb");
         }
-        IllegalArgumentException limit = assertThrows(IllegalArgumentException.class, () -> firstRecord(text.toString()));
+        IllegalArgumentException limit = assertThrows(IllegalArgumentException.class, () -> firstRecord(
+                text.toString()));
         assertEquals("A quoted field is not closed within 10000 lines of the data file: "
                 + text.substring(0, 60) + "...", limit.getMessage());
     }

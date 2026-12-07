@@ -164,7 +164,8 @@ class BarChartTest {
         assertTrue(content.contains(TestSupport.hex("sub")), content);
         assertTrue(content.contains("1 0 0 rg"), content);     // the first bar
         assertTrue(content.contains("0 0 1 rg"), content);     // the second bar
-        assertEquals("0.07 0.07 0.07 rg", TestSupport.fillColorBefore(content, "6,650"));  // inside the red bar, on which white contrasts 4:1
+        // inside the red bar, on which white contrasts 4:1
+        assertEquals("0.07 0.07 0.07 rg", TestSupport.fillColorBefore(content, "6,650"));
         assertEquals("0.37 0.41 0.45 rg", TestSupport.fillColorBefore(content, "sub"));
         assertTrue(content.contains(TestSupport.hex("12")), content);  // too short: next to the bar
     }
@@ -200,7 +201,8 @@ class BarChartTest {
         TestSupport.assertXY(250f, 250f, chart.drawOn(page));
         String content = TestSupport.content(page);
         assertFalse(content.contains(TestSupport.hex(name)), content);
-        String shortened = ChartScale.shorten(TestSupport.helvetica(pdf), TestSupport.helvetica(pdf).getSize(), name, 0.4f * 200f);
+        String shortened = ChartScale.shorten(TestSupport.helvetica(pdf), TestSupport.helvetica(pdf).getSize(), name,
+                0.4f * 200f);
         // The ellipsis is 85 in WinAnsi, the encoding of a core font
         String start = shortened.substring(0, shortened.length() - 1);
         assertTrue(shortened.endsWith("\u2026") && content.contains(TestSupport.hex(start) + "85>"), content);
@@ -562,7 +564,8 @@ class BarChartTest {
                     name + ": the text is turned or invisible");
             page.drawString(font, null, 10f, "after", 50f, 500f);
             String after = TestSupport.content(page).substring(chart.length());
-            assertTrue(after.contains("3 Tr\n0 -1 1 0 "), name + ": the page is left without its rotation and mode: " + after);
+            assertTrue(after.contains("3 Tr\n0 -1 1 0 "), name
+                    + ": the page is left without its rotation and mode: " + after);
         }
     }
 }

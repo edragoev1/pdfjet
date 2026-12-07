@@ -645,7 +645,8 @@ public class Table : IDrawable {
     /// Sets the text alignment in the specified column.
     /// </summary>
     /// <param name="index">the index of the specified column.</param>
-    /// <param name="alignment">the specified alignment. Supported values: Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER and Alignment.JUSTIFY.</param>
+    /// <param name="alignment">the specified alignment. Supported values: Alignment.LEFT, Alignment.RIGHT,
+    /// Alignment.CENTER and Alignment.JUSTIFY.</param>
     /// <returns>this Table object.</returns>
     public Table SetTextAlignmentInColumn(int index, Alignment alignment) {
         foreach (List<Cell> row in tableData) {
@@ -1566,7 +1567,8 @@ public class Table : IDrawable {
                         cell.SetBorder(Border.TOP, true);
                     }
                 }
-                DrawRow(page, tableData[r], x, y, heights, r, heights.Length, last ? StructElem.TD : (StructElem?) null);
+                DrawRow(page, tableData[r], x, y, heights, r, heights.Length, last ? StructElem.TD : (
+                        StructElem?) null);
             }
             y += heights[r];
         }
@@ -1986,7 +1988,8 @@ public class Table : IDrawable {
                             }
                         }
                     } else if (cell.drawable != null) {
-                        float drawableWidth = Cell.Measure(cell.drawable)[0] + cell.GetLeftPadding() + cell.GetRightPadding();
+                        float drawableWidth = Cell.Measure(cell.drawable)[0] + cell.GetLeftPadding()
+                                + cell.GetRightPadding();
                         if (drawableWidth > maxColWidths[i]) {
                             maxColWidths[i] = drawableWidth;
                         }

@@ -19,7 +19,8 @@ internal class NumberFormat {
         return new NumberFormat();
     }
 
-    /// <summary>Sets the minimum number of fraction digits. A minimum above the maximum raises the maximum, as in Java.</summary>
+    /// <summary>Sets the minimum number of fraction digits. A minimum above the maximum raises the maximum, as in
+    /// Java.</summary>
     public NumberFormat SetMinimumFractionDigits(int minFractionDigits) {
         this.minFractionDigits = Math.Max(minFractionDigits, 0);
         if (this.maxFractionDigits < this.minFractionDigits) {
@@ -28,7 +29,8 @@ internal class NumberFormat {
         return this;
     }
 
-    /// <summary>Sets the maximum number of fraction digits. A maximum below the minimum lowers the minimum, as in Java.</summary>
+    /// <summary>Sets the maximum number of fraction digits. A maximum below the minimum lowers the minimum, as in
+    /// Java.</summary>
     public NumberFormat SetMaximumFractionDigits(int maxFractionDigits) {
         this.maxFractionDigits = Math.Max(maxFractionDigits, 0);
         if (this.minFractionDigits > this.maxFractionDigits) {

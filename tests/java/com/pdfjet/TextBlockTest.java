@@ -152,7 +152,8 @@ class TextBlockTest {
     void drawOnAPageWritesEveryWord() throws Exception {
         PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
-        float[] xy = new TextBlock(TestSupport.helvetica(pdf), TEN_WORDS).setLocation(0f, 0f).setWidth(60f).drawOn(page);
+        float[] xy = new TextBlock(TestSupport.helvetica(pdf), TEN_WORDS).setLocation(0f, 0f).setWidth(60f).drawOn(
+                page);
         TestSupport.assertXY(60f, 83.232f, xy);
         String content = TestSupport.content(page);
         assertTrue(content.contains(TestSupport.hex("one")), content);
@@ -224,7 +225,8 @@ class TextBlockTest {
         }
         String text = word.toString();
         TestSupport.assertLinearTime(5000, n -> {
-            new TextBlock(font, text.substring(0, 4*n)).setRightToLeft(true).setWidth(100f).setLocation(0f, 0f).drawOn(null);
+            new TextBlock(font, text.substring(0, 4*n)).setRightToLeft(true).setWidth(100f).setLocation(0f, 0f).drawOn(
+                    null);
         });
         float[] xy = new TextBlock(font, text).setRightToLeft(true).setWidth(100f).setLocation(0f, 0f).drawOn(null);
         TestSupport.assertXY(100f, 120006f, xy);    // As the Go port breaks it
@@ -381,7 +383,8 @@ class TextBlockTest {
     // no hyphen (review of 12 October 2026, R17).
     @Test
     void aRightToLeftWordBreaksAtASoftHyphen() throws Exception {
-        Font font = new Font(TestSupport.newPDF(), TestSupport.open("fonts/IBMPlexSansHebrew/IBMPlexSansHebrew-Regular.otf"));
+        Font font = new Font(TestSupport.newPDF(), TestSupport.open(
+                "fonts/IBMPlexSansHebrew/IBMPlexSansHebrew-Regular.otf"));
         font.setSize(12f);
         float width = font.stringWidth(12f, "\u05E9\u05DC\u05D5\u05DD-") + 1f;
         String word = "\u05E9\u05DC\u05D5\u05DD\u00AD\u05E2\u05D5\u05DC\u05DD\u00AD\u05D0\u05D7\u05D3";

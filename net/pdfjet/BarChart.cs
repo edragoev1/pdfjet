@@ -205,7 +205,8 @@ public class BarChart : IDrawable {
     /// <param name="color">the bar color as a 0xRRGGBB value, for example Color.blue.</param>
     /// <returns>this BarChart object.</returns>
     public BarChart AddSeries(String name, float[] values, int color) {
-        series.Add(new Series(name == null ? "" : name, values == null ? new float[0] : (float[]) values.Clone(), color, null));
+        series.Add(new Series(name == null ? "" : name, values == null ? new float[0] : (float[]) values.Clone(), color,
+                null));
         return this;
     }
 
@@ -219,7 +220,8 @@ public class BarChart : IDrawable {
     /// <param name="colors">one 0xRRGGBB color per category.</param>
     /// <returns>this BarChart object.</returns>
     public BarChart AddSeries(String name, float[] values, int[] colors) {
-        series.Add(new Series(name == null ? "" : name, values == null ? new float[0] : (float[]) values.Clone(), NO_COLOR,
+        series.Add(new Series(name == null ? "" : name, values == null ? new float[0] : (float[]) values.Clone(),
+                NO_COLOR,
                 colors == null ? null : (int[]) colors.Clone()));
         return this;
     }
@@ -245,7 +247,8 @@ public class BarChart : IDrawable {
     /// <param name="color">the line color as a 0xRRGGBB value.</param>
     /// <returns>this BarChart object.</returns>
     public BarChart AddLineSeries(String name, float[] values, int color) {
-        lineSeries.Add(new Series(name == null ? "" : name, values == null ? new float[0] : (float[]) values.Clone(), color, null));
+        lineSeries.Add(new Series(name == null ? "" : name, values == null ? new float[0] : (float[]) values.Clone(),
+                color, null));
         return this;
     }
 
@@ -991,7 +994,8 @@ public class BarChart : IDrawable {
         return sb.Append('.').ToString();
     }
 
-    /// <summary>Tells if a bar from one value to another is wholly outside the axis, which gives it no length.</summary>
+    /// <summary>Tells if a bar from one value to another is wholly outside the axis, which gives it no
+    /// length.</summary>
     private static bool Outside(float from, float to, float vMin, float vMax) {
         return Math.Min(Math.Max(from, vMin), vMax) == Math.Min(Math.Max(to, vMin), vMax) && from != to;
     }
@@ -1030,7 +1034,8 @@ public class BarChart : IDrawable {
         return false;
     }
 
-    /// <summary>Returns the color of the bar at the index: the series' own, its color for the bar, or the palette's.</summary>
+    /// <summary>Returns the color of the bar at the index: the series' own, its color for the bar, or the
+    /// palette's.</summary>
     private int BarColor(Series s, int seriesIndex, int index) {
         if (s.colors != null && index >= 0 && index < s.colors.Length) {
             return s.colors[index];

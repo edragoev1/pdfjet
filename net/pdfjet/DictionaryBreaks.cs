@@ -81,7 +81,8 @@ internal static class DictionaryBreaks {
             // The prefix vowels end no word
             endWord = c => LaoWord(c) && !(c >= 0x0EC0 && c <= 0x0EC4),
             // The consonants, the digraph consonants, the prefix vowels
-            beginWord = c => (c >= 0x0E81 && c <= 0x0EAE) || (c >= 0x0EDC && c <= 0x0EDD) || (c >= 0x0EC0 && c <= 0x0EC4),
+            beginWord = c => (c >= 0x0E81 && c <= 0x0EAE) || (c >= 0x0EDC && c <= 0x0EDD) || (c >= 0x0EC0
+                    && c <= 0x0EC4),
         },
         new Script {
             file = "khmerdict.txt", word = KhmerWord,

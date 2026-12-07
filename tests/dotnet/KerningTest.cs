@@ -62,7 +62,8 @@ public class KerningTest {
         Font plain = KernedFont(pdf, "fonts/IBMPlexSans/IBMPlexSans-Regular.otf", false);
         foreach (string pair in new string[] {"AV", "To", "Ty", "LT"}) {
             Assert.True(kerned.StringWidth(10f, pair) < plain.StringWidth(10f, pair),
-                    pair + ": kerned " + kerned.StringWidth(10f, pair) + ", not kerned " + plain.StringWidth(10f, pair));
+                    pair + ": kerned " + kerned.StringWidth(10f, pair) + ", not kerned " + plain.StringWidth(10f,
+                    pair));
         }
         Assert.Equal(plain.StringWidth(10f, "HH"), kerned.StringWidth(10f, "HH"));
     }
@@ -201,7 +202,8 @@ public class KerningTest {
             Font kerned = KernedFont(pdf, path, true);
             Font plain = KernedFont(pdf, path, false);
             foreach (string text in new string[] {"שָׁלוֹם עוֹלָם", "مرحبا بالعالم"}) {
-                Assert.True(kerned.StringWidth(10f, text) == plain.StringWidth(10f, text), path + ": \"" + text + "\" kerned");
+                Assert.True(kerned.StringWidth(10f, text) == plain.StringWidth(10f, text), path + ": \"" + text
+                        + "\" kerned");
             }
         }
     }

@@ -24,11 +24,13 @@ namespace PDFjet.NET {
         /// <summary>PDF/A-2b.</summary>
         PDF_A_2B,
         /// <summary>PDF/A-3a.</summary>
-        [System.Obsolete("Use PDF_A_3A_UA_1, which is the same document, tagged as PDF/UA asks, and says it is PDF/UA-1 too. PDF_A_3A is still written.")]
+        [System.Obsolete(
+                "Use PDF_A_3A_UA_1, which is the same document, tagged as PDF/UA asks, and says it is PDF/UA-1 too. PDF_A_3A is still written.")]
         PDF_A_3A,
         /// <summary>PDF/A-3b.</summary>
         PDF_A_3B,
-        /// <summary>PDF/A-3a and PDF/UA-1 in one document: tagged as PDF/UA asks, and able to carry files, as PDF/A-3 is.</summary>
+        /// <summary>PDF/A-3a and PDF/UA-1 in one document: tagged as PDF/UA asks, and able to carry files, as PDF/A-3
+        /// is.</summary>
         PDF_A_3A_UA_1
     }
 }   // End of namespace PDFjet.NET

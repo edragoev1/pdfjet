@@ -396,7 +396,8 @@ class JPGImageTest {
     // it compared a code path with itself (the review of 28 October 2026).
     @Test
     void theBytesOfAnImageFileCanBeReusedAfterTheImageIsMade() throws Exception {
-        for (String name : new String[] {"resources/images/italy-admin.jpg", "resources/images/cmyk.jpg", "resources/images/ee-map.png",
+        for (String name : new String[] {"resources/images/italy-admin.jpg", "resources/images/cmyk.jpg",
+                "resources/images/ee-map.png",
                 "tests/data/jpeg/restart.jpg"}) {
             assumeTrue(TestSupport.file(name).exists(), "the images directory is not here");
             byte[] file = Files.readAllBytes(TestSupport.file(name).toPath());

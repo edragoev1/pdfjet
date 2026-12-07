@@ -1125,7 +1125,8 @@ public class BigTable {
         if (!(tableWidth > 0f)) {
             // The columns were as wide as less than nothing (review of 12 October
             // 2026, T5)
-            pdf.fail(new IllegalArgumentException("The margin of the table, its x, is half the width of the page or more: the columns have no room."));
+            pdf.fail(new IllegalArgumentException(
+                    "The margin of the table, its x, is half the width of the page or more: the columns have no room."));
         }
         // The shares are added up and taken in double, the largest float a
         // share as any other: tableWidth*percent was an infinity, and the
@@ -1137,7 +1138,8 @@ public class BigTable {
         float[] widths = new float[percents.length];
         for (int i = 0; i < percents.length; i++) {
             // Percentages that are all 0 share the width equally.
-            widths[i] = (total > 0.0) ? (float) ((double) tableWidth * percents[i] / total) : tableWidth / percents.length;
+            widths[i] = (total > 0.0) ? (float) ((
+                    double) tableWidth * percents[i] / total) : tableWidth / percents.length;
         }
         return widths;
     }
@@ -1193,7 +1195,8 @@ public class BigTable {
     }
 
     /**
-     * Draws the rows, then the vertical lines, with the footer on every page. The pages are added to the PDF as they are drawn, so the
+     * Draws the rows, then the vertical lines, with the footer on every page. The pages are added to the PDF as they
+     * are drawn, so the
      * document does not hold them all. Call it after the location, the bottom
      * margin and the table data have been set. A table without data draws
      * nothing.

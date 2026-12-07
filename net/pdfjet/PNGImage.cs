@@ -83,7 +83,8 @@ internal class PNGImage {
             // that NewImage refused was given (review of 12 October 2026, R28)
             if (!chunkType.Equals("IEND")) {
                 if ((chunks == 0) != chunkType.Equals("IHDR")) {
-                    throw new InvalidDataException("Invalid PNG: the IHDR chunk must be the first chunk, and only the first.");
+                    throw new InvalidDataException(
+                            "Invalid PNG: the IHDR chunk must be the first chunk, and only the first.");
                 }
                 chunks++;
             }
@@ -166,7 +167,8 @@ internal class PNGImage {
             // before it was read for a gray image and written as the /Mask of
             // one (review of 11 October 2026, #38)
             if ((i == 0) != chunkType.Equals("IHDR")) {
-                throw new InvalidDataException("Invalid PNG: the IHDR chunk must be the first chunk, and only the first.");
+                throw new InvalidDataException(
+                        "Invalid PNG: the IHDR chunk must be the first chunk, and only the first.");
             }
             if (chunkType.Equals("IHDR")) {
                 if (chunk.GetData().Length != 13) {
@@ -624,7 +626,8 @@ internal class PNGImage {
         // Each row has a filter type byte, so a taller image is too large; a
         // height of at most the limit also keeps the products below in a long.
         if (h > Decompressor.MAX_DECODED_LENGTH) {
-            throw new NotSupportedException("The PNG image is larger than " + Decompressor.MAX_DECODED_LENGTH + " bytes.");
+            throw new NotSupportedException("The PNG image is larger than " + Decompressor.MAX_DECODED_LENGTH
+                    + " bytes.");
         }
         int channels;
         bool validBitDepth;
@@ -657,7 +660,8 @@ internal class PNGImage {
         // A palette image becomes 3 bytes of RGB and 1 byte of alpha per pixel.
         long decodedLength = (colorType == 3) ? 4L * w * h : length;
         if (length > Decompressor.MAX_DECODED_LENGTH || decodedLength > Decompressor.MAX_DECODED_LENGTH) {
-            throw new NotSupportedException("The PNG image is larger than " + Decompressor.MAX_DECODED_LENGTH + " bytes.");
+            throw new NotSupportedException("The PNG image is larger than " + Decompressor.MAX_DECODED_LENGTH
+                    + " bytes.");
         }
         return length;
     }

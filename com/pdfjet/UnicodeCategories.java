@@ -22,7 +22,8 @@ final class UnicodeCategories {
     // The length of each run of code points of one group and its group, two
     // characters a run, in a string, which takes less of the class file than
     // an array: 2106 runs.
-    private static final String RUNS = "\u0020\u0000\u0001\u000C\u0003\u0000\u0001\u001A\u000B\u0000\n\u0009\u0007\u0000\u001A\u0005"
+    private static final String RUNS =
+            "\u0020\u0000\u0001\u000C\u0003\u0000\u0001\u001A\u000B\u0000\n\u0009\u0007\u0000\u001A\u0005"
             + "\u0006\u0000\u001A\u0005\u0025\u0000\u0001\u000C\u0001\u0000\u0004\u001A\u0004\u0000\u0001\u0005"
             + "\u0002\u0000\u0001\u0010\u0007\u0000\u0001\u0005\u0004\u0000\u0001\u0005\u0005\u0000\u0017\u0005"
             + "\u0001\u0000\u001F\u0005\u0001\u0000\u01CA\u0005\u0004\u0000\u000C\u0005\u000E\u0000\u0005\u0005"

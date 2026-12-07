@@ -190,7 +190,8 @@ public class MarkdownTest {
         // features marks what each has; a header and other cells are not.
         String green = FillOf(0x1A7F37);
         String red = FillOf(0xFF0000);
-        String table = "| Feature | \u2713 |\n|---|---|\n| Tables | \u2713 |\n| SVG | \u2713 with a module |\n| Charts | no |";
+        String table =
+                "| Feature | \u2713 |\n|---|---|\n| Tables | \u2713 |\n| SVG | \u2713 with a module |\n| Charts | no |";
         String content = Draw(table, null).contents[0];
         Assert.Equal(2, content.Split(green).Length - 1);
         Assert.DoesNotContain(green, Draw("| Feature | A |\n|---|---|\n| Tables | yes |", null).contents[0]);
@@ -300,8 +301,10 @@ public class MarkdownTest {
             for (int k = 0; k <= 60; k++) {
                 Drawn drawn = Draw(FillerAndTable(k, leadIn, 8), null);
                 List<int> heading = PagesOf(drawn, "H7");
-                Assert.True(heading.SequenceEqual(PagesOf(drawn, "r1")), leadIn + ", " + k + " paragraphs: apart from its table");
-                Assert.True(heading.SequenceEqual(PagesOf(drawn, "r8")), leadIn + ", " + k + " paragraphs: the table is split");
+                Assert.True(heading.SequenceEqual(PagesOf(drawn, "r1")), leadIn + ", " + k
+                        + " paragraphs: apart from its table");
+                Assert.True(heading.SequenceEqual(PagesOf(drawn, "r8")), leadIn + ", " + k
+                        + " paragraphs: the table is split");
             }
         }
     }
@@ -509,7 +512,8 @@ public class MarkdownTest {
                 Assert.Equal(0, mkfifo.ExitCode);
             }
             File.CreateSymbolicLink(System.IO.Path.Combine(directory, "fifo-link.png"), fifo);
-            File.CreateSymbolicLink(circles, System.IO.Path.GetFullPath(TestSupport.RepoPath("resources/images/circles.png")));
+            File.CreateSymbolicLink(circles, System.IO.Path.GetFullPath(TestSupport.RepoPath(
+                    "resources/images/circles.png")));
             PDF pdf = new PDF(new MemoryStream());
             Font font = new Font(pdf, CoreFont.HELVETICA);
             Markdown markdown = new Markdown(font, font, font, font, font).SetImageDirectory(directory);
@@ -553,7 +557,8 @@ public class MarkdownTest {
         }
         Draw(Table(64, 2));
         Assert.Contains("more than 64 columns", Assert.Throws<ArgumentException>(() => Draw(Table(65, 2))).Message);
-        Assert.Contains("more than 100000 cells", Assert.Throws<ArgumentException>(() => Draw(Table(64, 1600))).Message);
+        Assert.Contains("more than 100000 cells", Assert.Throws<ArgumentException>(() => Draw(Table(64, 1600)))
+                .Message);
         // A line of pipes that is no table, with no row of delimiters, is text
         Draw(Repeat("| a ", 70) + "|\n");
     }
@@ -576,7 +581,8 @@ public class MarkdownTest {
                     if (content.Contains(TestSupport.Hex("HEADING"))) {
                         float y = TestSupport.PositionOf(content, "HEADING")[1];
                         Assert.True(y >= 72f + 12f, container + lines + ": the heading is at " + y);
-                        Assert.True(content.Contains(TestSupport.Hex("after")), container + lines + ": nothing after it");
+                        Assert.True(content.Contains(TestSupport.Hex("after")), container + lines
+                                + ": nothing after it");
                     }
                 }
             }
@@ -594,14 +600,19 @@ public class MarkdownTest {
         for (int k = 0; k <= 60; k++) {
             String filler = FillerAndTable(k, null, 0);
             filler = filler.Substring(0, filler.IndexOf("| N |", StringComparison.Ordinal));
-            Drawn drawn = Draw(filler + "> | N | V |\n> |---|---|\n> | r1 | v1 |\n> | r2 | v2 |\n> | r3 | v3 |\n", null);
-            Assert.True(SamePages(PagesOf(drawn, "r1"), PagesOf(drawn, "r3")), k + " paragraphs: the table in the quote is split");
+            Drawn drawn = Draw(filler + "> | N | V |\n> |---|---|\n> | r1 | v1 |\n> | r2 | v2 |\n> | r3 | v3 |\n",
+                    null);
+            Assert.True(SamePages(PagesOf(drawn, "r1"), PagesOf(drawn, "r3")), k
+                    + " paragraphs: the table in the quote is split");
             drawn = Draw(filler + "- Sizes:\n\n  | N | V |\n  |---|---|\n  | r1 | v1 |\n", null);
-            Assert.True(SamePages(PagesOf(drawn, "Sizes:"), PagesOf(drawn, "r1")), k + " paragraphs: the item's lead-in is apart");
+            Assert.True(SamePages(PagesOf(drawn, "Sizes:"), PagesOf(drawn, "r1")), k
+                    + " paragraphs: the item's lead-in is apart");
             drawn = Draw(FillerAndTable(k, "555:", 1), null);
-            Assert.True(SamePages(PagesOf(drawn, "555:"), PagesOf(drawn, "r1")), k + " paragraphs: the short table left its lead-in");
+            Assert.True(SamePages(PagesOf(drawn, "555:"), PagesOf(drawn, "r1")), k
+                    + " paragraphs: the short table left its lead-in");
             drawn = Draw(filler + "## H7\n\n" + FillerAndTable(0, null, 8), null);
-            Assert.True(SamePages(PagesOf(drawn, "H7"), PagesOf(drawn, "r1")), k + " paragraphs: the heading is apart from its table");
+            Assert.True(SamePages(PagesOf(drawn, "H7"), PagesOf(drawn, "r1")), k
+                    + " paragraphs: the heading is apart from its table");
         }
     }
 
@@ -624,8 +635,10 @@ public class MarkdownTest {
         for (int k = 0; k <= 60; k++) {
             String filler = FillerAndTable(k, null, 0);
             Drawn drawn = Draw(filler.Substring(0, filler.IndexOf("| N |", StringComparison.Ordinal)) + heading, null);
-            Assert.True(SamePages(PagesOf(drawn, "Alpha"), PagesOf(drawn, "Omega")), k + " paragraphs: the heading is split");
-            Assert.True(SamePages(PagesOf(drawn, "Omega"), PagesOf(drawn, "The text after it.")), k + " paragraphs: it ends a page");
+            Assert.True(SamePages(PagesOf(drawn, "Alpha"), PagesOf(drawn, "Omega")), k
+                    + " paragraphs: the heading is split");
+            Assert.True(SamePages(PagesOf(drawn, "Omega"), PagesOf(drawn, "The text after it.")), k
+                    + " paragraphs: it ends a page");
         }
     }
 

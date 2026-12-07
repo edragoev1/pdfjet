@@ -248,7 +248,8 @@ public sealed class BigTableWrapTest {
         BigTable with = Table(true);
         BigTable without = Table(false);
         Assert.True(with.widths[1] > without.widths[1],
-                "the answer is not measured in the Korean font: " + with.widths[1] + ", without it " + without.widths[1]);
+                "the answer is not measured in the Korean font: " + with.widths[1]
+                + ", without it " + without.widths[1]);
         string content = TestSupport.Content(with.GetPages()[0]);
         int fonts = content.Split(new string[] {" Tf"}, StringSplitOptions.None).Length - 1;
         Assert.True(content.Contains("Tf") && fonts >= 3, "the Korean font is not drawn with: " + content);

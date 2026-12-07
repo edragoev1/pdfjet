@@ -306,8 +306,10 @@ public class Snippets {
                 .SetStructureType(StructElem.H1));  // Never ends a page
         flow.AddSpace(8f);
         flow.Add(new List<Paragraph> {
-                new Paragraph(new TextLine(font, "Greece is divided into 13 regions, each with an elected governor and council.")),
-                new Paragraph(new TextLine(font, "Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))}, 6f);
+                new Paragraph(new TextLine(font,
+                        "Greece is divided into 13 regions, each with an elected governor and council.")),
+                new Paragraph(new TextLine(font,
+                "Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))}, 6f);
         flow.AddSpace(12f);
         Image map = new Image(pdf, "resources/images/gr-map.jpg");
         map.SetAltDescription("A map of Greece and its regions.");

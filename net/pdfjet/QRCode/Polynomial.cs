@@ -25,7 +25,8 @@ internal class Polynomial {
     public Polynomial(int[] num) : this(num, 0) {
     }
 
-    /// <summary>Creates a polynomial from its coefficients, without leading zeros, multiplied by x to the power of shift.</summary>
+    /// <summary>Creates a polynomial from its coefficients, without leading zeros, multiplied by x to the power of
+    /// shift.</summary>
     public Polynomial(int[] num, int shift) {
         int offset = 0;
         while (offset < num.Length && num[offset] == 0) {

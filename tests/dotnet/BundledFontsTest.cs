@@ -46,7 +46,8 @@ public class BundledFontsTest {
         foreach (String family in Families()) {
             foreach (String font in Directory.GetFiles(family)) {
                 String name = System.IO.Path.GetFileName(font);
-                if (name.EndsWith(".ttf", StringComparison.Ordinal) || name.EndsWith(".otf", StringComparison.Ordinal)) {
+                if (name.EndsWith(".ttf", StringComparison.Ordinal) || name.EndsWith(".otf",
+                        StringComparison.Ordinal)) {
                     carried.Add("fonts/" + System.IO.Path.GetFileName(family) + "/" + name);
                 }
             }
@@ -117,7 +118,8 @@ public class BundledFontsTest {
                 String name = System.IO.Path.GetFileName(file);
                 if (name.EndsWith(".ttf", StringComparison.Ordinal) || name.EndsWith(".otf", StringComparison.Ordinal)
                         || name.EndsWith(".txt", StringComparison.Ordinal) || name.Equals("LICENSE")) {
-                    (world ? worldFiles : files).Add((world ? "world/" : "") + System.IO.Path.GetFileName(family) + "/" + name);
+                    (world ? worldFiles : files).Add((world ? "world/" : "") + System.IO.Path.GetFileName(family)
+                            + "/" + name);
                 }
             }
         }
@@ -131,8 +133,10 @@ public class BundledFontsTest {
         Assert.Equal(files, resources);
         Assert.Contains("IBMPlexSans/license.txt", resources);
         foreach (String name in resources) {
-            Assert.True(name.EndsWith(".ttf", StringComparison.Ordinal) || name.EndsWith(".otf", StringComparison.Ordinal)
-                    || name.EndsWith(".txt", StringComparison.Ordinal) || name.EndsWith("/LICENSE", StringComparison.Ordinal), name);
+            Assert.True(name.EndsWith(".ttf", StringComparison.Ordinal) || name.EndsWith(".otf",
+                    StringComparison.Ordinal)
+                    || name.EndsWith(".txt", StringComparison.Ordinal) || name.EndsWith("/LICENSE",
+                            StringComparison.Ordinal), name);
         }
         // The fonts of resources/fonts/world and their licenses are in the
         // assembly PDFjet.Fonts.World alone, which the tests have beside
@@ -177,15 +181,18 @@ public class BundledFontsTest {
 
     [Fact]
     public void AWorldFontNotFoundNamesThePackageAndTheLineToAdd() {
-        Assert.Equal("fonts/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf is not a file, nor in resources/fonts/world. "
+        Assert.Equal(
+                "fonts/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf is not a file, nor in resources/fonts/world. "
                 + "IBM Plex Sans Arabic is in the NuGet package PDFjet.Fonts.World, with PDFjet's fonts for "
                 + "Chinese, Japanese, Korean, Arabic, Hebrew, Thai, the Indic scripts, Sinhala, Khmer, Lao and Myanmar: dotnet add package PDFjet.Fonts.World"
                 + " --version " + PDF.VERSION
-                + " (in the project file: <PackageReference Include=\"PDFjet.Fonts.World\" Version=\"" + PDF.VERSION + "\" />)",
+                + " (in the project file: <PackageReference Include=\"PDFjet.Fonts.World\" Version=\"" + PDF.VERSION
+                        + "\" />)",
                 BundledFonts.WorldMissing(IBMPlexSansArabic.Regular));
         Assert.Matches("^[0-9]+\\.[0-9]+\\.[0-9]+$", PDF.VERSION);
         Assert.StartsWith("fonts/IBMPlexSansJP/IBMPlexSansJP-Regular.otf is not a file, nor in resources/fonts/world. "
-                + "IBM Plex Sans JP is in the NuGet package PDFjet.Fonts.World", BundledFonts.WorldMissing(IBMPlexSansJP.Regular));
+                + "IBM Plex Sans JP is in the NuGet package PDFjet.Fonts.World", BundledFonts.WorldMissing(
+                        IBMPlexSansJP.Regular));
         Assert.Contains("IBM Plex Sans KR is in", BundledFonts.WorldMissing(IBMPlexSansKR.SemiBold));
         Assert.Contains("IBM Plex Sans Thai is in", BundledFonts.WorldMissing(IBMPlexSansThai.Thin));
         Assert.Contains("IBM Plex Sans Hebrew is in", BundledFonts.WorldMissing(IBMPlexSansHebrew.Text));
@@ -213,7 +220,8 @@ public class BundledFontsTest {
     public void ThePackageOfTheWorldFontsKeepsItsAssemblyInATrimmedApp() {
         Assert.Contains("<TrimmerRootAssembly Include=\"PDFjet.Fonts.World\" />",
                 File.ReadAllText(TestSupport.RepoPath("nuget/world/buildTransitive/PDFjet.Fonts.World.props")));
-        Assert.Contains("target=\"buildTransitive\"", File.ReadAllText(TestSupport.RepoPath("nuget/world/PDFjet.Fonts.World.nuspec")));
+        Assert.Contains("target=\"buildTransitive\"", File.ReadAllText(TestSupport.RepoPath(
+                "nuget/world/PDFjet.Fonts.World.nuspec")));
         Assert.Contains("nuget/world/buildTransitive", File.ReadAllText(TestSupport.RepoPath("package-nuget.sh")));
     }
 
@@ -252,7 +260,8 @@ public class BundledFontsTest {
         // carry, are not found, as before, with no .otf to name
         foreach (String path in new String[] {"fonts/IBMPlexSans/IBMPlexSans-ExtraLight.ttf",
                 "fonts/CascadiaMono/CascadiaMono-ExtraLight.ttf", "fonts/IBMPlexMono/IBMPlexMono-Regular.ttf",
-                "fonts/IBMPlexSansArabic/IBMPlexSansArabic-ExtraLight.ttf", "fonts/IBMPlexSans/IBMPlexSans-Regular.woff2"}) {
+                "fonts/IBMPlexSansArabic/IBMPlexSansArabic-ExtraLight.ttf",
+                "fonts/IBMPlexSans/IBMPlexSans-Regular.woff2"}) {
             Assert.Null(BundledFonts.Open(path, folder));
             Assert.Null(BundledFonts.OtfInstead(path));
             e = Assert.Throws<FileNotFoundException>(() => Font.Open(path));
@@ -271,7 +280,8 @@ public class BundledFontsTest {
                 stream.CopyTo(bytes);
                 Assert.True(bytes.ToArray().AsSpan().SequenceEqual(ttfBytes));
             }
-            using (Stream stream = BundledFonts.Open("fonts/IBMPlexSerif/IBMPlexSerif-Regular.ttf", dir.Path + "/resources/fonts/")) {
+            using (Stream stream = BundledFonts.Open("fonts/IBMPlexSerif/IBMPlexSerif-Regular.ttf", dir.Path
+                    + "/resources/fonts/")) {
                 MemoryStream bytes = new MemoryStream();
                 stream.CopyTo(bytes);
                 Assert.True(bytes.ToArray().AsSpan().SequenceEqual(ttfBytes));

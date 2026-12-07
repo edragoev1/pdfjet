@@ -13,7 +13,9 @@ package com.pdfjet.fonts;
  * com.pdfjet:pdfjet: they are in the package com.pdfjet:pdfjet-fonts-world,
  * with PDFjet's fonts for Chinese, Japanese, Korean, Arabic, Hebrew and Thai,
  * which a program that draws in them adds next to it, with Maven
- * {@code <dependency><groupId>com.pdfjet</groupId><artifactId>pdfjet-fonts-world</artifactId><version>9.1.7</version></dependency>},
+ * {@code
+ * <dependency><groupId>com.pdfjet</groupId><artifactId>pdfjet-fonts-world</artifactId>
+ *     <version>9.1.7</version></dependency>},
  * or with Gradle {@code implementation("com.pdfjet:pdfjet-fonts-world:9.1.7")},
  * the same version as PDFjet's. The path is read from the file of that path,
  * else from the folder resources/fonts/world, as in the release packages on

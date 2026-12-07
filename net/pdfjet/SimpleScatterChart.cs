@@ -609,7 +609,8 @@ public class SimpleScatterChart : IDrawable {
         if (trendLine && axes != null) {
             double[] line = ShownTrend(points, axes[0], axes[1]);    // Not one that is not drawn
             if (line != null) {
-                sb.Append(line[0] > 0 ? "; the trend rises" : line[0] < 0 ? "; the trend falls" : "; the trend is flat");
+                sb.Append(line[0] > 0 ? "; the trend rises" : line[0] < 0
+                        ? "; the trend falls" : "; the trend is flat");
             }
         }
         String note = OutsideNote();
@@ -760,7 +761,8 @@ public class SimpleScatterChart : IDrawable {
             page.SetTextRotation(0);
         }
         if (note.Length > 0) {
-            ChartScale.DrawOutsideNote(page, f2, ChartScale.ChartSubtitleSize(f2), note, right, x + pad, x + w - pad, y + h - pad);
+            ChartScale.DrawOutsideNote(page, f2, ChartScale.ChartSubtitleSize(f2), note, right, x + pad, x + w - pad, y
+                    + h - pad);
         }
 
         // The trend line, from the left of the plot to its right, within its

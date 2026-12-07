@@ -135,7 +135,8 @@ public class Example_69 {
         float y = Detail(page, semiBold, regular, "Employee", EMPLOYEE, 106f);
         y = Detail(page, semiBold, regular, "Purpose", PURPOSE, y);
         Detail(page, semiBold, regular, "Dates",
-                FROM.ToString(longDate, CultureInfo.InvariantCulture) + " to " + TO.ToString(longDate, CultureInfo.InvariantCulture), y);
+                FROM.ToString(longDate, CultureInfo.InvariantCulture) + " to " + TO.ToString(longDate,
+                CultureInfo.InvariantCulture), y);
 
         // The expenses: a header row, repeated on every page the table goes on to
         String shortDate = "MMM d";

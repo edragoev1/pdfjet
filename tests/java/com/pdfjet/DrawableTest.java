@@ -32,22 +32,27 @@ class DrawableTest {
 
     static Map<String, Maker> drawables() {
         Map<String, Maker> m = new LinkedHashMap<String, Maker>();
-        m.put("TextBlock", (pdf, font) -> new TextBlock(font, "Hello world, this is a text block that wraps.").setWidth(100f));
+        m.put("TextBlock", (pdf, font) -> new TextBlock(font, "Hello world, this is a text block that wraps.").setWidth(
+                100f));
         m.put("TextColumn", (pdf, font) -> new TextColumn().setWidth(120f)
                 .addParagraph(new Paragraph(new TextLine(font, "Hello column text that wraps around here"))));
-        m.put("TextFrame", (pdf, font) -> new TextFrame(font, Arrays.asList("Hello frame text")).setWidth(120f).setHeight(200f));
+        m.put("TextFrame", (pdf, font) -> new TextFrame(font, Arrays.asList("Hello frame text")).setWidth(120f)
+                .setHeight(200f));
         m.put("TextLine", (pdf, font) -> new TextLine(font, "Hello line"));
-        m.put("CompositeTextLine", (pdf, font) -> new CompositeTextLine(0f, 0f).addComponent(new TextLine(font, "Composite")));
+        m.put("CompositeTextLine", (pdf, font) -> new CompositeTextLine(0f, 0f).addComponent(new TextLine(font,
+                "Composite")));
         m.put("Title", (pdf, font) -> new Title(font, "Title", 0f, 0f));
         m.put("Image", (pdf, font) -> new Image(pdf, TestSupport.open("resources/images/up-arrow.png")));
-        m.put("SVGImage", (pdf, font) -> new SVGImage(TestSupport.open("resources/images/svg/arrow_forward_FILL0_wght400_GRAD0_opsz48.svg")));
+        m.put("SVGImage", (pdf, font) -> new SVGImage(TestSupport.open(
+                "resources/images/svg/arrow_forward_FILL0_wght400_GRAD0_opsz48.svg")));
         m.put("Barcode", (pdf, font) -> new Barcode(Barcode.CODE_128, "Hello"));
         m.put("QRCode", (pdf, font) -> new QRCode("Hello", ErrorCorrectionLevel.M));
         m.put("PDF417", (pdf, font) -> new PDF417("Hello"));
         m.put("DataMatrix", (pdf, font) -> new DataMatrix("Hello"));
         m.put("SimpleLineChart", (pdf, font) -> new SimpleLineChart(font, font).setSize(200f, 150f)
                 .setCategories("a", "b").addLine("s", new float[] {0f, 2f}));
-        m.put("BarChart", (pdf, font) -> new BarChart(font, font).setSize(200f, 150f).addSeries("s", new float[] {1f, 2f, 3f}));
+        m.put("BarChart", (pdf, font) -> new BarChart(font, font).setSize(200f, 150f).addSeries("s", new float[] {1f,
+                2f, 3f}));
         m.put("DonutChart", (pdf, font) -> new DonutChart(font, font).setRadii(50f, 20f)
                 .add("a", 1f, Color.red).add("b", 2f, Color.green));
         m.put("Table", (pdf, font) -> {
@@ -62,8 +67,10 @@ class DrawableTest {
             return new Table().setTableData(data, 1);
         });
         m.put("Rect", (pdf, font) -> new Rect().setSize(50f, 30f).setBorderColor(Color.black));
-        m.put("Container", (pdf, font) -> new Container(80f, 40f).add(new Rect().setSize(80f, 40f).setBorderColor(Color.black)));
-        m.put("Form", (pdf, font) -> new Form(Arrays.asList(new Field(0f, "Name", "John"))).setLabelFont(font).setValueFont(font));
+        m.put("Container", (pdf, font) -> new Container(80f, 40f).add(new Rect().setSize(80f, 40f).setBorderColor(
+                Color.black)));
+        m.put("Form", (pdf, font) -> new Form(Arrays.asList(new Field(0f, "Name", "John"))).setLabelFont(font)
+                .setValueFont(font));
         m.put("CheckBox", (pdf, font) -> new CheckBox(font, "Check"));
         m.put("RadioButton", (pdf, font) -> new RadioButton(font, "Radio"));
         m.put("Line", (pdf, font) -> new Line(0f, 0f, 50f, 20f));
@@ -112,7 +119,8 @@ class DrawableTest {
 
                 if (Math.abs(measured[0] - drawn[0]) > TestSupport.DELTA
                         || Math.abs(measured[1] - drawn[1]) > TestSupport.DELTA) {
-                    failures.add(name + ": measured " + Arrays.toString(measured) + ", drawn " + Arrays.toString(drawn));
+                    failures.add(name + ": measured " + Arrays.toString(measured) + ", drawn " + Arrays.toString(
+                            drawn));
                 }
                 if (!plain.toString().equals(afterMeasuring.toString())
                         || !Arrays.equals(drawn, drawnAfterMeasuring)) {

@@ -71,7 +71,8 @@ internal class CRC32 {
         crc = 0xffffffff;
     }
 
-    /// <summary>Updates the checksum with the bytes of data from index off up to, but not including, index len.</summary>
+    /// <summary>Updates the checksum with the bytes of data from index off up to, but not including, index
+    /// len.</summary>
     public void Update(byte[] data, int off, int len) {
         for (int i = off; i < len; i++) {
             crc = (crc >> 8) ^ table[data[i] ^ crc & 0xff];

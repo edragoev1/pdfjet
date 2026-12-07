@@ -208,7 +208,8 @@ public class CoreFont {
 
             default:
             throw new ArgumentException(
-                    "Invalid core font number: " + coreFont.ToString(CultureInfo.InvariantCulture) + ". Use a constant of the CoreFont class.");
+                    "Invalid core font number: " + coreFont.ToString(CultureInfo.InvariantCulture)
+                    + ". Use a constant of the CoreFont class.");
         }
     }
 }

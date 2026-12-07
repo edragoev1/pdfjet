@@ -61,7 +61,8 @@ public class Example_78 {
     private const String CURRENCY = "CAD";
 
     private const String SELLER = "Northwind Studio";
-    private const String SELLER_ADDRESS = "12 Harbour Street\nPort Elgin, ON N0H 2C0\nhello@example.com\nHST 81234 5678 RT0001";
+    private const String SELLER_ADDRESS =
+            "12 Harbour Street\nPort Elgin, ON N0H 2C0\nhello@example.com\nHST 81234 5678 RT0001";
     private const String BILL_TO = "Fabrikam Press\n18 Rue des Lilas\n75011 Paris, France";
     private const String SHIP_TO =
             "Fabrikam Press, warehouse\n4 Avenue de l'Europe\n94200 Ivry-sur-Seine, France";

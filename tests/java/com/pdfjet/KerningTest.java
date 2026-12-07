@@ -80,7 +80,8 @@ class KerningTest {
         Font plain = kernedFont(pdf, PLEX_TTF, false);
         for (String pair : new String[] {"AV", "To", "Ty", "LT"}) {
             assertTrue(kerned.stringWidth(10f, pair) < plain.stringWidth(10f, pair),
-                    pair + ": kerned " + kerned.stringWidth(10f, pair) + ", not kerned " + plain.stringWidth(10f, pair));
+                    pair + ": kerned " + kerned.stringWidth(10f, pair) + ", not kerned " + plain.stringWidth(10f,
+                    pair));
         }
         assertEquals(plain.stringWidth(10f, "HH"), kerned.stringWidth(10f, "HH"), 0f, "HH kerned");
     }
@@ -354,7 +355,8 @@ class KerningTest {
         int[][] cases = {{1, 400, 1}, {400, 1, 1}, {400, 1, 2}};
         for (int[] c : cases) {
             int room = kerning(kernTable(c[0], c[1], c[2], 65535), 0).room();
-            assertTrue(room <= 2*GPOS.MAX_GPOS_WORK, c[0] + " lookups, " + c[1] + " subtables, format " + c[2] + ": " + room + " words");
+            assertTrue(room <= 2*GPOS.MAX_GPOS_WORK, c[0] + " lookups, " + c[1] + " subtables, format " + c[2]
+                    + ": " + room + " words");
         }
         assertEquals(-50, kerning(kernTable(1, 400, 1, 65535), 0).pair(65535, 65535), "the subtable named again");
         // A glyph past the glyphs of the font is left out; a glyph of the

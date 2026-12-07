@@ -164,7 +164,8 @@ public class BarChartTest {
         Assert.Contains(TestSupport.Hex("sub"), content);
         Assert.Contains("1 0 0 rg", content);   // the first bar
         Assert.Contains("0 0 1 rg", content);   // the second bar
-        Assert.Equal("0.07 0.07 0.07 rg", TestSupport.FillColorBefore(content, "6,650"));    // inside the red bar, on which white contrasts 4:1
+        // inside the red bar, on which white contrasts 4:1
+        Assert.Equal("0.07 0.07 0.07 rg", TestSupport.FillColorBefore(content, "6,650"));
         Assert.Equal("0.37 0.41 0.45 rg", TestSupport.FillColorBefore(content, "sub"));
         Assert.Contains(TestSupport.Hex("12"), content);    // too short: next to the bar
     }
@@ -200,7 +201,8 @@ public class BarChartTest {
         TestSupport.AssertXY(250f, 250f, chart.DrawOn(page));
         string content = TestSupport.Content(page);
         Assert.DoesNotContain(TestSupport.Hex(name), content);
-        string shortened = ChartScale.Shorten(TestSupport.Helvetica(pdf), TestSupport.Helvetica(pdf).GetSize(), name, 0.4f * 200f);
+        string shortened = ChartScale.Shorten(TestSupport.Helvetica(pdf), TestSupport.Helvetica(pdf).GetSize(), name,
+                0.4f * 200f);
         // The ellipsis is 85 in WinAnsi, the encoding of a core font
         string start = shortened.Substring(0, shortened.Length - 1);
         Assert.EndsWith("\u2026", shortened);
@@ -236,7 +238,8 @@ public class BarChartTest {
         content = Draw(NewChart(pdf).SetCategories("a", "b").SetLegend(true)
                 .AddSeries("own", new float[] {1f, 2f}, new int[] {0x123456, 0x654321}), page);
         int swatch = content.IndexOf("0.07 0.2 0.34 rg\n", System.StringComparison.Ordinal);
-        Assert.True(swatch >= 0 && swatch < content.IndexOf(TestSupport.Hex("own"), System.StringComparison.Ordinal), content);
+        Assert.True(swatch >= 0 && swatch < content.IndexOf(TestSupport.Hex("own"), System.StringComparison.Ordinal),
+                content);
     }
 
     // The height of the first bar the content fills in blue.
@@ -440,12 +443,17 @@ public class BarChartTest {
             new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {1f, 100f, 3f}), ""},
             new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {0f, 5f, 10f}).SetValueAxisRange(0f, 10f), ""},
             new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {1f, nan, inf}).SetValueAxisRange(0f, 10f), ""},
-            new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {1f, 2f, 3f, 50f}).SetValueAxisRange(0f, 10f), ""},
-            new Object[] {NewChart(pdf).SetCategories("a").AddSeries("", new float[] {50f}).SetValueAxisRange(0f, 10f), ""},
+            new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {1f, 2f, 3f, 50f}).SetValueAxisRange(0f, 10f),
+            ""},
+            new Object[] {NewChart(pdf).SetCategories("a").AddSeries("", new float[] {50f}).SetValueAxisRange(0f, 10f),
+            ""},
             new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {1f, 50f, 3f}).SetValueAxisRange(0f, 10f), one},
-            new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {1f, 2f, -50f}).SetValueAxisRange(0f, 10f), one},
-            new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {1f, 50f, -50f}).SetValueAxisRange(0f, 10f), two},
-            new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {1f, 50f, 3f}).AddLineSeries("y", new float[] {50f, 2f, 3f})
+            new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {1f, 2f, -50f}).SetValueAxisRange(0f, 10f),
+            one},
+            new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {1f, 50f, -50f}).SetValueAxisRange(0f, 10f),
+            two},
+            new Object[] {NoteChart(pdf).AddLineSeries("x", new float[] {1f, 50f, 3f}).AddLineSeries("y",
+            new float[] {50f, 2f, 3f})
                     .SetValueAxisRange(0f, 10f), two},
             new Object[] {NoteChart(pdf).SetHorizontal(true).AddLineSeries("x", new float[] {1f, 50f, 3f})
                     .SetValueAxisRange(0f, 10f), one},
@@ -489,13 +497,15 @@ public class BarChartTest {
             Assert.True(Math.Abs(350f - body / 2f - end) <= 0.1f);
             Assert.True(at[0] >= 50f && end <= 350f, "the note at " + at[0]);
             Assert.True(Math.Abs(792f - (250f - body / 2f) - at[1]) <= 0.01f);
-            Assert.True(Math.Abs(TestSupport.PositionOf(drawn[0], "0")[1] + 1.4f * small - TestSupport.PositionOf(with, "0")[1]) <= 0.02f);
+            Assert.True(Math.Abs(TestSupport.PositionOf(drawn[0], "0")[1] + 1.4f * small - TestSupport.PositionOf(with,
+                    "0")[1]) <= 0.02f);
             float last = TestSupport.PositionOf(with, "a")[1];
             if (title.Length > 0) {
                 last = TestSupport.PositionOf(with, title)[1];
                 Assert.True(Math.Abs(TestSupport.PositionOf(drawn[0], title)[1] + 1.4f * small - last) <= 0.02f);
             }
-            Assert.True(at[1] + font.GetAscent(small) <= last - font.GetDescent(size), "the note over the row above it");
+            Assert.True(at[1] + font.GetAscent(small) <= last - font.GetDescent(size),
+                    "the note over the row above it");
             Assert.Equal(TestSupport.FillColorBefore(with, "0"), TestSupport.FillColorBefore(with, note));
         }
         // In a chart too narrow for it, shortened and inside
@@ -594,7 +604,8 @@ public class BarChartTest {
                     name + ": the text is turned or invisible");
             page.DrawString(font, 10f, "after", 50f, 500f);
             string after = TestSupport.Content(page).Substring(chart.Length);
-            Assert.True(after.Contains("3 Tr\n0 -1 1 0 "), name + ": the page is left without its rotation and mode: " + after);
+            Assert.True(after.Contains("3 Tr\n0 -1 1 0 "), name
+                    + ": the page is left without its rotation and mode: " + after);
         }
     }
 }

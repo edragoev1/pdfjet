@@ -145,7 +145,8 @@ class SimpleScatterChartTest {
             assertEquals(plain[1], dot[1], "not described as a plain point");
             assertEquals(1, dot[2].split("/Subtype /Link", -1).length - 1);
             assertTrue(dot[2].contains("/Contents " + TestSupport.textString("Andorra: 84.0 years")), "the name");
-            assertTrue(dot[2].contains("/URI <" + TestSupport.hex("https://pdfjet.com/a").toLowerCase() + ">"), "the URI");
+            assertTrue(dot[2].contains("/URI <" + TestSupport.hex("https://pdfjet.com/a").toLowerCase() + ">"),
+                    "the URI");
         }
     }
 

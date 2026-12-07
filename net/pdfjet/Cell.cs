@@ -332,7 +332,8 @@ public class Cell {
         return drawable as TextColumn;
     }
 
-    /// <summary>Sets the background color from an array of red, green and blue values, or removes the background with null. The cell keeps each component to the nearest of 256 steps.</summary>
+    /// <summary>Sets the background color from an array of red, green and blue values, or removes the background with
+    /// null. The cell keeps each component to the nearest of 256 steps.</summary>
     public Cell SetBackgroundColor(float[] rgbColor) {
         this.backgroundColor = Util.ToPackedRGB(rgbColor);
         return this;
@@ -466,7 +467,8 @@ public class Cell {
         return this;
     }
 
-    /// <summary>Sets the text color from an array of red, green and blue values. The cell keeps each component to the nearest of 256 steps. A null color leaves the text color unchanged, as Color.transparent does.</summary>
+    /// <summary>Sets the text color from an array of red, green and blue values. The cell keeps each component to the
+    /// nearest of 256 steps. A null color leaves the text color unchanged, as Color.transparent does.</summary>
     public Cell SetTextColor(float[] rgbColor) {
         if (rgbColor == null) {
             return this;
@@ -496,7 +498,8 @@ public class Cell {
         return this.borderWidth;
     }
 
-    /// <summary>Sets the border color as a 0xRRGGBB value. Color.transparent draws them black, as a cell does when no color is set.</summary>
+    /// <summary>Sets the border color as a 0xRRGGBB value. Color.transparent draws them black, as a cell does when no
+    /// color is set.</summary>
     public Cell SetBorderColor(int color) {
         if (color == Color.transparent) {
             this.borderColor = NO_COLOR;
@@ -506,7 +509,8 @@ public class Cell {
         return this;
     }
 
-    /// <summary>Sets the border color from an array of red, green and blue values. The cell keeps each component to the nearest of 256 steps.</summary>
+    /// <summary>Sets the border color from an array of red, green and blue values. The cell keeps each component to the
+    /// nearest of 256 steps.</summary>
     public Cell SetBorderColor(float[] rgbColor) {
         this.borderColor = Util.ToPackedRGB(rgbColor);
         return this;

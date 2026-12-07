@@ -88,7 +88,8 @@ public class ImageSizeTest {
     [Fact]
     public void AJPEGTurnedIsItsHeightByItsWidth() {
         foreach (String orientation in new String[] {"1", "3", "6", "8"}) {
-            byte[] data = File.ReadAllBytes(TestSupport.RepoPath("tests/data/jpeg/orientation-" + orientation + ".jpg"));
+            byte[] data = File.ReadAllBytes(TestSupport.RepoPath("tests/data/jpeg/orientation-" + orientation
+                    + ".jpg"));
             ImageSize size = ImageSize.Read(new MemoryStream(data));
             Assert.Equal(32f, size.GetWidth());
             Assert.Equal(16f, size.GetHeight());

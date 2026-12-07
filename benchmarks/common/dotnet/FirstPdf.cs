@@ -28,14 +28,16 @@ class FirstPdf {
         long t3 = Stopwatch.GetTimestamp();
         Page page = new Page(pdf, Letter.PORTRAIT);
         for (int i = 0; i < 40; i++) {
-            TextLine line = new TextLine(i % 5 == 0 ? bold : regular, "Line " + i + " of the invoice, with some words on it");
+            TextLine line = new TextLine(i % 5 == 0 ? bold : regular, "Line " + i
+                    + " of the invoice, with some words on it");
             line.SetLocation(50f, 60f + 15f * i);
             line.DrawOn(page);
         }
         long t4 = Stopwatch.GetTimestamp();
         pdf.Complete();
         long t5 = Stopwatch.GetTimestamp();
-        Console.WriteLine("new PDF {0:F1}, first font {1:F1}, second {2:F1}, page {3:F1}, complete {4:F1}, total {5:F1} ms",
+        Console.WriteLine(
+                "new PDF {0:F1}, first font {1:F1}, second {2:F1}, page {3:F1}, complete {4:F1}, total {5:F1} ms",
                 Ms(t1 - t0), Ms(t2 - t1), Ms(t3 - t2), Ms(t4 - t3), Ms(t5 - t4), Ms(t5 - t0));
     }
 }

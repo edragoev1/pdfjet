@@ -81,7 +81,8 @@ public class TextBlock : IDrawable {
         return SetLocation(x, y);
     }
 
-    /// <summary>Sets the font of the text. The fallback font changes with it, unless a different fallback font was set.</summary>
+    /// <summary>Sets the font of the text. The fallback font changes with it, unless a different fallback font was
+    /// set.</summary>
     public TextBlock SetFont(Font font) {
         if (this.fallbackFont == this.font) {
             this.fallbackFont = font;
@@ -102,7 +103,8 @@ public class TextBlock : IDrawable {
         return this;
     }
 
-    /// <summary>Sets the size of the characters drawn in the fallback font. By default they are drawn at the font size.</summary>
+    /// <summary>Sets the size of the characters drawn in the fallback font. By default they are drawn at the font
+    /// size.</summary>
     public TextBlock SetFallbackFontSize(float fontSize) {
         this.fallbackFontSize = fontSize;
         return this;
@@ -178,7 +180,8 @@ public class TextBlock : IDrawable {
         if (this.height > 0f) {
             return this.height;
         }
-        float leading = (this.font.GetAscent(fontSize) + this.font.GetDescent(fontSize) + this.font.GetLineGap(fontSize)) * this.lineSpacing;
+        float leading = (this.font.GetAscent(fontSize) + this.font.GetDescent(fontSize) + this.font.GetLineGap(
+                fontSize)) * this.lineSpacing;
         return GetTextLines().Length * leading + 2 * this.textPadding;
     }
 
@@ -253,7 +256,8 @@ public class TextBlock : IDrawable {
         return this;
     }
 
-    /// <summary>Sets the text color from an array of red, green and blue values. A null color leaves the text color unchanged.</summary>
+    /// <summary>Sets the text color from an array of red, green and blue values. A null color leaves the text color
+    /// unchanged.</summary>
     public TextBlock SetTextColor(float[] textColor) {
         if (textColor == null) {
             return this;

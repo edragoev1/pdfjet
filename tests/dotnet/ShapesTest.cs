@@ -153,7 +153,8 @@ public class ShapesTest {
             string content = TestSupport.Content(page);
             int i = content.IndexOf(" m\n", System.StringComparison.Ordinal);
             Assert.True(i != -1, content);
-            string[] xy = content.Substring(content.LastIndexOf('\n', i) + 1, i - content.LastIndexOf('\n', i) - 1).Split(' ');
+            string[] xy = content.Substring(content.LastIndexOf('\n', i) + 1, i - content.LastIndexOf('\n', i) - 1)
+                    .Split(' ');
             Assert.InRange(float.Parse(xy[0], System.Globalization.CultureInfo.InvariantCulture), 99.98f, 100.02f);
             Assert.InRange(float.Parse(xy[1], System.Globalization.CultureInfo.InvariantCulture), 691.98f, 692.02f);
         }

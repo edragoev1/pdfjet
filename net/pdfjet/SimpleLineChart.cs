@@ -91,7 +91,8 @@ public class SimpleLineChart : IDrawable {
     /// Creates a simple line chart, 400 by 300 points.
     /// </summary>
     /// <param name="f1">the font of the title and of the highlighted line's label, a bold one.</param>
-    /// <param name="f2">the font of the subtitle, the axis titles, the numbers, the categories and the other labels.</param>
+    /// <param name="f2">the font of the subtitle, the axis titles, the numbers, the categories and the other
+    /// labels.</param>
     public SimpleLineChart(Font f1, Font f2) {
         this.f1 = f1;
         this.f2 = f2;
@@ -570,7 +571,8 @@ public class SimpleLineChart : IDrawable {
         }
         every = ChartScale.PlacedStep(every, centers, widths, x + pad / 2f, x + w - pad / 2f, pad / 2f);
         for (int i = 0; i < n; i += every) {
-            page.DrawString(f2, size, Category(i), ChartScale.Placed(centers[i], widths[i], x + pad / 2f, x + w - pad / 2f),
+            page.DrawString(f2, size, Category(i), ChartScale.Placed(centers[i], widths[i], x + pad / 2f, x
+                    + w - pad / 2f),
                     bottom + 1.4f * size, Util.ToRGB(SimpleBarChart.MUTED), null);
         }
         // The axis titles, shortened to the width and the height of the plot:
@@ -589,7 +591,8 @@ public class SimpleLineChart : IDrawable {
             page.SetTextRotation(0);
         }
         if (note.Length > 0) {
-            ChartScale.DrawOutsideNote(page, f2, ChartScale.ChartSubtitleSize(f2), note, right, x + pad, x + w - pad, y + h - pad);
+            ChartScale.DrawOutsideNote(page, f2, ChartScale.ChartSubtitleSize(f2), note, right, x + pad, x + w - pad, y
+                    + h - pad);
         }
 
         // The lines, the highlighted one last, over the others, broken where a

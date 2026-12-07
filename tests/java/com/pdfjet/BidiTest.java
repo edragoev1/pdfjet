@@ -25,7 +25,8 @@ class BidiTest {
         assertEquals("\u08A1\u08A0 abc", Bidi.reorderVisually("abc \u08A0\u08A1"));   // Arabic Extended-A
         assertEquals("\u07CB\u07CA abc", Bidi.reorderVisually("abc \u07CA\u07CB"));   // NKo
         assertEquals(new StringBuilder().appendCodePoint(0x10801).appendCodePoint(0x10800).append(" abc").toString(),
-                Bidi.reorderVisually(new StringBuilder("abc ").appendCodePoint(0x10800).appendCodePoint(0x10801).toString()));
+                Bidi.reorderVisually(new StringBuilder("abc ").appendCodePoint(0x10800).appendCodePoint(0x10801)
+                .toString()));
     }
 
     @Test

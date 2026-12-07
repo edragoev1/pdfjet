@@ -182,7 +182,8 @@ class MarkdownTest {
     private static String fontBefore(String content, String text) {
         int at = content.indexOf("<" + TestSupport.hex(text) + ">");
         assertTrue(at >= 0, text + " is not drawn");
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("/F\\d+ [\\d.]+ Tf").matcher(content.substring(0, at));
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("/F\\d+ [\\d.]+ Tf").matcher(content.substring(0,
+                at));
         String font = null;
         while (m.find()) {
             font = m.group();
@@ -243,7 +244,8 @@ class MarkdownTest {
         // features marks what each has; a header and other cells are not.
         String green = TestSupport.content(fillOf(0x1A7F37));
         String red = TestSupport.content(fillOf(0xFF0000));
-        String table = "| Feature | \u2713 |\n|---|---|\n| Tables | \u2713 |\n| SVG | \u2713 with a module |\n| Charts | no |";
+        String table =
+                "| Feature | \u2713 |\n|---|---|\n| Tables | \u2713 |\n| SVG | \u2713 with a module |\n| Charts | no |";
         String content = draw(table, null).contents.get(0);
         assertEquals(2, content.split(java.util.regex.Pattern.quote(green), -1).length - 1,
                 "the two cells that start with a check mark are green");
@@ -586,7 +588,8 @@ class MarkdownTest {
                     if (content.contains(TestSupport.hex("HEADING"))) {
                         float y = TestSupport.positionOf(content, "HEADING")[1];
                         assertTrue(y >= 72f + 12f, container + lines + ": the heading is at " + y);
-                        assertTrue(content.contains(TestSupport.hex("after")), container + lines + ": nothing after it");
+                        assertTrue(content.contains(TestSupport.hex("after")), container + lines
+                                + ": nothing after it");
                     }
                 }
             }
@@ -604,14 +607,19 @@ class MarkdownTest {
         for (int k = 0; k <= 60; k++) {
             String filler = fillerAndTable(k, null, 0);
             filler = filler.substring(0, filler.indexOf("| N |"));
-            Drawn drawn = draw(filler + "> | N | V |\n> |---|---|\n> | r1 | v1 |\n> | r2 | v2 |\n> | r3 | v3 |\n", null);
-            assertEquals(pagesOf(drawn, "r1"), pagesOf(drawn, "r3"), k + " paragraphs: the table in the quote is split");
+            Drawn drawn = draw(filler + "> | N | V |\n> |---|---|\n> | r1 | v1 |\n> | r2 | v2 |\n> | r3 | v3 |\n",
+                    null);
+            assertEquals(pagesOf(drawn, "r1"), pagesOf(drawn, "r3"), k
+                    + " paragraphs: the table in the quote is split");
             drawn = draw(filler + "- Sizes:\n\n  | N | V |\n  |---|---|\n  | r1 | v1 |\n", null);
-            assertEquals(pagesOf(drawn, "Sizes:"), pagesOf(drawn, "r1"), k + " paragraphs: the item's lead-in is apart");
+            assertEquals(pagesOf(drawn, "Sizes:"), pagesOf(drawn, "r1"), k
+                    + " paragraphs: the item's lead-in is apart");
             drawn = draw(fillerAndTable(k, "555:", 1), null);
-            assertEquals(pagesOf(drawn, "555:"), pagesOf(drawn, "r1"), k + " paragraphs: the short table left its lead-in");
+            assertEquals(pagesOf(drawn, "555:"), pagesOf(drawn, "r1"), k
+                    + " paragraphs: the short table left its lead-in");
             drawn = draw(filler + "## H7\n\n" + fillerAndTable(0, null, 8), null);
-            assertEquals(pagesOf(drawn, "H7"), pagesOf(drawn, "r1"), k + " paragraphs: the heading is apart from its table");
+            assertEquals(pagesOf(drawn, "H7"), pagesOf(drawn, "r1"), k
+                    + " paragraphs: the heading is apart from its table");
         }
     }
 
@@ -629,7 +637,8 @@ class MarkdownTest {
             String filler = fillerAndTable(k, null, 0);
             Drawn drawn = draw(filler.substring(0, filler.indexOf("| N |")) + heading, null);
             assertEquals(pagesOf(drawn, "Alpha"), pagesOf(drawn, "Omega"), k + " paragraphs: the heading is split");
-            assertEquals(pagesOf(drawn, "Omega"), pagesOf(drawn, "The text after it."), k + " paragraphs: it ends a page");
+            assertEquals(pagesOf(drawn, "Omega"), pagesOf(drawn, "The text after it."), k
+                    + " paragraphs: it ends a page");
         }
     }
 

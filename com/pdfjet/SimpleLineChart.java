@@ -611,7 +611,8 @@ public class SimpleLineChart implements Drawable {
         }
         every = ChartScale.placedStep(every, centers, widths, x + pad / 2f, x + w - pad / 2f, pad / 2f);
         for (int i = 0; i < n; i += every) {
-            page.drawString(f2, size, category(i), ChartScale.placed(centers[i], widths[i], x + pad / 2f, x + w - pad / 2f),
+            page.drawString(f2, size, category(i), ChartScale.placed(centers[i], widths[i], x + pad / 2f, x
+                    + w - pad / 2f),
                     bottom + 1.4f * size, Util.toRGB(SimpleBarChart.MUTED), null);
         }
         // The axis titles, shortened to the width and the height of the plot:
@@ -630,7 +631,8 @@ public class SimpleLineChart implements Drawable {
             page.setTextRotation(0);
         }
         if (!note.isEmpty()) {
-            ChartScale.drawOutsideNote(page, f2, ChartScale.chartSubtitleSize(f2), note, right, x + pad, x + w - pad, y + h - pad);
+            ChartScale.drawOutsideNote(page, f2, ChartScale.chartSubtitleSize(f2), note, right, x + pad, x + w - pad, y
+                    + h - pad);
         }
 
         // The lines, the highlighted one last, over the others, broken where a

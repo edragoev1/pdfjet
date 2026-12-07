@@ -104,7 +104,8 @@ public class TextBlockTest {
         string content = TestSupport.Content(page);
         Assert.Contains("0 0 1 RG", content);
         Assert.DoesNotContain("3 w", content);
-        Assert.Contains(font.GetUnderlineThickness(font.GetSize()).ToString(CultureInfo.InvariantCulture) + " w", content);
+        Assert.Contains(font.GetUnderlineThickness(font.GetSize()).ToString(CultureInfo.InvariantCulture) + " w",
+                content);
     }
 
     [Fact]
@@ -148,7 +149,8 @@ public class TextBlockTest {
     public void DrawOnAPageWritesEveryWord() {
         PDF pdf = TestSupport.NewPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
-        float[] xy = new TextBlock(TestSupport.Helvetica(pdf), TEN_WORDS).SetLocation(0f, 0f).SetWidth(60f).DrawOn(page);
+        float[] xy = new TextBlock(TestSupport.Helvetica(pdf), TEN_WORDS).SetLocation(0f, 0f).SetWidth(60f).DrawOn(
+                page);
         TestSupport.AssertXY(60f, 83.232f, xy);
         string content = TestSupport.Content(page);
         Assert.Contains(TestSupport.Hex("one"), content);
@@ -195,7 +197,8 @@ public class TextBlockTest {
         TextBlock block = new TextBlock(font, word.ToString()).SetWidth(100f);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         float[] xy = block.SetLocation(0f, 0f).DrawOn(null);
-        Assert.True(watch.ElapsedMilliseconds < 3000, "breaking a word of 100,000 characters took " + watch.ElapsedMilliseconds + " ms");
+        Assert.True(watch.ElapsedMilliseconds < 3000,
+                "breaking a word of 100,000 characters took " + watch.ElapsedMilliseconds + " ms");
         TestSupport.AssertXY(100f, 78030f, xy);     // 5625 lines of 13.872 points
     }
 
@@ -210,7 +213,8 @@ public class TextBlockTest {
         string text = word.ToString();
         // 12,000 letters against 96,000, of the 100,000
         TestSupport.AssertLinearTime(3000, n => {
-            new TextBlock(font, text.Substring(0, 4*n)).SetRightToLeft(true).SetWidth(100f).SetLocation(0f, 0f).DrawOn(null);
+            new TextBlock(font, text.Substring(0, 4*n)).SetRightToLeft(true).SetWidth(100f).SetLocation(0f, 0f).DrawOn(
+                    null);
         });
         float[] xy = new TextBlock(font, text).SetRightToLeft(true).SetWidth(100f).SetLocation(0f, 0f).DrawOn(null);
         TestSupport.AssertXY(100f, 120006f, xy);    // As the Go port breaks it
@@ -366,7 +370,8 @@ public class TextBlockTest {
         // A right to left text block breaks a word at a soft hyphen, the hyphen at
         // the end of the line, on its left: it was cut between two characters, with
         // no hyphen (review of 12 October 2026, R17).
-        Font font = new Font(TestSupport.NewPDF(), TestSupport.Open("fonts/IBMPlexSansHebrew/IBMPlexSansHebrew-Regular.otf"));
+        Font font = new Font(TestSupport.NewPDF(), TestSupport.Open(
+                "fonts/IBMPlexSansHebrew/IBMPlexSansHebrew-Regular.otf"));
         font.SetSize(12f);
         float width = font.StringWidth(12f, "\u05E9\u05DC\u05D5\u05DD-") + 1f;
         string word = "\u05E9\u05DC\u05D5\u05DD\u00AD\u05E2\u05D5\u05DC\u05DD\u00AD\u05D0\u05D7\u05D3";

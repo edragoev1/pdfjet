@@ -112,7 +112,8 @@ public class Example_36 {
         TextLine label = new TextLine(f2, "ITF-14");
         label.SetLocation(70f, 135f);
         label.DrawOn(page2);
-        TextLine cartonNote = new TextLine(f1, "The GTIN of a carton, 13 digits and the check digit PDFjet adds, framed by bearer bars");
+        TextLine cartonNote = new TextLine(f1,
+                "The GTIN of a carton, 13 digits and the check digit PDFjet adds, framed by bearer bars");
         cartonNote.SetFontSize(10f);
         cartonNote.SetTextColor(Color.dimgray);
         cartonNote.SetLocation(70f, 152f);

@@ -307,7 +307,8 @@ class BigTableTest {
 
         PDF pdf2 = TestSupport.newPDF();
         Font font2 = TestSupport.helvetica(pdf2);
-        List<String[]> rows = Arrays.asList(new String[] {"n\r0", "City\r\n0", "1"}, new String[] {"n1", "City 1", "2"});
+        List<String[]> rows = Arrays.asList(new String[] {"n\r0", "City\r\n0", "1"}, new String[] {"n1", "City 1",
+                "2"});
         List<Page> fromMemory = draw(new BigTable(pdf2, font2, font2, Letter.PORTRAIT)
                 .setNumberOfColumns(3).setTableData(HEADER, rows));
 
@@ -777,7 +778,8 @@ class BigTableTest {
         final BigTable margin = fill(edgeTable(TestSupport.newPDF()));
         margin.setColumnWidthsInPercent(20f, 30f, 50f);
         Exception e = assertThrows(IllegalArgumentException.class, () -> margin.setLocation(400f, 20f));
-        assertEquals("The margin of the table, its x, is half the width of the page or more: the columns have no room.", e.getMessage());
+        assertEquals("The margin of the table, its x, is half the width of the page or more: the columns have no room.",
+                e.getMessage());
     }
 
     // The pages are counted with the arithmetic of the drawing, rounded as it

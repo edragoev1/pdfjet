@@ -244,7 +244,8 @@ public class TextBlock implements Drawable {
         if (this.height > 0f) {
             return this.height;
         }
-        float leading = (font.getAscent(fontSize) + font.getDescent(fontSize) + font.getLineGap(fontSize)) * lineSpacing;
+        float leading = (font.getAscent(fontSize) + font.getDescent(fontSize) + font.getLineGap(
+                fontSize)) * lineSpacing;
         return getTextLines().length * leading + 2 * this.textPadding;
     }
 

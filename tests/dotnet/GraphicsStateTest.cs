@@ -101,7 +101,8 @@ public class GraphicsStateTest {
         string[] referenceOne = (string[]) form.Clone();
         referenceOne[0] = "<< /Type /Catalog /Pages 2 0 R /AcroForm 6 1 R >>";
         string[][] cases = {form, byReference, noForm, generationOne, referenceOne};
-        string[] expected = {"/AcroForm << /Fields [ 4 0 R ] /NeedAppearances true >>\n", "/AcroForm 6 0 R\n", null, "/AcroForm << /Fields [ 4 0 R ] /NeedAppearances true >>\n", "/AcroForm 6 0 R\n"};
+        string[] expected = {"/AcroForm << /Fields [ 4 0 R ] /NeedAppearances true >>\n", "/AcroForm 6 0 R\n", null,
+                "/AcroForm << /Fields [ 4 0 R ] /NeedAppearances true >>\n", "/AcroForm 6 0 R\n"};
         for (int c = 0; c < cases.Length; c++) {
             List<PDFobj> objects = TestSupport.Read(PDFTest.PdfWithObjects(cases[c]));
             PDFobj page = new PDF().GetPageObjects(objects)[0];

@@ -64,7 +64,8 @@ class SVGState {
     String clipPath = null;             // The id of the clip path of the element itself, not inherited
     String overflow = null;             // The overflow of the element, not inherited unless it says inherit
     List<SVGPath> clips = null;         // The clip paths of the element and of its ancestors
-    List<SVGImage.Choice> choices = null;   // The children of the switches it is in, and its tests of systemLanguage; never changed in place
+    // The children of the switches it is in, and its tests of systemLanguage; never changed in place
+    List<SVGImage.Choice> choices = null;
     Map<String, Integer> paints = null; // The colors of the gradients, by id, shared by every state
 
     /**
@@ -560,7 +561,8 @@ class SVGState {
             int slash = field.indexOf('/');
             String size = (slash < 0) ? field : field.substring(0, slash);
             // A size has a unit or is a keyword; a number alone is a weight.
-            if (!size.isEmpty() && UnicodeCategories.of(size.charAt(size.length() - 1)) != Character.DECIMAL_DIGIT_NUMBER) {
+            if (!size.isEmpty() && UnicodeCategories.of(size.charAt(
+                    size.length() - 1)) != Character.DECIMAL_DIGIT_NUMBER) {
                 Float fontSize = parseFontSize(size, this.parentFontSize);
                 if (fontSize != null) {
                     this.fontSize = fontSize;

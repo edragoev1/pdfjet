@@ -188,7 +188,8 @@ public sealed class ReviewLayoutTest : IDisposable {
         Font font = TestSupport.Helvetica(pdf);
         List<List<Cell>> data = new List<List<Cell>> {
             new List<Cell> {new Cell(font, "H1"), new Cell(font, "H2")},
-            new List<Cell> {new Cell(font, "span").SetRowSpan(2), new Cell(font, "a note long enough to wrap to four lines")},
+            new List<Cell> {new Cell(font, "span").SetRowSpan(2), new Cell(font,
+            "a note long enough to wrap to four lines")},
             new List<Cell> {new Cell(font, ""), new Cell(font, "x")},
             new List<Cell> {new Cell(font, "y"), new Cell(font, "z")},
         };
@@ -435,7 +436,8 @@ public sealed class ReviewLayoutTest : IDisposable {
         Table table = new Table(font, font, file);
         Assert.Equal(4, table.GetColumn(0).Count);
         Assert.Equal("5 6", table.GetCellAt(3, 0).GetText() + " " + table.GetCellAt(3, 1).GetText());
-        BigTable bigTable = new BigTable(pdf, font, font, Letter.PORTRAIT).SetNumberOfColumns(2).SetTableData(file, ",");
+        BigTable bigTable = new BigTable(pdf, font, font, Letter.PORTRAIT).SetNumberOfColumns(2).SetTableData(file,
+                ",");
         bigTable.SetLocation(10f, 10f);
         bigTable.Complete();
         string content = TestSupport.Content(bigTable.GetPages()[0]);

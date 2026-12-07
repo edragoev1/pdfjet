@@ -12,7 +12,8 @@ namespace PDFjet.NET {
 /// <remarks>
 /// Each entry consists of four integers:
 /// <list type="number">
-///   <item><description><b>Row index</b> – the logical row number (0‑based). It is kept only for reference; the encoder usually accesses the table by index.</description></item>
+///   <item><description><b>Row index</b> – the logical row number (0‑based). It is kept only for reference; the encoder
+/// usually accesses the table by index.</description></item>
 ///   <item><description><b>Codeword A</b> – the first 30‑bit code word for this row (cluster 0).</description></item>
 ///   <item><description><b>Codeword B</b> – the second 30‑bit code word (cluster 1).</description></item>
 ///   <item><description><b>Codeword C</b> – the third 30‑bit code word (cluster 2).</description></item>

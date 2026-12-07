@@ -268,7 +268,8 @@ public class BarChart implements Drawable {
      * @return this BarChart object.
      */
     public BarChart addLineSeries(String name, float[] values, int color) {
-        lineSeries.add(new Series(name == null ? "" : name, values == null ? new float[0] : values.clone(), color, null));
+        lineSeries.add(new Series(name == null ? "" : name, values == null ? new float[0] : values.clone(), color,
+                null));
         return this;
     }
 

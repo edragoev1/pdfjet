@@ -242,7 +242,8 @@ public class HBShape implements Shaper {
                     }
                 }
                 if (lines.size() != list.size()) {
-                    throw new Exception("hb-shape gave " + lines.size() + " lines for " + list.size() + " runs of text");
+                    throw new Exception("hb-shape gave " + lines.size() + " lines for " + list.size()
+                            + " runs of text");
                 }
                 for (int i = 0; i < lines.size(); i++) {
                     shapedRuns.put(list.get(i)[0], readGlyphs(lines.get(i)));
@@ -325,7 +326,8 @@ public class HBShape implements Shaper {
                 positions[2 * i] = g.x - lineStart;
                 positions[2 * i + 1] = g.y;
             }
-            lines.add(new ShapedLine(offsets[glyphs.get(first).cluster], lineEnd, fontIndexes, ids, positions, lineWidth));
+            lines.add(new ShapedLine(offsets[glyphs.get(first).cluster], lineEnd, fontIndexes, ids, positions,
+                    lineWidth));
             first = last;
         }
         return lines;

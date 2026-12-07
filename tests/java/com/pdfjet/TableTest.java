@@ -337,7 +337,8 @@ class TableTest {
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);
         float[] expected = new Table().setTableData(rows(font, 2, 1), 1).setLocation(20f, 20f).drawOn((Page) null);
-        float[] xy = new Table().setTableData(rows(font, 2, 1), 5).setLocation(20f, 20f).drawOn(new Page(pdf, Letter.PORTRAIT));
+        float[] xy = new Table().setTableData(rows(font, 2, 1), 5).setLocation(20f, 20f).drawOn(new Page(pdf,
+                Letter.PORTRAIT));
         TestSupport.assertXY(expected[0], expected[1], xy);
     }
     // The number of times the text is in the string.
@@ -578,7 +579,8 @@ class TableTest {
         for (int r = 0; r < rows; r++) {
             List<Cell> row = new ArrayList<Cell>();
             for (int c = 0; c < columns; c++) {
-                Cell cell = new Cell(font, (r == 0 && c == 0) ? "spans" : (r < rowspan && c == 0) ? "" : "r" + r + "c" + c);
+                Cell cell = new Cell(font, (r == 0 && c == 0) ? "spans" : (r < rowspan && c == 0) ? "" : "r" + r
+                        + "c" + c);
                 cell.setWidth(60f);
                 cell.setBorder(Border.TOP, true);
                 cell.setBorder(Border.BOTTOM, true);
@@ -1119,7 +1121,8 @@ class TableTest {
         assertEquals(2, pages.size());
         for (Page page : pages) {
             String content = TestSupport.content(page);
-            assertTrue(content.contains(TestSupport.hex("one")) && content.contains(TestSupport.hex("twelve")), content);
+            assertTrue(content.contains(TestSupport.hex("one")) && content.contains(TestSupport.hex("twelve")),
+                    content);
             assertEquals(1, count(content, TestSupport.hex("sum")), content);
         }
     }

@@ -25,7 +25,8 @@ public class UnicodeCategoriesTest {
         for (int c = 0; c <= 0x10FFFF; c++) {
             UnicodeCategory want = CharUnicodeInfo.GetUnicodeCategory(c);
             if (Compat.UnicodeCategories.Of(c) != want) {
-                Assert.Fail("U+" + c.ToString("X4", CultureInfo.InvariantCulture) + " is " + Compat.UnicodeCategories.Of(c) + ", not " + want);
+                Assert.Fail("U+" + c.ToString("X4", CultureInfo.InvariantCulture)
+                        + " is " + Compat.UnicodeCategories.Of(c) + ", not " + want);
             }
         }
 #endif

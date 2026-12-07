@@ -29,7 +29,8 @@ public class TextColumnTest {
             if (line.EndsWith(" Td")) {
                 string[] parts = line.Split(' ');
                 list.Add(new float[] {
-                        float.Parse(parts[0], CultureInfo.InvariantCulture), float.Parse(parts[1], CultureInfo.InvariantCulture)});
+                        float.Parse(parts[0], CultureInfo.InvariantCulture), float.Parse(parts[1],
+                                CultureInfo.InvariantCulture)});
             }
         }
         return list;

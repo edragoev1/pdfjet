@@ -349,7 +349,8 @@ public class SimpleScatterChartTest {
         string content = TestSupport.Content(page);
         int name = content.IndexOf("<" + TestSupport.Hex("Canada"), StringComparison.Ordinal);
         int patch = content.LastIndexOf("0.95 0.95 0.96 rg\n", name, StringComparison.Ordinal);
-        Assert.True(patch > content.IndexOf("0.12 0.23 0.37 rg\n", StringComparison.Ordinal), content);     // After the navy dot
+        // After the navy dot
+        Assert.True(patch > content.IndexOf("0.12 0.23 0.37 rg\n", StringComparison.Ordinal), content);
         Assert.Contains(" re\n", content.Substring(patch, name - patch));
     }
 
@@ -476,14 +477,16 @@ public class SimpleScatterChartTest {
         Object[][] cases = {
             new Object[] {NoteChart(font).Add(100f, 100f), ""},
             new Object[] {NoteChart(font).Add(0f, 10f).Add(10f, 0f).SetXAxisRange(0f, 10f).SetYAxisRange(0f, 10f), ""},
-            new Object[] {NoteChart(font).Add(nan, 50f).Add(50f, inf).SetXAxisRange(0f, 10f).SetYAxisRange(0f, 10f), ""},
+            new Object[] {NoteChart(font).Add(nan, 50f).Add(50f, inf).SetXAxisRange(0f, 10f).SetYAxisRange(0f, 10f),
+            ""},
             new Object[] {NoteChart(font).Add(50f, 1f).SetXAxisRange(0f, 10f), one},
             new Object[] {NoteChart(font).Add(1f, -50f).SetYAxisRange(0f, 10f), one},
             new Object[] {NoteChart(font).Add(50f, 50f).SetXAxisRange(0f, 10f).SetYAxisRange(0f, 10f), one},
             new Object[] {NoteChart(font).Add(50f, 1f).Add(-50f, 1f).SetXAxisRange(0f, 10f), two},
             new Object[] {NoteChart(font).Add(1f, 50f).Add("far", 2f, 60f).SetYAxisRange(0f, 10f), two},
             new Object[] {NoteChart(font).Add(50f, 1f).Add(1f, 50f).SetXAxisRange(0f, 10f).SetYAxisRange(0f, 10f), two},
-            new Object[] {NoteChart(font).AddLinkedDot("a", 50f, 1f, "https://pdfjet.com/a").SetXAxisRange(0f, 10f), one},
+            new Object[] {NoteChart(font).AddLinkedDot("a", 50f, 1f, "https://pdfjet.com/a").SetXAxisRange(0f, 10f),
+            one},
         };
         foreach (Object[] c in cases) {
             SimpleScatterChart chart = (SimpleScatterChart) c[0];
@@ -530,7 +533,8 @@ public class SimpleScatterChartTest {
             if (title.Length > 0) {
                 last = TestSupport.PositionOf(with, title)[1];
             }
-            Assert.True(at[1] + font.GetAscent(small) <= last - font.GetDescent(size), "the note over the row above it");
+            Assert.True(at[1] + font.GetAscent(small) <= last - font.GetDescent(size),
+                    "the note over the row above it");
             Assert.Equal(TestSupport.FillColorBefore(with, "0"), TestSupport.FillColorBefore(with, note));
         }
         // In a chart too narrow for it, shortened and inside

@@ -137,7 +137,8 @@ final class Shaping {
                 positions[2 * a + j] = x0 + more[j];
                 positions[2 * a + j + 1] = more[j + 1];
             }
-            joined = new ShapedLine(joined.getStart(), line.getEnd(), fontIndexes, ids, positions, x0 + line.getWidth());
+            joined = new ShapedLine(joined.getStart(), line.getEnd(), fontIndexes, ids, positions, x0
+                    + line.getWidth());
         }
         if (joined == null) {
             joined = new ShapedLine(0, text.length(), new int[0], new int[0], new float[0], 0f);

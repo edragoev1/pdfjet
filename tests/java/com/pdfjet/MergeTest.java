@@ -294,7 +294,8 @@ class MergeTest {
         ByteArrayOutputStream source = new ByteArrayOutputStream();
         PDF pdf1 = new PDF(source);
         pdf1.setEncryption(new Encryption(pdf1, new Passwords(), new Permissions()));
-        new TextLine(TestSupport.helvetica(pdf1), "Plain").setLocation(50f, 50f).drawOn(new Page(pdf1, Letter.PORTRAIT));
+        new TextLine(TestSupport.helvetica(pdf1), "Plain").setLocation(50f, 50f).drawOn(new Page(pdf1,
+                Letter.PORTRAIT));
         pdf1.complete();
 
         ByteArrayOutputStream bos = new ByteArrayOutputStream();

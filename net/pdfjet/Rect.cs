@@ -116,7 +116,8 @@ public class Rect  : IDrawable {
         return this;
     }
 
-    /// <summary>Sets the language of this rectangle, used for accessibility. When it is not set, the language of the document is used.</summary>
+    /// <summary>Sets the language of this rectangle, used for accessibility. When it is not set, the language of the
+    /// document is used.</summary>
     public Rect SetLanguage(String language) {
         this.language = language;
         return this;
@@ -140,7 +141,8 @@ public class Rect  : IDrawable {
         return this;
     }
 
-    /// <summary>Scales the width, height and corner radius of this rectangle by the specified factor. The location does not change.</summary>
+    /// <summary>Scales the width, height and corner radius of this rectangle by the specified factor. The location does
+    /// not change.</summary>
     public Rect ScaleBy(float factor) {
         this.w *= factor;
         this.h *= factor;

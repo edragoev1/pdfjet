@@ -108,9 +108,11 @@ class BundledFontsTest {
         // error says what to add, in Maven's and in Gradle's words
         try (java.net.URLClassLoader loader = new java.net.URLClassLoader(new java.net.URL[0], null)) {
             assertEquals(null, BundledFonts.open(com.pdfjet.fonts.IBMPlexSansJP.Regular, "no-such-folder/", loader));
-            assertEquals(null, BundledFonts.open(com.pdfjet.fonts.IBMPlexSansArabic.Regular, "no-such-folder/", loader));
+            assertEquals(null, BundledFonts.open(com.pdfjet.fonts.IBMPlexSansArabic.Regular, "no-such-folder/",
+                    loader));
         }
-        assertEquals("fonts/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf is not a file, nor in resources/fonts/world. "
+        assertEquals(
+                "fonts/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf is not a file, nor in resources/fonts/world. "
                 + "IBM Plex Sans Arabic is in the package com.pdfjet:pdfjet-fonts-world, with PDFjet's fonts for "
                 + "Chinese, Japanese, Korean, Arabic, Hebrew, Thai, the Indic scripts, Sinhala, Khmer, Lao and Myanmar. Add it next to com.pdfjet:pdfjet: "
                 + "<dependency><groupId>com.pdfjet</groupId><artifactId>pdfjet-fonts-world</artifactId>"
@@ -119,11 +121,14 @@ class BundledFontsTest {
                 BundledFonts.worldMissing(com.pdfjet.fonts.IBMPlexSansArabic.Regular));
         assertTrue(PDF.VERSION.matches("[0-9]+\\.[0-9]+\\.[0-9]+"), PDF.VERSION);
         assertTrue(BundledFonts.worldMissing(com.pdfjet.fonts.IBMPlexSansJP.Regular)
-                .startsWith("fonts/IBMPlexSansJP/IBMPlexSansJP-Regular.otf is not a file, nor in resources/fonts/world. "
+                .startsWith(
+                        "fonts/IBMPlexSansJP/IBMPlexSansJP-Regular.otf is not a file, nor in resources/fonts/world. "
                 + "IBM Plex Sans JP is in the package com.pdfjet:pdfjet-fonts-world"));
         assertTrue(BundledFonts.worldMissing(com.pdfjet.fonts.IBMPlexSansTC.Bold).contains("IBM Plex Sans TC is in"));
-        assertTrue(BundledFonts.worldMissing(com.pdfjet.fonts.IBMPlexSansThai.Thin).contains("IBM Plex Sans Thai is in"));
-        assertTrue(BundledFonts.worldMissing(com.pdfjet.fonts.IBMPlexSansHebrew.Text).contains("IBM Plex Sans Hebrew is in"));
+        assertTrue(BundledFonts.worldMissing(com.pdfjet.fonts.IBMPlexSansThai.Thin).contains(
+                "IBM Plex Sans Thai is in"));
+        assertTrue(BundledFonts.worldMissing(com.pdfjet.fonts.IBMPlexSansHebrew.Text).contains(
+                "IBM Plex Sans Hebrew is in"));
         // Not for the European fonts, nor for a face PDFjet does not carry,
         // nor for IBM Plex Math, which it no longer carries
         assertEquals(null, BundledFonts.worldMissing(com.pdfjet.fonts.IBMPlexSans.Regular));
@@ -148,7 +153,8 @@ class BundledFontsTest {
                 zip.closeEntry();
             }
         }
-        try (java.net.URLClassLoader loader = new java.net.URLClassLoader(new java.net.URL[] {jar.toURI().toURL()}, null)) {
+        try (java.net.URLClassLoader loader = new java.net.URLClassLoader(new java.net.URL[] {jar.toURI().toURL()},
+                null)) {
             for (String path : paths) {
                 try (InputStream stream = BundledFonts.open(path, "no-such-folder/", loader)) {
                     assertNotNull(stream, path);
@@ -211,17 +217,21 @@ class BundledFontsTest {
             zip.write(TestSupport.fontBytes(com.pdfjet.fonts.IBMPlexSans.Regular));
             zip.closeEntry();
         }
-        try (java.net.URLClassLoader loader = new java.net.URLClassLoader(new java.net.URL[] {jar.toURI().toURL()}, null)) {
-            try (InputStream stream = BundledFonts.open(com.pdfjet.fonts.IBMPlexSans.Regular, "no-such-folder/", loader)) {
+        try (java.net.URLClassLoader loader = new java.net.URLClassLoader(new java.net.URL[] {jar.toURI().toURL()},
+                null)) {
+            try (InputStream stream = BundledFonts.open(com.pdfjet.fonts.IBMPlexSans.Regular, "no-such-folder/",
+                    loader)) {
                 assertNotNull(stream);
             }
-            assertEquals(null, BundledFonts.open("fonts/IBMPlexSans/IBMPlexSans-Regular.ttf", "no-such-folder/", loader));
+            assertEquals(null, BundledFonts.open("fonts/IBMPlexSans/IBMPlexSans-Regular.ttf", "no-such-folder/",
+                    loader));
         }
         // A face PDFjet does not carry, and a font of a family it does not
         // carry, are not found, as before, with no .otf to name
         for (String path : new String[] {"fonts/IBMPlexSans/IBMPlexSans-ExtraLight.ttf",
                 "fonts/CascadiaMono/CascadiaMono-ExtraLight.ttf", "fonts/IBMPlexMono/IBMPlexMono-Regular.ttf",
-                "fonts/IBMPlexSansArabic/IBMPlexSansArabic-ExtraLight.ttf", "fonts/IBMPlexSans/IBMPlexSans-Regular.woff2"}) {
+                "fonts/IBMPlexSansArabic/IBMPlexSansArabic-ExtraLight.ttf",
+                "fonts/IBMPlexSans/IBMPlexSans-Regular.woff2"}) {
             assertEquals(null, BundledFonts.open(path), path);
             assertEquals(null, BundledFonts.otfInstead(path), path);
             e = assertThrows(java.io.FileNotFoundException.class, () -> Font.open(path));
@@ -259,7 +269,8 @@ class BundledFontsTest {
         }
         ClassLoader saved = Thread.currentThread().getContextClassLoader();
         try (java.net.URLClassLoader shared = new java.net.URLClassLoader(new java.net.URL[0], null);
-                java.net.URLClassLoader application = new java.net.URLClassLoader(new java.net.URL[] {jar.toURI().toURL()}, null)) {
+                java.net.URLClassLoader application = new java.net.URLClassLoader(new java.net.URL[] {jar.toURI()
+                        .toURL()}, null)) {
             assertEquals(null, BundledFonts.open(path, "no-such-folder/", shared));
             Thread.currentThread().setContextClassLoader(application);
             try (InputStream stream = BundledFonts.open(path, "no-such-folder/", shared)) {

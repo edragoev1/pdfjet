@@ -39,7 +39,8 @@ namespace PDFjet.NET {
 /// </para>
 /// <para>
 /// Headings, lists, block quotes and the rest of Markdown's blocks are not
-/// read: Paragraphs splits a text into paragraphs at its empty lines. The markup is read in time linear in the length of the
+/// read: Paragraphs splits a text into paragraphs at its empty lines. The markup is read in time linear in the length
+/// of the
 /// text, so it can come from anyone. Please see Example_18.
 /// </para>
 /// </summary>

@@ -72,7 +72,8 @@ class FastFloatTest {
 
     @Test
     void refusesNumbersAPdfCannotHold() {
-        for (final float value : new float[] {Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 2147483648f, -3.4e38f}) {
+        for (final float value : new float[] {Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 2147483648f,
+                -3.4e38f}) {
             assertThrows(IllegalArgumentException.class, () -> FastFloat.toByteArray(value));
         }
     }

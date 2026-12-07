@@ -274,7 +274,8 @@ class CellTest {
         barcode.setLocation(7f, 8f);
         float[][] before = {image.drawOn(null), barcode.drawOn(null)};
         Table table = new Table();
-        table.setTableData(Arrays.asList(Arrays.asList(new Cell(font).setImage(image), new Cell(font).setBarcode(barcode))), 0);
+        table.setTableData(Arrays.asList(Arrays.asList(new Cell(font).setImage(image), new Cell(font).setBarcode(
+                barcode))), 0);
         table.setLocation(200f, 300f);
         table.drawOn(new Page(pdf, Letter.PORTRAIT));
         TestSupport.assertXY(before[0][0], before[0][1], image.drawOn(null));

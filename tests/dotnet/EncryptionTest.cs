@@ -207,7 +207,8 @@ public class EncryptionTest {
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
         Assert.Equal(new byte[] {(byte) 'a', (byte) '?', 0xE9},
                 (byte[]) method.Invoke(null, new object[] {"a\uD83D\uDE00\u00E9"}));
-        Assert.Equal(32, ((byte[]) method.Invoke(null, new object[] {string.Concat(Enumerable.Repeat("\uD83D\uDE00", 40))})).Length);
+        Assert.Equal(32, ((byte[]) method.Invoke(null, new object[] {string.Concat(Enumerable.Repeat("\uD83D\uDE00",
+                40))})).Length);
     }
 }
 }

@@ -51,7 +51,8 @@ internal static class Shaping {
             foreach (int[] run in shaped) {
                 HarfBuzzGlyph[] glyphs = new HarfBuzzGlyph[run.Length / 5];
                 for (int i = 0; i < glyphs.Length; i++) {
-                    glyphs[i] = new HarfBuzzGlyph(run[5 * i], run[5 * i + 1], run[5 * i + 2], run[5 * i + 3], run[5 * i + 4]);
+                    glyphs[i] = new HarfBuzzGlyph(run[5 * i], run[5 * i + 1], run[5 * i + 2], run[5 * i + 3], run[5 * i
+                            + 4]);
                 }
                 list.Add(glyphs);
             }
@@ -63,7 +64,8 @@ internal static class Shaping {
         try {
             Assembly assembly = Assembly.Load(new AssemblyName(HARFBUZZ_ASSEMBLY));
             Type type = assembly.GetType(HARFBUZZ_TYPE);
-            MethodInfo method = type?.GetMethod("ShapeRuns", new Type[] {typeof(byte[]), typeof(String[]), typeof(String)});
+            MethodInfo method = type?.GetMethod("ShapeRuns", new Type[] {typeof(byte[]), typeof(String[]), typeof(
+                    String)});
             if (method != null && method.ReturnType == typeof(int[][])) {
                 return new HarfBuzzShaper(new PackageHarfBuzz(Activator.CreateInstance(type), method));
             }

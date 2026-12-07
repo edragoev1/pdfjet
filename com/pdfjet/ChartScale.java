@@ -89,7 +89,8 @@ final class ChartScale {
         float baseline = y + pad;
         if (!title.isEmpty()) {
             baseline += f1.getAscent(f1.getSize());
-            page.drawString(f1, f1.getSize(), shorten(f1, f1.getSize(), title, w - 2f * pad), x + pad, baseline, Util.toRGB(SimpleBarChart.INK), null);
+            page.drawString(f1, f1.getSize(), shorten(f1, f1.getSize(), title, w - 2f * pad), x + pad, baseline,
+                    Util.toRGB(SimpleBarChart.INK), null);
             baseline += f1.getDescent(f1.getSize());
         }
         if (!subtitle.isEmpty()) {

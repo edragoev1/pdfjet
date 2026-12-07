@@ -118,7 +118,8 @@ public class Container : IDrawable {
         return this;
     }
 
-    /// <summary>Sets the 0xRRGGBB color of the border around this container. Color.transparent leaves it unchanged.</summary>
+    /// <summary>Sets the 0xRRGGBB color of the border around this container. Color.transparent leaves it
+    /// unchanged.</summary>
     public Container SetBorderColor(int borderColor) {
         if (borderColor == Color.transparent) {
             return this;

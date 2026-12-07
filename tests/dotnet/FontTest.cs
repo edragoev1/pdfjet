@@ -130,7 +130,8 @@ public class FontTest {
         // Any other font is refused in PDFjet's words.
         Exception e = Assert.ThrowsAny<Exception>(() => new Font(TestSupport.NewPDF(),
                 new MemoryStream(System.Text.Encoding.Latin1.GetBytes("\u000ePlexSans-Bold\u0000\u0000\u0000"))));
-        Assert.Equal("Invalid font file: not an OpenType or TrueType font: PDFjet reads .otf and .ttf fonts.", e.Message);
+        Assert.Equal("Invalid font file: not an OpenType or TrueType font: PDFjet reads .otf and .ttf fonts.",
+                e.Message);
     }
 
     [Fact]
@@ -279,7 +280,8 @@ public class FontTest {
         Font jp = new Font(pdf, TestSupport.Open("fonts/IBMPlexSansJP/IBMPlexSansJP-Regular.otf"));
         Font helvetica = TestSupport.Helvetica(pdf);
         // The Latin letters after the Japanese ones are in the font again.
-        TestSupport.AssertNear(latin.StringWidth(10f, "abc") + jp.StringWidth(10f, "\u65e5\u672c") + latin.StringWidth(10f, "def"),
+        TestSupport.AssertNear(latin.StringWidth(10f, "abc") + jp.StringWidth(10f, "\u65e5\u672c") + latin.StringWidth(
+                10f, "def"),
                 latin.StringWidth(jp, 10f, "abc\u65e5\u672cdef"), 0.001f);
         // A core font has a fallback font too.
         TestSupport.AssertNear(helvetica.StringWidth(10f, "Tokyo ") + jp.StringWidth(10f, "\u6771\u4eac"),
@@ -445,7 +447,8 @@ public class FontTest {
         Page page = new Page(pdf, Letter.PORTRAIT);
         Font arabic = new Font(pdf, new MemoryStream(TestSupport.WithSharedGlyphs(
                 TestSupport.FontBytes("fonts/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf"),
-                new int[][] {new[] {0x0661, 0x06F1}, new[] {0x0663, 0x06F3}, new[] {0x0669, 0x06F9}, new[] {0x0668, 0x06F8}})));
+                new int[][] {new[] {0x0661, 0x06F1}, new[] {0x0663, 0x06F3}, new[] {0x0669, 0x06F9}, new[] {0x0668,
+                0x06F8}})));
         Font tc = new Font(pdf, TestSupport.Open("fonts/IBMPlexSansTC/IBMPlexSansTC-Regular.otf"));
         new TextLine(arabic, "\u06F1\u06F3\u06F9\u06F8").SetLocation(50f, 50f).DrawOn(page);
         new TextLine(tc, "60km\uFF0Fh").SetLocation(50f, 100f).DrawOn(page);

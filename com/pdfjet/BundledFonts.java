@@ -66,7 +66,9 @@ final class BundledFonts {
         }
         // Noto Sans of the scripts TextBlock shapes, Regular and Bold
         for (String family : new String[] {
-                "NotoSansBengali", "NotoSansDevanagari", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansKannada", "NotoSansKhmer", "NotoSansLao", "NotoSansMalayalam", "NotoSansMyanmar", "NotoSansOriya", "NotoSansSinhala", "NotoSansTamil", "NotoSansTelugu"}) {
+                "NotoSansBengali", "NotoSansDevanagari", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansKannada",
+                        "NotoSansKhmer", "NotoSansLao", "NotoSansMalayalam", "NotoSansMyanmar", "NotoSansOriya",
+                        "NotoSansSinhala", "NotoSansTamil", "NotoSansTelugu"}) {
             List<String> files = new ArrayList<String>();
             for (String style : new String[] {"Regular", "Bold"}) {
                 files.add(family + "-" + style + ".otf");
@@ -77,7 +79,8 @@ final class BundledFonts {
     }
 
     // What the fonts of the jar com.pdfjet:pdfjet-fonts-world are for.
-    static final String WORLD_SCRIPTS = "with PDFjet's fonts for Chinese, Japanese, Korean, Arabic, Hebrew, Thai, the Indic scripts, Sinhala, Khmer, Lao and Myanmar";
+    static final String WORLD_SCRIPTS =
+            "with PDFjet's fonts for Chinese, Japanese, Korean, Arabic, Hebrew, Thai, the Indic scripts, Sinhala, Khmer, Lao and Myanmar";
 
     // Returns the name of a font under resources/fonts, Family/File, of a
     // path to it, such as fonts/IBMPlexSans/IBMPlexSans-Regular.otf: its
@@ -103,7 +106,8 @@ final class BundledFonts {
     // Returns the name of a family as people write it, such as IBM Plex Sans
     // Arabic of IBMPlexSansArabic.
     static String familyName(String family) {
-        return family.replaceFirst("^IBMPlex", "IBM Plex ").replaceFirst("^Noto", "Noto ").replaceFirst("Sans", "Sans ");
+        return family.replaceFirst("^IBMPlex", "IBM Plex ").replaceFirst("^Noto", "Noto ").replaceFirst("Sans",
+                "Sans ");
     }
 
     // Returns the path of a font under resources/fonts, and under

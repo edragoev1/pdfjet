@@ -379,7 +379,8 @@ public class PDFobj {
                 decoded = applyDecodeParms(decoded(Decompressor.inflateStream(decoded, maxDecodedLength())), i);
             } else if (filter.equals("/LZWDecode") || filter.equals("/LZW")) {
                 int earlyChange = getDecodeParm(getDecodeParms(i), "/EarlyChange", 1);
-                decoded = applyDecodeParms(decoded(Decompressor.lzwDecode(decoded, maxDecodedLength(), earlyChange)), i);
+                decoded = applyDecodeParms(decoded(Decompressor.lzwDecode(decoded, maxDecodedLength(), earlyChange)),
+                        i);
             } else if (filter.equals("/ASCIIHexDecode") || filter.equals("/AHx")) {
                 decoded = decodedHex(Decompressor.asciiHexDecode(decoded));
             } else if (filter.equals("/ASCII85Decode") || filter.equals("/A85")) {

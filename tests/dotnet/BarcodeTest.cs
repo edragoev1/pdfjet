@@ -85,10 +85,14 @@ public class BarcodeTest {
 
     [Fact]
     public void Code128RefusesATextItCannotHold() {
-        string tooLong = "Code 128 barcodes hold at most 48 codewords, and a character below 32 or from 160 to 255 takes two, and one from 128 to 159 three!";
-        Assert.Equal(tooLong, Assert.ThrowsAny<Exception>(() => new Barcode(Barcode.CODE_128, new string('A', 49))).Message);
-        Assert.Equal(tooLong, Assert.ThrowsAny<Exception>(() => new Barcode(Barcode.CODE_128, new string('\u00e9', 25))).Message);
-        Assert.Equal(tooLong, Assert.ThrowsAny<Exception>(() => new Barcode(Barcode.CODE_128, new string('7', 98))).Message);
+        string tooLong =
+                "Code 128 barcodes hold at most 48 codewords, and a character below 32 or from 160 to 255 takes two, and one from 128 to 159 three!";
+        Assert.Equal(tooLong, Assert.ThrowsAny<Exception>(() => new Barcode(Barcode.CODE_128, new string('A', 49)))
+                .Message);
+        Assert.Equal(tooLong, Assert.ThrowsAny<Exception>(() => new Barcode(Barcode.CODE_128, new string('\u00e9', 25)))
+                .Message);
+        Assert.Equal(tooLong, Assert.ThrowsAny<Exception>(() => new Barcode(Barcode.CODE_128, new string('7', 98)))
+                .Message);
         Assert.Equal("Code 128 barcodes can only hold characters up to U+00FF!",
                 Assert.ThrowsAny<Exception>(() => new Barcode(Barcode.CODE_128, "A\u20ac")).Message);
         // The most a barcode holds is drawn whole: 48 codewords, and the start,
@@ -194,7 +198,8 @@ public class BarcodeTest {
         string[,] cases = {
             {"(91)" + new string('X', 47), "GS1-128 barcodes hold at most 48 characters, not counting the separators!"},
             {"(01)09506000134353", "The check digit of (01) is wrong!"},
-            {"01095060001343", "GS1 data is Application Identifiers in parentheses, each followed by its data, such as (01)09506000134352(17)261231!"},
+            {"01095060001343",
+            "GS1 data is Application Identifiers in parentheses, each followed by its data, such as (01)09506000134352(17)261231!"},
         };
         for (int i = 0; i < cases.GetLength(0); i++) {
             string data = cases[i, 0];

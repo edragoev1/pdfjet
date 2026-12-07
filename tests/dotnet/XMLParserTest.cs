@@ -422,7 +422,8 @@ public class XMLParserTest {
         Assert.Equal("1", Parse("<?xml-stylesheet type=\"text/xsl\" encoding=\"latin1\" href=\"a.xsl\"?><a b=\"1\"/>")
                 .GetAttribute("b"));
         Assert.Equal("1", Skipping("<!DOCTYPE svg [<?pi don't ?>]><svg b=\"1\"/>").GetAttribute("b"));
-        Assert.Contains("is not read", Message("<?xml version=\"1.0\" encoding=\"latin1\"?><a/>"), StringComparison.Ordinal);
+        Assert.Contains("is not read", Message("<?xml version=\"1.0\" encoding=\"latin1\"?><a/>"),
+                StringComparison.Ordinal);
         Assert.Contains("empty prefix", Message("<a xmlns:=\"urn:x\"/>"), StringComparison.Ordinal);
     }
 
@@ -439,7 +440,8 @@ public class XMLParserTest {
         foreach (string xml in new string[] {"<a\"b/>", "<1/>", "<!x/>", "<a&b/>", "<:a/>", "<a:/>", "<a:b:c/>"}) {
             Assert.Contains("is not a name of XML", Message(xml), StringComparison.Ordinal);
         }
-        Assert.Contains("is not a name of XML", Assert.Throws<XMLException>(() => { Skipping("<r><!DOCTYPE x/></r>"); }).Message,
+        Assert.Contains("is not a name of XML", Assert.Throws<XMLException>(() => { Skipping("<r><!DOCTYPE x/></r>"); })
+                .Message,
                 StringComparison.Ordinal);
         Assert.Contains("is not a name of XML", Message("<r a\"b=\"1\"/>"), StringComparison.Ordinal);
         Assert.Contains("The text has ]]> in it", Message("<r>a ]]> b</r>"), StringComparison.Ordinal);

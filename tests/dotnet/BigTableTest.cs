@@ -284,13 +284,15 @@ public sealed class BigTableTest : IDisposable {
 
         PDF pdf2 = TestSupport.NewPDF();
         Font font2 = TestSupport.Helvetica(pdf2);
-        List<string[]> rows = new List<string[]> {new string[] {"n\r0", "City\r\n0", "1"}, new string[] {"n1", "City 1", "2"}};
+        List<string[]> rows = new List<string[]> {new string[] {"n\r0", "City\r\n0", "1"}, new string[] {"n1", "City 1",
+                "2"}};
         List<Page> fromMemory = Draw(new BigTable(pdf2, font2, font2, Letter.PORTRAIT)
                 .SetNumberOfColumns(3).SetTableData(Header, rows));
 
         PDF pdf3 = TestSupport.NewPDF();
         Font font3 = TestSupport.Helvetica(pdf3);
-        List<string[]> spaces = new List<string[]> {new string[] {"n 0", "City 0", "1"}, new string[] {"n1", "City 1", "2"}};
+        List<string[]> spaces = new List<string[]> {new string[] {"n 0", "City 0", "1"}, new string[] {"n1", "City 1",
+                "2"}};
         List<Page> withSpaces = Draw(new BigTable(pdf3, font3, font3, Letter.PORTRAIT)
                 .SetNumberOfColumns(3).SetTableData(Header, spaces));
 
@@ -663,7 +665,8 @@ public sealed class BigTableTest : IDisposable {
         Font font2 = TestSupport.Helvetica(pdf2);
         List<Page> plain = Draw(new BigTable(pdf2, font2, font2, Letter.PORTRAIT)
                 .SetNumberOfColumns(3).SetTableData(Header, Rows()));
-        Assert.True(plain.Count < pages.Count, pages.Count + " pages from a y of 500 on the first page, and " + plain.Count + " from the top");
+        Assert.True(plain.Count < pages.Count, pages.Count
+                + " pages from a y of 500 on the first page, and " + plain.Count + " from the top");
     }
 
     // A table of three columns, which Fill gives a field wider than its
@@ -698,7 +701,8 @@ public sealed class BigTableTest : IDisposable {
             table.SetColumnWidthsInPercent(20f, 30f, 50f);
             table.SetNumberOfColumns(columns);
             Exception e = Assert.Throws<ArgumentException>(() => Fill(table).Complete());
-            Assert.Equal("The table has " + columns + " columns, and 3 percentages: give one for each column.", e.Message);
+            Assert.Equal("The table has " + columns + " columns, and 3 percentages: give one for each column.",
+                    e.Message);
         }
         BigTable narrow = EdgeTable(TestSupport.NewPDF());
         narrow.SetColumnWidthsInPercent(1f, 98f, 1f);
@@ -711,7 +715,8 @@ public sealed class BigTableTest : IDisposable {
         BigTable margin = Fill(EdgeTable(TestSupport.NewPDF()));
         margin.SetColumnWidthsInPercent(20f, 30f, 50f);
         Exception refused = Assert.Throws<ArgumentException>(() => margin.SetLocation(400f, 20f));
-        Assert.Equal("The margin of the table, its x, is half the width of the page or more: the columns have no room.", refused.Message);
+        Assert.Equal("The margin of the table, its x, is half the width of the page or more: the columns have no room.",
+                refused.Message);
     }
 
     // The pages are counted with the arithmetic of the drawing, rounded as it

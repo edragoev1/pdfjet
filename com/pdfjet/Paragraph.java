@@ -297,7 +297,8 @@ public class Paragraph {
     }
 
     /**
-     * Returns the baseline y coordinate of the first line of this paragraph, once a TextFrame or TextColumn has drawn it.
+     * Returns the baseline y coordinate of the first line of this paragraph, once a TextFrame or TextColumn has drawn
+     * it.
      *
      * @return the coordinate.
      */
@@ -333,7 +334,8 @@ public class Paragraph {
     }
 
     /**
-     * Returns the y coordinate of the bottom of the last line of this paragraph, once a TextFrame or TextColumn has drawn it.
+     * Returns the y coordinate of the bottom of the last line of this paragraph, once a TextFrame or TextColumn has
+     * drawn it.
      *
      * @return the coordinate.
      */

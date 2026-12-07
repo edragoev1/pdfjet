@@ -573,7 +573,8 @@ public class CFFSubsetTest {
                     if (!kept[gid]) {
                         continue;
                     }
-                    Assert.True(got[k] == want[gid], path + ": glyph " + gid + " drawn otherwise:\n" + got[k] + "\n" + want[gid]);
+                    Assert.True(got[k] == want[gid], path + ": glyph " + gid + " drawn otherwise:\n" + got[k]
+                            + "\n" + want[gid]);
                     Assert.True(got[k].EndsWith("Z") && (got[k].Contains("M ") || gid == 0 || got[k] == "Z"),
                             path + ": glyph " + gid + ": " + got[k]);
                     k++;
@@ -617,7 +618,8 @@ public class CFFSubsetTest {
                 Assert.Equal(wholeGlobals[i], globals[i]);
             }
         }
-        Assert.True(emptied > 0 && emptied < globals.Count, emptied + " of " + globals.Count + " global subroutines emptied");
+        Assert.True(emptied > 0 && emptied < globals.Count, emptied + " of " + globals.Count
+                + " global subroutines emptied");
     }
 }
 }

@@ -91,7 +91,8 @@ class PDFTest {
         new Page(pdf, Letter.PORTRAIT);
         pdf.complete();
         String id = TestSupport.trailerID(bos.toByteArray());
-        assertTrue(TestSupport.latin1(bos.toByteArray()).contains("<xapMM:DocumentID>uuid:" + id + "</xapMM:DocumentID>"));
+        assertTrue(TestSupport.latin1(bos.toByteArray()).contains("<xapMM:DocumentID>uuid:" + id
+                + "</xapMM:DocumentID>"));
     }
 
     @Test
@@ -405,7 +406,8 @@ class PDFTest {
         Font font = new Font(pdf, TestSupport.open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
         page.beginStructElement(StructElem.L);
-        new Image(pdf, TestSupport.open("resources/images/up-arrow.png")).setURIAction("https://pdfjet.com").drawOn(page);
+        new Image(pdf, TestSupport.open("resources/images/up-arrow.png")).setURIAction("https://pdfjet.com").drawOn(
+                page);
         new TextLine(font, "PDFjet").setURIAction("https://pdfjet.com").setLocation(70f, 80f).drawOn(page);
         page.endStructElement();
         Field stack = Page.class.getDeclaredField("structElementStack");
@@ -487,7 +489,8 @@ class PDFTest {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos);
         Page page = new Page(pdf, Letter.PORTRAIT);
-        PolygonAnnotation polygon = new PolygonAnnotation().setVertices(new float[] {0f, 60f, 30f, 0f, 60f, 60f, 0f, 60f});
+        PolygonAnnotation polygon = new PolygonAnnotation().setVertices(new float[] {0f, 60f, 30f, 0f, 60f, 60f, 0f,
+                60f});
         polygon.setLocation(70f, 440f);
         polygon.drawOn(page);
         pdf.complete();
@@ -691,8 +694,10 @@ class PDFTest {
         PDFobj spec = TestSupport.findObject(TestSupport.read(bos.toByteArray()), "/UF");
         assertNotNull(spec);
         assertEquals("/Filespec", spec.getValue("/Type"));
-        assertEquals("\u00dcbersicht \u2013 r\u00e9sum\u00e9 \ud83d\ude00.txt", TestSupport.utf16Hex(spec.getValue("/UF")));
-        assertEquals("<5f6265727369636874205f20725f73756d5f205f2e747874>", spec.getValue("/F").toLowerCase(Locale.ROOT));
+        assertEquals("\u00dcbersicht \u2013 r\u00e9sum\u00e9 \ud83d\ude00.txt", TestSupport.utf16Hex(spec.getValue(
+                "/UF")));
+        assertEquals("<5f6265727369636874205f20725f73756d5f205f2e747874>", spec.getValue("/F").toLowerCase(
+                Locale.ROOT));
     }
 
     // /F is a file specification string of one component, the file name (ISO
@@ -784,7 +789,8 @@ class PDFTest {
         assertEquals("abcde", TestSupport.latin1(objects.get(0).stream));
         // The objects of an object stream that cannot be decoded cannot be read.
         assertEquals("incorrect header check",
-                readError("1 0 obj<</Type/ObjStm/N 1/First 4/Length 5/Filter/FlateDecode>>stream\nabcde\nendstream endobj"));
+                readError(
+                "1 0 obj<</Type/ObjStm/N 1/First 4/Length 5/Filter/FlateDecode>>stream\nabcde\nendstream endobj"));
     }
 
     @Test
@@ -1168,7 +1174,8 @@ class PDFTest {
             // the content stream is decoded up to what is left of it: 4000
             // of 5000 is left after the object stream of 1000, so a content
             // of 4000 is decoded and one of 4004 is not.
-            List<PDFobj> objects = TestSupport.newPDF().read(new java.io.ByteArrayInputStream(pdfOfStreams(1000, 4000)));
+            List<PDFobj> objects = TestSupport.newPDF().read(new java.io.ByteArrayInputStream(pdfOfStreams(1000,
+                    4000)));
             assertEquals(4000, objectOfNumber(objects, 4).getData().length);
             objects = TestSupport.newPDF().read(new java.io.ByteArrayInputStream(pdfOfStreams(1000, 4004)));
             assertNull(objectOfNumber(objects, 4).getData());
@@ -1702,7 +1709,8 @@ class PDFTest {
         String[] referenceOne = form.clone();
         referenceOne[0] = "<< /Type /Catalog /Pages 2 0 R /AcroForm 6 1 R >>";
         String[][] cases = {form, byReference, noForm, generationOne, referenceOne};
-        String[] expected = {"/AcroForm << /Fields [ 4 0 R ] /NeedAppearances true >>\n", "/AcroForm 6 0 R\n", null, "/AcroForm << /Fields [ 4 0 R ] /NeedAppearances true >>\n", "/AcroForm 6 0 R\n"};
+        String[] expected = {"/AcroForm << /Fields [ 4 0 R ] /NeedAppearances true >>\n", "/AcroForm 6 0 R\n", null,
+                "/AcroForm << /Fields [ 4 0 R ] /NeedAppearances true >>\n", "/AcroForm 6 0 R\n"};
         for (int c = 0; c < cases.length; c++) {
             List<PDFobj> objects = TestSupport.read(TestSupport.minimalPDF(cases[c], "BT ET"));
             PDFobj page = new PDF().getPageObjects(objects).get(0);

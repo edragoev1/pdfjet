@@ -396,7 +396,8 @@ class ReviewMediaTest {
     // it as it does a soft mask.
     @Test
     void aCopiedJPEG2000ImageKeepsItsAlpha() throws Exception {
-        String image = "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /Filter /JPXDecode /SMaskInData 1 /Length 4 >>";
+        String image =
+                "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /Filter /JPXDecode /SMaskInData 1 /Length 4 >>";
         String[] result = copiedImage(Compliance.PDF_1_7, image);
         assertEquals("", result[0]);
         assertTrue(result[1].contains("/SMaskInData 1\n"));
@@ -437,10 +438,12 @@ class ReviewMediaTest {
         assertEquals("A document of PDF_A_1B cannot draw with an opacity below 1: PDF/A-1 has no transparency.",
                 pdfaDrawError(Compliance.PDF_A_1B, alpha)[0]);
         assertEquals("", pdfaDrawError(Compliance.PDF_A_2B, alpha)[0]);
-        assertEquals("", pdfaDrawError(Compliance.PDF_A_1A, (pdf, page) -> page.setGraphicsState(new GraphicsState()))[0]);
+        assertEquals("", pdfaDrawError(Compliance.PDF_A_1A, (pdf, page) -> page.setGraphicsState(
+                new GraphicsState()))[0]);
 
         Drawing svg = (pdf, page) -> {
-            SVGImage image = svg("<svg width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\" fill=\"blue\" fill-opacity=\"0.5\"/></svg>");
+            SVGImage image = svg(
+                    "<svg width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\" fill=\"blue\" fill-opacity=\"0.5\"/></svg>");
             image.setLocation(50f, 100f);
             image.drawOn(page);
         };
@@ -783,7 +786,8 @@ class ReviewMediaTest {
         // font it is.
         java.io.File copy = java.io.File.createTempFile("pdfjet", ".font");
         try {
-            java.nio.file.Files.write(copy.toPath(), TestSupport.fontBytes("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
+            java.nio.file.Files.write(copy.toPath(), TestSupport.fontBytes(
+                    "fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
             Font font = new Font(TestSupport.newPDF(), copy.getPath());
             assertEquals(new Font(TestSupport.newPDF(), TestSupport.open(
                     "fonts/IBMPlexSans/IBMPlexSans-Regular.otf")).name, font.name);

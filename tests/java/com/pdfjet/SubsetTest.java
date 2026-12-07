@@ -37,7 +37,8 @@ class SubsetTest {
     }
 
     private static int u32(byte[] font, int at) {
-        return (font[at] & 0xFF) << 24 | (font[at + 1] & 0xFF) << 16 | (font[at + 2] & 0xFF) << 8 | (font[at + 3] & 0xFF);
+        return (font[at] & 0xFF) << 24 | (font[at + 1] & 0xFF) << 16 | (font[at + 2] & 0xFF) << 8 | (font[at
+                + 3] & 0xFF);
     }
 
     // Returns where the directory entry of the table begins, or -1.
@@ -260,7 +261,8 @@ class SubsetTest {
 
     // Returns the font program embedded in the document.
     private static byte[] program(String raw) throws Exception {
-        Matcher m = Pattern.compile("/Length1 (\\d+)\n(?:/Metadata \\d+ 0 R\n)?/Length (\\d+)\n>>\nstream\n").matcher(raw);
+        Matcher m = Pattern.compile("/Length1 (\\d+)\n(?:/Metadata \\d+ 0 R\n)?/Length (\\d+)\n>>\nstream\n").matcher(
+                raw);
         assertTrue(m.find(), "no font program");
         byte[] program = inflate(raw, m.end(), Integer.parseInt(m.group(2)));
         assertEquals(Integer.parseInt(m.group(1)), program.length, "/Length1");

@@ -84,7 +84,8 @@ class BarcodeTest {
     void code39RejectsCharactersItCannotEncode() throws Exception {
         final Page page = new Page(TestSupport.newPDF(), Letter.PORTRAIT);
         Exception e = assertThrows(Exception.class, () -> new Barcode(Barcode.CODE_39, "hello").drawOn(page));
-        assertEquals("The input string '*hello*' contains characters that are invalid in a Code39 barcode.", e.getMessage());
+        assertEquals("The input string '*hello*' contains characters that are invalid in a Code39 barcode.",
+                e.getMessage());
     }
 
     @Test
@@ -97,10 +98,14 @@ class BarcodeTest {
 
     @Test
     void code128RefusesATextItCannotHold() throws Exception {
-        String tooLong = "Code 128 barcodes hold at most 48 codewords, and a character below 32 or from 160 to 255 takes two, and one from 128 to 159 three!";
-        assertEquals(tooLong, assertThrows(Exception.class, () -> new Barcode(Barcode.CODE_128, repeat("A", 49))).getMessage());
-        assertEquals(tooLong, assertThrows(Exception.class, () -> new Barcode(Barcode.CODE_128, repeat("\u00e9", 25))).getMessage());
-        assertEquals(tooLong, assertThrows(Exception.class, () -> new Barcode(Barcode.CODE_128, repeat("7", 98))).getMessage());
+        String tooLong =
+                "Code 128 barcodes hold at most 48 codewords, and a character below 32 or from 160 to 255 takes two, and one from 128 to 159 three!";
+        assertEquals(tooLong, assertThrows(Exception.class, () -> new Barcode(Barcode.CODE_128, repeat("A", 49)))
+                .getMessage());
+        assertEquals(tooLong, assertThrows(Exception.class, () -> new Barcode(Barcode.CODE_128, repeat("\u00e9", 25)))
+                .getMessage());
+        assertEquals(tooLong, assertThrows(Exception.class, () -> new Barcode(Barcode.CODE_128, repeat("7", 98)))
+                .getMessage());
         assertEquals("Code 128 barcodes can only hold characters up to U+00FF!",
                 assertThrows(Exception.class, () -> new Barcode(Barcode.CODE_128, "A\u20ac")).getMessage());
         // The most a barcode holds is drawn whole: 48 codewords, and the start,
@@ -209,10 +214,12 @@ class BarcodeTest {
         String[][] cases = {
             {"(91)" + repeat("X", 47), "GS1-128 barcodes hold at most 48 characters, not counting the separators!"},
             {"(01)09506000134353", "The check digit of (01) is wrong!"},
-            {"01095060001343", "GS1 data is Application Identifiers in parentheses, each followed by its data, such as (01)09506000134352(17)261231!"},
+            {"01095060001343",
+            "GS1 data is Application Identifiers in parentheses, each followed by its data, such as (01)09506000134352(17)261231!"},
         };
         for (final String[] c : cases) {
-            assertEquals(c[1], assertThrows(Exception.class, () -> new Barcode(Barcode.GS1_128, c[0])).getMessage(), c[0]);
+            assertEquals(c[1], assertThrows(Exception.class, () -> new Barcode(Barcode.GS1_128, c[0])).getMessage(),
+                    c[0]);
         }
     }
 

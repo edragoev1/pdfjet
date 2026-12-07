@@ -104,7 +104,8 @@ internal sealed class Decryptor {
             this.streamMethod = GetMethod(encrypt, encrypt.GetValue("/StmF"), objects);
             this.stringMethod = GetMethod(encrypt, encrypt.GetValue("/StrF"), objects);
         } else {
-            throw new NotSupportedException("The encryption of the PDF is not supported: /V " + v.ToString(CultureInfo.InvariantCulture));
+            throw new NotSupportedException("The encryption of the PDF is not supported: /V " + v.ToString(
+                    CultureInfo.InvariantCulture));
         }
         byte[] u = ToBytes(encrypt.GetValue("/U"));
         byte[] o = ToBytes(encrypt.GetValue("/O"));
@@ -127,14 +128,16 @@ internal sealed class Decryptor {
             // revisions 5 and 6 have.
             foreach (int method in new int[] {streamMethod, stringMethod}) {
                 if ((method == AES_128 && length < 11) || method == AES_256) {
-                    throw new InvalidDataException("The encryption of the PDF is not valid: /R " + r.ToString(CultureInfo.InvariantCulture) +
+                    throw new InvalidDataException("The encryption of the PDF is not valid: /R " + r.ToString(
+                            CultureInfo.InvariantCulture) +
                             " with a key of " + (8 * length).ToString(CultureInfo.InvariantCulture) + " bits for AES");
                 }
             }
             this.key = GetKey(r, length, Latin1Password(password),
                     o, u, GetInt(encrypt, "/P"), id, encryptMetadata);
         } else {
-            throw new NotSupportedException("The encryption of the PDF is not supported: /R " + r.ToString(CultureInfo.InvariantCulture));
+            throw new NotSupportedException("The encryption of the PDF is not supported: /R " + r.ToString(
+                    CultureInfo.InvariantCulture));
         }
     }
 
@@ -380,7 +383,8 @@ internal sealed class Decryptor {
         Dictionary<int, bool> signatures = null;
         for (int i = 0; i < obj.dict.Count; i++) {
             String token = obj.dict[i];
-            if (token.StartsWith("(", StringComparison.Ordinal) || (token.StartsWith("<", StringComparison.Ordinal) && !token.Equals("<<"))) {
+            if (token.StartsWith("(", StringComparison.Ordinal) || (token.StartsWith("<", StringComparison.Ordinal)
+                    && !token.Equals("<<"))) {
                 if (i > 0 && obj.dict[i - 1].Equals("/Contents")) {
                     if (starts == null) {
                         starts = DictionaryStarts(obj.dict);
@@ -461,8 +465,10 @@ internal sealed class Decryptor {
         byte[] objectKey = key;
         if (method != AES_256) {
             int number = obj.number;
-            int generation = (obj.dict.Count > 1 && Int32.TryParse(obj.dict[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)) ? value : 0;
-            byte[] salt = (method == AES_128) ? new byte[] {(byte) 's', (byte) 'A', (byte) 'l', (byte) 'T'} : new byte[0];
+            int generation = (obj.dict.Count > 1 && Int32.TryParse(obj.dict[1], NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out int value)) ? value : 0;
+            byte[] salt = (method == AES_128) ? new byte[] {(byte) 's', (byte) 'A', (byte) 'l', (
+                    byte) 'T'} : new byte[0];
             byte[] hash = MD5.HashData(Concat(key, new byte[] {
                     (byte) number, (byte) (number >> 8), (byte) (number >> 16),
                     (byte) generation, (byte) (generation >> 8)}, salt));
@@ -526,7 +532,8 @@ internal sealed class Decryptor {
     // Returns the integer value of the key, or 0. /P can be written as an
     // unsigned number.
     private static int GetInt(PDFobj obj, String key) {
-        return Int64.TryParse(obj.GetValue(key), NumberStyles.Integer, CultureInfo.InvariantCulture, out long value) ? (int) value : 0;
+        return Int64.TryParse(obj.GetValue(key), NumberStyles.Integer, CultureInfo.InvariantCulture, out long value) ? (
+                int) value : 0;
     }
 
     // Returns the bytes of a literal string like (a\)b) or of a hexadecimal

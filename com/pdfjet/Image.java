@@ -267,7 +267,8 @@ final public class Image implements Drawable {
         for (PDFobj image : images) {
             for (String filter : copiedFilters(image)) {
                 if (!PDFA_FILTERS.contains(filter)) {
-                    pdf.fail(new IllegalStateException("A document of " + level + " cannot hold an image compressed with "
+                    pdf.fail(new IllegalStateException("A document of " + level
+                            + " cannot hold an image compressed with "
                             + filter + ": PDF/A forbids LZWDecode, Crypt and the filters that are not standard."));
                 }
             }

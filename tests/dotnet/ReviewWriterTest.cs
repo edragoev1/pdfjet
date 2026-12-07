@@ -41,7 +41,8 @@ public class ReviewWriterTest {
         foreach (Compliance compliance in new Compliance[] {
                 Compliance.PDF_A_1B, Compliance.PDF_A_2B, Compliance.PDF_A_3B}) {
             string raw = Document(compliance, null);
-            foreach (string entry in new string[] {"/StructTreeRoot", "/MarkInfo", "/Tabs /S", "/StructParents", "/StructElem"}) {
+            foreach (string entry in new string[] {"/StructTreeRoot", "/MarkInfo", "/Tabs /S", "/StructParents",
+                    "/StructElem"}) {
                 Assert.False(raw.Contains(entry), compliance + " has " + entry);
             }
             foreach (string entry in new string[] {"/Lang <", "/DisplayDocTitle true"}) {
@@ -54,7 +55,8 @@ public class ReviewWriterTest {
 #pragma warning restore CS0618
                 Compliance.PDF_UA_1, Compliance.PDF_A_3A_UA_1}) {
             string raw = Document(compliance, null);
-            foreach (string entry in new string[] {"/StructTreeRoot", "/MarkInfo <</Marked true>>", "/Tabs /S", "/StructParents 0"}) {
+            foreach (string entry in new string[] {"/StructTreeRoot", "/MarkInfo <</Marked true>>", "/Tabs /S",
+                    "/StructParents 0"}) {
                 Assert.True(raw.Contains(entry), compliance + " has no " + entry);
             }
         }
@@ -185,7 +187,8 @@ public class ReviewWriterTest {
     public void EveryAnnotationIsPrintedAndHasAnAppearance() {
         using IDisposable coreFonts = TestSupport.AllowCoreFonts();
 #pragma warning disable CS0618 // PDF_A_3A is deprecated, and still written
-        foreach (Compliance compliance in new Compliance[] {Compliance.PDF_1_7, Compliance.PDF_A_2B, Compliance.PDF_A_3A}) {
+        foreach (Compliance compliance in new Compliance[] {Compliance.PDF_1_7, Compliance.PDF_A_2B,
+                Compliance.PDF_A_3A}) {
 #pragma warning restore CS0618
             string raw = Document(compliance, Annotations);
             int want = compliance == Compliance.PDF_1_7 ? 5 : 4;  // No file attached in PDF/A
@@ -285,7 +288,8 @@ public class ReviewWriterTest {
     public void ALinkToADestinationTheDocumentDoesNotHaveIsRefused() {
         PDF pdf = TestSupport.NewPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
-        new TextLine(TestSupport.Helvetica(pdf), "Nowhere").SetGoToAction("missing").SetLocation(50f, 100f).DrawOn(page);
+        new TextLine(TestSupport.Helvetica(pdf), "Nowhere").SetGoToAction("missing").SetLocation(50f, 100f).DrawOn(
+                page);
         Assert.Equal("The link goes to the destination missing, which the document does not have.",
                 Assert.Throws<InvalidOperationException>(() => pdf.Complete()).Message);
     }
@@ -436,7 +440,8 @@ public class ReviewWriterTest {
     [Fact]
     public void APDFA3FileNeedsAMediaType() {
 #pragma warning disable CS0618 // PDF_A_3A is deprecated, and still written
-        foreach (Compliance compliance in new Compliance[] {Compliance.PDF_A_3A, Compliance.PDF_A_3B, Compliance.PDF_A_3A_UA_1}) {
+        foreach (Compliance compliance in new Compliance[] {Compliance.PDF_A_3A, Compliance.PDF_A_3B,
+                Compliance.PDF_A_3A_UA_1}) {
 #pragma warning restore CS0618
             PDF pdf = new PDF(new MemoryStream(), compliance);
             EmbeddedFile file = new EmbeddedFile(pdf, "a.xml", new MemoryStream(Encoding.UTF8.GetBytes("<a/>")),
@@ -514,7 +519,9 @@ public class ReviewWriterTest {
         new TextLine(font, "Hello").SetLocation(50f, 50f).DrawOn(page);
         pdf.Complete();
         string raw = Encoding.UTF8.GetString(stream.ToArray());
-        Assert.Matches(@"\d+ 0 obj\n<<\n/Filter /FlateDecode\n/Length1 \d+\n/Metadata \d+ 0 R\n/Length \d+\n>>\nstream\n", raw);
+        Assert.Matches(
+                @"\d+ 0 obj\n<<\n/Filter /FlateDecode\n/Length1 \d+\n/Metadata \d+ 0 R\n/Length \d+\n>>\nstream\n",
+                raw);
         Assert.Contains("<xmpRights:UsageTerms>", raw);
         Assert.Contains(" &amp; ", raw);
     }
@@ -545,7 +552,8 @@ public class ReviewWriterTest {
         }
         Action<PDF, Page> attach = (pdf, page) => {
             text(TestSupport.PlexSans)(pdf, page);
-            EmbeddedFile file = new EmbeddedFile(pdf, "a.txt", new MemoryStream(Encoding.UTF8.GetBytes("A file")), false);
+            EmbeddedFile file = new EmbeddedFile(pdf, "a.txt", new MemoryStream(Encoding.UTF8.GetBytes("A file")),
+                    false);
             new FileAttachment(file).DrawOn(page);
         };
         Action<PDF, Page> embed = (pdf, page) => {
@@ -570,7 +578,8 @@ public class ReviewWriterTest {
         // carries it as an associated file too (review of 12 October 2026, R24)
         Action<PDF, Page> associated = (pdf, page) => {
             text(TestSupport.PlexSans)(pdf, page);
-            EmbeddedFile file = new EmbeddedFile(pdf, "data.xml", new MemoryStream(Encoding.UTF8.GetBytes("<a/>")), false,
+            EmbeddedFile file = new EmbeddedFile(pdf, "data.xml", new MemoryStream(Encoding.UTF8.GetBytes("<a/>")),
+                    false,
                     "text/xml", Relationship.DATA, "The data");
             pdf.AddAssociatedFile(file);
             new FileAttachment(file).DrawOn(page);
@@ -692,7 +701,8 @@ public class ReviewWriterTest {
     // polygon (ISO 19005-1, 6.5.2).
     [Fact]
     public void APolygonIsRefusedInPDFA1() {
-        foreach (Compliance compliance in new Compliance[] {Compliance.PDF_A_1A, Compliance.PDF_A_1B, Compliance.PDF_A_2B}) {
+        foreach (Compliance compliance in new Compliance[] {Compliance.PDF_A_1A, Compliance.PDF_A_1B,
+                Compliance.PDF_A_2B}) {
             PDF pdf = new PDF(new MemoryStream(), compliance).SetTitle("Test");
             Page page = new Page(pdf, Letter.PORTRAIT);
             new TextLine(TestSupport.PlexSans(pdf), "Text").SetLocation(50f, 50f).DrawOn(page);

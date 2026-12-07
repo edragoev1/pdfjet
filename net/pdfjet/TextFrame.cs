@@ -171,7 +171,8 @@ public class TextFrame : IDrawable {
         return this;
     }
 
-    /// <summary>Sets the height of this text frame. With a height of 0, the default, the frame draws all of its text.</summary>
+    /// <summary>Sets the height of this text frame. With a height of 0, the default, the frame draws all of its
+    /// text.</summary>
     public TextFrame SetHeight(float h) {
         this.h = h;
         return this;
@@ -240,7 +241,8 @@ public class TextFrame : IDrawable {
         return this;
     }
 
-    /// <summary>Sets the border color as a 0xRRGGBB value and draws a border around this text frame. Color.transparent removes the border.</summary>
+    /// <summary>Sets the border color as a 0xRRGGBB value and draws a border around this text frame. Color.transparent
+    /// removes the border.</summary>
     public TextFrame SetBorderColor(int color) {
         if (color == Color.transparent) {
             this.border = false;
@@ -249,7 +251,8 @@ public class TextFrame : IDrawable {
         return SetBorderColor(Util.ToRGB(color));
     }
 
-    /// <summary>Sets the border color from an array of red, green and blue values and draws a border around this text frame.</summary>
+    /// <summary>Sets the border color from an array of red, green and blue values and draws a border around this text
+    /// frame.</summary>
     public TextFrame SetBorderColor(float[] rgbColor) {
         this.borderColor = Util.CopyOf(rgbColor);
         this.border = true;
@@ -365,7 +368,8 @@ public class TextFrame : IDrawable {
                 paragraphIndex = paragraphs.Count;  // No more text to ask for
             }
             if (page != null) {
-                page.pdf.Fail(new ArgumentException("The text frame's location and size must be numbers, not NaN or infinite."));
+                page.pdf.Fail(new ArgumentException(
+                        "The text frame's location and size must be numbers, not NaN or infinite."));
             }
             return new float[] {x + w, y};
         }

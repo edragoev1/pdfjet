@@ -72,7 +72,8 @@ class ReviewWriterTest {
         for (Compliance compliance : new Compliance[] {
                 Compliance.PDF_A_1B, Compliance.PDF_A_2B, Compliance.PDF_A_3B}) {
             String raw = document(compliance, null);
-            for (String entry : new String[] {"/StructTreeRoot", "/MarkInfo", "/Tabs /S", "/StructParents", "/StructElem"}) {
+            for (String entry : new String[] {"/StructTreeRoot", "/MarkInfo", "/Tabs /S", "/StructParents",
+                    "/StructElem"}) {
                 assertFalse(raw.contains(entry), compliance + " has " + entry);
             }
             for (String entry : new String[] {"/Lang <", "/DisplayDocTitle true"}) {
@@ -83,7 +84,8 @@ class ReviewWriterTest {
                 Compliance.PDF_A_1A, Compliance.PDF_A_2A, Compliance.PDF_A_3A,
                 Compliance.PDF_UA_1, Compliance.PDF_A_3A_UA_1}) {
             String raw = document(compliance, null);
-            for (String entry : new String[] {"/StructTreeRoot", "/MarkInfo <</Marked true>>", "/Tabs /S", "/StructParents 0"}) {
+            for (String entry : new String[] {"/StructTreeRoot", "/MarkInfo <</Marked true>>", "/Tabs /S",
+                    "/StructParents 0"}) {
                 assertTrue(raw.contains(entry), compliance + " has no " + entry);
             }
         }
@@ -227,7 +229,8 @@ class ReviewWriterTest {
         }
         // The square is drawn in its fill color in its box, which is its rectangle.
         String raw = document(Compliance.PDF_1_7, ReviewWriterTest::annotations);
-        assertTrue(raw.contains("/BBox [100 642 150 692]\n/Length 34\n>>\nstream\n0.5 0.5 0.5 rg\n100 642 50 50 re f\n"), raw);
+        assertTrue(raw.contains(
+                "/BBox [100 642 150 692]\n/Length 34\n>>\nstream\n0.5 0.5 0.5 rg\n100 642 50 50 re f\n"), raw);
         // The note and the file are drawn as their icons, scaled to their boxes.
         assertTrue(raw.contains("q\n20 0 0 20 100 372 cm\n" + Annotation.NOTE_ICON + "Q\n"), raw);
         assertTrue(raw.contains("q\n24 0 0 24 200 368 cm\n" + Annotation.PUSH_PIN_ICON + "Q\n"), raw);
@@ -323,7 +326,8 @@ class ReviewWriterTest {
     void aLinkToADestinationTheDocumentDoesNotHaveIsRefused() throws Exception {
         final PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
-        new TextLine(TestSupport.helvetica(pdf), "Nowhere").setGoToAction("missing").setLocation(50f, 100f).drawOn(page);
+        new TextLine(TestSupport.helvetica(pdf), "Nowhere").setGoToAction("missing").setLocation(50f, 100f).drawOn(
+                page);
         assertEquals("The link goes to the destination missing, which the document does not have.",
                 fails(IllegalStateException.class, new Executable() {
             public void execute() throws Throwable { pdf.complete(); }
@@ -448,7 +452,8 @@ class ReviewWriterTest {
         pdf.complete();
         String raw = TestSupport.latin1(bos.toByteArray());
         assertFalse(raw.contains(date), "the date is not encrypted");
-        assertFalse(raw.contains(Util.toHexString(date.getBytes(StandardCharsets.US_ASCII))), "the date is not encrypted");
+        assertFalse(raw.contains(Util.toHexString(date.getBytes(StandardCharsets.US_ASCII))),
+                "the date is not encrypted");
         assertTrue(raw.contains("/ModDate <"), raw);
     }
 
@@ -491,7 +496,8 @@ class ReviewWriterTest {
     @Test
     @SuppressWarnings("deprecation")
     void aPDFA3FileNeedsAMediaType() throws Exception {
-        for (Compliance compliance : new Compliance[] {Compliance.PDF_A_3A, Compliance.PDF_A_3B, Compliance.PDF_A_3A_UA_1}) {
+        for (Compliance compliance : new Compliance[] {Compliance.PDF_A_3A, Compliance.PDF_A_3B,
+                Compliance.PDF_A_3A_UA_1}) {
             final PDF pdf = new PDF(new ByteArrayOutputStream(), compliance);
             final EmbeddedFile file = new EmbeddedFile(pdf, "a.xml",
                     new ByteArrayInputStream("<a/>".getBytes(StandardCharsets.UTF_8)),
@@ -817,7 +823,8 @@ class ReviewWriterTest {
                     column.drawOn(page);
                 }
             });
-            Matcher figure = Pattern.compile("(\\d+) 0 obj\n<<\n/Type /StructElem /S /Figure\n[^>]*/K \\[\\d+ \\d+").matcher(raw);
+            Matcher figure = Pattern.compile("(\\d+) 0 obj\n<<\n/Type /StructElem /S /Figure\n[^>]*/K \\[\\d+ \\d+")
+                    .matcher(raw);
             assertTrue(figure.find(), name + ": no Figure of the marked contents of its pieces");
             assertEquals(2, raw.split("/S /Figure\n", -1).length, name + ": more than one Figure");
             Matcher k = Pattern.compile("/S /P\n[^>]*/K \\[([^\\]]*)\\]").matcher(raw);
@@ -825,7 +832,8 @@ class ReviewWriterTest {
             figure.reset().find();
             String kids = " " + k.group(1) + " ";
             String ref = " " + figure.group(1) + " 0 R ";
-            assertEquals(kids.indexOf(ref), kids.lastIndexOf(ref), name + ": the Figure is in the P's /K more than once");
+            assertEquals(kids.indexOf(ref), kids.lastIndexOf(ref), name
+                    + ": the Figure is in the P's /K more than once");
             assertTrue(kids.contains(ref), name + ": the Figure is not in the P's /K");
         }
     }

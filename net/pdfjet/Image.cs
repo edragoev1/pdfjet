@@ -227,7 +227,8 @@ public class Image : IDrawable {
         foreach (String key in new String[] {"/SMask", "/Mask"}) {
             List<String> tokens = obj.ValueTokens(key);
             if (PDF.IsReference(tokens, 0) && obj.readObjects != null &&
-                    obj.readObjects.TryGetValue(Int32.Parse(tokens[0], CultureInfo.InvariantCulture), out PDFobj mask) &&
+                    obj.readObjects.TryGetValue(Int32.Parse(tokens[0], CultureInfo.InvariantCulture),
+                    out PDFobj mask) &&
                     mask != null) {
                 images.Add(mask);
             }
@@ -381,7 +382,8 @@ public class Image : IDrawable {
         int filter = obj.dict.IndexOf("/Filter") + 1;
         if (filter > 0 && PDF.IsReference(obj.dict, filter)) {
             int number = Int32.Parse(obj.dict[filter], CultureInfo.InvariantCulture);
-            if (obj.readObjects == null || !obj.readObjects.TryGetValue(number, out PDFobj filters) || filters == null) {
+            if (obj.readObjects == null || !obj.readObjects.TryGetValue(number, out PDFobj filters)
+                    || filters == null) {
                 throw new NotSupportedException("The image refers to another object of the PDF it was read from, "
                         + "which is not copied with it: " + String.Join(" ", obj.dict.GetRange(filter, 3)));
             }
@@ -995,7 +997,8 @@ public class Image : IDrawable {
 
     // The type of the image, from its first bytes.
     internal static ImageType TypeOf(byte[] bytes) {
-        if (bytes.Length >= 4 && bytes[0] == 0x89 && bytes[1] == (byte) 'P' && bytes[2] == (byte) 'N' && bytes[3] == (byte) 'G') {
+        if (bytes.Length >= 4 && bytes[0] == 0x89 && bytes[1] == (byte) 'P' && bytes[2] == (byte) 'N' && bytes[3] == (
+                byte) 'G') {
             return ImageType.PNG;
         }
         if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8) {

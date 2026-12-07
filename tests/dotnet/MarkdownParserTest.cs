@@ -47,7 +47,8 @@ public class MarkdownParserTest {
                             .Append('[').Append(Describe(block.children)).Append(']');
                     break;
                 case MarkdownParser.Kind.ITEM:
-                    buf.Append(new String[] {"I", "T", "X"}[(int) block.task]).Append('[').Append(Describe(block.children)).Append(']');
+                    buf.Append(new String[] {"I", "T", "X"}[(int) block.task]).Append('[').Append(Describe(
+                            block.children)).Append(']');
                     break;
                 case MarkdownParser.Kind.TABLE:
                     StringBuilder rows = new StringBuilder();
@@ -246,7 +247,8 @@ public class MarkdownParserTest {
         string got = Parse(Table(64));
         Assert.True(got.StartsWith("TABLE(", StringComparison.Ordinal), "64 columns: " + got);
         List<MarkdownParser.Block> blocks = MarkdownParser.Parse(Table(65));
-        Assert.True(blocks.Count == 1 && blocks[0].tooWide && blocks[0].rows.Count == 1, "65 columns: " + Parse(Table(65)));
+        Assert.True(blocks.Count == 1 && blocks[0].tooWide && blocks[0].rows.Count == 1, "65 columns: " + Parse(Table(
+                65)));
     }
 
     private static string Repeated(int count) {

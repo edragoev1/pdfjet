@@ -547,7 +547,8 @@ public class ReviewReaderTest {
                 ReadError("1 0 obj<</Type/ObjStm/N 1/First 2147483648/Length 9>>stream\n5 0 <<>>\nendstream endobj"));
         // An offset past the end of the stream, which overflowed an int.
         Assert.Equal("(no error)",
-                ReadError("1 0 obj<</Type/ObjStm/N 2/First 2147483000/Length 13>>stream\n5 1000 6 1001\nendstream endobj"));
+                ReadError(
+                "1 0 obj<</Type/ObjStm/N 2/First 2147483000/Length 13>>stream\n5 1000 6 1001\nendstream endobj"));
     }
 
     // Returns the bytes as LZW data with a code for each, in codes that get one
@@ -600,7 +601,8 @@ public class ReviewReaderTest {
             data[i] = (byte) (i * i % 251);
         }
         foreach (int earlyChange in new int[] {1, 0}) {
-            string entries = "/Filter [/ASCIIHexDecode /LZWDecode] /DecodeParms [null << /EarlyChange " + earlyChange + " >>]";
+            string entries = "/Filter [/ASCIIHexDecode /LZWDecode] /DecodeParms [null << /EarlyChange " + earlyChange
+                    + " >>]";
             Assert.Equal(data, StreamData(entries, Util.ToHexString(Lzw(data, earlyChange)) + ">"));
         }
     }
@@ -688,7 +690,8 @@ public class ReviewReaderTest {
     [Fact]
     public void TheFiltersOfACopiedImageAreNames() {
         Assert.Equal("/FlateDecode", Image.FilterValue(new List<String> {"/FlateDecode"}));
-        Assert.Equal("[/ASCII85Decode /FlateDecode]", Image.FilterValue(new List<String> {"/ASCII85Decode", "/FlateDecode"}));
+        Assert.Equal("[/ASCII85Decode /FlateDecode]", Image.FilterValue(new List<String> {"/ASCII85Decode",
+                "/FlateDecode"}));
         Assert.Equal("", Image.FilterValue(new List<String>()));
         List<PDFobj> objects = TestSupport.Read(PdfWithObjects(
                 "<< /Type /Catalog /Pages 2 0 R >>",

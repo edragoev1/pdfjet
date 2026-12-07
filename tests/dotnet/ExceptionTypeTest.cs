@@ -48,7 +48,8 @@ public class ExceptionTypeTest {
 
     [Fact]
     public void NoPlainExceptionIsThrownByTheLibrary() {
-        foreach (string file in Directory.GetFiles(TestSupport.RepoPath("net/pdfjet"), "*.cs", SearchOption.AllDirectories)) {
+        foreach (string file in Directory.GetFiles(TestSupport.RepoPath("net/pdfjet"), "*.cs",
+                SearchOption.AllDirectories)) {
             // Made by a helper and thrown by its callers too, as the
             // password's and the font's were, which "throw new" missed
             Assert.DoesNotContain("new Exception(", File.ReadAllText(file));

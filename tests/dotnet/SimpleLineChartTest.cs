@@ -176,7 +176,8 @@ public sealed class SimpleLineChartTest {
         chart.AddLine("top", new float[] {0f, 10f}).SetHighlight(30);
         chart.DrawOn(page);
         string content = TestSupport.Content(page);
-        Assert.True(content.Contains(TestSupport.Hex("top 10")) && content.Contains(TestSupport.Hex("line 0 0")), content);
+        Assert.True(content.Contains(TestSupport.Hex("top 10")) && content.Contains(TestSupport.Hex("line 0 0")),
+                content);
         Assert.DoesNotContain(TestSupport.Hex("line 29 0"), content);
         // The page is 792 high, the chart from 0 to 120 down from its top
         for (int i = 0; i < 30; i++) {
@@ -242,7 +243,8 @@ public sealed class SimpleLineChartTest {
         int td = content.LastIndexOf(" Td\n", value, StringComparison.Ordinal);
         int tdFrom = content.LastIndexOf('\n', td) + 1;
         string[] valueAt = content.Substring(tdFrom, td - tdFrom).Split(' ');
-        Assert.True(float.Parse(valueAt[1], CultureInfo.InvariantCulture) < float.Parse(peakAt[1], CultureInfo.InvariantCulture),
+        Assert.True(float.Parse(valueAt[1], CultureInfo.InvariantCulture) < float.Parse(peakAt[1],
+                CultureInfo.InvariantCulture),
                 "the value of the peak at the top is under it: " + valueAt[1] + " by " + peakAt[1]);
         Assert.NotNull(peak);
     }
@@ -388,7 +390,8 @@ public sealed class SimpleLineChartTest {
             new Object[] {NoteChart(font).AddLine("x", new float[] {1f, 50f, 3f}).SetYAxisRange(0f, 10f), one},
             new Object[] {NoteChart(font).AddLine("x", new float[] {1f, 2f, -50f}).SetYAxisRange(0f, 10f), one},
             new Object[] {NoteChart(font).AddLine("x", new float[] {1f, 50f, -50f}).SetYAxisRange(0f, 10f), two},
-            new Object[] {NoteChart(font).AddLine("x", new float[] {1f, 50f, 3f}).AddLine("y", new float[] {50f, 2f, 3f})
+            new Object[] {NoteChart(font).AddLine("x", new float[] {1f, 50f, 3f}).AddLine("y", new float[] {50f, 2f,
+            3f})
                     .SetYAxisRange(0f, 10f), two},
         };
         foreach (Object[] c in cases) {

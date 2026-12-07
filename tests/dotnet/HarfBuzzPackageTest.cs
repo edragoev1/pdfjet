@@ -34,7 +34,8 @@ public class HarfBuzzPackageTest {
 
     private static List<string> Paragraphs(string code) {
         List<string> list = new List<string>();
-        foreach (string line in File.ReadAllLines(TestSupport.RepoPath("resources/data/udhr/udhr_" + code + ".txt"), Encoding.UTF8)) {
+        foreach (string line in File.ReadAllLines(TestSupport.RepoPath("resources/data/udhr/udhr_" + code + ".txt"),
+                Encoding.UTF8)) {
             if (line.Trim().Length > 0) {
                 list.Add(line.Trim());
             }
@@ -49,7 +50,8 @@ public class HarfBuzzPackageTest {
         PDF pdf = new PDF(new MemoryStream());
         Font khmer = new Font(pdf, TestSupport.RepoPath(LANGUAGES[1][2]));
         khmer.SetSize(12f);
-        float[] xy = new TextBlock(khmer, String.Join("\n", Paragraphs("khm").GetRange(0, 3))).SetLanguage("km").SetWidth(300f)
+        float[] xy = new TextBlock(khmer, String.Join("\n", Paragraphs("khm").GetRange(0, 3))).SetLanguage("km")
+                .SetWidth(300f)
                 .SetLocation(50f, 50f).DrawOn(new Page(pdf, Letter.PORTRAIT));
         Assert.True(xy[1] > 50 + 3 * 12, "drawn down to " + xy[1]);
         pdf.Complete();
@@ -138,7 +140,8 @@ public class HarfBuzzPackageTest {
         PDF pdf = new PDF(output);
         Font thai = new Font(pdf, TestSupport.RepoPath(WORLD + "IBMPlexSansThai/IBMPlexSansThai-Regular.otf"));
         thai.SetSize(12f);
-        string text = "ข้อ ๑ มนุษย์ทั้งหลายเกิดมามีอิสระและเสมอภาคกันในเกียรติศักดิ์และสิทธิ\uD83D ต่างมีเหตุผลและมโนธรรม";
+        string text =
+                "ข้อ ๑ มนุษย์ทั้งหลายเกิดมามีอิสระและเสมอภาคกันในเกียรติศักดิ์และสิทธิ\uD83D ต่างมีเหตุผลและมโนธรรม";
         new TextBlock(thai, text).SetWidth(120f).SetLocation(50f, 50f).DrawOn(new Page(pdf, Letter.PORTRAIT));
         pdf.Complete();
         Assert.True(output.ToArray().Length > 1000);

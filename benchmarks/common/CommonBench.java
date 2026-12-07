@@ -101,7 +101,8 @@ public class CommonBench {
         frame.setWidth(512f);
         frame.drawOn(pdf, pages, Letter.PORTRAIT);
 
-        List<String> lines = Files.readAllLines(Paths.get(ROOT + "resources/data/life-expectancy-and-fertility-2023.txt"), StandardCharsets.UTF_8);
+        List<String> lines = Files.readAllLines(Paths.get(ROOT
+                + "resources/data/life-expectancy-and-fertility-2023.txt"), StandardCharsets.UTF_8);
         List<List<Cell>> rows = new ArrayList<>();
         for (int r = 0; r < lines.size(); r++) {
             String[] fields = lines.get(r).split("\\|", -1);
@@ -182,7 +183,8 @@ public class CommonBench {
         if (mode.equals("cold")) {
             Sink sink = new Sink();
             long[] t = make(doc, sink);
-            System.out.printf(Locale.ROOT, "%s cold: fonts %.1f ms, drawing %.1f ms, complete %.1f ms, total %.1f ms, %d bytes%n",
+            System.out.printf(Locale.ROOT,
+                    "%s cold: fonts %.1f ms, drawing %.1f ms, complete %.1f ms, total %.1f ms, %d bytes%n",
                     doc, ms(t[0]), ms(t[1]), ms(t[2]), ms(t[0] + t[1] + t[2]), sink.n);
             return;
         }
@@ -210,7 +212,9 @@ public class CommonBench {
             Arrays.sort(a);
         }
         Arrays.sort(total);
-        System.out.printf(Locale.ROOT, "%s warm: fonts %.1f ms, drawing %.1f ms, complete %.1f ms, total %.1f ms, %d bytes, %.1f MB allocated%n",
-                doc, ms(t[0][runs / 2]), ms(t[1][runs / 2]), ms(t[2][runs / 2]), ms(total[runs / 2]), size, allocated / 1048576.0);
+        System.out.printf(Locale.ROOT,
+                "%s warm: fonts %.1f ms, drawing %.1f ms, complete %.1f ms, total %.1f ms, %d bytes, %.1f MB allocated%n",
+                doc, ms(t[0][runs / 2]), ms(t[1][runs / 2]), ms(t[2][runs / 2]), ms(total[runs / 2]), size,
+                allocated / 1048576.0);
     }
 }

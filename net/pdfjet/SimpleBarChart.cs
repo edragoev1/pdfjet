@@ -293,7 +293,8 @@ public class SimpleBarChart : IDrawable {
         if (f1 == null || f2 == null) {
             return 0f;      // Without its fonts the chart draws nothing
         }
-        float h = ChartScale.ChartTitleTop(f1, f2, title, subtitle) + values.Count * RowHeight() + ChartScale.ChartPad(f2);
+        float h = ChartScale.ChartTitleTop(f1, f2, title, subtitle) + values.Count * RowHeight() + ChartScale.ChartPad(
+                f2);
         if (HasReference()) {
             h += 1.4f * ChartScale.ChartSubtitleSize(f2);     // The line's label under the bars
         }
@@ -339,7 +340,8 @@ public class SimpleBarChart : IDrawable {
             separator = ", ";
         }
         if (HasReference()) {
-            sb.Append("; ").Append(referenceLabel.Length == 0 ? "reference line at " + Label(reference) : ReferenceText());
+            sb.Append("; ").Append(referenceLabel.Length == 0 ? "reference line at " + Label(
+                    reference) : ReferenceText());
         }
         return sb.Append(PunctuationAfter(sb, ".")).ToString();
     }
@@ -480,7 +482,8 @@ public class SimpleBarChart : IDrawable {
             float width = f2.StringWidth(ChartScale.ChartSubtitleSize(f2), text);
             // Centered under the line, within the chart
             float textX = Math.Max(x + pad, Math.Min(lineX - width / 2f, x + w - pad - width));
-            page.DrawString(f2, ChartScale.ChartSubtitleSize(f2), text, textX, lineBottom + 1.2f * ChartScale.ChartSubtitleSize(f2),
+            page.DrawString(f2, ChartScale.ChartSubtitleSize(f2), text, textX, lineBottom
+                    + 1.2f * ChartScale.ChartSubtitleSize(f2),
                     Util.ToRGB(INK), null);
         }
 

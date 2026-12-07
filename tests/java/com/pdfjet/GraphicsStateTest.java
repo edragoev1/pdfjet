@@ -33,7 +33,8 @@ class GraphicsStateTest {
         page.setGraphicsState(new GraphicsState().setAlphaNonStroking(0.5f));
         page.setGraphicsState(new GraphicsState().setAlphaNonStroking(0.5f).setBlendMode(BlendMode.MULTIPLY));
         page.setGraphicsState(new GraphicsState().setBlendMode(BlendMode.COLOR_DODGE));
-        assertEquals("/GS1 gs\n/GS2 gs\n/GS1 gs\n/GS3 gs\n", TestSupport.content(page).replaceAll("(?s)^.*?(/GS1 gs)", "$1"));
+        assertEquals("/GS1 gs\n/GS2 gs\n/GS1 gs\n/GS3 gs\n", TestSupport.content(page).replaceAll("(?s)^.*?(/GS1 gs)",
+                "$1"));
         String out = complete(pdf, bos);
         assertTrue(out.contains("/GS1 <</CA 1 /ca 0.5 /BM /Multiply>>"), out);
         assertTrue(out.contains("/GS2 <</CA 1 /ca 0.5>>"), out);

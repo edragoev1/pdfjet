@@ -312,8 +312,10 @@ public class Snippets {
                 .setStructureType(StructElem.H1));  // Never ends a page
         flow.addSpace(8f);
         flow.add(Arrays.asList(
-                new Paragraph(new TextLine(font, "Greece is divided into 13 regions, each with an elected governor and council.")),
-                new Paragraph(new TextLine(font, "Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))), 6f);
+                new Paragraph(new TextLine(font,
+                "Greece is divided into 13 regions, each with an elected governor and council.")),
+                new Paragraph(new TextLine(font,
+                "Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))), 6f);
         flow.addSpace(12f);
         Image map = new Image(pdf, "resources/images/gr-map.jpg");
         map.setAltDescription("A map of Greece and its regions.");
@@ -781,7 +783,8 @@ public class Snippets {
     // @snippet merge
     static void merge() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("merged.pdf")));
-        for (String file : new String[] {"resources/data/testPDFs/PDFjetLogo.pdf", "resources/data/testPDFs/sample-document.pdf"}) {
+        for (String file : new String[] {"resources/data/testPDFs/PDFjetLogo.pdf",
+                "resources/data/testPDFs/sample-document.pdf"}) {
             InputStream stream = new BufferedInputStream(new FileInputStream(file));
             pdf.merge(pdf.read(stream));
             stream.close();
@@ -791,7 +794,8 @@ public class Snippets {
 
     // @snippet split
     static void split() throws Exception {
-        InputStream stream = new BufferedInputStream(new FileInputStream("resources/data/testPDFs/sample-document.pdf"));
+        InputStream stream = new BufferedInputStream(new FileInputStream(
+                "resources/data/testPDFs/sample-document.pdf"));
         List<PDFobj> objects = new PDF().read(stream);
         stream.close();
         PDF firstPage = new PDF(new BufferedOutputStream(new FileOutputStream("page1.pdf")));

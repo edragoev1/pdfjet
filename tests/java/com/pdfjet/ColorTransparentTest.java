@@ -57,21 +57,29 @@ class ColorTransparentTest {
             new Case("PDF417.setModuleColor", made(() -> new PDF417("A1")), (o, c) -> ((PDF417) o).setModuleColor(c)),
             new Case("QRCode.setModuleColor", made(() -> new QRCode("A1", ErrorCorrectionLevel.M)),
                     (o, c) -> ((QRCode) o).setModuleColor(c)),
-            new Case("DataMatrix.setModuleColor", () -> new DataMatrix("A1"), (o, c) -> ((DataMatrix) o).setModuleColor(c)),
-            new Case("BarChart.setGridLineColor", () -> new BarChart(font, font), (o, c) -> ((BarChart) o).setGridLineColor(c)),
-            new Case("CheckBox.setBorderColor", () -> new CheckBox(font, "A"), (o, c) -> ((CheckBox) o).setBorderColor(c)),
-            new Case("CheckBox.setCheckmarkColor", () -> new CheckBox(font, "A"), (o, c) -> ((CheckBox) o).setCheckmarkColor(c)),
-            new Case("BaseAnnotation.setFillColor", SquareAnnotation::new, (o, c) -> ((SquareAnnotation) o).setFillColor(c)),
-            new Case("Container.setBorderColor", () -> new Container(100f, 50f), (o, c) -> ((Container) o).setBorderColor(c)),
+            new Case("DataMatrix.setModuleColor", () -> new DataMatrix("A1"), (o, c) -> ((DataMatrix) o).setModuleColor(
+            c)),
+            new Case("BarChart.setGridLineColor", () -> new BarChart(font, font), (o, c) -> ((BarChart) o)
+            .setGridLineColor(c)),
+            new Case("CheckBox.setBorderColor", () -> new CheckBox(font, "A"), (o, c) -> ((CheckBox) o).setBorderColor(
+            c)),
+            new Case("CheckBox.setCheckmarkColor", () -> new CheckBox(font, "A"), (o, c) -> ((CheckBox) o)
+            .setCheckmarkColor(c)),
+            new Case("BaseAnnotation.setFillColor", SquareAnnotation::new, (o, c) -> ((SquareAnnotation) o)
+            .setFillColor(c)),
+            new Case("Container.setBorderColor", () -> new Container(100f, 50f), (o, c) -> ((Container) o)
+            .setBorderColor(c)),
             new Case("Page.setPenColor", () -> page(pdf), (o, c) -> ((Page) o).setPenColor(c)),
             new Case("Page.setBrushColor", () -> page(pdf), (o, c) -> ((Page) o).setBrushColor(c)),
-            new Case("Markup.setLinkColor", () -> new Markup(font, font, font, font, font), (o, c) -> ((Markup) o).setLinkColor(c)),
+            new Case("Markup.setLinkColor", () -> new Markup(font, font, font, font, font), (o, c) -> ((Markup) o)
+            .setLinkColor(c)),
             new Case("Form.setLabelColor", () -> new Form(new ArrayList<>()), (o, c) -> ((Form) o).setLabelColor(c)),
             new Case("Form.setValueColor", () -> new Form(new ArrayList<>()), (o, c) -> ((Form) o).setValueColor(c)),
             new Case("Line.setStrokeColor", () -> new Line(0f, 0f, 10f, 10f), (o, c) -> ((Line) o).setStrokeColor(c)),
             new Case("Point.setStrokeColor", () -> new Point(1f, 1f), (o, c) -> ((Point) o).setStrokeColor(c)),
             new Case("Point.setFillColor", () -> new Point(1f, 1f), (o, c) -> ((Point) o).setFillColor(c)),
-            new Case("Paragraph.setTextColor", () -> new Paragraph().add(new TextLine(font, "A")), (o, c) -> ((Paragraph) o).setTextColor(c)),
+            new Case("Paragraph.setTextColor", () -> new Paragraph().add(new TextLine(font, "A")), (o, c) -> ((
+            Paragraph) o).setTextColor(c)),
             new Case("Stamp.setStrokeColor", () -> new Stamp(pdf), (o, c) -> ((Stamp) o).setStrokeColor(c)),
             new Case("Stamp.setFillColor", () -> new Stamp(pdf), (o, c) -> ((Stamp) o).setFillColor(c)),
             new Case("Table.setCellBorderColor", () -> {

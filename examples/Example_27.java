@@ -170,7 +170,8 @@ final public class Example_27 {
         chart.addSeries("2026", units2026);
         chart.setGroupGap(0.4f);
         chart.setBarGap(0.1f);
-        chart.setAltDescription("Units sold by month in 2025 and 2026, side by side: from 31 to 72 a month in 2025 and from 20 to 80 in 2026, the most in December in both years.");
+        chart.setAltDescription(
+                "Units sold by month in 2025 and 2026, side by side: from 31 to 72 a month in 2025 and from 20 to 80 in 2026, the most in December in both years.");
         chart.drawOn(page);
 
         BarChart stacked = new BarChart(f1, f2);
@@ -184,7 +185,8 @@ final public class Example_27 {
         stacked.addSeries("2026", units2026);
         stacked.setStacked(true);
         stacked.setValueLabels(true);
-        stacked.setAltDescription("Units sold by month in 2025 and 2026, stacked: from 85 a month, in February and May, to 152 in December.");
+        stacked.setAltDescription(
+                "Units sold by month in 2025 and 2026, stacked: from 85 a month, in February and May, to 152 in December.");
         stacked.drawOn(page);
     }
 

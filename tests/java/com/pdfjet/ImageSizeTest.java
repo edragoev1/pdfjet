@@ -113,7 +113,8 @@ class ImageSizeTest {
     @Test
     void aJPEGTurnedIsItsHeightByItsWidth() throws Exception {
         for (String orientation : new String[] {"1", "3", "6", "8"}) {
-            byte[] data = Files.readAllBytes(TestSupport.file("tests/data/jpeg/orientation-" + orientation + ".jpg").toPath());
+            byte[] data = Files.readAllBytes(TestSupport.file("tests/data/jpeg/orientation-" + orientation + ".jpg")
+                    .toPath());
             ImageSize size = ImageSize.read(new ByteArrayInputStream(data));
             assertEquals(32f, size.getWidth(), "orientation " + orientation);
             assertEquals(16f, size.getHeight(), "orientation " + orientation);
@@ -155,7 +156,8 @@ class ImageSizeTest {
 
         // A JPEG that ends inside its frame header, after the size, is a size,
         // as in the other ports: its data is Image's to refuse.
-        byte[] jpg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xC0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03};
+        byte[] jpg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xC0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20,
+                0x03};
         ImageSize size = ImageSize.read(new ByteArrayInputStream(jpg));
         assertEquals(32, size.getPixelWidth());
         assertEquals(16, size.getPixelHeight());

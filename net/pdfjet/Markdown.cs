@@ -681,7 +681,8 @@ public class Markdown {
             }
             int count = Math.Min(fit, lines.Count - i);
             new Rect(x, y, width, count * leading + 2f * padding).SetFillColor(CODE_BACKGROUND).DrawOn(page);
-            float baseline = y + padding + code.GetAscent(code.GetSize()) + (leading - code.GetBodyHeight(code.GetSize())) / 2f;
+            float baseline = y + padding + code.GetAscent(code.GetSize()) + (leading - code.GetBodyHeight(
+                    code.GetSize())) / 2f;
             for (int j = 0; j < count; j++, i++) {
                 if (Util.Trim(lines[i]).Length != 0) {
                     new TextLine(code, lines[i]).SetStructureType(StructElem.SPAN)
@@ -806,7 +807,8 @@ public class Markdown {
             new Point(x + r, y), new Point((x + side) - r, y),
             new Point(((x + side) - r) + c, y, cp), new Point(x + side, (y + r) - c, cp), new Point(x + side, y + r),
             new Point(x + side, (y + side) - r),
-            new Point(x + side, ((y + side) - r) + c, cp), new Point(((x + side) - r) + c, y + side, cp), new Point((x + side) - r, y + side),
+            new Point(x + side, ((y + side) - r) + c, cp), new Point(((x + side) - r) + c, y + side, cp), new Point((x
+            + side) - r, y + side),
             new Point(x + r, y + side),
             new Point((x + r) - c, y + side, cp), new Point(x, ((y + side) - r) + c, cp), new Point(x, (y + side) - r),
             new Point(x, y + r),

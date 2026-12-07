@@ -21,7 +21,8 @@ public class DictionaryBreaksTest {
         Dictionary<string, int> runs = new Dictionary<string, int>();
         Dictionary<string, int> differ = new Dictionary<string, int>();
         List<string> examples = new List<string>();
-        foreach (string row in File.ReadAllLines(TestSupport.RepoPath("tests/data/dictionarybreaks/expected.tsv"), Encoding.UTF8)) {
+        foreach (string row in File.ReadAllLines(TestSupport.RepoPath("tests/data/dictionarybreaks/expected.tsv"),
+                Encoding.UTF8)) {
             if (row.Length == 0 || row.StartsWith("#", StringComparison.Ordinal)) {
                 continue;
             }
@@ -32,7 +33,8 @@ public class DictionaryBreaksTest {
             if (!got.SequenceEqual(want)) {
                 differ[fields[0]] = differ.TryGetValue(fields[0], out int d) ? d + 1 : 1;
                 if (examples.Count < 3) {
-                    examples.Add(fields[0] + " " + fields[1] + ": " + string.Join(",", got) + ", ICU " + string.Join(",", want));
+                    examples.Add(fields[0] + " " + fields[1] + ": " + string.Join(",", got) + ", ICU " + string.Join(
+                            ",", want));
                 }
             }
         }
@@ -48,10 +50,12 @@ public class DictionaryBreaksTest {
     [Fact]
     public void ThaiTextBlockBreaksBetweenWordsAsChrome() {
         PDF pdf = new PDF(new MemoryStream());
-        Font font = new Font(pdf, TestSupport.RepoPath("resources/fonts/world/IBMPlexSansThai/IBMPlexSansThai-Regular.otf"));
+        Font font = new Font(pdf, TestSupport.RepoPath(
+                "resources/fonts/world/IBMPlexSansThai/IBMPlexSansThai-Regular.otf"));
         font.SetSize(12f);
         StringBuilder got = new StringBuilder();
-        foreach (string paragraph in File.ReadAllLines(TestSupport.RepoPath("resources/data/udhr/udhr_tha.txt"), Encoding.UTF8)) {
+        foreach (string paragraph in File.ReadAllLines(TestSupport.RepoPath("resources/data/udhr/udhr_tha.txt"),
+                Encoding.UTF8)) {
             if (paragraph.Length == 0) {
                 continue;
             }
@@ -63,7 +67,8 @@ public class DictionaryBreaksTest {
             got.Append('\n');
         }
         string[] g = got.ToString().Trim().Split('\n');
-        string[] w = File.ReadAllText(TestSupport.RepoPath("tests/data/dictionarybreaks/thai-textblock-300.txt"), Encoding.UTF8)
+        string[] w = File.ReadAllText(TestSupport.RepoPath("tests/data/dictionarybreaks/thai-textblock-300.txt"),
+                Encoding.UTF8)
                 .Trim().Split('\n');
         for (int i = 0; i < Math.Min(g.Length, w.Length); i++) {
             Assert.True(w[i] == g[i], "line " + (i + 1) + ": " + g[i] + ", Chrome " + w[i]);

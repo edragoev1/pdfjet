@@ -234,7 +234,8 @@ public class TextBlockShapedTest {
         Font font = new Font(pdf, TestSupport.RepoPath(DEVANAGARI));
         float line = font.GetAscent(10f) + font.GetDescent(10f) + font.GetLineGap(10f);
         LetterShaper shaper = new LetterShaper(font);
-        Func<string, TextBlock> hindi = text => new TextBlock(font, text).SetFontSize(10f).SetShaper(shaper).SetLanguage("hi");
+        Func<string, TextBlock> hindi = text => new TextBlock(font, text).SetFontSize(10f).SetShaper(shaper)
+                .SetLanguage("hi");
         List<List<Cell>> data = new List<List<Cell>> {
             new List<Cell> {new Cell(font).SetTextBlock(hindi("क")), new Cell(font).SetTextBlock(hindi("ख"))},
         };
@@ -472,7 +473,8 @@ public class TextBlockShapedTest {
                 line.DrawOn(hindi);
                 string content = TestSupport.Content(hindi);
                 Match tm = Regex.Match(englishContent, @"(\S+) (\S+) (\S+) (\S+) \S+ \S+ Tm");
-                Match cm = Regex.Match(content, @"q\n1 0 0 1 50 692 cm\n(\S+) (\S+) (\S+) (\S+) 0 0 cm\n1 0 0 1 -50 -692 cm\n");
+                Match cm = Regex.Match(content,
+                        @"q\n1 0 0 1 50 692 cm\n(\S+) (\S+) (\S+) (\S+) 0 0 cm\n1 0 0 1 -50 -692 cm\n");
                 Assert.True(tm.Success && cm.Success, degrees + " degrees:\n" + englishContent + "\n" + content);
                 for (int i = 1; i <= 4; i++) {
                     Assert.Equal(float.Parse(tm.Groups[i].Value, CultureInfo.InvariantCulture),

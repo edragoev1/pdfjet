@@ -22,7 +22,8 @@ public class BookmarkTest {
         PDF pdf = TestSupport.NewPDF();
         Bookmark root = new Bookmark(pdf);
         Page page = new Page(pdf, Letter.PORTRAIT);
-        Bookmark child = root.AddBookmark(page, new Title(TestSupport.Helvetica(pdf), "Chapter\t one\n  intro", 10f, 10f));
+        Bookmark child = root.AddBookmark(page, new Title(TestSupport.Helvetica(pdf), "Chapter\t one\n  intro", 10f,
+                10f));
         Assert.Equal("Chapter one intro", child.GetTitle());
         Assert.NotNull(child.GetDestinationName());
         Assert.Same(root, child.GetParent());
@@ -178,7 +179,8 @@ public class BookmarkTest {
         PDF pdf = new PDF(stream);
         Page page = new Page(pdf, Letter.PORTRAIT);
         Bookmark root = new Bookmark(pdf);
-        root.AddBookmark(page, new Title(TestSupport.Helvetica(pdf), "\u00dcbersicht \u2013 r\u00e9sum\u00e9", 10f, 10f));
+        root.AddBookmark(page, new Title(TestSupport.Helvetica(pdf), "\u00dcbersicht \u2013 r\u00e9sum\u00e9", 10f,
+                10f));
         pdf.Complete();
         PDFobj obj = Item(TestSupport.Read(stream.ToArray()), "\u00dcbersicht \u2013 r\u00e9sum\u00e9");
         Assert.StartsWith("<feff00dc", obj.GetValue("/Title").ToLowerInvariant());

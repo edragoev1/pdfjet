@@ -60,7 +60,8 @@ public class DonutChartTest {
         Assert.StartsWith("/Figure <</MCID 0>>\nBDC\n", content);
         Assert.EndsWith("EMC\n", content);
         Assert.Equal("0.13 0.15 0.17 rg", TestSupport.FillColorBefore(content, "Apples"));
-        Assert.Equal("0.07 0.07 0.07 rg", TestSupport.FillColorBefore(content, "25%"));    // On red, which white contrasts 4:1
+        // On red, which white contrasts 4:1
+        Assert.Equal("0.07 0.07 0.07 rg", TestSupport.FillColorBefore(content, "25%"));
         DonutChart pie = NewChart(pdf).SetRadii(100f, 0f).Add("", 1f, Color.red);
         pie.DrawOn(page);
         DonutChart described = NewChart(pdf).SetAltDescription("Most are oranges.")
@@ -195,7 +196,8 @@ public class DonutChartTest {
         Assert.Equal("Donut chart: Big 91%, Small 0 2%, Small 1 2%, Small 2 2%, Small 3 1%, Small 4 1%, Small 5 1%",
                 page.structures[0].altDescription);
         Assert.Contains("1.5 w\n", content);                                                      // By the big slice
-        Assert.True(System.Text.RegularExpressions.Regex.IsMatch(content, "\n0\\.\\d+ w\n"), content);    // Between two thin ones
+        // Between two thin ones
+        Assert.True(System.Text.RegularExpressions.Regex.IsMatch(content, "\n0\\.\\d+ w\n"), content);
     }
 
     // With a legend the chart has no leader lines: each slice's label and

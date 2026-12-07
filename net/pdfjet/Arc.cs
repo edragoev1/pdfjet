@@ -73,7 +73,8 @@ public class Arc : IDrawable {
         return this;
     }
 
-    /// <summary>Sets the angle in degrees where this arc starts, clockwise from the 3 o'clock direction, as every angle in PDFjet turns.</summary>
+    /// <summary>Sets the angle in degrees where this arc starts, clockwise from the 3 o'clock direction, as every angle
+    /// in PDFjet turns.</summary>
     public Arc SetStartAngle(float angle) {
         this.startAngle = angle;
         return this;
@@ -147,7 +148,8 @@ public class Arc : IDrawable {
         return this;
     }
 
-    /// <summary>Sets the fill color as a 0xRRGGBB value, for example Color.blue. Color.transparent leaves it unchanged.</summary>
+    /// <summary>Sets the fill color as a 0xRRGGBB value, for example Color.blue. Color.transparent leaves it
+    /// unchanged.</summary>
     public Arc SetFillColor(int color) {
         if (color == Color.transparent) {
             return this;

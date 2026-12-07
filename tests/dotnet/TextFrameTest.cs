@@ -567,12 +567,14 @@ public class TextFrameTest {
             String rest = word;
             while (rest.Length > 0) {
                 String head = tf.HeadThatFits(textLine, rest);
-                int last = char.ConvertToUtf32(head, head.Length - (char.IsLowSurrogate(head[head.Length - 1]) ? 2 : 1));
+                int last = char.ConvertToUtf32(head, head.Length - (char.IsLowSurrogate(head[head.Length - 1])
+                        ? 2 : 1));
                 Assert.False(TextBlock.IsLeadingVowel(last) && head.Length < rest.Length,
                         "width " + w + ": \"" + head + "\" ends on a vowel written before its letter");
                 rest = rest.Substring(head.Length);
                 Assert.False(rest.Length > 0 && TextBlock.StaysWithPrevious(char.ConvertToUtf32(rest, 0)),
-                        "width " + w + ": \"" + rest + "\" starts a row on a vowel that stays with the letter before it");
+                        "width " + w + ": \"" + rest
+                        + "\" starts a row on a vowel that stays with the letter before it");
             }
         }
     }
@@ -600,13 +602,15 @@ public class TextFrameTest {
     // of the page, and its text.
     private static List<(float y, string text)> RowsOf(Page page) {
         List<(float y, string text)> rows = new List<(float y, string text)>();
-        foreach (Match m in Regex.Matches(TestSupport.Content(page), "([0-9.]+) ([0-9.]+) Td\n\\[<([0-9A-F]*)>\\] TJ")) {
+        foreach (Match m in Regex.Matches(TestSupport.Content(page),
+                "([0-9.]+) ([0-9.]+) Td\n\\[<([0-9A-F]*)>\\] TJ")) {
             System.Text.StringBuilder text = new System.Text.StringBuilder();
             string hex = m.Groups[3].Value;
             for (int i = 0; i + 2 <= hex.Length; i += 2) {
                 text.Append((char) Convert.ToInt32(hex.Substring(i, 2), 16));
             }
-            rows.Add((page.GetHeight() - float.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), text.ToString()));
+            rows.Add((page.GetHeight() - float.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture),
+                    text.ToString()));
         }
         return rows;
     }
@@ -623,7 +627,8 @@ public class TextFrameTest {
         for (int i = 1; i <= 400; i++) {
             words.Add(i.ToString(CultureInfo.InvariantCulture));
         }
-        TextFrame frame = new TextFrame(font, new List<string> {string.Join(" ", words)}).SetWidth(200f).SetHeight(100f);
+        TextFrame frame = new TextFrame(font, new List<string> {string.Join(" ", words)}).SetWidth(200f).SetHeight(
+                100f);
         float descent = font.GetDescent(font.GetSize());
         int next = 1;   // The number of the word the frame draws next
         foreach (float y in new float[] {100f, 300f}) {
@@ -634,7 +639,8 @@ public class TextFrameTest {
             // The frame goes on with the word after the last one it drew.
             Assert.Equal(next.ToString(CultureInfo.InvariantCulture), rows[0].text.Trim().Split(' ')[0]);
             (float y, string text) last = rows[rows.Count - 1];
-            TestSupport.AssertNear(last.y + descent, frame.GetTextBottom(), TestSupport.DELTA, "the bottom of the last row");
+            TestSupport.AssertNear(last.y + descent, frame.GetTextBottom(), TestSupport.DELTA,
+                    "the bottom of the last row");
             Assert.True(frame.GetTextBottom() > y + 90f && frame.GetTextBottom() <= y + 100f,
                     "at " + y + ": the text of the frame ends at " + frame.GetTextBottom());
             string[] lastWords = last.text.Trim().Split(' ');
@@ -785,7 +791,8 @@ public class TextFrameTest {
         // Words of one size in two fonts stay on the baseline of the first
         Font mono = new Font(pdf, CoreFont.COURIER);
         Paragraph even = new Paragraph().Add(new TextLine(font, "a")).Add(new TextLine(mono, "b"));
-        new TextFrame(new List<Paragraph> {even}).SetLocation(10f, 100f).SetWidth(300f).DrawOn(new Page(pdf, Letter.PORTRAIT));
+        new TextFrame(new List<Paragraph> {even}).SetLocation(10f, 100f).SetWidth(300f).DrawOn(new Page(pdf,
+                Letter.PORTRAIT));
         Assert.Equal(100f + font.GetAscent(font.GetSize()), even.GetTextY());
     }
 
@@ -893,7 +900,8 @@ public class TextFrameTest {
         double advance = font.GetBodyHeight(11f) + font.GetLineGap(11f);
         for (int i = 1; i < rows.Count; i++) {
             double gap = rows[i - 1] - rows[i];
-            Assert.True(Math.Abs(gap - advance) <= 0.02, "rows " + (i - 1) + " and " + i + " " + gap + " apart, want " + advance);
+            Assert.True(Math.Abs(gap - advance) <= 0.02, "rows " + (i - 1) + " and " + i + " " + gap
+                    + " apart, want " + advance);
         }
     }
 

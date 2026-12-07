@@ -238,7 +238,8 @@ class SimpleBarChartTest {
         assertEquals("Statement, 12 pages. Warm ms: PDFjet 7.3, iText 72.6, OpenPDF 18.4, PDFBox 44.1; "
                 + "Target 50.0.", chart.altDescription());
         assertEquals("Statement, 12 pages. Warm ms: PDFjet 7.3, iText 72.6, OpenPDF 18.4, PDFBox 44.1; "
-                + "reference line at 50.0.", chart(pdf).setFractionDigits(1).setReferenceLine(50f, "").altDescription());
+                + "reference line at 50.0.", chart(pdf).setFractionDigits(1).setReferenceLine(50f, "")
+                        .altDescription());
         chart.drawOn(page);
         String content = TestSupport.content(page);
         int dashed = content.indexOf("[2 2] 0 d");

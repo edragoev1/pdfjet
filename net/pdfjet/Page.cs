@@ -294,7 +294,8 @@ public class Page {
     // AddBDC or AddArtifactBMC its AddEMC, before the page content is written.
     internal void CheckBalanced() {
         if (savedStates.Count > 0) {
-            pdf.Fail(new InvalidOperationException("A page ends with a SaveGraphicsState that has no RestoreGraphicsState."));
+            pdf.Fail(new InvalidOperationException(
+                    "A page ends with a SaveGraphicsState that has no RestoreGraphicsState."));
         }
         if (markedContentDepth != 0) {
             pdf.Fail(new InvalidOperationException("A page ends with an AddBDC or AddArtifactBMC that has no AddEMC."));
@@ -465,7 +466,8 @@ public class Page {
         return AddHeader(textLine, 1.5f*textLine.font.GetAscent(textLine.fontSize));
     }
 
-    /// <summary>Draws the text line centered at the top of the page, with its baseline at the specified offset.</summary>
+    /// <summary>Draws the text line centered at the top of the page, with its baseline at the specified
+    /// offset.</summary>
     public float[] AddHeader(TextLine textLine, float offset) {
         textLine.SetLocation((GetWidth() - textLine.GetWidth())/2, offset);
         // A running header is no part of the content, which a screen reader skips.
@@ -481,7 +483,8 @@ public class Page {
         return AddFooter(textLine, textLine.font.GetAscent(textLine.fontSize));
     }
 
-    /// <summary>Draws the text line centered at the bottom of the page, with its baseline at the specified offset from the bottom.</summary>
+    /// <summary>Draws the text line centered at the bottom of the page, with its baseline at the specified offset from
+    /// the bottom.</summary>
     public float[] AddFooter(TextLine textLine, float offset) {
         textLine.SetLocation((GetWidth() - textLine.GetWidth())/2, GetHeight() - offset);
         // A running footer, like a page number, is no part of the content,
@@ -512,7 +515,8 @@ public class Page {
         AddEMC();
     }
 
-    /// <summary>Rotates this page clockwise when it is displayed, as every rotation in PDFjet turns and as /Rotate does, by 0, 90, 180 or 270 degrees; other angles are ignored.</summary>
+    /// <summary>Rotates this page clockwise when it is displayed, as every rotation in PDFjet turns and as /Rotate
+    /// does, by 0, 90, 180 or 270 degrees; other angles are ignored.</summary>
     public Page SetRotation(int degrees) {
         if (degrees == 0 || degrees == 90 || degrees == 180 || degrees == 270) {
             this.rotateDegrees = degrees;
@@ -603,7 +607,8 @@ public class Page {
         StrokePath();
     }
 
-    /// <summary>Draws the string in black. The fallback font is used for characters the main font does not have.</summary>
+    /// <summary>Draws the string in black. The fallback font is used for characters the main font does not
+    /// have.</summary>
     public void DrawString(
             Font font,
             Font fallbackFont,
@@ -1581,7 +1586,8 @@ public class Page {
     /// Sets the brush color.
     /// Color.transparent leaves it unchanged.
     /// </summary>
-    /// <param name="color">the color. See the Color class for predefined values or define your own using 0x00RRGGBB packed integers.</param>
+    /// <param name="color">the color. See the Color class for predefined values or define your own using 0x00RRGGBB
+    /// packed integers.</param>
     /// <returns>this Page object.</returns>
     public Page SetBrushColor(int color) {
         if (color == Color.transparent) {
@@ -1615,7 +1621,8 @@ public class Page {
         }
 
         // Now set the brush color, to a copy that the caller cannot change
-        if (brushColorWritten && brushColor[0] == rgbColor[0] && brushColor[1] == rgbColor[1] && brushColor[2] == rgbColor[2]) {
+        if (brushColorWritten && brushColor[0] == rgbColor[0] && brushColor[1] == rgbColor[1]
+                && brushColor[2] == rgbColor[2]) {
             return this;    // The content is drawn with this color already
         }
         this.brushColor = (float[]) rgbColor.Clone();
@@ -1886,7 +1893,8 @@ public class Page {
     private const String NUMBER = "[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)";
     private static readonly System.Text.RegularExpressions.Regex DASH_PATTERN =
             new System.Text.RegularExpressions.Regex(
-                    "^" + WS + "*\\[" + WS + "*(" + NUMBER + "(?:" + WS + "+" + NUMBER + ")*)?" + WS + "*\\]" + WS + "*" + NUMBER + WS + "*\\z");
+                    "^" + WS + "*\\[" + WS + "*(" + NUMBER + "(?:" + WS + "+" + NUMBER + ")*)?" + WS + "*\\]" + WS
+                    + "*" + NUMBER + WS + "*\\z");
 
     // Returns true for a dash array of non-negative numbers, not all zero, and a
     // phase, like "[3 3] 0"; "[] 0" is a solid line.
@@ -2092,7 +2100,8 @@ public class Page {
     /// </summary>
     /// <param name="path">The list of points defining the path. The first point sets the starting position,
     /// subsequent points define line segments or curve control points. Fewer than two points paint nothing.</param>
-    /// <param name="pathOperator">The path painting operator to apply, for example PathOperator.STROKE or PathOperator.FILL.</param>
+    /// <param name="pathOperator">The path painting operator to apply, for example PathOperator.STROKE or
+    /// PathOperator.FILL.</param>
     /// <remarks>
     /// <para>
     /// The method processes points as follows:
@@ -2726,7 +2735,8 @@ public class Page {
     /// </summary>
     public void RestoreGraphicsState() {
         if (savedStates.Count == 0) {
-            pdf.Fail(new InvalidOperationException("RestoreGraphicsState was called without a matching SaveGraphicsState."));
+            pdf.Fail(new InvalidOperationException(
+                    "RestoreGraphicsState was called without a matching SaveGraphicsState."));
         }
         if (savedStates.Count > 0) {
             State state = savedStates[savedStates.Count - 1];
@@ -3028,7 +3038,8 @@ public class Page {
         AddBDC(structure, null, actualText, altDescription);
     }
 
-    /// <summary>Begins a marked content sequence with the structure, language, actual text and alternate description.</summary>
+    /// <summary>Begins a marked content sequence with the structure, language, actual text and alternate
+    /// description.</summary>
     public void AddBDC(
             StructElem structure,
             String language,
@@ -3260,7 +3271,8 @@ public class Page {
     /// </remarks>
     /// <param name="font">the font, loaded from the font file the engine shaped with.</param>
     /// <param name="glyphs">the glyph numbers, in the order they are drawn.</param>
-    /// <param name="positions">the x and the baseline y of each glyph, in points from the top left corner of the page: x0, y0, x1, y1 and so on.</param>
+    /// <param name="positions">the x and the baseline y of each glyph, in points from the top left corner of the page:
+    /// x0, y0, x1, y1 and so on.</param>
     /// <param name="text">the text the glyphs stand for, as it is read.</param>
     /// <param name="language">the language of the text, such as "hi" or "km", or null.</param>
     public void DrawGlyphs(Font font, int[] glyphs, float[] positions, String text, String language) {
@@ -3875,7 +3887,8 @@ public class Page {
             // An annotation stands for what it says, which only the one who
             // draws it can say, as a figure does.
             if (element.altDescription == null || element.altDescription.Trim().Length == 0) {
-                pdf.Fail(new InvalidOperationException("An annotation of a tagged document, PDF/UA or PDF/A of level A, "
+                pdf.Fail(new InvalidOperationException(
+                        "An annotation of a tagged document, PDF/UA or PDF/A of level A, "
                         + "needs contents, a title or an alternative description."));
             }
             element.annotation = annotation;
@@ -3978,7 +3991,8 @@ public class Page {
             Append(height - (yText + font.GetAscent(fontSize)));
             Append(" Tm\n");
             if (hasFallbackFont) {
-                DrawTextBlockLine(font, fallbackFont, fontSize, fallbackFontSize, textLine.text, color, highlightColors);
+                DrawTextBlockLine(font, fallbackFont, fontSize, fallbackFontSize, textLine.text, color,
+                        highlightColors);
             } else if (highlightColors == null) {
                 if (font.isCoreFont) {
                     Append("[<");

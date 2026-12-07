@@ -33,18 +33,22 @@ public class ColorTransparentTest {
             ("DataMatrix.SetModuleColor", () => new DataMatrix("A1"), (o, c) => ((DataMatrix) o).SetModuleColor(c)),
             ("BarChart.SetGridLineColor", () => new BarChart(font, font), (o, c) => ((BarChart) o).SetGridLineColor(c)),
             ("CheckBox.SetBorderColor", () => new CheckBox(font, "A"), (o, c) => ((CheckBox) o).SetBorderColor(c)),
-            ("CheckBox.SetCheckmarkColor", () => new CheckBox(font, "A"), (o, c) => ((CheckBox) o).SetCheckmarkColor(c)),
-            ("BaseAnnotation.SetFillColor", () => new SquareAnnotation(), (o, c) => ((SquareAnnotation) o).SetFillColor(c)),
+            ("CheckBox.SetCheckmarkColor", () => new CheckBox(font, "A"), (o, c) => ((CheckBox) o).SetCheckmarkColor(
+            c)),
+            ("BaseAnnotation.SetFillColor", () => new SquareAnnotation(), (o, c) => ((SquareAnnotation) o).SetFillColor(
+            c)),
             ("Container.SetBorderColor", () => new Container(100f, 50f), (o, c) => ((Container) o).SetBorderColor(c)),
             ("Page.SetPenColor", () => new Page(pdf, Letter.PORTRAIT), (o, c) => ((Page) o).SetPenColor(c)),
             ("Page.SetBrushColor", () => new Page(pdf, Letter.PORTRAIT), (o, c) => ((Page) o).SetBrushColor(c)),
-            ("Markup.SetLinkColor", () => new Markup(font, font, font, font, font), (o, c) => ((Markup) o).SetLinkColor(c)),
+            ("Markup.SetLinkColor", () => new Markup(font, font, font, font, font), (o, c) => ((Markup) o).SetLinkColor(
+            c)),
             ("Form.SetLabelColor", () => new Form(new List<Field>()), (o, c) => ((Form) o).SetLabelColor(c)),
             ("Form.SetValueColor", () => new Form(new List<Field>()), (o, c) => ((Form) o).SetValueColor(c)),
             ("Line.SetStrokeColor", () => new Line(0f, 0f, 10f, 10f), (o, c) => ((Line) o).SetStrokeColor(c)),
             ("Point.SetStrokeColor", () => new Point(1f, 1f), (o, c) => ((Point) o).SetStrokeColor(c)),
             ("Point.SetFillColor", () => new Point(1f, 1f), (o, c) => ((Point) o).SetFillColor(c)),
-            ("Paragraph.SetTextColor", () => new Paragraph(new TextLine(font, "A")), (o, c) => ((Paragraph) o).SetTextColor(c)),
+            ("Paragraph.SetTextColor", () => new Paragraph(new TextLine(font, "A")), (o, c) => ((Paragraph) o)
+            .SetTextColor(c)),
             ("Stamp.SetStrokeColor", () => new Stamp(pdf), (o, c) => ((Stamp) o).SetStrokeColor(c)),
             ("Stamp.SetFillColor", () => new Stamp(pdf), (o, c) => ((Stamp) o).SetFillColor(c)),
             ("Table.SetCellBorderColor", () => new Table().SetTableData(

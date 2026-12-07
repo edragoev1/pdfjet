@@ -81,7 +81,8 @@ class DecompressorTest {
     void pngPredictorsUndoEachRowFilter() {
         // Each row is the filter type and three one byte samples.
         assertArrayEquals(bytes(1, 2, 3), Decompressor.applyPredictor(bytes(1, 1, 1, 1), 11, 1, 8, 3));
-        assertArrayEquals(bytes(1, 2, 3, 2, 3, 4), Decompressor.applyPredictor(bytes(0, 1, 2, 3, 2, 1, 1, 1), 12, 1, 8, 3));
+        assertArrayEquals(bytes(1, 2, 3, 2, 3, 4), Decompressor.applyPredictor(bytes(0, 1, 2, 3, 2, 1, 1, 1), 12, 1, 8,
+                3));
         assertArrayEquals(bytes(2, 5, 8), Decompressor.applyPredictor(bytes(3, 2, 4, 6), 13, 1, 8, 3));
         assertArrayEquals(bytes(1, 2, 3), Decompressor.applyPredictor(bytes(4, 1, 1, 1), 14, 1, 8, 3));
     }
@@ -125,7 +126,8 @@ class DecompressorTest {
 
     @Test
     void inflateStreamTakesACutChecksumAndNoOtherCut() throws Exception {
-        byte[] data = "Some text of a page. Some text of a page. Some text of a page.".getBytes(StandardCharsets.US_ASCII);
+        byte[] data = "Some text of a page. Some text of a page. Some text of a page.".getBytes(
+                StandardCharsets.US_ASCII);
         byte[] deflated = Compressor.deflate(data);
         for (int cut = 1; cut <= 4; cut++) {
             assertArrayEquals(data, Decompressor.inflateStream(

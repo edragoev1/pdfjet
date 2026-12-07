@@ -735,7 +735,8 @@ public class PNGImageTest {
             Assert.DoesNotContain("/DecodeParms", dictionaries[0]);
             Assert.DoesNotContain("/DecodeParms", dictionaries[1]);
         }
-        PNGImage image = new PNGImage(new MemoryStream(Png(2, 1, 8, 2, null, Compressor.Deflate(Concat(rows, new byte[] {9})))));
+        PNGImage image = new PNGImage(new MemoryStream(Png(2, 1, 8, 2, null, Compressor.Deflate(Concat(rows,
+                new byte[] {9})))));
         Assert.Equal(image.GetData(), image.stream);
         Assert.Equal(0, image.decodeColors);
     }
@@ -746,7 +747,8 @@ public class PNGImageTest {
         Assert.Equal("Invalid PNG filter type 5.",
                 DecodeError(Png(8, 2, 1, 0, null, Compressor.Deflate(new byte[] {0, 0xFF, 5, 0x00}))));
         Assert.Equal("Invalid PNG filter type 7.",
-                DecodeError(Png(2, 2, 8, 2, null, Compressor.Deflate(new byte[] {1, 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 5, 6}))));
+                DecodeError(Png(2, 2, 8, 2, null, Compressor.Deflate(new byte[] {1, 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 5,
+                6}))));
         Assert.Equal("Invalid PNG filter type 255.",
                 DecodeError(Png(4, 1, 2, 3, palette, Compressor.Deflate(new byte[] {255, 0}))));
         Assert.Equal("Invalid PNG filter type 5.",
@@ -932,7 +934,8 @@ public class PNGImageTest {
     }
 
     // The images drawn, not their soft masks.
-    private static System.Collections.Generic.List<PDFobj> DrawnImages(System.Collections.Generic.List<PDFobj> objects) {
+    private static System.Collections.Generic.List<PDFobj> DrawnImages(
+            System.Collections.Generic.List<PDFobj> objects) {
         var drawn = new System.Collections.Generic.List<PDFobj>();
         foreach (PDFobj obj in ImageObjects(objects)) {
             if (obj.GetValue("/ColorSpace") != "/DeviceGray") {
@@ -1149,7 +1152,8 @@ public class PNGImageTest {
         byte[] idat = Compressor.Deflate(new byte[] {0, 7, 7, 7});
         Func<(string, byte[])[], byte[]> png = chunks => {
             MemoryStream ms = new MemoryStream();
-            ms.Write(new byte[] {0x89, (byte) 'P', (byte) 'N', (byte) 'G', (byte) '\r', (byte) '\n', 0x1A, (byte) '\n'});
+            ms.Write(new byte[] {0x89, (byte) 'P', (byte) 'N', (byte) 'G', (byte) '\r', (byte) '\n', 0x1A, (
+                    byte) '\n'});
             foreach ((string type, byte[] data) in chunks) {
                 WriteChunk(ms, type, data);
             }
@@ -1158,7 +1162,8 @@ public class PNGImageTest {
         string want = "Invalid PNG: the IHDR chunk must be the first chunk, and only the first.";
         (string, byte[]) trns = ("tRNS", new byte[] {0, 7});
         Assert.Equal(want, DecodeError(png(new[] {trns, ("IHDR", ihdr), ("IDAT", idat), ("IEND", new byte[0])})));
-        Assert.Equal(want, DecodeError(png(new[] {("IHDR", ihdr), ("IHDR", ihdr), ("IDAT", idat), ("IEND", new byte[0])})));
+        Assert.Equal(want, DecodeError(png(new[] {("IHDR", ihdr), ("IHDR", ihdr), ("IDAT", idat), ("IEND",
+                new byte[0])})));
         // And ImageSize refuses what the constructor refuses (review of
         // 12 October 2026, R28)
         foreach (byte[] file in new[] {

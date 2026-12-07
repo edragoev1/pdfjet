@@ -32,7 +32,8 @@ public class GraphicsState {
         return this.CA;
     }
 
-    /// <summary>Sets the alpha of non-stroking operations, such as fills, from 0.0 to 1.0. Other values are ignored.</summary>
+    /// <summary>Sets the alpha of non-stroking operations, such as fills, from 0.0 to 1.0. Other values are
+    /// ignored.</summary>
     public GraphicsState SetAlphaNonStroking(float ca) {
         if (ca >= 0f && ca <= 1f) {
             this.ca = ca;

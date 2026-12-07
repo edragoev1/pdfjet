@@ -60,7 +60,8 @@ internal class SVGState {
     internal String clipPath = null;            // The id of the clip path of the element itself, not inherited
     internal String overflow = null;            // The overflow of the element, not inherited unless it says inherit
     internal List<SVGPath> clips = null;        // The clip paths of the element and of its ancestors
-    internal List<SVGImage.Choice> choices = null;  // The children of the switches it is in, and its tests of systemLanguage; never changed in place
+    // The children of the switches it is in, and its tests of systemLanguage; never changed in place
+    internal List<SVGImage.Choice> choices = null;
     internal Dictionary<String, int> paints = null;     // The colors of the gradients, by id, shared by every state
 
     // The state of the svg element before its attributes: an SVG fills black,
@@ -420,7 +421,8 @@ internal class SVGState {
             int slash = field.IndexOf('/');
             String size = (slash < 0) ? field : field.Substring(0, slash);
             // A size has a unit or is a keyword; a number alone is a weight.
-            if (size.Length > 0 && CharUnicodeInfo.GetUnicodeCategory(size[size.Length - 1]) != UnicodeCategory.DecimalDigitNumber) {
+            if (size.Length > 0 && CharUnicodeInfo.GetUnicodeCategory(
+                    size[size.Length - 1]) != UnicodeCategory.DecimalDigitNumber) {
                 float newSize;
                 if (ParseFontSize(size, parentFontSize, out newSize)) {
                     fontSize = newSize;
@@ -554,8 +556,10 @@ internal class SVGState {
         // İ is i, its simple lower case, as in the other ports: .NET's
         // invariant culture left it as it was (review of 17 October 2026)
         String lower = value.Replace('\u0130', 'i').ToLowerInvariant();
-        bool hsl = lower.StartsWith("hsl(", StringComparison.Ordinal) || lower.StartsWith("hsla(", StringComparison.Ordinal);
-        if (hsl || lower.StartsWith("rgb(", StringComparison.Ordinal) || lower.StartsWith("rgba(", StringComparison.Ordinal)) {
+        bool hsl = lower.StartsWith("hsl(", StringComparison.Ordinal) || lower.StartsWith("hsla(",
+                StringComparison.Ordinal);
+        if (hsl || lower.StartsWith("rgb(", StringComparison.Ordinal) || lower.StartsWith("rgba(",
+                StringComparison.Ordinal)) {
             int open = lower.IndexOf('(');
             int end = lower.IndexOf(')');
             if (end < open) {
@@ -836,7 +840,8 @@ internal class SVGState {
     // number too large.
     internal static bool ParseNumber(String text, bool single, out double number) {
         number = 0.0;
-        int start = (text.StartsWith("+", StringComparison.Ordinal) || text.StartsWith("-", StringComparison.Ordinal)) ? 1 : 0;
+        int start = (text.StartsWith("+", StringComparison.Ordinal) || text.StartsWith("-", StringComparison.Ordinal))
+                ? 1 : 0;
         StringBuilder buf = new StringBuilder(text.Length);
         for (int i = start; i < text.Length; i++) {
             char ch = text[i];

@@ -187,7 +187,8 @@ class QRUtil {
         return ((data << 10) | d) ^ G15_MASK;
     }
 
-    private static final int G18 = (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0);
+    private static final int G18 = (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (
+            1 << 0);
 
     public static int getBCHTypeNumber(int data) {
         int d = data << 12;

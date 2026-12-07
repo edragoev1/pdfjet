@@ -144,7 +144,8 @@ public sealed class PDF {
     // page, which a document of PDF/A takes only as PDF/A-3's associated
     // files (review of 11 October 2026, #5)
     internal readonly List<EmbeddedFile> embeddedFiles = new List<EmbeddedFile>();
-    internal readonly List<EmbeddedFile> attachedFiles = new List<EmbeddedFile>();  // Attached to pages, by FileAttachment
+    // Attached to pages, by FileAttachment
+    internal readonly List<EmbeddedFile> attachedFiles = new List<EmbeddedFile>();
     // The descriptions that a standard of its own asks the metadata to carry.
     private readonly List<String> metadata = new List<String>();
     private List<String> importedFonts = new List<String>();
@@ -260,7 +261,8 @@ public sealed class PDF {
     /// Creates a PDF document with the specified compliance level.
     /// </summary>
     /// <param name="os">the associated output stream.</param>
-    /// <param name="compliance">must be: Compliance.PDF_UA_1, Compliance.PDF_A_1A to Compliance.PDF_A_3B, or Compliance.PDF_A_3A_UA_1, which is both PDF/A-3a and PDF/UA-1</param>
+    /// <param name="compliance">must be: Compliance.PDF_UA_1, Compliance.PDF_A_1A to Compliance.PDF_A_3B, or
+    /// Compliance.PDF_A_3A_UA_1, which is both PDF/A-3a and PDF/UA-1</param>
     public PDF(Stream os, Compliance compliance) {
         this.os = os;
         this.compliance = compliance;
@@ -1180,7 +1182,8 @@ public sealed class PDF {
         foreach (String token in tokens) {
             Append(" ");
             if (encryption != null
-                    && (token.StartsWith("(", StringComparison.Ordinal) || (token.StartsWith("<", StringComparison.Ordinal) && !token.Equals("<<")))) {
+                    && (token.StartsWith("(", StringComparison.Ordinal) || (token.StartsWith("<",
+                            StringComparison.Ordinal) && !token.Equals("<<")))) {
                 AppendByteString(Decryptor.ToBytes(token));
             } else {
                 Append(token);
@@ -1362,7 +1365,8 @@ public sealed class PDF {
             Page page = pages[i];
             if (page.mergedDict != null) {
                 List<String> dict = new List<String>(page.mergedDict);
-                SetEntry(dict, "/Parent", new List<String> { pagesObjNumber.ToString(CultureInfo.InvariantCulture), "0", "R" });
+                SetEntry(dict, "/Parent", new List<String> { pagesObjNumber.ToString(CultureInfo.InvariantCulture), "0",
+                        "R" });
                 SetObjOffset(page.objNumber, byteCount);
                 Append(page.objNumber);
                 Append(Token.NewObj);
@@ -1942,10 +1946,12 @@ public sealed class PDF {
         HashSet<int> seen = new HashSet<int>();
         foreach (int number in pageNumbers) {
             if (number < 1 || number > pageObjects.Count) {
-                Fail(new ArgumentException("The document has no page " + number.ToString(CultureInfo.InvariantCulture) + "."));
+                Fail(new ArgumentException("The document has no page " + number.ToString(CultureInfo.InvariantCulture)
+                        + "."));
             }
             if (!seen.Add(number)) {
-                Fail(new ArgumentException("Page " + number.ToString(CultureInfo.InvariantCulture) + " is listed twice."));
+                Fail(new ArgumentException("Page " + number.ToString(CultureInfo.InvariantCulture)
+                        + " is listed twice."));
             }
             listed.Add(pageObjects[number - 1]);
         }
@@ -2331,7 +2337,8 @@ public sealed class PDF {
                 }
                 i += 2;
             } else if (encryption != null
-                    && (token.StartsWith("(", StringComparison.Ordinal) || (token.StartsWith("<", StringComparison.Ordinal) && !token.Equals("<<")))) {
+                    && (token.StartsWith("(", StringComparison.Ordinal) || (token.StartsWith("<",
+                            StringComparison.Ordinal) && !token.Equals("<<")))) {
                 result.Add("<" + Util.ToHexString(Encrypted(Decryptor.ToBytes(token))) + ">");
             } else {
                 result.Add(token);
@@ -3260,7 +3267,8 @@ public sealed class PDF {
 
     // Returns the value of the token, or -1 when it is not an integer.
     private static int ToInteger(String token) {
-        return (IsInteger(token) && Int32.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)) ? value : -1;
+        return (IsInteger(token) && Int32.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture,
+                out int value)) ? value : -1;
     }
 
     // Returns true when the tokens of the object start with "number
@@ -3651,7 +3659,8 @@ public sealed class PDF {
         return GetObjNumber();
     }
 
-    /// <summary>Adds an outline item for the bookmark, under the outline dictionary with the given object number.</summary>
+    /// <summary>Adds an outline item for the bookmark, under the outline dictionary with the given object
+    /// number.</summary>
     internal void AddOutlineItem(int outlines, Bookmark bm1) {
         int prev = (bm1.GetPrevBookmark() == null) ? 0 : outlines + bm1.GetPrevBookmark().objNumber;
         int next = (bm1.GetNextBookmark() == null) ? 0 : outlines + bm1.GetNextBookmark().objNumber;
@@ -4061,7 +4070,8 @@ public sealed class PDF {
         int i = 0;
         while (i < entries.Count) {
             String token = entries[i];
-            if (token.StartsWith("/", StringComparison.Ordinal) && (i + 3) < entries.Count && entries[i + 3].Equals("R")) {
+            if (token.StartsWith("/", StringComparison.Ordinal) && (i + 3) < entries.Count && entries[i + 3].Equals(
+                    "R")) {
                 // Pages can carry separate resource dictionaries that name the
                 // same fonts. They are merged into one /Font dictionary here,
                 // so a name that is already present must not be added twice.

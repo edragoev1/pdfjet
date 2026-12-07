@@ -144,10 +144,12 @@ public class Bookmark {
             } else {
                 int index = bm.prefix.LastIndexOf('.');
                 if (index == -1) {
-                    prefix = (Int32.Parse(bm.prefix, CultureInfo.InvariantCulture) + 1).ToString(CultureInfo.InvariantCulture);
+                    prefix = (Int32.Parse(bm.prefix, CultureInfo.InvariantCulture) + 1).ToString(
+                            CultureInfo.InvariantCulture);
                 } else {
                     prefix = bm.prefix.Substring(0, index) + ".";
-                    prefix += (Int32.Parse(bm.prefix.Substring(index + 1), CultureInfo.InvariantCulture) + 1).ToString(CultureInfo.InvariantCulture);
+                    prefix += (Int32.Parse(bm.prefix.Substring(index + 1), CultureInfo.InvariantCulture) + 1).ToString(
+                            CultureInfo.InvariantCulture);
                 }
             }
         }

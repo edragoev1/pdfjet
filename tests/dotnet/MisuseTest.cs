@@ -53,7 +53,8 @@ public class MisuseTest {
         page.SetStrokeDashPattern("[3 3] 0");
         page.SetStrokeDashPattern(" [2.5 .5 1]  0.5 ");
         Assert.EndsWith(" [2.5 .5 1]  0.5  d\n", TestSupport.Content(page));
-        foreach (string bad in new string[] {"3 3", "[3 3]", "[a] 0", "[0 0] 0", "[-1 2] 0", "[3-3] 0", "[1.5.5] 0", "[3 3] 0 ET", ""}) {
+        foreach (string bad in new string[] {"3 3", "[3 3]", "[a] 0", "[0 0] 0", "[-1 2] 0", "[3-3] 0", "[1.5.5] 0",
+                "[3 3] 0 ET", ""}) {
             PDF pdf = TestSupport.NewPDF();
             Page page2 = new Page(pdf, Letter.PORTRAIT);
             string message = Assert.Throws<ArgumentException>(() => page2.SetStrokeDashPattern(bad)).Message;
@@ -255,7 +256,8 @@ public class MisuseTest {
         new Page(TestSupport.NewPDF(), new PageSize(3f, 3f));
         new Page(TestSupport.NewPDF(), new PageSize(14400f, 14400f));
         foreach (PageSize bad in new PageSize[] {
-                new PageSize(0f, 0f), new PageSize(612f, 2f), new PageSize(14401f, 792f), new PageSize(float.NaN, 792f)}) {
+                new PageSize(0f, 0f), new PageSize(612f, 2f), new PageSize(14401f, 792f), new PageSize(float.NaN,
+                        792f)}) {
             PDF pdf = TestSupport.NewPDF();
             Assert.Equal("A page must be from 3 to 14400 points wide and high.",
                     Assert.Throws<ArgumentException>(() => new Page(pdf, bad)).Message);
@@ -293,7 +295,8 @@ public class MisuseTest {
     private static List<PDFobj> ExistingObjects() {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream);
-        new TextLine(TestSupport.Helvetica(pdf), "Existing").SetLocation(50f, 50f).DrawOn(new Page(pdf, Letter.PORTRAIT));
+        new TextLine(TestSupport.Helvetica(pdf), "Existing").SetLocation(50f, 50f).DrawOn(new Page(pdf,
+                Letter.PORTRAIT));
         pdf.Complete();
         return TestSupport.Read(stream.ToArray());
     }

@@ -38,7 +38,8 @@ class EncryptionTest {
         TestSupport.allowCoreFonts(false);
     }
 
-    private static byte[] encrypted(Compliance compliance, Passwords passwords, Permissions permissions) throws Exception {
+    private static byte[] encrypted(Compliance compliance, Passwords passwords,
+            Permissions permissions) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos, compliance);
         pdf.setTitle("Encrypted title");
@@ -177,7 +178,8 @@ class EncryptionTest {
         };
         for (String[] c : cases) {
             byte[] pdf = encrypted(c[0], "owner");
-            assertEquals("Encrypted title", title(TestSupport.read(pdf, c[1])), "set " + c[0] + ", opened with " + c[1]);
+            assertEquals("Encrypted title", title(TestSupport.read(pdf, c[1])), "set " + c[0]
+                    + ", opened with " + c[1]);
             assertEquals("Encrypted title", title(TestSupport.read(pdf, c[0])), "set " + c[0] + ", opened with it");
         }
         final PDF pdf = new PDF(new ByteArrayOutputStream());

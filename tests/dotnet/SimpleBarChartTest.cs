@@ -228,7 +228,8 @@ public class SimpleBarChartTest {
         Assert.Equal("Statement, 12 pages. Warm ms: PDFjet 7.3, iText 72.6, OpenPDF 18.4, PDFBox 44.1; "
                 + "Target 50.0.", chart.AltDescription());
         Assert.Equal("Statement, 12 pages. Warm ms: PDFjet 7.3, iText 72.6, OpenPDF 18.4, PDFBox 44.1; "
-                + "reference line at 50.0.", NewChart(pdf).SetFractionDigits(1).SetReferenceLine(50f, "").AltDescription());
+                + "reference line at 50.0.", NewChart(pdf).SetFractionDigits(1).SetReferenceLine(50f, "")
+                        .AltDescription());
         chart.DrawOn(page);
         string content = TestSupport.Content(page);
         int dashed = content.IndexOf("[2 2] 0 d", StringComparison.Ordinal);

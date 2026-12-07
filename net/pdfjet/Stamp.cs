@@ -167,7 +167,8 @@ public class Stamp : IDrawable {
         }
     }
 
-    /// <summary>Sets the fill color for the content drawn after it, from an array of red, green and blue values.</summary>
+    /// <summary>Sets the fill color for the content drawn after it, from an array of red, green and blue
+    /// values.</summary>
     public Stamp SetFillColor(float[] rgbColor) {
         Append(rgbColor[0]);
         Append(" ");
@@ -178,7 +179,8 @@ public class Stamp : IDrawable {
         return this;
     }
 
-    /// <summary>Sets the fill color for the content drawn after it, as a 0xRRGGBB value. Color.transparent leaves it unchanged.</summary>
+    /// <summary>Sets the fill color for the content drawn after it, as a 0xRRGGBB value. Color.transparent leaves it
+    /// unchanged.</summary>
     public Stamp SetFillColor(int color) {
         if (color == Color.transparent) {
             return this;
@@ -186,7 +188,8 @@ public class Stamp : IDrawable {
         return SetFillColor(Util.ToRGB(color));
     }
 
-    /// <summary>Sets the stroke color for the content drawn after it, from an array of red, green and blue values.</summary>
+    /// <summary>Sets the stroke color for the content drawn after it, from an array of red, green and blue
+    /// values.</summary>
     public Stamp SetStrokeColor(float[] rgbColor) {
         Append(rgbColor[0]);
         Append(" ");
@@ -197,7 +200,8 @@ public class Stamp : IDrawable {
         return this;
     }
 
-    /// <summary>Sets the stroke color for the content drawn after it, as a 0xRRGGBB value. Color.transparent leaves it unchanged.</summary>
+    /// <summary>Sets the stroke color for the content drawn after it, as a 0xRRGGBB value. Color.transparent leaves it
+    /// unchanged.</summary>
     public Stamp SetStrokeColor(int color) {
         if (color == Color.transparent) {
             return this;
@@ -233,7 +237,8 @@ public class Stamp : IDrawable {
         return this;
     }
 
-    /// <summary>Adds a cubic Bézier curve from the current point to x3, y3, using x1, y1 and x2, y2 as control points.</summary>
+    /// <summary>Adds a cubic Bézier curve from the current point to x3, y3, using x1, y1 and x2, y2 as control
+    /// points.</summary>
     public Stamp CurveTo(
             float x1,
             float y1,
@@ -562,7 +567,8 @@ public class Stamp : IDrawable {
         buf.WriteByte(Page.HEX[codePoint & 0xF]);
     }
 
-    /// <summary>Draws this stamp on the specified page and returns the x and y coordinates of its bottom right corner.</summary>
+    /// <summary>Draws this stamp on the specified page and returns the x and y coordinates of its bottom right
+    /// corner.</summary>
     public float[] DrawOn(Page page) {
         if (page == null) {
             return new float[] { this.x + width, this.y + height };  // Measured, not drawn

@@ -178,7 +178,8 @@ public class PDFTest {
         int xref = off3 + o3.Length;
         string body = header + o1 + o2 + o3
                 + "xref\n0 4\n0000000000 65535 f \n"
-                + off1.ToString("D10") + " 00000 n \n" + off2.ToString("D10") + " 00000 n \n" + off3.ToString("D10") + " 00000 n \n"
+                + off1.ToString("D10") + " 00000 n \n" + off2.ToString("D10") + " 00000 n \n" + off3.ToString("D10")
+                        + " 00000 n \n"
                 + "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n";
         return Encoding.Latin1.GetBytes(body);
     }
@@ -260,7 +261,8 @@ public class PDFTest {
     // the P and the K of each.
     internal static Dictionary<string, string[]> Elements(string raw) {
         Dictionary<string, string[]> elements = new Dictionary<string, string[]>();
-        Regex re = new Regex(@"(\d+) 0 obj\n<<\n/Type /StructElem /S /(\w+)\n/P (\d+) 0 R /Pg \d+ 0 R\n(?:/K (\[[^\n]*\]|<<[^\n]*>>|\d+)\n)?");
+        Regex re = new Regex(
+                @"(\d+) 0 obj\n<<\n/Type /StructElem /S /(\w+)\n/P (\d+) 0 R /Pg \d+ 0 R\n(?:/K (\[[^\n]*\]|<<[^\n]*>>|\d+)\n)?");
         foreach (Match m in re.Matches(raw)) {
             elements[m.Groups[1].Value] = new string[] {m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value};
         }
@@ -367,7 +369,8 @@ public class PDFTest {
         Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
         page.BeginStructElement(StructElem.L);
-        new Image(pdf, TestSupport.Open("resources/images/up-arrow.png")).SetURIAction("https://pdfjet.com").DrawOn(page);
+        new Image(pdf, TestSupport.Open("resources/images/up-arrow.png")).SetURIAction("https://pdfjet.com").DrawOn(
+                page);
         new TextLine(font, "PDFjet").SetURIAction("https://pdfjet.com").SetLocation(70f, 80f).DrawOn(page);
         page.EndStructElement();
         // No structure element is left begun
@@ -382,7 +385,8 @@ public class PDFTest {
 
     // The /A of the structure element, or "".
     internal static string ElementAttributes(string raw, string number) {
-        Match obj = Regex.Match(raw, @"\n" + number + @" 0 obj\n<<\n/Type /StructElem .*?\nendobj", RegexOptions.Singleline);
+        Match obj = Regex.Match(raw, @"\n" + number + @" 0 obj\n<<\n/Type /StructElem .*?\nendobj",
+                RegexOptions.Singleline);
         Match a = Regex.Match(obj.Value, @"\n/A ([^\n]*)\n");
         return a.Success ? a.Groups[1].Value : "";
     }
@@ -447,7 +451,8 @@ public class PDFTest {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream);
         Page page = new Page(pdf, Letter.PORTRAIT);
-        PolygonAnnotation polygon = new PolygonAnnotation().SetVertices(new float[] {0f, 60f, 30f, 0f, 60f, 60f, 0f, 60f});
+        PolygonAnnotation polygon = new PolygonAnnotation().SetVertices(new float[] {0f, 60f, 30f, 0f, 60f, 60f, 0f,
+                60f});
         polygon.SetLocation(70f, 440f);
         polygon.DrawOn(page);
         pdf.Complete();
@@ -672,7 +677,8 @@ public class PDFTest {
         PDFobj spec = TestSupport.FindObject(TestSupport.Read(stream.ToArray()), "/UF");
         Assert.NotNull(spec);
         Assert.Equal("/Filespec", spec.GetValue("/Type"));
-        Assert.Equal("\u00dcbersicht \u2013 r\u00e9sum\u00e9 \U0001F600.txt", TestSupport.Utf16Hex(spec.GetValue("/UF")));
+        Assert.Equal("\u00dcbersicht \u2013 r\u00e9sum\u00e9 \U0001F600.txt", TestSupport.Utf16Hex(spec.GetValue(
+                "/UF")));
         Assert.Equal("<5f6265727369636874205f20725f73756d5f205f2e747874>", spec.GetValue("/F").ToLowerInvariant());
     }
 
@@ -764,7 +770,8 @@ public class PDFTest {
         Assert.Equal("abcde", TestSupport.Latin1(objects[0].stream));
         // The objects of an object stream that cannot be decoded cannot be read.
         Assert.Equal("The archive entry was compressed using an unsupported compression method.",
-                ReadError("1 0 obj<</Type/ObjStm/N 1/First 4/Length 5/Filter/FlateDecode>>stream\nabcde\nendstream endobj"));
+                ReadError(
+                "1 0 obj<</Type/ObjStm/N 1/First 4/Length 5/Filter/FlateDecode>>stream\nabcde\nendstream endobj"));
     }
 
     [Fact]
@@ -1062,7 +1069,8 @@ public class PDFTest {
         }
         body.Append(" >>");
         byte[] stream = Deflate(latin1.GetBytes(body.ToString()));
-        Write("3 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length " + stream.Length + " /Filter /FlateDecode >>\nstream\n");
+        Write("3 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length " + stream.Length
+                + " /Filter /FlateDecode >>\nstream\n");
         pdf.Write(stream, 0, stream.Length);
         Write("\nendstream\nendobj\n");
         var ops = new System.Text.StringBuilder();
@@ -1079,7 +1087,8 @@ public class PDFTest {
 
     internal static byte[] Deflate(byte[] data) {
         var output = new System.IO.MemoryStream();
-        using (var zlib = new System.IO.Compression.ZLibStream(output, System.IO.Compression.CompressionLevel.Optimal, true)) {
+        using (var zlib = new System.IO.Compression.ZLibStream(output, System.IO.Compression.CompressionLevel.Optimal,
+                true)) {
             zlib.Write(data, 0, data.Length);
         }
         return output.ToArray();
@@ -1111,7 +1120,8 @@ public class PDFTest {
         Array.Fill(rows, (byte) 1);
         byte[] stream = Deflate(rows);
         long xref = pdf.Length;
-        Write("3 0 obj\n<< /Type /XRef /W [1 0 0] /Size 200000 /Root 1 0 R /Length " + stream.Length + " /Filter /FlateDecode >>\nstream\n");
+        Write("3 0 obj\n<< /Type /XRef /W [1 0 0] /Size 200000 /Root 1 0 R /Length " + stream.Length
+                + " /Filter /FlateDecode >>\nstream\n");
         pdf.Write(stream, 0, stream.Length);
         Write("\nendstream\nendobj\n");
         Write("startxref\n" + xref + "\n%%EOF\n");
@@ -1414,7 +1424,8 @@ public class DecodeBudgetTest {
             Write("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
             Write("2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
             byte[] stream = PDFTest.Deflate(latin1.GetBytes(header + "<< /A 1 >> << /B 2 >>"));
-            Write("3 0 obj\n<< /Type /ObjStm /N " + n + " /First " + header.Length + " /Length " + stream.Length + " /Filter /FlateDecode >>\nstream\n");
+            Write("3 0 obj\n<< /Type /ObjStm /N " + n + " /First " + header.Length + " /Length " + stream.Length
+                    + " /Filter /FlateDecode >>\nstream\n");
             pdf.Write(stream, 0, stream.Length);
             Write("\nendstream\nendobj\n");
             Write("trailer\n<< /Root 1 0 R /Size 7 >>\n%%EOF\n");
@@ -1463,7 +1474,8 @@ public class DecodeBudgetTest {
             Write("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
             Write("2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
             byte[] stream = PDFTest.Deflate(latin1.GetBytes(header.ToString() + body));
-            Write("3 0 obj\n<< /Type /ObjStm /N " + n + " /First " + header.Length + " /Length " + stream.Length + " /Filter /FlateDecode >>\nstream\n");
+            Write("3 0 obj\n<< /Type /ObjStm /N " + n + " /First " + header.Length + " /Length " + stream.Length
+                    + " /Filter /FlateDecode >>\nstream\n");
             pdf.Write(stream, 0, stream.Length);
             Write("\nendstream\nendobj\ntrailer\n<< /Root 1 0 R /Size 3 >>\n%%EOF\n");
             return pdf.ToArray();

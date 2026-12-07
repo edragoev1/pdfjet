@@ -240,7 +240,8 @@ namespace PDFjet.NET {
         /// </summary>
         public BigTable SetTextAlignment(int column, Alignment alignment) {
             if (this.alignment == null || column < 0 || column >= this.alignment.Length) {
-                pdf.Fail(new ArgumentException("The table has no column " + column.ToString(CultureInfo.InvariantCulture)
+                pdf.Fail(new ArgumentException("The table has no column " + column.ToString(
+                        CultureInfo.InvariantCulture)
                         + ": set the alignment of a column after SetTableData."));
             }
             this.alignment[column] = alignment;
@@ -900,14 +901,16 @@ namespace PDFjet.NET {
             // more were drawn past the page (review of 12 October 2026, C4)
                 int count = percents.Length;
                 percents = null;
-                pdf.Fail(new ArgumentException("The table has " + this.widths.Length.ToString(CultureInfo.InvariantCulture)
+                pdf.Fail(new ArgumentException("The table has " + this.widths.Length.ToString(
+                        CultureInfo.InvariantCulture)
                         + " columns, and " + count.ToString(CultureInfo.InvariantCulture)
                         + " percentages: give one for each column."));
             }
             if (points != null && points.Length != this.widths.Length) {
                 int count = points.Length;
                 points = null;
-                pdf.Fail(new ArgumentException("The table has " + this.widths.Length.ToString(CultureInfo.InvariantCulture)
+                pdf.Fail(new ArgumentException("The table has " + this.widths.Length.ToString(
+                        CultureInfo.InvariantCulture)
                         + " columns, and " + count.ToString(CultureInfo.InvariantCulture)
                         + " widths: give one for each column."));
             }
@@ -986,7 +989,8 @@ namespace PDFjet.NET {
             if (!(tableWidth > 0f)) {
                 // The columns were as wide as less than nothing (review of 12 October
                 // 2026, T5)
-                pdf.Fail(new ArgumentException("The margin of the table, its x, is half the width of the page or more: the columns have no room."));
+                pdf.Fail(new ArgumentException(
+                        "The margin of the table, its x, is half the width of the page or more: the columns have no room."));
                 tableWidth = 0f;
             }
             // The shares are added up and taken in double, the largest float a
@@ -999,7 +1003,8 @@ namespace PDFjet.NET {
             float[] widths = new float[percents.Length];
             for (int i = 0; i < percents.Length; i++) {
                 // Percentages that are all 0 share the width equally.
-                widths[i] = (total > 0.0) ? (float) ((double) tableWidth * percents[i] / total) : tableWidth / percents.Length;
+                widths[i] = (total > 0.0) ? (float) ((
+                        double) tableWidth * percents[i] / total) : tableWidth / percents.Length;
             }
             return widths;
         }
@@ -1286,7 +1291,8 @@ namespace PDFjet.NET {
                     whole = new string[this.numberOfColumns];
                     for (int i = 0; i < lines.Length; i++) {
                         if (lines[i].Length > most) {
-                            whole[i] = checkLineBreaks ? Util.LineBreaksToSpaces(fields[columns[i]]) : fields[columns[i]];
+                            whole[i] = checkLineBreaks ? Util.LineBreaksToSpaces(
+                                    fields[columns[i]]) : fields[columns[i]];
                             string[] cut = new string[most];
                             Array.Copy(lines[i], cut, most);
                             cut[most - 1] = Mark(cut[most - 1], MeasureOf(false), textWidths[i]);
@@ -1315,7 +1321,8 @@ namespace PDFjet.NET {
         // at the lines that fit, though the next page had room for all of them.
         private bool FitsNewPage(int lines) {
             float lineHeight = f2.ascent + f2.descent;
-            return FirstRowY(this.y) + (float) ((float) (lines - 1) * lineHeight) <= pageSize.GetHeight() - bottomMargin;
+            return FirstRowY(this.y) + (float) ((float) (
+                    lines - 1) * lineHeight) <= pageSize.GetHeight() - bottomMargin;
         }
 
         // Returns the line with the mark that says the text goes on, cut to make

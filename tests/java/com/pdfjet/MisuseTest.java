@@ -69,7 +69,8 @@ class MisuseTest {
         page.setStrokeDashPattern("[3 3] 0");
         page.setStrokeDashPattern(" [2.5 .5 1]  0.5 ");
         assertTrue(TestSupport.content(page).endsWith(" [2.5 .5 1]  0.5  d\n"), TestSupport.content(page));
-        for (final String bad : new String[] {"3 3", "[3 3]", "[a] 0", "[0 0] 0", "[-1 2] 0", "[3-3] 0", "[1.5.5] 0", "[3 3] 0 ET", ""}) {
+        for (final String bad : new String[] {"3 3", "[3 3]", "[a] 0", "[0 0] 0", "[-1 2] 0", "[3-3] 0", "[1.5.5] 0",
+                "[3 3] 0 ET", ""}) {
             final PDF pdf = TestSupport.newPDF();
             final Page page2 = new Page(pdf, Letter.PORTRAIT);
             String message = fails(IllegalArgumentException.class, new Executable() {
@@ -239,7 +240,8 @@ class MisuseTest {
         final PDF pdf2 = TestSupport.newPDF();
         final Stamp stamp2 = new Stamp(pdf2).setSize(50f, 50f);
         stamp2.complete();
-        assertEquals("complete() was already called on the stamp.", fails(IllegalStateException.class, new Executable() {
+        assertEquals("complete() was already called on the stamp.", fails(IllegalStateException.class,
+                new Executable() {
             public void execute() throws Throwable { stamp2.complete(); }
         }));
         assertEquals("The stamp was already completed.", fails(IllegalStateException.class, new Executable() {
@@ -311,7 +313,8 @@ class MisuseTest {
         new Page(TestSupport.newPDF(), new PageSize(3f, 3f));
         new Page(TestSupport.newPDF(), new PageSize(14400f, 14400f));
         for (final PageSize bad : new PageSize[] {
-                new PageSize(0f, 0f), new PageSize(612f, 2f), new PageSize(14401f, 792f), new PageSize(Float.NaN, 792f)}) {
+                new PageSize(0f, 0f), new PageSize(612f, 2f), new PageSize(14401f, 792f), new PageSize(Float.NaN,
+                        792f)}) {
             final PDF pdf = TestSupport.newPDF();
             assertEquals("A page must be from 3 to 14400 points wide and high.",
                     fails(IllegalArgumentException.class, new Executable() {
@@ -351,7 +354,8 @@ class MisuseTest {
     private static java.util.List<PDFobj> existingObjects() throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos);
-        new TextLine(TestSupport.helvetica(pdf), "Existing").setLocation(50f, 50f).drawOn(new Page(pdf, Letter.PORTRAIT));
+        new TextLine(TestSupport.helvetica(pdf), "Existing").setLocation(50f, 50f).drawOn(new Page(pdf,
+                Letter.PORTRAIT));
         pdf.complete();
         return TestSupport.read(bos.toByteArray());
     }
@@ -507,7 +511,8 @@ class MisuseTest {
     @Test
     void aLoneSurrogateIsTheReplacementCharacter() throws Exception {
         org.junit.jupiter.api.Assertions.assertArrayEquals(
-                new byte[] {'a', (byte) 0xEF, (byte) 0xBF, (byte) 0xBD, 'b', (byte) 0xF0, (byte) 0x9F, (byte) 0x98, (byte) 0x80},
+                new byte[] {'a', (byte) 0xEF, (byte) 0xBF, (byte) 0xBD, 'b', (byte) 0xF0, (byte) 0x9F, (byte) 0x98, (
+                byte) 0x80},
                 Util.utf8("a\uD800b\uD83D\uDE00"));
         org.junit.jupiter.api.Assertions.assertArrayEquals(
                 new com.pdfjet.qrcode.QRCode("a\uFFFDb", com.pdfjet.qrcode.ErrorCorrectionLevel.M).getModules(),
@@ -573,7 +578,8 @@ class MisuseTest {
     @Test
     void naNAndAbsurdSizesAreRefused() throws Exception {
         final PDF frames = TestSupport.newPDF();
-        final TextFrame frame = new TextFrame(TestSupport.helvetica(frames), java.util.Arrays.asList("Hello frame text"))
+        final TextFrame frame = new TextFrame(TestSupport.helvetica(frames), java.util.Arrays.asList(
+                "Hello frame text"))
                 .setWidth(120f).setHeight(200f);
         frame.setLocation(Float.NaN, Float.NaN);
         String message = fails(IllegalArgumentException.class, new Executable() {
@@ -603,7 +609,8 @@ class MisuseTest {
             fails(IllegalArgumentException.class, new Executable() {
                 public void execute() throws Throwable {
                     new SimpleLineChart(font, font).setSize(size, size).setCategories("a", "b")
-                            .addLine("one", new float[] {1f, 2f}).drawOn(new Page(TestSupport.newPDF(), Letter.PORTRAIT));
+                            .addLine("one", new float[] {1f, 2f}).drawOn(new Page(TestSupport.newPDF(),
+                                    Letter.PORTRAIT));
                 }
             });
         }

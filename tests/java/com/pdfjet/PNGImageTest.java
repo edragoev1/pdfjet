@@ -183,10 +183,12 @@ class PNGImageTest {
     @Test
     void theBitsOfTheImageAreReadOfATrnsSampleAndAChunkOfAnotherLengthIsIgnored() throws Exception {
         assertArrayEquals(new int[] {200, 200},
-                new PNGImage(new ByteArrayInputStream(pngWithTrns(8, 0, new byte[] {0, (byte) 200}))).getColorKeyMask());
+                new PNGImage(new ByteArrayInputStream(pngWithTrns(8, 0, new byte[] {0, (byte) 200})))
+                .getColorKeyMask());
         // The bits of the image, as libpng reads them: 255 in 1 bit is white.
         assertArrayEquals(new int[] {1, 1},
-                new PNGImage(new ByteArrayInputStream(pngWithTrns(1, 0, new byte[] {0, (byte) 255}))).getColorKeyMask());
+                new PNGImage(new ByteArrayInputStream(pngWithTrns(1, 0, new byte[] {0, (byte) 255})))
+                .getColorKeyMask());
         assertArrayEquals(new int[] {0, 0},
                 new PNGImage(new ByteArrayInputStream(pngWithTrns(4, 0, new byte[] {0, 16}))).getColorKeyMask());
         // Chunks of another length than the samples of a pixel.
@@ -218,7 +220,8 @@ class PNGImageTest {
 
     @Test
     void rejectsDataThatIsNotAPng() {
-        assertThrows(Exception.class, () -> new PNGImage(new ByteArrayInputStream("not a png file".getBytes("US-ASCII"))));
+        assertThrows(Exception.class, () -> new PNGImage(new ByteArrayInputStream("not a png file".getBytes(
+                "US-ASCII"))));
     }
 
     @Test
@@ -741,7 +744,8 @@ class PNGImageTest {
         PNGImage image = new PNGImage(new ByteArrayInputStream(png));
         assertArrayEquals(new byte[] {0, (byte) 128, (byte) 255, (byte) 255, (byte) 255, (byte) 255, (byte) 128, 0},
                 Decompressor.inflate(image.getAlpha()));
-        assertArrayEquals(new byte[] {10, 20, 30, 40, 50, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 50, 60, 10, 20, 30},
+        assertArrayEquals(new byte[] {10, 20, 30, 40, 50, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 50, 60, 10, 20,
+                30},
                 Decompressor.inflate(image.getData()));
     }
 

@@ -376,7 +376,8 @@ public class BigTableBench {
         if (mode.equals("sample")) {
             try (FileOutputStream out = new FileOutputStream(args[3])) {
                 int pages = run(config, csv, out);
-                System.out.printf("%s sample: %d pages, %d ms%n", config, pages, (System.nanoTime() - start) / 1_000_000);
+                System.out.printf("%s sample: %d pages, %d ms%n", config, pages, (
+                        System.nanoTime() - start) / 1_000_000);
             }
             return;
         }

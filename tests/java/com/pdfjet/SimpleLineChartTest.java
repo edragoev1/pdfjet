@@ -175,7 +175,8 @@ class SimpleLineChartTest {
         chart.addLine("top", new float[] {0f, 10f}).setHighlight(30);
         chart.drawOn(page);
         String content = TestSupport.content(page);
-        assertTrue(content.contains(TestSupport.hex("top 10")) && content.contains(TestSupport.hex("line 0 0")), content);
+        assertTrue(content.contains(TestSupport.hex("top 10")) && content.contains(TestSupport.hex("line 0 0")),
+                content);
         assertFalse(content.contains(TestSupport.hex("line 29 0")), content);
         // The page is 792 high, the chart from 0 to 120 down from its top
         for (int i = 0; i < 30; i++) {

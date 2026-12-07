@@ -107,7 +107,8 @@ public class GenerateFontMetricsFiles {
             System.err.println("    util/generate-font-metrics-files.sh <directory> [<output directory>]");
             System.err.println("Examples:");
             System.err.println("    util/generate-font-metrics-files.sh fonts/IBMPlexSans");
-            System.err.println("    util/generate-font-metrics-files.sh fonts/IBMPlexSans ../pdfjet-forms/src/fonts/IBMPlexSans");
+            System.err.println(
+                    "    util/generate-font-metrics-files.sh fonts/IBMPlexSans ../pdfjet-forms/src/fonts/IBMPlexSans");
             System.exit(1);
         }
         File file = new File(args[0]);
@@ -127,7 +128,8 @@ public class GenerateFontMetricsFiles {
             System.err.println("    util/generate-font-metrics-files.sh <directory> [<output directory>]");
             System.err.println("Examples:");
             System.err.println("    util/generate-font-metrics-files.sh fonts/IBMPlexSans");
-            System.err.println("    util/generate-font-metrics-files.sh fonts/IBMPlexSans ../pdfjet-forms/src/fonts/IBMPlexSans");
+            System.err.println(
+                    "    util/generate-font-metrics-files.sh fonts/IBMPlexSans ../pdfjet-forms/src/fonts/IBMPlexSans");
             System.exit(1);
         }
     }

@@ -32,7 +32,8 @@ class BookmarkTest {
         PDF pdf = TestSupport.newPDF();
         Bookmark root = new Bookmark(pdf);
         Page page = new Page(pdf, Letter.PORTRAIT);
-        Bookmark child = root.addBookmark(page, new Title(TestSupport.helvetica(pdf), "Chapter\t one\n  intro", 10f, 10f));
+        Bookmark child = root.addBookmark(page, new Title(TestSupport.helvetica(pdf), "Chapter\t one\n  intro", 10f,
+                10f));
         assertEquals("Chapter one intro", child.getTitle());
         assertNotNull(child.getDestinationName());
         assertSame(root, child.getParent());
@@ -106,7 +107,8 @@ class BookmarkTest {
         PDF pdf = new PDF(bos);
         Page page = new Page(pdf, Letter.PORTRAIT);
         Bookmark root = new Bookmark(pdf);
-        root.addBookmark(page, new Title(TestSupport.helvetica(pdf), "\u00dcbersicht \u2013 r\u00e9sum\u00e9", 10f, 10f));
+        root.addBookmark(page, new Title(TestSupport.helvetica(pdf), "\u00dcbersicht \u2013 r\u00e9sum\u00e9", 10f,
+                10f));
         pdf.complete();
         PDFobj obj = item(TestSupport.read(bos.toByteArray()), "\u00dcbersicht \u2013 r\u00e9sum\u00e9");
         assertEquals("<feff00dc", obj.getValue("/Title").substring(0, 9).toLowerCase(Locale.ROOT));
@@ -154,7 +156,8 @@ class BookmarkTest {
         // The whitespace of a title is collapsed, as addBookmark does
         String intro = String.valueOf(item(objects, "Intro").getNumber());
         assertEquals(intro, item(objects, "What it is").getValue("/Parent"));
-        assertEquals(String.valueOf(item(objects, "What it is").getNumber()), item(objects, "In short").getValue("/Parent"));
+        assertEquals(String.valueOf(item(objects, "What it is").getNumber()), item(objects, "In short").getValue(
+                "/Parent"));
         assertEquals(intro, item(objects, "Why").getValue("/Parent"));
         assertEquals(String.valueOf(item(objects, "Why").getNumber()), item(objects, "What it is").getValue("/Next"));
         // The destination: the page of the heading, and the top of its text

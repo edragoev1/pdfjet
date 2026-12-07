@@ -30,7 +30,8 @@ public class Title : IDrawable {
         return this;
     }
 
-    /// <summary>Sets the distance from the start of the prefix to the start of the title text, to make room for the prefix.</summary>
+    /// <summary>Sets the distance from the start of the prefix to the start of the title text, to make room for the
+    /// prefix.</summary>
     public Title SetOffset(float offset) {
         this.offset = offset;
         textLine.SetLocation(prefix.x + offset, prefix.y);

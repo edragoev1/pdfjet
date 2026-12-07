@@ -144,7 +144,8 @@ public sealed class UtilTest : IDisposable {
         Assert.Equal(8, Util.CjkLineEnd("WhatsApp", "x"));
         Assert.Equal(9, Util.CjkLineEnd("電郵或 What ", "s"));
         Assert.Equal(4, Util.CjkLineEnd("電郵或 12", "3"));
-        foreach (String text in new String[] {"\u9FFF\u9FFE", "\u3400\u3401", "\uD860\uDEE2\uD860\uDEE3", "\uF900\uF901"}) {
+        foreach (String text in new String[] {"\u9FFF\u9FFE", "\u3400\u3401", "\uD860\uDEE2\uD860\uDEE3",
+                "\uF900\uF901"}) {
             Assert.True(Util.IsCJK(text), text);
         }
     }
@@ -190,8 +191,10 @@ public sealed class UtilTest : IDisposable {
             new string[] {"FF", "\uFFFD"},
             new string[] {"80", "\uFFFD"},                                         // A byte of a sequence, alone
             new string[] {"BF", "\uFFFD"},
-            new string[] {"C2", "\uFFFD"},                                         // A sequence cut short is one replacement,
-            new string[] {"C2C2", "\uFFFD\uFFFD"},                                 // However many of its bytes are there
+            // A sequence cut short is one replacement,
+            new string[] {"C2", "\uFFFD"},
+            // However many of its bytes are there
+            new string[] {"C2C2", "\uFFFD\uFFFD"},
             new string[] {"E282", "\uFFFD"},
             new string[] {"E0A0", "\uFFFD"},
             new string[] {"F09080", "\uFFFD"},

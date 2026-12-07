@@ -387,7 +387,8 @@ final public class Page {
      */
     void checkBalanced() {
         if (!savedStates.isEmpty()) {
-            pdf.fail(new IllegalStateException("A page ends with a saveGraphicsState that has no restoreGraphicsState."));
+            pdf.fail(new IllegalStateException(
+                    "A page ends with a saveGraphicsState that has no restoreGraphicsState."));
         }
         if (markedContentDepth != 0) {
             pdf.fail(new IllegalStateException("A page ends with an addBDC or addArtifactBMC that has no addEMC."));
@@ -1580,7 +1581,8 @@ final public class Page {
      * Sets the brush color.
      * Color.transparent leaves it unchanged.
      *
-     * @param color the color. See the Color class for predefined values or define your own using 0x00RRGGBB packed integers.
+     * @param color the color. See the Color class for predefined values or define your own using 0x00RRGGBB packed
+     *     integers.
      * @return this Page object.
      */
     public Page setBrushColor(int color) {
@@ -2738,7 +2740,8 @@ final public class Page {
      */
     public void restoreGraphicsState() {
         if (savedStates.isEmpty()) {
-            pdf.fail(new IllegalStateException("restoreGraphicsState was called without a matching saveGraphicsState."));
+            pdf.fail(new IllegalStateException(
+                    "restoreGraphicsState was called without a matching saveGraphicsState."));
         }
         if (!savedStates.isEmpty()) {
             State state = savedStates.remove(savedStates.size() - 1);
@@ -4258,7 +4261,8 @@ final public class Page {
             append(height - (yText + font.getAscent(fontSize)));
             append(" Tm\n");
             if (hasFallbackFont) {
-                drawTextBlockLine(font, fallbackFont, fontSize, fallbackFontSize, textLine.text, color, highlightColors);
+                drawTextBlockLine(font, fallbackFont, fontSize, fallbackFontSize, textLine.text, color,
+                        highlightColors);
             } else if (highlightColors == null) {
                 showText(font, textLine.text);
             } else {

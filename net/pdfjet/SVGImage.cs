@@ -701,7 +701,8 @@ public class SVGImage : IDrawable {
             state.SetProperty(declaration[0], declaration[1]);
         }
         if (state.overflow == "inherit") {
-            state.overflow = (parent.overflow != null) ? parent.overflow : "visible";   // What an element has unless given
+            // What an element has unless given
+            state.overflow = (parent.overflow != null) ? parent.overflow : "visible";
         }
         state.opacity *= state.ownOpacity;
         String transform;

@@ -86,7 +86,8 @@ public class QRCode : IDrawable {
     /// </summary>
     /// <param name="str">the string to encode.</param>
     /// <param name="errorCorrectionLevel">the error correction level.</param>
-    /// <returns>true if the constructor would make a QR code of the string; false for a level that is not one of L, M, Q or H.</returns>
+    /// <returns>true if the constructor would make a QR code of the string; false for a level that is not one of L, M,
+    /// Q or H.</returns>
     public static bool Fits(String str, ErrorCorrectionLevel errorCorrectionLevel) {
         if (errorCorrectionLevel != ErrorCorrectionLevel.L && errorCorrectionLevel != ErrorCorrectionLevel.M
                 && errorCorrectionLevel != ErrorCorrectionLevel.Q && errorCorrectionLevel != ErrorCorrectionLevel.H) {

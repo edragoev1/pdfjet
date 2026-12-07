@@ -392,7 +392,8 @@ class Subset {
                 throw new NotSubset();
             }
             Table table = new Table(new String(new char[] {
-                    (char) ttf[entry], (char) ttf[entry + 1], (char) ttf[entry + 2], (char) ttf[entry + 3]}), offset, length);
+                    (char) ttf[entry], (char) ttf[entry + 1], (char) ttf[entry + 2], (char) ttf[entry + 3]}), offset,
+                            length);
             // A tag twice, as two head tables, one of them too short to copy,
             // is not a font to subset (the review of 9 October 2026)
             if (!seen.Add(table.tag)) {

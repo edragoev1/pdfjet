@@ -67,14 +67,17 @@ internal static class BundledFonts {
         }
         // Noto Sans of the scripts TextBlock shapes, Regular and Bold
         foreach (String family in new String[] {
-                "NotoSansBengali", "NotoSansDevanagari", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansKannada", "NotoSansKhmer", "NotoSansLao", "NotoSansMalayalam", "NotoSansMyanmar", "NotoSansOriya", "NotoSansSinhala", "NotoSansTamil", "NotoSansTelugu"}) {
+                "NotoSansBengali", "NotoSansDevanagari", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansKannada",
+                        "NotoSansKhmer", "NotoSansLao", "NotoSansMalayalam", "NotoSansMyanmar", "NotoSansOriya",
+                        "NotoSansSinhala", "NotoSansTamil", "NotoSansTelugu"}) {
             faces[family] = new List<String> {family + "-Regular.otf", family + "-Bold.otf"};
         }
         return faces;
     }
 
     // What the fonts of the package PDFjet.Fonts.World are for.
-    internal const String WORLD_SCRIPTS = "with PDFjet's fonts for Chinese, Japanese, Korean, Arabic, Hebrew, Thai, the Indic scripts, Sinhala, Khmer, Lao and Myanmar";
+    internal const String WORLD_SCRIPTS =
+            "with PDFjet's fonts for Chinese, Japanese, Korean, Arabic, Hebrew, Thai, the Indic scripts, Sinhala, Khmer, Lao and Myanmar";
 
     // Returns the name of a font under resources/fonts, Family/File, of a
     // path to it, such as fonts/IBMPlexSans/IBMPlexSans-Regular.otf: its

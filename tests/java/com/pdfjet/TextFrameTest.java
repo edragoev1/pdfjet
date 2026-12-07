@@ -626,7 +626,8 @@ class TextFrameTest {
     // of the page, and its text.
     private static List<Object[]> rowsOf(Page page) {
         List<Object[]> rows = new ArrayList<>();
-        Matcher m = Pattern.compile("([0-9.]+) ([0-9.]+) Td\n\\[<([0-9A-F]*)>\\] TJ").matcher(TestSupport.content(page));
+        Matcher m = Pattern.compile("([0-9.]+) ([0-9.]+) Td\n\\[<([0-9A-F]*)>\\] TJ").matcher(TestSupport.content(
+                page));
         while (m.find()) {
             StringBuilder text = new StringBuilder();
             for (int i = 0; i + 2 <= m.group(3).length(); i += 2) {
@@ -1117,7 +1118,8 @@ class TextFrameTest {
         Markup markup = new Markup(font, font, font, font, font);
         for (float spacing : new float[] {1f, 2f}) {
             List<Float> ys = new ArrayList<>();
-            List<String> texts = pieces(pdf, Arrays.asList(markup.paragraph("one<br><br>two<br>three")), 300f, spacing, ys);
+            List<String> texts = pieces(pdf, Arrays.asList(markup.paragraph("one<br><br>two<br>three")), 300f, spacing,
+                    ys);
             assertEquals(3, ys.size(), texts.toString());
             assertEquals(2f * (ys.get(2) - ys.get(1)), ys.get(1) - ys.get(0), TestSupport.DELTA,
                     "one to two at spacing " + spacing);

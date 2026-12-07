@@ -387,7 +387,8 @@ public sealed class JPGImageTest {
     // it compared a code path with itself (the review of 28 October 2026).
     [Fact]
     public void TheBytesOfAnImageFileCanBeReusedAfterTheImageIsMade() {
-        foreach (string name in new[] {"resources/images/italy-admin.jpg", "resources/images/cmyk.jpg", "resources/images/ee-map.png",
+        foreach (string name in new[] {"resources/images/italy-admin.jpg", "resources/images/cmyk.jpg",
+                "resources/images/ee-map.png",
                 "tests/data/jpeg/restart.jpg"}) {
             byte[] file = File.ReadAllBytes(TestSupport.RepoPath(name));
             Assert.Equal(PdfOf(file, false), PdfOf(file, true));

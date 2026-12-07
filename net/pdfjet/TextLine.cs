@@ -198,7 +198,8 @@ public class TextLine : IBaselineDrawable {
         return (float[]) textColor.Clone();
     }
 
-    /// <summary>Sets the color of the underline and strikeout lines as a 0xRRGGBB value. Color.transparent leaves it unchanged.</summary>
+    /// <summary>Sets the color of the underline and strikeout lines as a 0xRRGGBB value. Color.transparent leaves it
+    /// unchanged.</summary>
     public TextLine SetDecorationColor(int color) {
         if (color == Color.transparent) {
             return this;
@@ -207,7 +208,8 @@ public class TextLine : IBaselineDrawable {
         return this;
     }
 
-    /// <summary>Sets the color of the underline and strikeout lines from an array of red, green and blue values.</summary>
+    /// <summary>Sets the color of the underline and strikeout lines from an array of red, green and blue
+    /// values.</summary>
     public TextLine SetDecorationColor(float[] rgbColor) {
         if (rgbColor != null) {
             this.decorationColor = (float[]) rgbColor.Clone();
@@ -438,7 +440,8 @@ public class TextLine : IBaselineDrawable {
     /// Sets the script position. The offset of a superscript or subscript follows
     /// the font and font size of this text line when it is drawn.
     /// </summary>
-    /// <param name="scriptPosition">ScriptPosition.NORMAL, ScriptPosition.SUBSCRIPT or ScriptPosition.SUPERSCRIPT.</param>
+    /// <param name="scriptPosition">ScriptPosition.NORMAL, ScriptPosition.SUBSCRIPT or
+    /// ScriptPosition.SUPERSCRIPT.</param>
     /// <returns>this TextLine.</returns>
     public TextLine SetScriptPosition(ScriptPosition scriptPosition) {
         this.scriptPosition = scriptPosition;

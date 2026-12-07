@@ -13,7 +13,8 @@ namespace PDFjet.NET {
     /// 9.1.7, which the Font constructor that takes a font path reads when the
     /// file is there.
     /// </summary>
-    [Obsolete("PDFjet carries Cascadia Mono, which has all of Greek and of Cyrillic in every face, as IBM Plex Mono does not, and which every constant of CascadiaMono reads with nothing to download.")]
+    [Obsolete(
+            "PDFjet carries Cascadia Mono, which has all of Greek and of Cyrillic in every face, as IBM Plex Mono does not, and which every constant of CascadiaMono reads with nothing to download.")]
     public static class IBMPlexMono {
         /// <summary>IBM Plex Mono BoldItalic</summary>
         public const string BoldItalic       = "fonts/IBMPlexMono/IBMPlexMono-BoldItalic.ttf";

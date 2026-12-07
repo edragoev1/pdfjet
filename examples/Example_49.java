@@ -67,7 +67,8 @@ final class Example_49 {
     }
 
     private void split() throws Exception {
-        BufferedInputStream bis = new BufferedInputStream(new FileInputStream("resources/data/testPDFs/scanned-linearized.pdf"));
+        BufferedInputStream bis = new BufferedInputStream(new FileInputStream(
+                "resources/data/testPDFs/scanned-linearized.pdf"));
         List<PDFobj> objects = new PDF().read(bis);
         bis.close();
         int count = new PDF().getPageObjects(objects).size();

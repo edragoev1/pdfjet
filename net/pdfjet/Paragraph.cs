@@ -157,7 +157,8 @@ public class Paragraph {
     /// Sets the alignment of the text in this paragraph. A paragraph with no
     /// alignment set takes the alignment of the text column it is drawn in.
     /// </summary>
-    /// <param name="alignment">the alignment code: Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER or Alignment.JUSTIFY.</param>
+    /// <param name="alignment">the alignment code: Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER or
+    /// Alignment.JUSTIFY.</param>
     /// <returns>this paragraph.</returns>
     public Paragraph SetTextAlignment(Alignment alignment) {
         this.alignment = alignment;
@@ -175,7 +176,8 @@ public class Paragraph {
         return lines.Count > 0 && lines[0].GetText().StartsWith(token, StringComparison.Ordinal);
     }
 
-    /// <summary>Sets the text color of all lines in this paragraph as a 0xRRGGBB value. Color.transparent leaves it unchanged.</summary>
+    /// <summary>Sets the text color of all lines in this paragraph as a 0xRRGGBB value. Color.transparent leaves it
+    /// unchanged.</summary>
     public Paragraph SetTextColor(int color) {
         if (color == Color.transparent) {
             return this;
@@ -235,32 +237,38 @@ public class Paragraph {
         return paragraphs;
     }
 
-    /// <summary>Returns the x coordinate where the text of this paragraph starts, once a TextFrame or TextColumn has drawn it.</summary>
+    /// <summary>Returns the x coordinate where the text of this paragraph starts, once a TextFrame or TextColumn has
+    /// drawn it.</summary>
     public float GetTextX() {
         return xText;
     }
 
-    /// <summary>Returns the baseline y coordinate of the first line of this paragraph, once a TextFrame or TextColumn has drawn it.</summary>
+    /// <summary>Returns the baseline y coordinate of the first line of this paragraph, once a TextFrame or TextColumn
+    /// has drawn it.</summary>
     public float GetTextY() {
         return yText;
     }
 
-    /// <summary>Returns the x coordinate of the top left corner of this paragraph, once a TextFrame or TextColumn has drawn it.</summary>
+    /// <summary>Returns the x coordinate of the top left corner of this paragraph, once a TextFrame or TextColumn has
+    /// drawn it.</summary>
     public float GetX1() {
         return x1;
     }
 
-    /// <summary>Returns the y coordinate of the top left corner of this paragraph, once a TextFrame or TextColumn has drawn it.</summary>
+    /// <summary>Returns the y coordinate of the top left corner of this paragraph, once a TextFrame or TextColumn has
+    /// drawn it.</summary>
     public float GetY1() {
         return y1;
     }
 
-    /// <summary>Returns the x coordinate where the last line of this paragraph ends, once a TextFrame or TextColumn has drawn it.</summary>
+    /// <summary>Returns the x coordinate where the last line of this paragraph ends, once a TextFrame or TextColumn has
+    /// drawn it.</summary>
     public float GetX2() {
         return x2;
     }
 
-    /// <summary>Returns the y coordinate of the bottom of the last line of this paragraph, once a TextFrame or TextColumn has drawn it.</summary>
+    /// <summary>Returns the y coordinate of the bottom of the last line of this paragraph, once a TextFrame or
+    /// TextColumn has drawn it.</summary>
     public float GetY2() {
         return y2;
     }

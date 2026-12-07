@@ -26,7 +26,8 @@ public class EmbeddedFile {
     // What the file holds, like "text/xml", or null.
     internal String mediaType;
 
-    /// <summary>Embeds the file with the specified name into the PDF, compressed with Flate when compress is true.</summary>
+    /// <summary>Embeds the file with the specified name into the PDF, compressed with Flate when compress is
+    /// true.</summary>
     public EmbeddedFile(PDF pdf, String fileName, bool compress) :
         // A Windows path too: its folders gave the name of the user away
         // (review of 30 October 2026, F1)

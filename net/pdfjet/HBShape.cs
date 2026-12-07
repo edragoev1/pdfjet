@@ -176,7 +176,8 @@ public class HBShape : IShaper, IHarfBuzz {
                 values[key] = Int32.Parse(pair.Substring(colon + 1).Trim(), CultureInfo.InvariantCulture);
             }
             int g, cl, ax, dx, dy;
-            if (!values.TryGetValue("g", out g) || !values.TryGetValue("cl", out cl) || !values.TryGetValue("ax", out ax)) {
+            if (!values.TryGetValue("g", out g) || !values.TryGetValue("cl", out cl) || !values.TryGetValue("ax",
+                    out ax)) {
                 throw new InvalidOperationException("hb-shape's output: " + line);
             }
             values.TryGetValue("dx", out dx);

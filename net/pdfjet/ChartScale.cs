@@ -513,7 +513,8 @@ internal static class ChartScale {
         if (count == 0) {
             return "";
         }
-        return count.ToString(CultureInfo.InvariantCulture) + " " + noun + (count > 1 ? "s" : "") + " outside the range";
+        return count.ToString(CultureInfo.InvariantCulture) + " " + noun + (count > 1 ? "s" : "")
+                + " outside the range";
     }
 
     /// <summary>
@@ -528,7 +529,8 @@ internal static class ChartScale {
         if (note.Length == 0) {
             return description;
         }
-        return description + SimpleBarChart.PunctuationAfter(new System.Text.StringBuilder(description), ".") + " " + note + ".";
+        return description + SimpleBarChart.PunctuationAfter(new System.Text.StringBuilder(description), ".")
+                + " " + note + ".";
     }
 
     /// <summary>
@@ -598,7 +600,8 @@ internal static class ChartScale {
         float baseline = y + pad;
         if (title.Length > 0) {
             baseline += f1.GetAscent(f1.GetSize());
-            page.DrawString(f1, f1.GetSize(), Shorten(f1, f1.GetSize(), title, w - 2f * pad), x + pad, baseline, Util.ToRGB(SimpleBarChart.INK), null);
+            page.DrawString(f1, f1.GetSize(), Shorten(f1, f1.GetSize(), title, w - 2f * pad), x + pad, baseline,
+                    Util.ToRGB(SimpleBarChart.INK), null);
             baseline += f1.GetDescent(f1.GetSize());
         }
         if (subtitle.Length > 0) {

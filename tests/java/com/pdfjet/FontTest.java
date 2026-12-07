@@ -143,7 +143,8 @@ class FontTest {
         // Any other font is refused in PDFjet's words.
         Exception e = assertThrows(Exception.class, () -> new Font(TestSupport.newPDF(),
                 new java.io.ByteArrayInputStream("\u000ePlexSans-Bold\u0000\u0000\u0000".getBytes("ISO-8859-1"))));
-        assertEquals("Invalid font file: not an OpenType or TrueType font: PDFjet reads .otf and .ttf fonts.", e.getMessage());
+        assertEquals("Invalid font file: not an OpenType or TrueType font: PDFjet reads .otf and .ttf fonts.",
+                e.getMessage());
     }
 
     @Test
@@ -301,7 +302,8 @@ class FontTest {
         Font jp = new Font(pdf, TestSupport.open("fonts/IBMPlexSansJP/IBMPlexSansJP-Regular.otf"));
         Font helvetica = TestSupport.helvetica(pdf);
         // The Latin letters after the Japanese ones are in the font again.
-        assertEquals(latin.stringWidth(10f, "abc") + jp.stringWidth(10f, "\u65e5\u672c") + latin.stringWidth(10f, "def"),
+        assertEquals(latin.stringWidth(10f, "abc") + jp.stringWidth(10f, "\u65e5\u672c") + latin.stringWidth(10f,
+                "def"),
                 latin.stringWidth(jp, 10f, "abc\u65e5\u672cdef"), 0.001f);
         // A core font has a fallback font too.
         assertEquals(helvetica.stringWidth(10f, "Tokyo ") + jp.stringWidth(10f, "\u6771\u4eac"),

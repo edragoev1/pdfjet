@@ -398,7 +398,8 @@ public class ReviewMediaTest {
     // it as it does a soft mask.
     [Fact]
     public void ACopiedJPEG2000ImageKeepsItsAlpha() {
-        string image = "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /Filter /JPXDecode /SMaskInData 1 /Length 4 >>";
+        string image =
+                "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /Filter /JPXDecode /SMaskInData 1 /Length 4 >>";
         string[] result = CopiedImage(Compliance.PDF_1_7, image);
         Assert.Equal("", result[0]);
         Assert.Contains("/SMaskInData 1\n", result[1]);
@@ -435,10 +436,12 @@ public class ReviewMediaTest {
         Assert.Equal("A document of PDF_A_1B cannot draw with an opacity below 1: PDF/A-1 has no transparency.",
                 PDFADrawError(Compliance.PDF_A_1B, alpha)[0]);
         Assert.Equal("", PDFADrawError(Compliance.PDF_A_2B, alpha)[0]);
-        Assert.Equal("", PDFADrawError(Compliance.PDF_A_1A, (pdf, page) => page.SetGraphicsState(new GraphicsState()))[0]);
+        Assert.Equal("", PDFADrawError(Compliance.PDF_A_1A, (pdf, page) => page.SetGraphicsState(
+                new GraphicsState()))[0]);
 
         Action<PDF, Page> svg = (pdf, page) => {
-            SVGImage image = new SVGImage(new MemoryStream(Encoding.UTF8.GetBytes("<svg width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\" fill=\"blue\" fill-opacity=\"0.5\"/></svg>")));
+            SVGImage image = new SVGImage(new MemoryStream(Encoding.UTF8.GetBytes(
+                    "<svg width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\" fill=\"blue\" fill-opacity=\"0.5\"/></svg>")));
             image.SetLocation(50f, 100f);
             image.DrawOn(page);
         };
@@ -479,7 +482,8 @@ public class ReviewMediaTest {
                 + "</style><rect class=\"a\" width=\"5\" height=\"5\"/></svg>";
         Stopwatch watch = Stopwatch.StartNew();
         string content = DrawSVG(svg);
-        Assert.True(watch.ElapsedMilliseconds < 2000, "the style sheet is read in " + watch.ElapsedMilliseconds + " ms");
+        Assert.True(watch.ElapsedMilliseconds < 2000, "the style sheet is read in " + watch.ElapsedMilliseconds
+                + " ms");
         Assert.StartsWith("0 0 1 rg\n", content);
     }
 
@@ -673,7 +677,8 @@ public class ReviewMediaTest {
         // the image a thousandth of a point wide.
         foreach (uint ppm in new uint[] {0x80000000, 0xFFFFFFFF}) {
             MemoryStream ms = new MemoryStream();
-            ms.Write(new byte[] {0x89, (byte) 'P', (byte) 'N', (byte) 'G', (byte) '\r', (byte) '\n', 0x1A, (byte) '\n'});
+            ms.Write(new byte[] {0x89, (byte) 'P', (byte) 'N', (byte) 'G', (byte) '\r', (byte) '\n', 0x1A, (
+                    byte) '\n'});
             byte[] ihdr = new byte[13];
             Put32(ihdr, 0, 8);
             Put32(ihdr, 4, 8);

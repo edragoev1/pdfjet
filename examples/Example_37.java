@@ -108,7 +108,8 @@ final public class Example_37 {
         text.drawOn(page2);
 
         String link = GS1.digitalLink("https://id.gs1.org", "(01)09506000134352(10)ABC123(17)261231");
-        TextBlock note = new TextBlock(f1, "The GS1 data (01)09506000134352(10)ABC123(17)261231, a GTIN, a batch and an expiry date, "
+        TextBlock note = new TextBlock(f1,
+                "The GS1 data (01)09506000134352(10)ABC123(17)261231, a GTIN, a batch and an expiry date, "
                 + "is this web address, a GS1 Digital Link, which an ordinary QR code carries and any phone opens:");
         note.setFontSize(12f);
         note.setLineSpacing(1.5f);

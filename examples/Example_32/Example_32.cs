@@ -25,14 +25,22 @@ public class Example_32 {
     // whether it carries transparency, which is drawn over a color so it can
     // be seen.
     private static readonly string[][] IMAGES = {
-        new[] {"BASN3P08", "Palette, 8 bits", "Vertical bands of red, orange, yellow, green, cyan, blue and magenta, each shading from black at the top to white at the bottom, from a palette of 256 colors.", "no"},
-        new[] {"BASN0G08", "Grayscale, 8 bits", "Horizontal bands of gray, each shading from black at the top to white at the bottom, 8 bits a pixel.", "no"},
-        new[] {"BASN2C08", "Truecolor, 8 bits", "Horizontal bands of yellow, magenta, cyan and gray, each shading from pale at the top of the band to full color at the bottom of it, in 8 bit color.", "no"},
-        new[] {"BASN0G16", "Grayscale, 16 bits", "A ramp of 16 bit gray samples that brightens from black at the left to white near the right edge and falls away again.", "no"},
-        new[] {"BASN2C16", "Truecolor, 16 bits", "Red, green and blue of 16 bit samples mixed across the square: yellow at the top left, green at the top right, red at the bottom left and blue at the bottom right.", "no"},
-        new[] {"BASN6A08", "Truecolor with alpha", "A rainbow that shades from red at the top to blue at the bottom, which its alpha channel fades from transparent at the left to opaque at the right, over a yellow square.", "yes"},
-        new[] {"BASN4A08", "Grayscale with alpha", "A gray ramp from white at the top to black at the bottom, which its alpha channel fades from transparent at the left to opaque at the right, over a yellow square.", "yes"},
-        new[] {"TP1N3P08", "Palette with transparency", "A black cube with the word NeXT on it in colored letters, and transparent pixels around it from the tRNS chunk of its palette, over a yellow square.", "yes"},
+        new[] {"BASN3P08", "Palette, 8 bits",
+                "Vertical bands of red, orange, yellow, green, cyan, blue and magenta, each shading from black at the top to white at the bottom, from a palette of 256 colors.", "no"},
+        new[] {"BASN0G08", "Grayscale, 8 bits",
+        "Horizontal bands of gray, each shading from black at the top to white at the bottom, 8 bits a pixel.", "no"},
+        new[] {"BASN2C08", "Truecolor, 8 bits",
+        "Horizontal bands of yellow, magenta, cyan and gray, each shading from pale at the top of the band to full color at the bottom of it, in 8 bit color.", "no"},
+        new[] {"BASN0G16", "Grayscale, 16 bits",
+        "A ramp of 16 bit gray samples that brightens from black at the left to white near the right edge and falls away again.", "no"},
+        new[] {"BASN2C16", "Truecolor, 16 bits",
+        "Red, green and blue of 16 bit samples mixed across the square: yellow at the top left, green at the top right, red at the bottom left and blue at the bottom right.", "no"},
+        new[] {"BASN6A08", "Truecolor with alpha",
+        "A rainbow that shades from red at the top to blue at the bottom, which its alpha channel fades from transparent at the left to opaque at the right, over a yellow square.", "yes"},
+        new[] {"BASN4A08", "Grayscale with alpha",
+        "A gray ramp from white at the top to black at the bottom, which its alpha channel fades from transparent at the left to opaque at the right, over a yellow square.", "yes"},
+        new[] {"TP1N3P08", "Palette with transparency",
+        "A black cube with the word NeXT on it in colored letters, and transparent pixels around it from the tRNS chunk of its palette, over a yellow square.", "yes"},
     };
 
     public Example_32() {
@@ -77,7 +85,8 @@ public class Example_32 {
         image3.SetLocation(50f, point[1] + 5f).ScaleBy(0.75f).DrawOn(page);
 
         page = new Page(pdf, Letter.PORTRAIT);
-        TextLine textLine4 = new TextLine(font, "This is a CMYK JPEG image, with its inks stored inverted, as Photoshop saves them.");
+        TextLine textLine4 = new TextLine(font,
+                "This is a CMYK JPEG image, with its inks stored inverted, as Photoshop saves them.");
         textLine4.SetLocation(50f, 50f);
         point = textLine4.DrawOn(page);
         // The image is 300 DPI, so its size is 72/300 of its pixels.

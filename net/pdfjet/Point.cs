@@ -19,10 +19,12 @@ public class Point : IDrawable {
     /// <summary>A control point of a curve drawn with the c operator, which uses both control points.</summary>
     public static readonly char CONTROL_POINT_C = 'c';
 
-    /// <summary>A control point of a curve drawn with the v operator, where the first control point is the start point.</summary>
+    /// <summary>A control point of a curve drawn with the v operator, where the first control point is the start
+    /// point.</summary>
     public static readonly char CONTROL_POINT_V = 'v';
 
-    /// <summary>A control point of a curve drawn with the y operator, where the second control point is the end point.</summary>
+    /// <summary>A control point of a curve drawn with the y operator, where the second control point is the end
+    /// point.</summary>
     public static readonly char CONTROL_POINT_Y = 'y';
 
     internal float x;
@@ -196,7 +198,8 @@ public class Point : IDrawable {
         return Util.CopyOf(this.strokeColor);
     }
 
-    /// <summary>Sets the shape of the marker drawn at this point, for example Shape.CIRCLE; Shape.INVISIBLE draws no marker.</summary>
+    /// <summary>Sets the shape of the marker drawn at this point, for example Shape.CIRCLE; Shape.INVISIBLE draws no
+    /// marker.</summary>
     public Point SetShape(Shape shape) {
         this.shape = shape;
         return this;

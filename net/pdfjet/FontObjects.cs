@@ -213,9 +213,11 @@ class FontObjects {
         obj.dict.Add(OpenTypeFont.ToGlyphSpace(font.bBoxURy, font.unitsPerEm).ToString(CultureInfo.InvariantCulture));
         obj.dict.Add("]");
         obj.dict.Add("/Ascent");
-        obj.dict.Add(OpenTypeFont.ToGlyphSpace(font.fontAscent, font.unitsPerEm).ToString(CultureInfo.InvariantCulture));
+        obj.dict.Add(OpenTypeFont.ToGlyphSpace(font.fontAscent, font.unitsPerEm).ToString(
+                CultureInfo.InvariantCulture));
         obj.dict.Add("/Descent");
-        obj.dict.Add(OpenTypeFont.ToGlyphSpace(font.fontDescent, font.unitsPerEm).ToString(CultureInfo.InvariantCulture));
+        obj.dict.Add(OpenTypeFont.ToGlyphSpace(font.fontDescent, font.unitsPerEm).ToString(
+                CultureInfo.InvariantCulture));
         obj.dict.Add("/ItalicAngle");
         obj.dict.Add(OpenTypeFont.ItalicAngleOf(font.italicAngle));
         obj.dict.Add("/CapHeight");
@@ -225,7 +227,8 @@ class FontObjects {
         obj.dict.Add(">>");
     }
 
-    private static void CompleteCIDFontDictionary(PDFobj obj, Font font, String baseFont, bool[] kept, int mapObjNumber) {
+    private static void CompleteCIDFontDictionary(PDFobj obj, Font font, String baseFont, bool[] kept,
+            int mapObjNumber) {
         obj.dict.Add("<<");
         obj.dict.Add("/Type");
         obj.dict.Add("/Font");
@@ -251,7 +254,8 @@ class FontObjects {
         // The width of the glyphs past the /W array: those past the advance
         // widths, which have the width of the last one.
         obj.dict.Add("/DW");
-        obj.dict.Add(((int) Math.Round(k * Convert.ToSingle(font.advanceWidth[font.advanceWidth.Length - 1]), MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture));
+        obj.dict.Add(((int) Math.Round(k * Convert.ToSingle(font.advanceWidth[font.advanceWidth.Length - 1]),
+                MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture));
         obj.dict.Add("/W");
         obj.dict.Add(FontWriter.WidthsArray(font, kept));
         obj.dict.Add("/CIDToGIDMap");

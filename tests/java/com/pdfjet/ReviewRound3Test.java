@@ -403,7 +403,8 @@ class ReviewRound3Test {
         column.addParagraph(paragraph);
         column.drawOn(page);
         String content = TestSupport.content(page);
-        assertEquals(13f, TestSupport.positionOf(content, "sup")[1] - TestSupport.positionOf(content, "Base")[1], 0.01f);
+        assertEquals(13f, TestSupport.positionOf(content, "sup")[1] - TestSupport.positionOf(content, "Base")[1],
+                0.01f);
     }
 
     /**
@@ -460,7 +461,8 @@ class ReviewRound3Test {
                 arc.setStrokeColor(Color.red);
             }
             Exception e = assertThrows(IllegalArgumentException.class, () -> arc.drawOn(page));
-            assertEquals("The dash pattern \"\" is not an array of non-negative numbers, not all zero, followed by a phase, such as \"[3 3] 0\".", e.getMessage());
+            assertEquals(
+                    "The dash pattern \"\" is not an array of non-negative numbers, not all zero, followed by a phase, such as \"[3 3] 0\".", e.getMessage());
         }
     }
 
@@ -474,12 +476,14 @@ class ReviewRound3Test {
             final Page page = new Page(TestSupport.newPDF(), Letter.PORTRAIT);
             final Arc arc = new Arc().setRadius(50f).setSweep(90f).setRotation(degrees);
             arc.setLocation(100f, 100f);
-            assertEquals("A coordinate, size or width is NaN, infinite or too large for a PDF.", assertThrows(IllegalArgumentException.class, () -> arc.drawOn(page)).getMessage());
+            assertEquals("A coordinate, size or width is NaN, infinite or too large for a PDF.", assertThrows(
+                    IllegalArgumentException.class, () -> arc.drawOn(page)).getMessage());
 
             final Page page2 = new Page(TestSupport.newPDF(), Letter.PORTRAIT);
             final Container container = new Container(100f, 100f).setRotation(degrees);
             container.add(new Arc().setRadius(10f).setSweep(90f));
-            assertEquals("A coordinate, size or width is NaN, infinite or too large for a PDF.", assertThrows(IllegalArgumentException.class,
+            assertEquals("A coordinate, size or width is NaN, infinite or too large for a PDF.", assertThrows(
+                    IllegalArgumentException.class,
                     () -> container.drawOn(page2)).getMessage());
         }
     }
@@ -501,10 +505,12 @@ class ReviewRound3Test {
                         new Point(30f, 30f, Point.CONTROL_POINT_Y), end));
         for (final List<Point> path : paths) {
             final Page page = new Page(TestSupport.newPDF(), Letter.PORTRAIT);
-            assertEquals("A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.", assertThrows(IllegalArgumentException.class,
+            assertEquals(
+                    "A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.", assertThrows(IllegalArgumentException.class,
                     () -> page.drawPath(path, PathOperator.STROKE)).getMessage());
             final Stamp stamp = new Stamp(TestSupport.newPDF()).setSize(200f, 200f);
-            assertEquals("A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.", assertThrows(IllegalArgumentException.class,
+            assertEquals(
+                    "A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.", assertThrows(IllegalArgumentException.class,
                     () -> stamp.drawPath(path, PathOperator.STROKE)).getMessage());
         }
         new Page(TestSupport.newPDF(), Letter.PORTRAIT).drawPath(Arrays.asList(start,
@@ -549,11 +555,13 @@ class ReviewRound3Test {
     @Test
     void aStampIsSizedBeforeItIsDrawnOn() throws Exception {
         final Stamp stamp = new Stamp(TestSupport.newPDF());
-        assertEquals("Set the size of the stamp before drawing on it: its y runs down from its top.", assertThrows(IllegalStateException.class,
+        assertEquals("Set the size of the stamp before drawing on it: its y runs down from its top.", assertThrows(
+                IllegalStateException.class,
                 () -> stamp.fillRect(0f, 0f, 20f, 10f)).getMessage());
         final Stamp sized = new Stamp(TestSupport.newPDF()).setSize(20f, 10f);
         sized.fillRect(0f, 0f, 20f, 10f);
-        assertEquals("Set the size of the stamp before drawing on it: its y runs down from its top.", assertThrows(IllegalStateException.class,
+        assertEquals("Set the size of the stamp before drawing on it: its y runs down from its top.", assertThrows(
+                IllegalStateException.class,
                 () -> sized.setSize(40f, 20f)).getMessage());
         new Stamp(TestSupport.newPDF()).setSize(20f, 10f).fillRect(0f, 0f, 20f, 10f).setSize(40f, 10f);
     }
@@ -635,19 +643,22 @@ class ReviewRound3Test {
         for (int i = 0; i < 8192; i++) {
             new Page(pdf, Letter.PORTRAIT);
         }
-        assertEquals("PDF/A-1 limits an array to 8191 entries, and the page tree has 8192: make the document PDF/A-2 or PDF/A-3.", assertThrows(IllegalStateException.class, () -> pdf.complete()).getMessage());
+        assertEquals(
+                "PDF/A-1 limits an array to 8191 entries, and the page tree has 8192: make the document PDF/A-2 or PDF/A-3.", assertThrows(IllegalStateException.class, () -> pdf.complete()).getMessage());
 
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 16383; i++) {
             text.append('a');
         }
         PDF fits = new PDF(new java.io.ByteArrayOutputStream(), Compliance.PDF_A_2B);
-        new TextLine(TestSupport.plexSans(fits), text.toString()).setLocation(10f, 20f).drawOn(new Page(fits, Letter.PORTRAIT));
+        new TextLine(TestSupport.plexSans(fits), text.toString()).setLocation(10f, 20f).drawOn(new Page(fits,
+                Letter.PORTRAIT));
         final PDF tooLong = new PDF(new java.io.ByteArrayOutputStream(), Compliance.PDF_A_2B);
         final TextLine line = new TextLine(TestSupport.plexSans(tooLong), text.append('a').toString());
         line.setLocation(10f, 20f);
         final Page page = new Page(tooLong, Letter.PORTRAIT);
-        assertEquals("A text of more than 16383 characters is a string longer than PDF/A allows, 32767 bytes: draw it as several lines.", assertThrows(IllegalArgumentException.class, () -> line.drawOn(page)).getMessage());
+        assertEquals(
+                "A text of more than 16383 characters is a string longer than PDF/A allows, 32767 bytes: draw it as several lines.", assertThrows(IllegalArgumentException.class, () -> line.drawOn(page)).getMessage());
     }
 
     /**
@@ -679,10 +690,12 @@ class ReviewRound3Test {
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);
         final Table table = new Table();
-        table.setTableData(Arrays.asList(Arrays.asList(new Cell(font, "text").setVerticalAlignment(Alignment.LEFT))), 0);
+        table.setTableData(Arrays.asList(Arrays.asList(new Cell(font, "text").setVerticalAlignment(Alignment.LEFT))),
+                0);
         table.setLocation(50f, 50f);
         final Page page = new Page(pdf, Letter.PORTRAIT);
-        assertEquals("The vertical alignment of a cell is top, center or bottom.", assertThrows(IllegalArgumentException.class, () -> table.drawOn(page)).getMessage());
+        assertEquals("The vertical alignment of a cell is top, center or bottom.", assertThrows(
+                IllegalArgumentException.class, () -> table.drawOn(page)).getMessage());
     }
 
     /**
@@ -738,7 +751,8 @@ class ReviewRound3Test {
         TextColumn column = new TextColumn();
         column.setLocation(50f, 100f);
         column.setWidth(100f);
-        column.addParagraph(new Paragraph().add(new TextLine(font, "aaaaaaaaaaaaaaaaa bbbbbbbbbb\u00ADbbbbbbbbbb\u00ADbbbbbbbbbb\u00ADbbbbbbbbbb")));
+        column.addParagraph(new Paragraph().add(new TextLine(font,
+                "aaaaaaaaaaaaaaaaa bbbbbbbbbb\u00ADbbbbbbbbbb\u00ADbbbbbbbbbb\u00ADbbbbbbbbbb")));
         Page page = new Page(pdf, Letter.PORTRAIT);
         column.drawOn(page);
         // aaaaaaaaaaaaaaaaa / bbbbbbbbbb- / bbbbbbbbbb- / bbbbbbbbbb- / bbbbbbbbbb

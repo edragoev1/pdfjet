@@ -277,7 +277,8 @@ public static class TestSupport {
 
     /// <summary>A directory that is deleted when the test is disposed, like the JUnit TempDir.</summary>
     public sealed class TempDir : IDisposable {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pdfjet-test-" + Guid.NewGuid().ToString("N"));
+        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                "pdfjet-test-" + Guid.NewGuid().ToString("N"));
 
         public TempDir() {
             Directory.CreateDirectory(Path);
@@ -339,7 +340,8 @@ public static class TestSupport {
             }
         }
         long perMillisecond = System.Diagnostics.Stopwatch.Frequency/1000L;
-        Assert.Fail("size " + 8*n + " took " + large/perMillisecond + " ms, and size " + n + " " + small/perMillisecond + " ms");
+        Assert.Fail("size " + 8*n + " took " + large/perMillisecond + " ms, and size " + n + " " + small/perMillisecond
+                + " ms");
     }
 }
 

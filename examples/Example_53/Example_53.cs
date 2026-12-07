@@ -58,7 +58,8 @@ public class Example_53 {
     private const decimal TAX_RATE = 0.13m;
 
     private const String SELLER = "Northwind Studio";
-    private const String SELLER_ADDRESS = "12 Harbour Street\nPort Elgin, ON N0H 2C0\nhello@example.com\nHST 81234 5678 RT0001";
+    private const String SELLER_ADDRESS =
+            "12 Harbour Street\nPort Elgin, ON N0H 2C0\nhello@example.com\nHST 81234 5678 RT0001";
     private const String CUSTOMER = "Contoso Books\n400 King Street West\nToronto, ON M5V 1K4";
 
     private static readonly Item[] ITEMS = {

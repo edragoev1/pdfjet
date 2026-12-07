@@ -22,7 +22,8 @@ public class Example_22 {
     static readonly string[] COUNTRIES = {"Spain", "Italy", "Switzerland", "Greece"};
 
     static readonly string[] MAPS = {
-        "resources/images/spain-admin.jpg", "resources/images/italy-admin.jpg", "resources/images/swiss-admin.jpg", "resources/images/gr-map.jpg"};
+        "resources/images/spain-admin.jpg", "resources/images/italy-admin.jpg", "resources/images/swiss-admin.jpg",
+                "resources/images/gr-map.jpg"};
 
     static readonly string[][] TEXT = {
         new string[] {

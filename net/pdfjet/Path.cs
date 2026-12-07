@@ -149,7 +149,8 @@ public class Path : IDrawable {
     /// <summary>
     /// Sets the line join style.
     /// </summary>
-    /// <param name="style">the line join style code. Supported values: JoinStyle.MITER, JoinStyle.ROUND and JoinStyle.BEVEL</param>
+    /// <param name="style">the line join style code. Supported values: JoinStyle.MITER, JoinStyle.ROUND and
+    /// JoinStyle.BEVEL</param>
     /// <returns>this Path object.</returns>
     public Path SetLineJoinStyle(JoinStyle style) {
         this.lineJoinStyle = style;

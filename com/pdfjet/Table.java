@@ -2015,7 +2015,8 @@ public class Table implements Drawable {
                             }
                         }
                     } else if (cell.drawable != null) {
-                        float drawableWidth = Cell.measure(cell.drawable)[0] + cell.getLeftPadding() + cell.getRightPadding();
+                        float drawableWidth = Cell.measure(cell.drawable)[0] + cell.getLeftPadding()
+                                + cell.getRightPadding();
                         if (drawableWidth > maxColWidths[i]) {
                             maxColWidths[i] = drawableWidth;
                         }

@@ -203,7 +203,9 @@ class AssociatedFileTest {
         // Tagged, as PDF/UA asks, where PDF/A-3a alone is not
         assertTrue(TestSupport.content(page).contains("BDC"), "the text is not tagged");
         String raw = document(pdf, bos, "factur-x.xml");
-        for (String want : new String[] {"<pdfuaid:part>1</pdfuaid:part>", "<pdfaid:part>3</pdfaid:part>", "<pdfaid:conformance>A</pdfaid:conformance>", "<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>", "/StructTreeRoot", "/OutputIntents", "/AF ["}) {
+        for (String want : new String[] {"<pdfuaid:part>1</pdfuaid:part>", "<pdfaid:part>3</pdfaid:part>",
+                "<pdfaid:conformance>A</pdfaid:conformance>", "<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>",
+                "/StructTreeRoot", "/OutputIntents", "/AF ["}) {
             assertTrue(raw.contains(want), want);
         }
     }
@@ -216,7 +218,8 @@ class AssociatedFileTest {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             PDF pdf = new PDF(bos, Compliance.PDF_A_3A_UA_1).setTitle("Test");
             if (own) {
-                pdf.addMetadata("<rdf:Description rdf:about=\"\" xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\">\n" +
+                pdf.addMetadata(
+                        "<rdf:Description rdf:about=\"\" xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\">\n" +
                         "  <pdfaExtension:schemas>\n" +
                         "    <rdf:Bag>\n" +
                         "    </rdf:Bag>\n" +

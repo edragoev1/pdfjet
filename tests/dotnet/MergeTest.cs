@@ -286,7 +286,8 @@ public class MergeTest {
         MemoryStream source = new MemoryStream();
         PDF pdf1 = new PDF(source);
         pdf1.SetEncryption(new Encryption(pdf1, new Passwords(), new Permissions()));
-        new TextLine(TestSupport.Helvetica(pdf1), "Plain").SetLocation(50f, 50f).DrawOn(new Page(pdf1, Letter.PORTRAIT));
+        new TextLine(TestSupport.Helvetica(pdf1), "Plain").SetLocation(50f, 50f).DrawOn(new Page(pdf1,
+                Letter.PORTRAIT));
         pdf1.Complete();
 
         MemoryStream stream = new MemoryStream();
@@ -666,7 +667,8 @@ public class MergeTest {
         List<PDFobj> objects = TestSupport.Read(Document("A1"));
         PDF pdf = new PDF(new MemoryStream());
         Page page = new Page(pdf, pdf.GetPageObjects(objects)[0]);
-        SVGImage image = new SVGImage(new MemoryStream(Encoding.UTF8.GetBytes("<svg viewBox=\"0 0 10 10\"><text x=\"1\" y=\"5\">Hi</text></svg>")));
+        SVGImage image = new SVGImage(new MemoryStream(Encoding.UTF8.GetBytes(
+                "<svg viewBox=\"0 0 10 10\"><text x=\"1\" y=\"5\">Hi</text></svg>")));
         var e = Assert.Throws<InvalidOperationException>(() => image.DrawOn(page));
         Assert.Contains("read from a PDF needs a font", e.Message);
     }

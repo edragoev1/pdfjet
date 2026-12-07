@@ -93,7 +93,8 @@ class DictionaryBreaksTest {
     void awtShaperLeavesItsInvisibleGlyphsOut() throws Exception {
         String text = "\u0986\u09AE\u09BF \u0995\u09BE\u09B0\u200C\u09CD\u09AF \u0985\u09A7\u09BF\u0995\u09BE\u09B0";
         PDF pdf = new PDF(new ByteArrayOutputStream());
-        Font font = new Font(pdf, TestSupport.file("resources/fonts/world/NotoSansBengali/NotoSansBengali-Regular.otf").getPath());
+        Font font = new Font(pdf, TestSupport.file("resources/fonts/world/NotoSansBengali/NotoSansBengali-Regular.otf")
+                .getPath());
         font.setSize(12f);
         List<ShapedLine> lines = new AwtShaper().shape(new ShapingRequest(text, "bn",
                 new byte[][] {Files.readAllBytes(TestSupport.file(
@@ -114,7 +115,8 @@ class DictionaryBreaksTest {
     @Test
     void thaiTextBlockBreaksBetweenWordsAsChrome() throws Exception {
         PDF pdf = new PDF(new ByteArrayOutputStream());
-        Font font = new Font(pdf, TestSupport.open("resources/fonts/world/IBMPlexSansThai/IBMPlexSansThai-Regular.otf"));
+        Font font = new Font(pdf, TestSupport.open(
+                "resources/fonts/world/IBMPlexSansThai/IBMPlexSansThai-Regular.otf"));
         font.setSize(12f);
         List<String> paragraphs = Files.readAllLines(
                 TestSupport.file("resources/data/udhr/udhr_tha.txt").toPath(), StandardCharsets.UTF_8);
@@ -131,7 +133,8 @@ class DictionaryBreaksTest {
             got.append('\n');
         }
         String want = new String(Files.readAllBytes(
-                TestSupport.file("tests/data/dictionarybreaks/thai-textblock-300.txt").toPath()), StandardCharsets.UTF_8);
+                TestSupport.file("tests/data/dictionarybreaks/thai-textblock-300.txt").toPath()),
+                StandardCharsets.UTF_8);
         String[] g = got.toString().trim().split("\n", -1);
         String[] w = want.trim().split("\n", -1);
         for (int i = 0; i < Math.min(g.length, w.length); i++) {
