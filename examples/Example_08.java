@@ -16,7 +16,7 @@ import com.pdfjet.fonts.*;
 public class Example_08 {
     public Example_08() throws Exception {
         PDF pdf = new PDF(new FileOutputStream("Example_08.pdf"));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("The Ascent and Descent of a Font");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

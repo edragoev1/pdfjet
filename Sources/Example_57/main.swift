@@ -83,7 +83,7 @@ public class Example_57 {
             throw ExampleError(message: "Cannot open Example_57.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Delivery note " + Example_57.NUMBER)
         pdf.setAuthor(Example_57.SELLER)
         pdf.setLanguage("en-CA")

@@ -30,7 +30,7 @@ import com.pdfjet.fonts.*;
  * cannot disagree with the lines above them.
  * </p>
  * <p>
- * The document is PDF/UA-1: the project is the heading of the document and
+ * The document is PDF/A-3a and PDF/UA-1: the project is the heading of the document and
  * each section a heading under it, so that a screen reader can go from one
  * to the next; the plan and the price are tables that it reads by their
  * column headers. The layout is that of the proposal template of PDFjet
@@ -82,7 +82,7 @@ public class Example_80 {
 
     public Example_80() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_80.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Proposal: " + PROJECT);
         pdf.setAuthor(STUDIO);
         pdf.setLanguage("en-CA");

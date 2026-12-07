@@ -27,7 +27,7 @@ import com.pdfjet.fonts.*;
  * Its fields have no asterisk, as the employee leaves them empty.
  * </p>
  * <p>
- * The document is PDF/UA-1: the title and the two parts are headings,
+ * The document is PDF/A-3a and PDF/UA-1: the title and the two parts are headings,
  * the labels and the options are text, and the boxes are artifacts. The
  * layout is that of the time off request template of PDFjet Forms. The
  * company is made up.
@@ -71,7 +71,7 @@ public class Example_82 {
 
     public Example_82() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_82.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Time off request");
         pdf.setAuthor(COMPANY);
         pdf.setLanguage("en-CA");

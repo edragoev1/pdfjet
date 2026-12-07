@@ -25,7 +25,7 @@ final public class Example_27 {
     public Example_27() throws Exception {
         PDF pdf = new PDF(
                 new BufferedOutputStream(new FileOutputStream("Example_27.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Bar Charts");
 
         drawHorizontal(pdf);

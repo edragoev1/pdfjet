@@ -23,7 +23,7 @@ import PDFjet
  * manager is set apart: a rule across the page and a heading of its own.
  * Its fields have no asterisk, as the employee leaves them empty.
  *
- * The document is PDF/UA-1: the title and the two parts are headings,
+ * The document is PDF/A-3a and PDF/UA-1: the title and the two parts are headings,
  * the labels and the options are text, and the boxes are artifacts. The
  * layout is that of the time off request template of PDFjet Forms. The
  * company is made up.
@@ -70,7 +70,7 @@ public class Example_82 {
             throw ExampleError(message: "Cannot open Example_82.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Time off request")
         pdf.setAuthor(Example_82.COMPANY)
         pdf.setLanguage("en-CA")

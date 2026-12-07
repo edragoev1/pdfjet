@@ -25,7 +25,7 @@ import PDFjet
  * the fields under it follow the last row, or go to a page of their own
  * when they no longer fit.
  *
- * The document is PDF/UA-1: the title is a heading, the list is a table
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, the list is a table
  * that a screen reader reads by its column headers, and the boxes, of the
  * fields and to tick, are artifacts. The layout is that of the inspection
  * checklist template of PDFjet Forms. The building is made up.
@@ -88,7 +88,7 @@ public class Example_71 {
             throw ExampleError(message: "Cannot open Example_71.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Monthly safety inspection")
         pdf.setAuthor(Example_71.SITE)
         pdf.setLanguage("en-US")

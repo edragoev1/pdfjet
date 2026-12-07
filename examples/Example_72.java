@@ -31,7 +31,7 @@ import com.pdfjet.fonts.*;
  * that the boxes of the rows line up.
  * </p>
  * <p>
- * The document is PDF/UA-1: the title and the two sections are headings,
+ * The document is PDF/A-3a and PDF/UA-1: the title and the two sections are headings,
  * the labels and the options are text, and the boxes are artifacts. The
  * layout is that of the job application template of PDFjet Forms. The
  * company is made up.
@@ -70,7 +70,7 @@ public class Example_72 {
 
     public Example_72() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_72.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Job application");
         pdf.setAuthor(COMPANY);
         pdf.setLanguage("en-CA");

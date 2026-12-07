@@ -21,7 +21,7 @@ public class Example_38 {
     public Example_38() throws Exception {
         PDF pdf = new PDF(
             new BufferedOutputStream(new FileOutputStream("Example_38.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("PDF417 barcode example");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

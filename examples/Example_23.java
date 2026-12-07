@@ -14,7 +14,7 @@ import com.pdfjet.fonts.*;
 /**
  * Example_23.java
  *
- * A table of PDF/A-1a, tagged, over four pages: the life expectancy and the
+ * A table of PDF/A-3a and PDF/UA-1, tagged, over four pages: the life expectancy and the
  * children per woman of 217 countries and economies in 2023, from the World
  * Bank's World Development Indicators, with a marker on three of the rows,
  * each a link, and the longest and the shortest life in color.
@@ -23,7 +23,7 @@ final public class Example_23 {
     public Example_23() throws Exception {
         PDF pdf = new PDF(
                 new BufferedOutputStream(new FileOutputStream("Example_23.pdf")));
-        pdf.setCompliance(Compliance.PDF_A_1A);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Life Expectancy and Children per Woman, 2023");
 
         Font f1 = new Font(pdf, IBMPlexSans.Bold);

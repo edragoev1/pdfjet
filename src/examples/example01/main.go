@@ -25,12 +25,12 @@ func Example01() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	// pdf.SetCompliance(compliance.PDF_A_1A)
 	// pdf.SetCompliance(compliance.PDF_A_1B)
 	// pdf.SetCompliance(compliance.PDF_A_2A)
 	// pdf.SetCompliance(compliance.PDF_A_2B)
-	// pdf.SetCompliance(compliance.PDF_A_3A)
+	// pdf.SetCompliance(compliance.PDF_UA_1)
 	// pdf.SetCompliance(compliance.PDF_A_3B)
 	pdf.SetTitle("Document containing English, Greek and Bulgarian text blocks.")
 

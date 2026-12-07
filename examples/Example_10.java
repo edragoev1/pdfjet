@@ -18,7 +18,7 @@ public class Example_10 {
     public Example_10() throws Exception {
         PDF pdf = new PDF(
             new BufferedOutputStream(new FileOutputStream("Example_10.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Text block with highlighted keywords");
 
         // Font f1 = new Font(pdf, IBMPlexSerif.Regular);

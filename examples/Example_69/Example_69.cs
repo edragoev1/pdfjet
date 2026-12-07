@@ -32,7 +32,7 @@ using PDFjet.NET;
  * the totals go under its last row, or on a page of their own when they no
  * longer fit, and each page says "Page 1 of 2" at the bottom.
  *
- * The document is PDF/UA-1: the title is a heading, the expenses a table that
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, the expenses a table that
  * a screen reader reads by its column headers, and the rules and the lines to
  * sign on are artifacts. The layout is that of the expense report template of
  * PDFjet Forms. The people and the companies are made up.
@@ -88,7 +88,7 @@ public class Example_69 {
     public Example_69() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_69.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Expense report, " + EMPLOYEE + ", " + Iso(FROM));
         pdf.SetAuthor(EMPLOYEE);
         pdf.SetLanguage("en-CA");

@@ -20,7 +20,7 @@ public class Example_41 {
     public Example_41() throws Exception {
         PDF pdf = new PDF(
                 new BufferedOutputStream(new FileOutputStream("Example_41.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("The structure of a PDF file");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

@@ -31,7 +31,7 @@ using PDFjet.NET;
  * written with CultureInfo.InvariantCulture. The second page starts with a
  * section: a form is broken between its sections, never inside one.
  *
- * The document is PDF/UA-1: the title and the sections are headings, the
+ * The document is PDF/A-3a and PDF/UA-1: the title and the sections are headings, the
  * labels and the options are text, and the boxes and the page numbers are
  * artifacts. The layout is that of the rental application template of
  * PDFjet Forms. The landlord and the address are made up.
@@ -73,7 +73,7 @@ public class Example_81 {
     public Example_81() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_81.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Rental application");
         pdf.SetAuthor(LANDLORD);
         pdf.SetLanguage("en-CA");

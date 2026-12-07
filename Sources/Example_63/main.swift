@@ -24,7 +24,7 @@ import PDFjet
  * and the row under it starts below the taller of the two fields beside each
  * other.
  *
- * The document is PDF/UA-1: the title and the three sections are headings,
+ * The document is PDF/A-3a and PDF/UA-1: the title and the three sections are headings,
  * the labels and the answers are text, and the boxes are artifacts. The
  * layout is that of the appointment request template of PDFjet Forms. The
  * office is made up.
@@ -66,7 +66,7 @@ public class Example_63 {
             throw ExampleError(message: "Cannot open Example_63.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Appointment request")
         pdf.setAuthor(Example_63.OFFICE)
         pdf.setLanguage("en-CA")

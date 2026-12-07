@@ -32,7 +32,7 @@ public class Example_35 {
         let pdf = PDF(OutputStream(toFileAtPath: "Example_35.pdf", append: false)!)
         // A tagged document; PDF/UA has no setting for a layer that is not
         // printed, so this one prints every layer that is shown.
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("PDF Layers: a map of Europe in three layers")
 
         let f1 = try Font(pdf, IBMPlexSans.Regular)

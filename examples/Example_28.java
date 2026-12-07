@@ -17,7 +17,7 @@ public class Example_28 {
     public Example_28() throws Exception {
         PDF pdf = new PDF(
                 new BufferedOutputStream(new FileOutputStream("Example_28.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Fruit Donut Chart");
 
         Page page = new Page(pdf, Letter.PORTRAIT);

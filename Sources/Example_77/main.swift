@@ -22,7 +22,7 @@ import PDFjet
  * lines of the account, in Decimal, and is the same figure in the table
  * and in the text, as both come from one variable.
  *
- * The document is PDF/UA-1: the subject is the heading of the letter, the
+ * The document is PDF/A-3a and PDF/UA-1: the subject is the heading of the letter, the
  * account a table that a screen reader reads by its column headers, and the
  * rule under the letterhead is an artifact. The layout is that of the
  * payment reminder template of PDFjet Forms. The people and the companies
@@ -79,7 +79,7 @@ public class Example_77 {
             throw ExampleError(message: "Cannot open Example_77.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Payment reminder, invoice " + Example_77.INVOICE)
         pdf.setAuthor(Example_77.SENDER)
         pdf.setLanguage("en-CA")

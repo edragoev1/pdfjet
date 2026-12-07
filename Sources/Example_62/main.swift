@@ -21,7 +21,7 @@ import PDFjet
  * A heading is not left alone at the foot of a page: when there is no room
  * for it and two rows under it, the section starts on a new page.
  *
- * The document is PDF/UA-1: the title is the H1 and the sections H2, so a
+ * The document is PDF/A-3a and PDF/UA-1: the title is the H1 and the sections H2, so a
  * screen reader can jump from one section to the next, and the rule and the
  * page numbers are artifacts. The layout is that of the price list template
  * of PDFjet Forms. The company and the prices are made up.
@@ -77,7 +77,7 @@ public class Example_62 {
             throw ExampleError(message: "Cannot open Example_62.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Price list, " + Example_62.SELLER)
         pdf.setAuthor(Example_62.SELLER)
         pdf.setLanguage("en-CA")

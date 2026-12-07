@@ -20,7 +20,7 @@ import PDFjet
 public class Example_37 {
     public init() throws {
         let pdf = PDF(OutputStream(toFileAtPath: "Example_37.pdf", append: false)!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("QR Codes and Data Matrix Barcodes")
 
         try drawQRCodes(pdf)

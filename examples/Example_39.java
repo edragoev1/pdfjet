@@ -25,7 +25,7 @@ final public class Example_39 {
         PDF pdf = new PDF(
                 new BufferedOutputStream(
                         new FileOutputStream("Example_39.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Maps");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

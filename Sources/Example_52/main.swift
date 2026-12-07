@@ -34,7 +34,7 @@ public class Example_52 {
 
     public init() throws {
         let pdf = PDF(OutputStream(toFileAtPath: "Example_52.pdf", append: false)!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("The Universal Declaration of Human Rights in Hindi and Khmer")    // Required for PDF/UA !
         pdf.setLanguage("en")
 

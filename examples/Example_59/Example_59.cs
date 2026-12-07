@@ -24,7 +24,7 @@ using PDFjet.NET;
  * paragraphs are TextBlocks, which wrap the text to the width of the page,
  * with a blank line between them and no indent.
  *
- * The document is PDF/UA-1: the subject is the heading of the letter, the
+ * The document is PDF/A-3a and PDF/UA-1: the subject is the heading of the letter, the
  * rule under the letterhead is an artifact, and the language is set, so that
  * a screen reader reads the letter as it is written. The layout is that of
  * the business letter template of PDFjet Forms. The people and the companies
@@ -62,7 +62,7 @@ public class Example_59 {
     public Example_59() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_59.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle(SUBJECT);
         pdf.SetAuthor(SENDER);
         pdf.SetLanguage("en-CA");

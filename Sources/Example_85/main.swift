@@ -28,7 +28,7 @@ import PDFjet
  * long for its label is drawn smaller rather than cut off. The QR code has
  * room around it, the quiet zone of four modules that scanners need.
  *
- * The document is PDF/UA-1: each label is text, and each QR code a figure
+ * The document is PDF/A-3a and PDF/UA-1: each label is text, and each QR code a figure
  * that says the order number it carries. The people and the addresses are
  * made up.
  */
@@ -93,7 +93,7 @@ public class Example_85 {
             throw ExampleError(message: "Cannot open Example_85.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Shipping labels")
         pdf.setLanguage("en-US")
 

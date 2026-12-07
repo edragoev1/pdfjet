@@ -24,7 +24,7 @@ import PDFjet
  * a row two thirds to one third, and the child's name is as wide as the
  * name, so the boxes line up.
  *
- * The document is PDF/UA-1: the title and the two sections are headings,
+ * The document is PDF/A-3a and PDF/UA-1: the title and the two sections are headings,
  * the labels, the answers and the paragraph are text, and the boxes are
  * artifacts. The layout is that of the consent form template of PDFjet
  * Forms. The organization and the event are made up.
@@ -72,7 +72,7 @@ public class Example_65 {
             throw ExampleError(message: "Cannot open Example_65.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Photo and video consent")
         pdf.setAuthor(Example_65.ORGANIZER)
         pdf.setLanguage("en-CA")

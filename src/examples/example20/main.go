@@ -37,7 +37,7 @@ func Example20() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Electric Vehicles by Make and Model Year")
 
 	f1 := pdfjet.NewFontFromFile(pdf, IBMPlexSans.SemiBold)

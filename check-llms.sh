@@ -4,7 +4,7 @@
 # out of each guide, builds them against the library of this checkout, runs
 # them, and checks the PDFs they write: the number of pages, the same in the
 # four ports, and, when veraPDF is there, run as "verapdf" or as the command in
-# the VERAPDF environment variable, PDF/UA-1.
+# the VERAPDF environment variable, PDF/UA-1 and PDF/A-3a.
 #
 #   ./check-llms.sh                 # the four guides
 #   ./check-llms.sh go swift        # some of them: java, dotnet, go, swift
@@ -120,7 +120,7 @@ harness() {
 public class Markdown_ {
     public static void main(String[] args) throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Markdown.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Markdown");
         Font regular = new Font(pdf, IBMPlexSans.Regular);
         Font bold = new Font(pdf, IBMPlexSans.SemiBold);
@@ -138,7 +138,7 @@ JAVA
 public class Markdown_ {
     public static void Main() {
         PDF pdf = new PDF(new BufferedStream(new FileStream("Markdown.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Markdown");
         Font regular = new Font(pdf, IBMPlexSans.Regular);
         Font bold = new Font(pdf, IBMPlexSans.SemiBold);
@@ -172,7 +172,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Markdown")
 	regular := pdfjet.NewFontFromFile(pdf, IBMPlexSans.Regular)
 	bold := pdfjet.NewFontFromFile(pdf, IBMPlexSans.SemiBold)
@@ -190,7 +190,7 @@ import Foundation
 import PDFjet
 
 let pdf = PDF(OutputStream(toFileAtPath: "Markdown.pdf", append: false)!)
-pdf.setCompliance(Compliance.PDF_UA_1)
+pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
 pdf.setTitle("Markdown")
 let regular = try Font(pdf, IBMPlexSans.Regular)
 let bold = try Font(pdf, IBMPlexSans.SemiBold)
@@ -359,20 +359,24 @@ done
 VERAPDF=${VERAPDF:-verapdf}
 pdfs=$(ls "$WORK"/*/out/*.pdf 2> /dev/null)
 if [ -n "$pdfs" ] && command -v "$VERAPDF" > /dev/null; then
-    # One line a PDF, PASS or FAIL, and the rules it breaks
-    result=$("$VERAPDF" --flavour ua1 --format text $pdfs)
-    while IFS= read -r line; do
-        case $line in
-            PASS*) ;;
-            *) fail "veraPDF ua1: $line" ;;
-        esac
-    done <<< "$result"
-    if [ "$(grep -c '^PASS' <<< "$result")" -ne "$(echo "$pdfs" | wc -l)" ]; then
-        fail "veraPDF ua1 did not pass every PDF"
-    fi
-    echo "Checked $(echo "$pdfs" | wc -l) PDFs with veraPDF ua1."
+    # The samples are PDF/A-3a and PDF/UA-1, as the guides say to write a
+    # document: each PDF checked with both profiles, one line a PDF, PASS or
+    # FAIL, and the rules it breaks
+    for flavour in ua1 3a; do
+        result=$("$VERAPDF" --flavour $flavour --format text $pdfs)
+        while IFS= read -r line; do
+            case $line in
+                PASS*) ;;
+                *) fail "veraPDF $flavour: $line" ;;
+            esac
+        done <<< "$result"
+        if [ "$(grep -c '^PASS' <<< "$result")" -ne "$(echo "$pdfs" | wc -l)" ]; then
+            fail "veraPDF $flavour did not pass every PDF"
+        fi
+    done
+    echo "Checked $(echo "$pdfs" | wc -l) PDFs with veraPDF ua1 and 3a."
 else
-    echo "veraPDF was not found, so the PDFs were not checked for PDF/UA-1."
+    echo "veraPDF was not found, so the PDFs were not checked for PDF/UA-1 and PDF/A-3a."
 fi
 
 if [ $failed = 1 ]; then

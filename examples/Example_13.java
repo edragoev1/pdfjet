@@ -17,7 +17,7 @@ public class Example_13 {
     public Example_13() throws Exception {
         PDF pdf = new PDF(
                 new BufferedOutputStream(new FileOutputStream("Example_13.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Switzerland, in English and Chinese");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

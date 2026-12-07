@@ -18,7 +18,7 @@ public class Example_15 {
     public Example_15() throws Exception {
         PDF pdf = new PDF(
             new BufferedOutputStream(new FileOutputStream("Example_15.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Text flowing through columns");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

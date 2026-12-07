@@ -26,7 +26,7 @@ final public class Example_37 {
     public Example_37() throws Exception {
         PDF pdf = new PDF(
                 new BufferedOutputStream(new FileOutputStream("Example_37.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("QR Codes and Data Matrix Barcodes");
 
         drawQRCodes(pdf);

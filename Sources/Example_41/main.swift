@@ -19,7 +19,7 @@ public class Example_41 {
         let stream = OutputStream(toFileAtPath: "Example_41.pdf", append: false)
 
         let pdf = PDF(stream!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("The structure of a PDF file")
 
         let f1 = try Font(pdf, IBMPlexSans.Regular)

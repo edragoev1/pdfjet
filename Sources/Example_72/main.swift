@@ -27,7 +27,7 @@ import PDFjet
  * The fields are placed on a grid of two columns with a gap between them, so
  * that the boxes of the rows line up.
  *
- * The document is PDF/UA-1: the title and the two sections are headings,
+ * The document is PDF/A-3a and PDF/UA-1: the title and the two sections are headings,
  * the labels and the options are text, and the boxes are artifacts. The
  * layout is that of the job application template of PDFjet Forms. The
  * company is made up.
@@ -69,7 +69,7 @@ public class Example_72 {
             throw ExampleError(message: "Cannot open Example_72.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Job application")
         pdf.setAuthor(Example_72.COMPANY)
         pdf.setLanguage("en-CA")

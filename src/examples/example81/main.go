@@ -74,7 +74,7 @@ type form struct {
 // page starts with a section: a form is broken between its sections, never
 // inside one.
 //
-// The document is PDF/UA-1: the title and the sections are headings, the
+// The document is PDF/A-3a and PDF/UA-1: the title and the sections are headings, the
 // labels and the options are text, and the boxes and the page numbers are
 // artifacts. The layout is that of the rental application template of
 // PDFjet Forms. The landlord and the address are made up.
@@ -83,7 +83,7 @@ func Example81() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Rental application")
 	pdf.SetAuthor(landlord)
 	pdf.SetLanguage("en-CA")

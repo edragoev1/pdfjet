@@ -14,7 +14,7 @@ public class Example_03 {
     public init() throws {
         let stream = OutputStream(toFileAtPath: "Example_03.pdf", append: false)
         let pdf = PDF(stream!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("The Universal Declaration of Human Rights in Japanese and Korean")
 
         let f0 = try Font(pdf, IBMPlexSans.Regular)

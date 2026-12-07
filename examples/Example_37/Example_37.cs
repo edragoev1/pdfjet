@@ -24,7 +24,7 @@ public class Example_37 {
     public Example_37() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_37.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("QR Codes and Data Matrix Barcodes");
 
         DrawQRCodes(pdf);

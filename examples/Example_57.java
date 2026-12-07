@@ -86,7 +86,7 @@ public class Example_57 {
 
     public Example_57() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_57.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Delivery note " + NUMBER);
         pdf.setAuthor(SELLER);
         pdf.setLanguage("en-CA");

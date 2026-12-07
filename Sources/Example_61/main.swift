@@ -26,7 +26,7 @@ import PDFjet
  * the work in its column and makes the row as tall as it needs; a day of no
  * work keeps its row, empty, so that the week reads from Monday to Sunday.
  *
- * The document is PDF/UA-1: the title is a heading, the days a table that a
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, the days a table that a
  * screen reader reads by its column headers, and the rules and the lines to
  * sign on are artifacts. The layout is that of the timesheet template of
  * PDFjet Forms. The people and the companies are made up.
@@ -70,7 +70,7 @@ public class Example_61 {
             throw ExampleError(message: "Cannot open Example_61.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Timesheet, " + Example_61.EMPLOYEE + ", week of "
                 + Example_61.format(Example_61.WEEK_START, "yyyy-MM-dd"))
         pdf.setAuthor(Example_61.EMPLOYEE)

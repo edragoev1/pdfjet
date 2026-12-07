@@ -30,7 +30,7 @@ import com.pdfjet.fonts.*;
  * when they no longer fit.
  * </p>
  * <p>
- * The document is PDF/UA-1: the title is a heading, the list is a table
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, the list is a table
  * that a screen reader reads by its column headers, and the boxes, of the
  * fields and to tick, are artifacts. The layout is that of the inspection
  * checklist template of PDFjet Forms. The building is made up.
@@ -90,7 +90,7 @@ public class Example_71 {
 
     public Example_71() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_71.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Monthly safety inspection");
         pdf.setAuthor(SITE);
         pdf.setLanguage("en-US");

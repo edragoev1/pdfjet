@@ -21,7 +21,7 @@ public class Example_24 {
         // its own, and the full data file goes from 5,108 objects and 11.8 MB
         // to 1.25 million objects and 249 MB.
         if pdfUA {
-            pdf.setCompliance(Compliance.PDF_UA_1)
+            pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         }
         pdf.setTitle("Electric Vehicle Population Data")    // Required for PDF/UA !
 

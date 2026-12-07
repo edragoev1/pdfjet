@@ -86,7 +86,7 @@ type proposal struct {
 // computed from the tables' rows, the price in integer cents, so the totals
 // cannot disagree with the lines above them.
 //
-// The document is PDF/UA-1: the project is the heading of the document and
+// The document is PDF/A-3a and PDF/UA-1: the project is the heading of the document and
 // each section a heading under it, so that a screen reader can go from one
 // to the next; the plan and the price are tables that it reads by their
 // column headers. The layout is that of the proposal template of PDFjet
@@ -96,7 +96,7 @@ func Example80() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Proposal: " + project)
 	pdf.SetAuthor(studio)
 	pdf.SetLanguage("en-CA")

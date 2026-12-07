@@ -79,7 +79,7 @@ type form struct {
 // those of the items. The other fields are drawn with the field helper of
 // Example_72.
 //
-// The document is PDF/UA-1: the title and the sections are headings, the
+// The document is PDF/A-3a and PDF/UA-1: the title and the sections are headings, the
 // items a table that a screen reader reads by its column headers, and the
 // boxes are artifacts. The layout is that of the order form template of
 // PDFjet Forms. The shop is made up.
@@ -88,7 +88,7 @@ func Example76() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Order form")
 	pdf.SetAuthor(shop)
 	pdf.SetLanguage("en-US")

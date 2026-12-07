@@ -19,7 +19,7 @@ public class Example_14 {
         PDF pdf = new PDF(
                 new BufferedOutputStream(
                         new FileOutputStream("Example_14.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Paragraphs in a Text Frame");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

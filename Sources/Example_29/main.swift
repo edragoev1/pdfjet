@@ -36,7 +36,7 @@ public class Example_29 {
 
     public init() throws {
         let pdf = PDF(OutputStream(toFileAtPath: "Example_29.pdf", append: false)!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Shapes")
 
         let regular = try Font(pdf, IBMPlexSans.Regular)

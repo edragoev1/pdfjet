@@ -17,7 +17,7 @@ public class Example_31 {
     public Example_31() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_31.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Containers and Stamps");
 
         Page page = new Page(pdf, Letter.PORTRAIT);

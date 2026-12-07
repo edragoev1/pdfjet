@@ -33,7 +33,7 @@ public class Example_26 {
 
     public init() throws {
         let pdf = PDF(OutputStream(toFileAtPath: "Example_26.pdf", append: false)!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Life Expectancy and Children per Woman")
 
         let f1 = try Font(pdf, IBMPlexSans.SemiBold)

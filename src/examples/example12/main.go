@@ -26,7 +26,7 @@ func Example12() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Switzerland")
 
 	image1 := pdfjet.NewImageFromFile(pdf, "resources/images/swiss-admin.jpg")

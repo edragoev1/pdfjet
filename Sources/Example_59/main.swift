@@ -19,7 +19,7 @@ import PDFjet
  * paragraphs are TextBlocks, which wrap the text to the width of the page,
  * with a blank line between them and no indent.
  *
- * The document is PDF/UA-1: the subject is the heading of the letter, the
+ * The document is PDF/A-3a and PDF/UA-1: the subject is the heading of the letter, the
  * rule under the letterhead is an artifact, and the language is set, so that
  * a screen reader reads the letter as it is written. The layout is that of
  * the business letter template of PDFjet Forms. The people and the companies
@@ -64,7 +64,7 @@ public class Example_59 {
             throw ExampleError(message: "Cannot open Example_59.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle(Example_59.SUBJECT)
         pdf.setAuthor(Example_59.SENDER)
         pdf.setLanguage("en-CA")

@@ -23,7 +23,7 @@ import (
 	"github.com/edragoev1/pdfjet/v9/src/shape"
 )
 
-// Example23 draws a table of PDF/A-1a, tagged, over four pages: the life
+// Example23 draws a table of PDF/A-3a and PDF/UA-1, tagged, over four pages: the life
 // expectancy and the children per woman of 217 countries and economies in
 // 2023, from the World Bank's World Development Indicators, with a marker on
 // three of the rows, each a link, and the longest and the shortest life in
@@ -33,7 +33,7 @@ func Example23() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_A_1A)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Life Expectancy and Children per Woman, 2023")
 
 	f1 := pdfjet.NewFontFromFile(pdf, IBMPlexSans.Bold)

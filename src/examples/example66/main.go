@@ -73,7 +73,7 @@ type form struct {
 // tenant fills in only what has changed. The address row is split 40, 30 and
 // 30 percent, the signature row 60 and 40, with a gap between the fields.
 //
-// The document is PDF/UA-1: the title and the section of each page are
+// The document is PDF/A-3a and PDF/UA-1: the title and the section of each page are
 // headings, the labels and the details are text, and the boxes are
 // artifacts. The layout is that of the contact details update template of
 // PDFjet Forms. The company and the tenants are made up.
@@ -82,7 +82,7 @@ func Example66() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Contact details update")
 	pdf.SetAuthor(company)
 	pdf.SetLanguage("en-CA")

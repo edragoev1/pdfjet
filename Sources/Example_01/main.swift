@@ -14,12 +14,12 @@ public class Example_01 {
         // Create an output stream to write the PDF to a file
         let stream = OutputStream(toFileAtPath: "Example_01.pdf", append: false)
         let pdf = PDF(stream!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         // pdf.setCompliance(Compliance.PDF_A_1A)
         // pdf.setCompliance(Compliance.PDF_A_1B)
         // pdf.setCompliance(Compliance.PDF_A_2A)
         // pdf.setCompliance(Compliance.PDF_A_2B)
-        // pdf.setCompliance(Compliance.PDF_A_3A)
+        // pdf.setCompliance(Compliance.PDF_UA_1)
         // pdf.setCompliance(Compliance.PDF_A_3B)
         pdf.setTitle("Document containing English, Greek and Bulgarian text blocks.")
 

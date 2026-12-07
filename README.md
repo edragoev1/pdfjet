@@ -163,6 +163,12 @@ path if there is one, else the font from the folder `resources/fonts`, else
 from the library itself, as the jar of Maven Central carries it. The same
 code runs with all three.
 
+Each writes a document of PDF/A-3a and PDF/UA-1, archival and accessible,
+with two lines after the PDF is made: its compliance and its title. Write
+every document people read, keep or send that way, e-invoices included;
+leave the compliance out only for a document that must be encrypted or use
+a core font, which PDF/A forbids.
+
 <details open>
 <summary><b>Java</b></summary>
 
@@ -217,6 +223,8 @@ import java.io.*;
 public class Hello {
     public static void main(String[] args) throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("hello.pdf")));
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
+        pdf.setTitle("Hello");
         Font font = new Font(pdf, IBMPlexSans.Regular).setSize(18f);
         Page page = new Page(pdf, Letter.PORTRAIT);
         new TextLine(font, "Hello, World! Γειά σου, κόσμε! Здравей, свят!").setLocation(50f, 100f).drawOn(page);
@@ -268,6 +276,8 @@ using PDFjet.NET;
 public class Hello {
     public static void Main() {
         var pdf = new PDF(new BufferedStream(new FileStream("hello.pdf", FileMode.Create)));
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
+        pdf.SetTitle("Hello");
         var font = new Font(pdf, IBMPlexSans.Regular).SetSize(18f);
         var page = new Page(pdf, Letter.PORTRAIT);
         new TextLine(font, "Hello, World! Γειά σου, κόσμε! Здравей, свят!").SetLocation(50f, 100f).DrawOn(page);
@@ -301,6 +311,7 @@ import (
 
 	pdfjet "github.com/edragoev1/pdfjet/v9/src"
 	"github.com/edragoev1/pdfjet/v9/src/IBMPlexSans"
+	"github.com/edragoev1/pdfjet/v9/src/compliance"
 	"github.com/edragoev1/pdfjet/v9/src/letter"
 )
 
@@ -309,6 +320,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
+	pdf.SetTitle("Hello")
 	font := pdfjet.NewFontFromFile(pdf, IBMPlexSans.Regular).SetSize(18)
 	page := pdfjet.NewPage(pdf, letter.Portrait())
 	pdfjet.NewTextLine(font, "Hello, World! Γειά σου, κόσμε! Здравей, свят!").SetLocation(50, 100).DrawOn(page)
@@ -404,6 +417,8 @@ import Foundation
 import PDFjet
 
 let pdf = PDF(OutputStream(toFileAtPath: "hello.pdf", append: false)!)
+pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
+pdf.setTitle("Hello")
 let font = try Font(pdf, IBMPlexSans.Regular).setSize(18.0)
 let page = Page(pdf, Letter.PORTRAIT)
 TextLine(font, "Hello, World! Γειά σου, κόσμε! Здравей, свят!").setLocation(50.0, 100.0).drawOn(page)

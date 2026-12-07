@@ -28,7 +28,7 @@ using PDFjet.NET;
  * a row two thirds to one third, and the child's name is as wide as the
  * name, so the boxes line up.
  *
- * The document is PDF/UA-1: the title and the two sections are headings,
+ * The document is PDF/A-3a and PDF/UA-1: the title and the two sections are headings,
  * the labels, the answers and the paragraph are text, and the boxes are
  * artifacts. The layout is that of the consent form template of PDFjet
  * Forms. The organization and the event are made up.
@@ -69,7 +69,7 @@ public class Example_65 {
     public Example_65() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_65.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Photo and video consent");
         pdf.SetAuthor(ORGANIZER);
         pdf.SetLanguage("en-CA");

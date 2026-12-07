@@ -33,7 +33,7 @@ import com.pdfjet.qrcode.*;
  * with drawOn of a null page, so that it lines up with the right margin.
  * </p>
  * <p>
- * The document is PDF/UA-1: the title and the sections are headings, the
+ * The document is PDF/A-3a and PDF/UA-1: the title and the sections are headings, the
  * sessions a table read by its column headers, and the boxes are artifacts.
  * The layout is that of the workshop sign-up template of PDFjet Forms. The
  * organizer, the workshop and the address are made up.
@@ -82,7 +82,7 @@ public class Example_84 {
 
     public Example_84() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_84.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Workshop registration");
         pdf.setAuthor(ORGANIZER);
         pdf.setLanguage("en-US");

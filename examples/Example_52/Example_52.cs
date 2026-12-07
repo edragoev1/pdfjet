@@ -39,7 +39,7 @@ public class Example_52 {
     public Example_52() {
         PDF pdf = new PDF(
             new BufferedStream(new FileStream("Example_52.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("The Universal Declaration of Human Rights in Hindi and Khmer");  // Required for PDF/UA !
         pdf.SetLanguage("en");
 

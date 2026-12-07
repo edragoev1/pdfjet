@@ -29,7 +29,7 @@ func Example27() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Bar Charts")
 
 	drawHorizontal(pdf)

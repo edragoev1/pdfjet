@@ -38,7 +38,7 @@ import com.pdfjet.qrcode.*;
  * setAltDescription. The logo is an SVG, as logos usually are.
  * </p>
  * <p>
- * The document is PDF/UA-1: the title, the sections and the products are
+ * The document is PDF/A-3a and PDF/UA-1: the title, the sections and the products are
  * headings of three levels, every picture and the QR code is a figure that
  * says what it shows, the price list is a table, and the running header of
  * each page and the color swatches are artifacts. The layout is that of the
@@ -123,7 +123,7 @@ public class Example_79 {
 
     public Example_79() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_79.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle(TITLE);
         pdf.setAuthor(STUDIO);
         pdf.setLanguage("en-CA");

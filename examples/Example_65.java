@@ -27,7 +27,7 @@ import com.pdfjet.fonts.*;
  * name, so the boxes line up.
  * </p>
  * <p>
- * The document is PDF/UA-1: the title and the two sections are headings,
+ * The document is PDF/A-3a and PDF/UA-1: the title and the two sections are headings,
  * the labels, the answers and the paragraph are text, and the boxes are
  * artifacts. The layout is that of the consent form template of PDFjet
  * Forms. The organization and the event are made up.
@@ -72,7 +72,7 @@ public class Example_65 {
 
     public Example_65() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_65.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Photo and video consent");
         pdf.setAuthor(ORGANIZER);
         pdf.setLanguage("en-CA");

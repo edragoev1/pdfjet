@@ -13,7 +13,7 @@ import PDFjet
 public class Example_04 {
     public init() throws {
         let pdf = PDF(OutputStream(toFileAtPath: "Example_04.pdf", append: false)!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Arabic, Hebrew, Persian and Thai text")
 
         // Thai font, whose GPOS table places the tone marks above the upper

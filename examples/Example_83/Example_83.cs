@@ -32,7 +32,7 @@ using PDFjet.NET;
  * in a list and added to the document at the end, when their number is
  * known.
  *
- * The document is PDF/UA-1: the title is a heading, and the sheet a table
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, and the sheet a table
  * that a screen reader reads by its column headers. The layout follows the
  * volunteer sign-up template of PDFjet Forms. The food bank is made up.
  */
@@ -62,7 +62,7 @@ public class Example_83 {
     public Example_83() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_83.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Volunteer sign-up");
         pdf.SetAuthor(ORGANIZATION);
         pdf.SetLanguage("en-CA");

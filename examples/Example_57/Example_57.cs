@@ -81,7 +81,7 @@ public class Example_57 {
     public Example_57() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_57.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Delivery note " + NUMBER);
         pdf.SetAuthor(SELLER);
         pdf.SetLanguage("en-CA");

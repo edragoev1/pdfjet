@@ -25,7 +25,7 @@ import com.pdfjet.fonts.*;
  * with a blank line between them and no indent.
  * </p>
  * <p>
- * The document is PDF/UA-1: the subject is the heading of the letter, the
+ * The document is PDF/A-3a and PDF/UA-1: the subject is the heading of the letter, the
  * rule under the letterhead is an artifact, and the language is set, so that
  * a screen reader reads the letter as it is written. The layout is that of
  * the business letter template of PDFjet Forms. The people and the companies
@@ -66,7 +66,7 @@ public class Example_59 {
 
     public Example_59() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_59.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle(SUBJECT);
         pdf.setAuthor(SENDER);
         pdf.setLanguage("en-CA");

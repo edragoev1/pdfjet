@@ -26,7 +26,7 @@ using PDFjet.NET;
  * after it to write what, drawn from where the button ended to the edge of
  * its column.
  *
- * The document is PDF/UA-1: the title and the two sections are headings,
+ * The document is PDF/A-3a and PDF/UA-1: the title and the two sections are headings,
  * the labels and the answers are text, and the boxes and the write-in line
  * are artifacts. The layout is that of the client intake template of PDFjet
  * Forms. The studio is made up.
@@ -60,7 +60,7 @@ public class Example_64 {
     public Example_64() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_64.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("New client form");
         pdf.SetAuthor(STUDIO);
         pdf.SetLanguage("en-CA");

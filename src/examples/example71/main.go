@@ -86,7 +86,7 @@ type form struct {
 // fields under it follow the last row, or go to a page of their own when
 // they no longer fit.
 //
-// The document is PDF/UA-1: the title is a heading, the list is a table that
+// The document is PDF/A-3a and PDF/UA-1: the title is a heading, the list is a table that
 // a screen reader reads by its column headers, and the boxes, of the fields
 // and to tick, are artifacts. The layout is that of the inspection checklist
 // template of PDFjet Forms. The building is made up.
@@ -95,7 +95,7 @@ func Example71() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Monthly safety inspection")
 	pdf.SetAuthor(site)
 	pdf.SetLanguage("en-US")

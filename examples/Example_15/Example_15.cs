@@ -19,7 +19,7 @@ public class Example_15 {
     public Example_15() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_15.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Text flowing through columns");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

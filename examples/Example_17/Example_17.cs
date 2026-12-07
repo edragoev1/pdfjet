@@ -24,7 +24,7 @@ public class Example_17 {
     public Example_17() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_17.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("The Idiot");
         pdf.SetAuthor("Fyodor Dostoyevsky");
 

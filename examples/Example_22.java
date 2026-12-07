@@ -86,7 +86,7 @@ public class Example_22 {
     public Example_22() throws Exception {
         PDF pdf = new PDF(
                 new BufferedOutputStream(new FileOutputStream("Example_22.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Four Countries and Their Regions");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

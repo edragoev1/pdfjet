@@ -30,7 +30,7 @@ func Example04() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Arabic, Hebrew, Persian and Thai text")
 
 	// Thai font, whose GPOS table places the tone marks above the upper

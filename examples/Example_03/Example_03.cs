@@ -16,7 +16,7 @@ public class Example_03 {
     public Example_03() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_03.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("The Universal Declaration of Human Rights in Japanese and Korean");
 
         Font f0 = new Font(pdf, IBMPlexSans.Regular);

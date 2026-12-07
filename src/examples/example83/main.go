@@ -62,7 +62,7 @@ const footerRoom float32 = 56.0 // the bottom margin, clear of "Page i of N"
 // of N". The pages are kept in a list and added to the document at the end,
 // when their number is known.
 //
-// The document is PDF/UA-1: the title is a heading, and the sheet a table
+// The document is PDF/A-3a and PDF/UA-1: the title is a heading, and the sheet a table
 // that a screen reader reads by its column headers. The layout follows the
 // volunteer sign-up template of PDFjet Forms. The food bank is made up.
 func Example83() {
@@ -70,7 +70,7 @@ func Example83() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Volunteer sign-up")
 	pdf.SetAuthor(organization)
 	pdf.SetLanguage("en-CA")

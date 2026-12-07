@@ -35,7 +35,7 @@ public class Example_35 {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_35.pdf")));
         // A tagged document; PDF/UA has no setting for a layer that is not
         // printed, so this one prints every layer that is shown.
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("PDF Layers: a map of Europe in three layers");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

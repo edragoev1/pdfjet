@@ -21,7 +21,7 @@ public class Example_51 {
     public Example_51() {
         PDF pdf = new PDF(
             new BufferedStream(new FileStream("Example_51.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Electric Vehicle Population Data, wrapped");  // Required for PDF/UA !
 
         Font f1 = new Font(pdf, IBMPlexSans.SemiBold);

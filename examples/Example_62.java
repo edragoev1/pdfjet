@@ -30,7 +30,7 @@ import com.pdfjet.fonts.*;
  * for it and two rows under it, the section starts on a new page.
  * </p>
  * <p>
- * The document is PDF/UA-1: the title is the H1 and the sections H2, so a
+ * The document is PDF/A-3a and PDF/UA-1: the title is the H1 and the sections H2, so a
  * screen reader can jump from one section to the next, and the rule and the
  * page numbers are artifacts. The layout is that of the price list template
  * of PDFjet Forms. The company and the prices are made up.
@@ -81,7 +81,7 @@ public class Example_62 {
 
     public Example_62() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_62.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Price list, " + SELLER);
         pdf.setAuthor(SELLER);
         pdf.setLanguage("en-CA");

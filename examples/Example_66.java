@@ -25,7 +25,7 @@ import com.pdfjet.fonts.*;
  * 30 percent, the signature row 60 and 40, with a gap between the fields.
  * </p>
  * <p>
- * The document is PDF/UA-1: the title and the section of each page are
+ * The document is PDF/A-3a and PDF/UA-1: the title and the section of each page are
  * headings, the labels and the details are text, and the boxes are
  * artifacts. The layout is that of the contact details update template of
  * PDFjet Forms. The company and the tenants are made up.
@@ -75,7 +75,7 @@ public class Example_66 {
 
     public Example_66() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_66.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Contact details update");
         pdf.setAuthor(COMPANY);
         pdf.setLanguage("en-CA");

@@ -31,7 +31,7 @@ using PDFjet.NET;
  * the work in its column and makes the row as tall as it needs; a day of no
  * work keeps its row, empty, so that the week reads from Monday to Sunday.
  *
- * The document is PDF/UA-1: the title is a heading, the days a table that a
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, the days a table that a
  * screen reader reads by its column headers, and the rules and the lines to
  * sign on are artifacts. The layout is that of the timesheet template of
  * PDFjet Forms. The people and the companies are made up.
@@ -68,7 +68,7 @@ public class Example_61 {
     public Example_61() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_61.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Timesheet, " + EMPLOYEE + ", week of " + Iso(WEEK_START));
         pdf.SetAuthor(EMPLOYEE);
         pdf.SetLanguage("en-CA");

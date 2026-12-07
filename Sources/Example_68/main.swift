@@ -22,7 +22,7 @@ import PDFjet
  * the labels, so the buttons of all the rows line up, and a thin line
  * between the rows, an artifact, keeps the eye on the row.
  *
- * The document is PDF/UA-1: the title and the sections are headings, the
+ * The document is PDF/A-3a and PDF/UA-1: the title and the sections are headings, the
  * questions and the answers are text, and the boxes and the lines are
  * artifacts. The layout is that of the customer feedback template of PDFjet
  * Forms. The shop is made up.
@@ -76,7 +76,7 @@ public class Example_68 {
             throw ExampleError(message: "Cannot open Example_68.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Customer feedback")
         pdf.setAuthor(Example_68.SHOP)
         pdf.setLanguage("en-US")

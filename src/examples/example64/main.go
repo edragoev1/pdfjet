@@ -61,7 +61,7 @@ type form struct {
 // after it to write what, drawn from where the button ended to the edge of
 // its column.
 //
-// The document is PDF/UA-1: the title and the two sections are headings,
+// The document is PDF/A-3a and PDF/UA-1: the title and the two sections are headings,
 // the labels and the answers are text, and the boxes and the write-in line
 // are artifacts. The layout is that of the client intake template of PDFjet
 // Forms. The studio is made up.
@@ -70,7 +70,7 @@ func Example64() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("New client form")
 	pdf.SetAuthor(studio)
 	pdf.SetLanguage("en-CA")

@@ -17,7 +17,7 @@ public class Example_03 {
     public Example_03() throws Exception {
         PDF pdf = new PDF(
                 new BufferedOutputStream(new FileOutputStream("Example_03.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("The Universal Declaration of Human Rights in Japanese and Korean");
 
         Font f0 = new Font(pdf, IBMPlexSans.Regular);

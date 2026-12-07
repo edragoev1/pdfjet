@@ -16,7 +16,7 @@ import PDFjet
 public class Example_11 {
     public init() throws {
         let pdf = PDF(OutputStream(toFileAtPath: "Example_11.pdf", append: false)!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Text Next to Images")
 
         let f1 = try Font(pdf, IBMPlexSans.Regular)

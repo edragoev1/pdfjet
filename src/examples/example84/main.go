@@ -77,7 +77,7 @@ type form struct {
 // placed, with DrawOn of a nil page, so that it lines up with the right
 // margin.
 //
-// The document is PDF/UA-1: the title and the sections are headings, the
+// The document is PDF/A-3a and PDF/UA-1: the title and the sections are headings, the
 // sessions a table read by its column headers, and the boxes are artifacts.
 // The layout is that of the workshop sign-up template of PDFjet Forms. The
 // organizer, the workshop and the address are made up.
@@ -86,7 +86,7 @@ func Example84() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Workshop registration")
 	pdf.SetAuthor(organizer)
 	pdf.SetLanguage("en-US")

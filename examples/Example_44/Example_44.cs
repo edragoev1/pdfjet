@@ -21,7 +21,7 @@ public class Example_44 {
 
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_44.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Shipment Request");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

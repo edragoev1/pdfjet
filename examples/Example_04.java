@@ -18,7 +18,7 @@ public class Example_04 {
         PDF pdf = new PDF(
                 new BufferedOutputStream(
                         new FileOutputStream("Example_04.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Arabic, Hebrew, Persian and Thai text");
 
         // Thai font, whose GPOS table places the tone marks above the upper

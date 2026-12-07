@@ -25,7 +25,7 @@ using PDFjet.NET;
  * that is added or made longer moves the times after it. The two tables are
  * placed one under the other from where DrawOn says the one before ended.
  *
- * The document is PDF/UA-1: the title and the two sections are headings, and
+ * The document is PDF/A-3a and PDF/UA-1: the title and the two sections are headings, and
  * the tables are read by a screen reader by their column headers. The layout
  * is that of the meeting agenda template of PDFjet Forms, and Example_74 is
  * the minutes of the same meeting. The studio and the people are made up.
@@ -84,7 +84,7 @@ public class Example_73 {
     public Example_73() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_73.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Team meeting, " + Iso(DATE));
         pdf.SetAuthor(TEAM);
         pdf.SetLanguage("en-CA");

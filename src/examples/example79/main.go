@@ -107,7 +107,7 @@ type catalog struct {
 // pdfjet.NewImageFromFile(pdf, "photo.jpg") in place of SVGImage, with the
 // same SetAltDescription. The logo is an SVG, as logos usually are.
 //
-// The document is PDF/UA-1: the title, the sections and the products are
+// The document is PDF/A-3a and PDF/UA-1: the title, the sections and the products are
 // headings of three levels, every picture and the QR code is a figure that
 // says what it shows, the price list is a table, and the running header of
 // each page and the color swatches are artifacts. The layout is that of the
@@ -118,7 +118,7 @@ func Example79() error {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle(title)
 	pdf.SetAuthor(studio)
 	pdf.SetLanguage("en-CA")

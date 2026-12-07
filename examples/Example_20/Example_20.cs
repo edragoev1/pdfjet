@@ -27,7 +27,7 @@ public class Example_20 {
     public Example_20() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_20.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Electric Vehicles by Make and Model Year");
 
         Font f1 = new Font(pdf, IBMPlexSans.SemiBold);

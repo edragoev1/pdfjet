@@ -33,7 +33,7 @@ import com.pdfjet.fonts.*;
  * pages there are, and the file is printed in one go.
  * </p>
  * <p>
- * The document is PDF/UA-1: the title is a heading, the bands and the lines
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, the bands and the lines
  * are artifacts, and the language is set. The layout is that of the
  * certificate template of PDFjet Forms. The people and the studio are made up.
  * </p>
@@ -63,7 +63,7 @@ public class Example_60 {
 
     public Example_60() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_60.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle(TITLE);
         pdf.setAuthor(ISSUER);
         pdf.setLanguage("en-CA");

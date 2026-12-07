@@ -60,7 +60,7 @@ type fonts struct {
 // page each in one document: the fonts are embedded once, however many
 // pages there are, and the file is printed in one go.
 //
-// The document is PDF/UA-1: the title is a heading, the bands and the lines
+// The document is PDF/A-3a and PDF/UA-1: the title is a heading, the bands and the lines
 // are artifacts, and the language is set. The layout is that of the
 // certificate template of PDFjet Forms. The people and the studio are made up.
 func Example60() {
@@ -68,7 +68,7 @@ func Example60() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle(title)
 	pdf.SetAuthor(issuer)
 	pdf.SetLanguage("en-CA")

@@ -26,7 +26,7 @@ import PDFjet
  * page each in one document: the fonts are embedded once, however many
  * pages there are, and the file is printed in one go.
  *
- * The document is PDF/UA-1: the title is a heading, the bands and the lines
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, the bands and the lines
  * are artifacts, and the language is set. The layout is that of the
  * certificate template of PDFjet Forms. The people and the studio are made up.
  */
@@ -60,7 +60,7 @@ public class Example_60 {
             throw ExampleError(message: "Cannot open Example_60.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle(Example_60.TITLE)
         pdf.setAuthor(Example_60.ISSUER)
         pdf.setLanguage("en-CA")

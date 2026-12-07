@@ -65,7 +65,7 @@ type form struct {
 // The fields are placed on a grid of two columns with a gap between them, so
 // that the boxes of the rows line up.
 //
-// The document is PDF/UA-1: the title and the two sections are headings, the
+// The document is PDF/A-3a and PDF/UA-1: the title and the two sections are headings, the
 // labels and the options are text, and the boxes are artifacts. The layout
 // is that of the job application template of PDFjet Forms. The company is
 // made up.
@@ -74,7 +74,7 @@ func Example72() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Job application")
 	pdf.SetAuthor(company)
 	pdf.SetLanguage("en-CA")

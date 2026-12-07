@@ -31,7 +31,7 @@ func Example24(fileName string, pdfUA bool) {
 	// every tagged cell is an object of its own, and the full data file goes
 	// from 5,108 objects and 11.8 MB to 1.25 million objects and 249 MB.
 	if pdfUA {
-		pdf.SetCompliance(compliance.PDF_UA_1)
+		pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	}
 	pdf.SetTitle("Electric Vehicle Population Data") // Required for PDF/UA !
 

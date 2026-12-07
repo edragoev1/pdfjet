@@ -26,7 +26,7 @@ import PDFjet
  * written the same whatever the locale. The second page starts with a
  * section: a form is broken between its sections, never inside one.
  *
- * The document is PDF/UA-1: the title and the sections are headings, the
+ * The document is PDF/A-3a and PDF/UA-1: the title and the sections are headings, the
  * labels and the options are text, and the boxes and the page numbers are
  * artifacts. The layout is that of the rental application template of
  * PDFjet Forms. The landlord and the address are made up.
@@ -75,7 +75,7 @@ public class Example_81 {
             throw ExampleError(message: "Cannot open Example_81.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Rental application")
         pdf.setAuthor(Example_81.LANDLORD)
         pdf.setLanguage("en-CA")

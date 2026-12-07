@@ -40,7 +40,7 @@ func Example35() {
 	}
 	// A tagged document; PDF/UA has no setting for a layer that is not
 	// printed, so this one prints every layer that is shown.
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("PDF Layers: a map of Europe in three layers")
 
 	f1 := pdfjet.NewFontFromFile(pdf, IBMPlexSans.Regular)

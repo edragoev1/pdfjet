@@ -15,7 +15,7 @@ import PDFjet
 public class Example_34 {
     public init() throws {
         let pdf = PDF(OutputStream(toFileAtPath: "Example_34.pdf", append: false)!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("PDFjet Software Letterhead")
 
         // Read the logo from a PDF file, and add the resources of its pages, its

@@ -19,7 +19,7 @@ class Example_34 {
     public Example_34() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_34.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("PDFjet Software Letterhead");
 
         // Read the logo from a PDF file, and add the resources of its pages, its

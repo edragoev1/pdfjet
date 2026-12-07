@@ -33,7 +33,7 @@ import com.pdfjet.qrcode.*;
  * room around it, the quiet zone of four modules that scanners need.
  * </p>
  * <p>
- * The document is PDF/UA-1: each label is text, and each QR code a figure
+ * The document is PDF/A-3a and PDF/UA-1: each label is text, and each QR code a figure
  * that says the order number it carries. The people and the addresses are
  * made up.
  * </p>
@@ -94,7 +94,7 @@ public class Example_85 {
 
     public Example_85() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_85.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Shipping labels");
         pdf.setLanguage("en-US");
 

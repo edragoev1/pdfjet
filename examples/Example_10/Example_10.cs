@@ -17,7 +17,7 @@ public class Example_10 {
     public Example_10() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_10.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Text block with highlighted keywords");
 
         // Font f1 = new Font(pdf, IBMPlexSerif.Regular);

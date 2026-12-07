@@ -36,7 +36,7 @@ import com.pdfjet.fonts.*;
  * work keeps its row, empty, so that the week reads from Monday to Sunday.
  * </p>
  * <p>
- * The document is PDF/UA-1: the title is a heading, the days a table that a
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, the days a table that a
  * screen reader reads by its column headers, and the rules and the lines to
  * sign on are artifacts. The layout is that of the timesheet template of
  * PDFjet Forms. The people and the companies are made up.
@@ -75,7 +75,7 @@ public class Example_61 {
 
     public Example_61() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_61.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Timesheet, " + EMPLOYEE + ", week of " + WEEK_START);
         pdf.setAuthor(EMPLOYEE);
         pdf.setLanguage("en-CA");

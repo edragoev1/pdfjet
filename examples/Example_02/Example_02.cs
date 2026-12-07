@@ -16,7 +16,7 @@ public class Example_02 {
     public Example_02() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_02.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("The Universal Declaration of Human Rights in Simplified and Traditional Chinese");
 
         Font f0 = new Font(pdf, IBMPlexSans.Regular);

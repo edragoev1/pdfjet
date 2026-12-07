@@ -10,7 +10,7 @@ import PDFjet
 /**
  * Example_23.swift
  *
- * A table of PDF/A-1a, tagged, over four pages: the life expectancy and the
+ * A table of PDF/A-3a and PDF/UA-1, tagged, over four pages: the life expectancy and the
  * children per woman of 217 countries and economies in 2023, from the World
  * Bank's World Development Indicators, with a marker on three of the rows,
  * each a link, and the longest and the shortest life in color.
@@ -18,7 +18,7 @@ import PDFjet
 public class Example_23 {
     public init() throws {
         let pdf = PDF(OutputStream(toFileAtPath: "Example_23.pdf", append: false)!)
-        pdf.setCompliance(Compliance.PDF_A_1A)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Life Expectancy and Children per Woman, 2023")
 
         let f1 = try Font(pdf, IBMPlexSans.Bold)

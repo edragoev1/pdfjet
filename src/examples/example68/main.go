@@ -74,7 +74,7 @@ type form struct {
 // the labels, so the buttons of all the rows line up, and a thin line
 // between the rows, an artifact, keeps the eye on the row.
 //
-// The document is PDF/UA-1: the title and the sections are headings, the
+// The document is PDF/A-3a and PDF/UA-1: the title and the sections are headings, the
 // questions and the answers are text, and the boxes and the lines are
 // artifacts. The layout is that of the customer feedback template of PDFjet
 // Forms. The shop is made up.
@@ -83,7 +83,7 @@ func Example68() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Customer feedback")
 	pdf.SetAuthor(shop)
 	pdf.SetLanguage("en-US")

@@ -17,7 +17,7 @@ import PDFjet
 public class Example_30 {
     public init() throws {
         let pdf = PDF(OutputStream(toFileAtPath: "Example_30.pdf", append: false)!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Transparency")
 
         let f1 = try Font(pdf, IBMPlexSans.Regular)

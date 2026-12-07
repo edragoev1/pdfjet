@@ -17,7 +17,7 @@ public class Example_12 {
     public Example_12() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_12.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Switzerland");
 
         Image image1 = new Image(pdf, "resources/images/swiss-admin.jpg");

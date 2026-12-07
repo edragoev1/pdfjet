@@ -18,12 +18,12 @@ public class Example_01 {
 
         // Initialize PDF object with the file stream
         PDF pdf = new PDF(new BufferedStream(fs));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         // pdf.SetCompliance(Compliance.PDF_A_1A);
         // pdf.SetCompliance(Compliance.PDF_A_1B);
         // pdf.SetCompliance(Compliance.PDF_A_2A);
         // pdf.SetCompliance(Compliance.PDF_A_2B);
-        // pdf.SetCompliance(Compliance.PDF_A_3A);
+        // pdf.SetCompliance(Compliance.PDF_UA_1);
         // pdf.SetCompliance(Compliance.PDF_A_3B);
         pdf.SetTitle("Document containing English, Greek and Bulgarian text blocks.");
 

@@ -20,7 +20,7 @@ import com.pdfjet.fonts.*;
 public class Example_31 {
     public Example_31() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_31.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Containers and Stamps");
 
         Page page = new Page(pdf, Letter.PORTRAIT);

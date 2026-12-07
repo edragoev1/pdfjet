@@ -20,7 +20,7 @@ import PDFjet
  * that is added or made longer moves the times after it. The two tables are
  * placed one under the other from where drawOn says the one before ended.
  *
- * The document is PDF/UA-1: the title and the two sections are headings, and
+ * The document is PDF/A-3a and PDF/UA-1: the title and the two sections are headings, and
  * the tables are read by a screen reader by their column headers. The layout
  * is that of the meeting agenda template of PDFjet Forms, and Example_74 is
  * the minutes of the same meeting. The studio and the people are made up.
@@ -86,7 +86,7 @@ public class Example_73 {
             throw ExampleError(message: "Cannot open Example_73.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Team meeting, " + Example_73.format(Example_73.DATE, "yyyy-MM-dd"))
         pdf.setAuthor(Example_73.TEAM)
         pdf.setLanguage("en-CA")

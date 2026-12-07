@@ -27,7 +27,7 @@ using PDFjet.NET;
  * lines of the account, in decimal, and is the same figure in the table
  * and in the text, as both come from one variable.
  *
- * The document is PDF/UA-1: the subject is the heading of the letter, the
+ * The document is PDF/A-3a and PDF/UA-1: the subject is the heading of the letter, the
  * account a table that a screen reader reads by its column headers, and the
  * rule under the letterhead is an artifact. The layout is that of the
  * payment reminder template of PDFjet Forms. The people and the companies
@@ -77,7 +77,7 @@ public class Example_77 {
     public Example_77() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_77.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Payment reminder, invoice " + INVOICE);
         pdf.SetAuthor(SENDER);
         pdf.SetLanguage("en-CA");

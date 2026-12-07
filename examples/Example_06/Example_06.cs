@@ -28,7 +28,7 @@ public class Example_06 {
     public Example_06() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_06.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Embedded Fonts");
 
         Font regular = new Font(pdf, IBMPlexSans.Regular);

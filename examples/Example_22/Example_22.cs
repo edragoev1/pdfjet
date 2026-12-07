@@ -89,7 +89,7 @@ public class Example_22 {
     public Example_22() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_22.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Four Countries and Their Regions");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

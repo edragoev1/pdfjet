@@ -34,7 +34,7 @@ import com.pdfjet.fonts.*;
  * known.
  * </p>
  * <p>
- * The document is PDF/UA-1: the title is a heading, and the sheet a table
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, and the sheet a table
  * that a screen reader reads by its column headers. The layout follows the
  * volunteer sign-up template of PDFjet Forms. The food bank is made up.
  * </p>
@@ -67,7 +67,7 @@ public class Example_83 {
 
     public Example_83() throws Exception {
         PDF pdf = new PDF(new BufferedOutputStream(new FileOutputStream("Example_83.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Volunteer sign-up");
         pdf.setAuthor(ORGANIZATION);
         pdf.setLanguage("en-CA");

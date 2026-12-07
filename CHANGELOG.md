@@ -12,6 +12,14 @@ This is the first entry in this file; earlier releases were not tracked here.
 The faults found after 9.2.1 and small improvements, given to the customers
 who need them before 9.2.3 (TODO.md, "The numbers").
 
+- **The examples, the README and the guides write PDF/A-3a and PDF/UA-1**
+  (`Compliance.PDF_A_3A_UA_1`), archival and accessible, as every document
+  people read, keep or send should be: 77 of the 85 examples, where 68 were
+  PDF/UA-1 only and one PDF/A-1a, in the four ports. The other eight show what
+  PDF/A forbids or cannot promise: the core fonts (Example_05), a CMYK JPEG
+  (Example_32), files attached to a page (Example_42), encryption
+  (Example_47), and existing PDFs read, merged and split (Example_48 to 50).
+  The default of `new PDF(...)` is unchanged, a PDF with no compliance.
 - **BigTable's wrapped fields are measured as their lines grow**, a word at
   a time, by the runs of the font, as TextBlock measures its lines, where each
   word measured and copied the whole line again: a field cost about the

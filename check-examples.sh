@@ -172,7 +172,7 @@ echo "Building and running the booklet snippets"
 PYTHON="$WORK/venv/bin/python" bash booklet/check-snippets.sh || exit 1
 
 # The samples of the guides for AI coding assistants, llms-*.txt, which it
-# works on in build/check-llms, their PDFs checked with veraPDF ua1.
+# works on in build/check-llms, their PDFs checked with veraPDF ua1 and 3a.
 echo "Building and running the samples of the guides for AI coding assistants"
 bash check-llms.sh || exit 1
 

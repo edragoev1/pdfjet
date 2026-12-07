@@ -20,7 +20,7 @@ public class Example_38 {
     public Example_38() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_38.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("PDF417 barcode example");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

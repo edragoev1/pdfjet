@@ -25,7 +25,7 @@ final public class Example_21 {
     public Example_21() throws Exception {
         PDF pdf = new PDF(
                 new BufferedOutputStream(new FileOutputStream("Example_21.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Table Headers and Spans");
 
         drawHeaderRows(pdf);

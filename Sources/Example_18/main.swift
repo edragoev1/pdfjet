@@ -17,7 +17,7 @@ import PDFjet
 public class Example_18 {
     public init() throws {
         let pdf = PDF(OutputStream(toFileAtPath: "Example_18.pdf", append: false)!)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Inline markup")
 
         let regular = try Font(pdf, IBMPlexSans.Regular).setSize(11.0)

@@ -13,7 +13,7 @@ using PDFjet.NET;
 /**
  * Example_23.cs
  *
- * A table of PDF/A-1a, tagged, over four pages: the life expectancy and the
+ * A table of PDF/A-3a and PDF/UA-1, tagged, over four pages: the life expectancy and the
  * children per woman of 217 countries and economies in 2023, from the World
  * Bank's World Development Indicators, with a marker on three of the rows,
  * each a link, and the longest and the shortest life in color.
@@ -22,7 +22,7 @@ public class Example_23 {
     public Example_23() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_23.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_A_1A);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Life Expectancy and Children per Woman, 2023");
 
         Font f1 = new Font(pdf, IBMPlexSans.Bold);

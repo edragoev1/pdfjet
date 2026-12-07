@@ -68,7 +68,7 @@ var width float32 = 516.0 // Letter, 612 wide, less the margins
 // the work in its column and makes the row as tall as it needs; a day of no
 // work keeps its row, empty, so that the week reads from Monday to Sunday.
 //
-// The document is PDF/UA-1: the title is a heading, the days a table that a
+// The document is PDF/A-3a and PDF/UA-1: the title is a heading, the days a table that a
 // screen reader reads by its column headers, and the rules and the lines to
 // sign on are artifacts. The layout is that of the timesheet template of
 // PDFjet Forms. The people and the companies are made up.
@@ -77,7 +77,7 @@ func Example61() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Timesheet, " + employee + ", week of " + weekStart.Format("2006-01-02"))
 	pdf.SetAuthor(employee)
 	pdf.SetLanguage("en-CA")

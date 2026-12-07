@@ -31,7 +31,7 @@ using PDFjet.NET;
  * page each in one document: the fonts are embedded once, however many
  * pages there are, and the file is printed in one go.
  *
- * The document is PDF/UA-1: the title is a heading, the bands and the lines
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, the bands and the lines
  * are artifacts, and the language is set. The layout is that of the
  * certificate template of PDFjet Forms. The people and the studio are made up.
  */
@@ -58,7 +58,7 @@ public class Example_60 {
     public Example_60() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_60.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle(TITLE);
         pdf.SetAuthor(ISSUER);
         pdf.SetLanguage("en-CA");

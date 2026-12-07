@@ -17,7 +17,7 @@ public class Example_12 {
     public Example_12() throws Exception {
         PDF pdf = new PDF(
             new BufferedOutputStream(new FileOutputStream("Example_12.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Switzerland");
 
         Image image1 = new Image(pdf, "resources/images/swiss-admin.jpg");

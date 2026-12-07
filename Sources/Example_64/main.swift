@@ -22,7 +22,7 @@ import PDFjet
  * after it to write what, drawn from where the button ended to the edge of
  * its column.
  *
- * The document is PDF/UA-1: the title and the two sections are headings,
+ * The document is PDF/A-3a and PDF/UA-1: the title and the two sections are headings,
  * the labels and the answers are text, and the boxes and the write-in line
  * are artifacts. The layout is that of the client intake template of PDFjet
  * Forms. The studio is made up.
@@ -63,7 +63,7 @@ public class Example_64 {
             throw ExampleError(message: "Cannot open Example_64.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("New client form")
         pdf.setAuthor(Example_64.STUDIO)
         pdf.setLanguage("en-CA")

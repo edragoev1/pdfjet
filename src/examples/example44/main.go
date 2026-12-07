@@ -27,7 +27,7 @@ func Example44() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("Shipment Request")
 
 	f1 := pdfjet.NewFontFromFile(pdf, IBMPlexSans.Regular)

@@ -28,7 +28,7 @@ using PDFjet.NET;
  * those of the items. The other fields are drawn with the field helper of
  * Example_72.
  *
- * The document is PDF/UA-1: the title and the sections are headings, the
+ * The document is PDF/A-3a and PDF/UA-1: the title and the sections are headings, the
  * items a table that a screen reader reads by its column headers, and the
  * boxes are artifacts. The layout is that of the order form template of
  * PDFjet Forms. The shop is made up.
@@ -82,7 +82,7 @@ public class Example_76 {
     public Example_76() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_76.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Order form");
         pdf.SetAuthor(SHOP);
         pdf.SetLanguage("en-US");

@@ -17,7 +17,7 @@ public class Example_14 {
     public Example_14() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_14.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Paragraphs in a Text Frame");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

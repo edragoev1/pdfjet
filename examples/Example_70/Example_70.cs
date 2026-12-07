@@ -27,7 +27,7 @@ using PDFjet.NET;
  * added to the document at the end, once their number is known; a third
  * page added to the form needs no change to the footers.
  *
- * The document is PDF/UA-1: the title and the supervisor's section are
+ * The document is PDF/A-3a and PDF/UA-1: the title and the supervisor's section are
  * headings, the labels and the answers are text, and the boxes and the
  * footers are artifacts. The layout is that of the incident report template of PDFjet
  * Forms. The company is made up.
@@ -61,7 +61,7 @@ public class Example_70 {
     public Example_70() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_70.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Incident report");
         pdf.SetAuthor(COMPANY);
         pdf.SetLanguage("en-CA");

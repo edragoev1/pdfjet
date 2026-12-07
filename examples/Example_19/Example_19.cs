@@ -23,7 +23,7 @@ public class Example_19 {
     public Example_19() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_19.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("PDFjet");
 
         Font regular = new Font(pdf, IBMPlexSans.Regular).SetSize(11f);

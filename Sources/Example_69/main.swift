@@ -26,7 +26,7 @@ import PDFjet
  * the totals go under its last row, or on a page of their own when they no
  * longer fit, and each page says "Page 1 of 2" at the bottom.
  *
- * The document is PDF/UA-1: the title is a heading, the expenses a table that
+ * The document is PDF/A-3a and PDF/UA-1: the title is a heading, the expenses a table that
  * a screen reader reads by its column headers, and the rules and the lines to
  * sign on are artifacts. The layout is that of the expense report template of
  * PDFjet Forms. The people and the companies are made up.
@@ -89,7 +89,7 @@ public class Example_69 {
             throw ExampleError(message: "Cannot open Example_69.pdf for writing")
         }
         let pdf = PDF(output)
-        pdf.setCompliance(Compliance.PDF_UA_1)
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1)
         pdf.setTitle("Expense report, " + Example_69.EMPLOYEE + ", "
                 + Example_69.format(Example_69.FROM, "yyyy-MM-dd"))
         pdf.setAuthor(Example_69.EMPLOYEE)

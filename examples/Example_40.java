@@ -19,7 +19,7 @@ public class Example_40 {
     public Example_40() throws Exception {
         PDF pdf = new PDF(
             new BufferedOutputStream(new FileOutputStream("Example_40.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Internal links and destinations");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

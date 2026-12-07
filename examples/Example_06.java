@@ -32,7 +32,7 @@ public class Example_06 {
     public Example_06() throws Exception {
         PDF pdf = new PDF(
                 new BufferedOutputStream(new FileOutputStream("Example_06.pdf")));
-        pdf.setCompliance(Compliance.PDF_UA_1);
+        pdf.setCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.setTitle("Embedded Fonts");
 
         Font regular = new Font(pdf, IBMPlexSans.Regular);

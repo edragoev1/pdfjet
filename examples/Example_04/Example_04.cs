@@ -16,7 +16,7 @@ public class Example_04 {
     public Example_04() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_04.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Arabic, Hebrew, Persian and Thai text");
 
         // Thai font, whose GPOS table places the tone marks above the upper

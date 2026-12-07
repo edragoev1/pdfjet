@@ -24,7 +24,7 @@ public class Example_27 {
     public Example_27() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_27.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Bar Charts");
 
         DrawHorizontal(pdf);

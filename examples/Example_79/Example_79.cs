@@ -34,7 +34,7 @@ using PDFjet.NET;
  * Image(pdf, stream, ImageType.JPG) in place of SVGImage, with the same
  * SetAltDescription. The logo is an SVG, as logos usually are.
  *
- * The document is PDF/UA-1: the title, the sections and the products are
+ * The document is PDF/A-3a and PDF/UA-1: the title, the sections and the products are
  * headings of three levels, every picture and the QR code is a figure that
  * says what it shows, the price list is a table, and the running header of
  * each page and the color swatches are artifacts. The layout is that of the
@@ -115,7 +115,7 @@ public class Example_79 {
     public Example_79() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_79.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle(TITLE);
         pdf.SetAuthor(STUDIO);
         pdf.SetLanguage("en-CA");

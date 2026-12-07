@@ -35,7 +35,7 @@ public class Example_35 {
                 new FileStream("Example_35.pdf", FileMode.Create)));
         // A tagged document; PDF/UA has no setting for a layer that is not
         // printed, so this one prints every layer that is shown.
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("PDF Layers: a map of Europe in three layers");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);

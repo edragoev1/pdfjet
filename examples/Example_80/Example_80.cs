@@ -27,7 +27,7 @@ using PDFjet.NET;
  * computed from the tables' rows, the price in decimal, so the totals
  * cannot disagree with the lines above them.
  *
- * The document is PDF/UA-1: the project is the heading of the document and
+ * The document is PDF/A-3a and PDF/UA-1: the project is the heading of the document and
  * each section a heading under it, so that a screen reader can go from one
  * to the next; the plan and the price are tables that it reads by their
  * column headers. The layout is that of the proposal template of PDFjet
@@ -76,7 +76,7 @@ public class Example_80 {
     public Example_80() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_80.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Proposal: " + PROJECT);
         pdf.SetAuthor(STUDIO);
         pdf.SetLanguage("en-CA");

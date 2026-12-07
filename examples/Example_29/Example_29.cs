@@ -39,7 +39,7 @@ public class Example_29 {
     public Example_29() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_29.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Shapes");
 
         Font regular = new Font(pdf, IBMPlexSans.Regular);

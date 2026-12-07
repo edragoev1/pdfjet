@@ -19,7 +19,7 @@ public class Example_16 {
     public Example_16() {
         PDF pdf = new PDF(new BufferedStream(
             new FileStream("Example_16.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Paragraphs with mixed text styles");
 
         Font f1 = new Font(pdf, IBMPlexSerif.Regular);

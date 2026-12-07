@@ -28,7 +28,7 @@ func Example34() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pdf.SetCompliance(compliance.PDF_UA_1)
+	pdf.SetCompliance(compliance.PDF_A_3A_UA_1)
 	pdf.SetTitle("PDFjet Software Letterhead")
 
 	// Read the logo from a PDF file, and add the resources of its pages, its

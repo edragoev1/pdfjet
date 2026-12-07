@@ -19,7 +19,7 @@ public class Example_11 {
     public Example_11() {
         PDF pdf = new PDF(new BufferedStream(
                 new FileStream("Example_11.pdf", FileMode.Create)));
-        pdf.SetCompliance(Compliance.PDF_UA_1);
+        pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("Text Next to Images");
 
         Font f1 = new Font(pdf, IBMPlexSans.Regular);
