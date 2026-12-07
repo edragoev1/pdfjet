@@ -2,8 +2,10 @@
 # Checks that every place that holds the version of PDFjet holds the same one,
 # and that CHANGELOG.md gives it a date: the producer strings of the four
 # ports, Example_37's Data Matrix text in its four versions, and the tests of
-# the producer string. Prints the version, as v9.1.1, or the places that differ
-# and fails. The package scripts run it, as the version was read from one file
+# the producer string. Prints the version, as v9.1.1 (its tag), or the places
+# that differ and fails. The producer is "PDFjet 9.2.3" since 9.2.3, without the
+# v of before ("PDFjet v9.2.1"), which --at an older tag still reads (the
+# owner, 7 December 2026). The package scripts run it, as the version was read from one file
 # of each and nothing saw a port left behind (review of 17 October 2026).
 #
 #   util/check-version.sh                the version, checked
@@ -35,8 +37,10 @@ content() {
     fi
 }
 
-VERSION=$(content com/pdfjet/PDF.java | sed -n 's/.*producer = "PDFjet \(v[0-9.]*\)".*/\1/p')
-if [ -z "$VERSION" ]; then
+PRODUCER=$(content com/pdfjet/PDF.java | sed -n 's/.*producer = "\(PDFjet v\{0,1\}[0-9.]*\)".*/\1/p')
+NUMBER=${PRODUCER##* }
+VERSION=v${NUMBER#v}
+if [ -z "$PRODUCER" ]; then
     echo "Could not read the version from com/pdfjet/PDF.java" >&2
     exit 1
 fi
@@ -52,7 +56,7 @@ expect() {
 }
 
 for file in com/pdfjet/PDF.java net/pdfjet/PDF.cs src/pdf.go Sources/PDFjet/PDF.swift; do
-    expect "$file" "\"PDFjet $VERSION\""
+    expect "$file" "\"$PRODUCER\""
 done
 for file in examples/Example_37.java examples/Example_37/Example_37.cs \
         src/examples/example37/main.go Sources/Example_37/main.swift; do
@@ -60,7 +64,7 @@ for file in examples/Example_37.java examples/Example_37/Example_37.cs \
 done
 for file in tests/java/com/pdfjet/ReviewWriterTest.java tests/dotnet/ReviewWriterTest.cs \
         src/review_writer_test.go tests/swift/ReviewWriterTests.swift; do
-    expect "$file" "PDFjet $VERSION"
+    expect "$file" "$PRODUCER"
 done
 # An even number is the customer builds between two releases (TODO.md, "The
 # numbers"): its CHANGELOG heading says so, and README.md's install lines

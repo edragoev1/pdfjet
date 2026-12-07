@@ -28,7 +28,7 @@ set -e
 
 cd "$(dirname "$0")/.."
 
-VERSION=$(sed -n 's/.*producer = "PDFjet \(v[0-9.]*\)".*/\1/p' com/pdfjet/PDF.java)
+VERSION=$(sed -n 's/.*producer = "PDFjet v\{0,1\}\([0-9.]*\)".*/v\1/p' com/pdfjet/PDF.java)
 if [ -z "$VERSION" ]; then
     echo "Could not read the version from com/pdfjet/PDF.java"
     exit 1

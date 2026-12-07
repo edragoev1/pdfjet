@@ -43,7 +43,7 @@ PDFJET_SNK=$(cd "$(dirname "$PDFJET_SNK")" && pwd)/$(basename "$PDFJET_SNK")
 
 cd "$(dirname "$0")/.."
 
-VERSION=$(sed -n 's/.*producer = "PDFjet \(v[0-9.]*\)".*/\1/p' net/pdfjet/PDF.cs)
+VERSION=$(sed -n 's/.*producer = "PDFjet v\{0,1\}\([0-9.]*\)".*/v\1/p' net/pdfjet/PDF.cs)
 if [ -z "$VERSION" ]; then
     echo "Could not read the version from net/pdfjet/PDF.cs"
     exit 1

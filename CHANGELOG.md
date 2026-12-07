@@ -12,6 +12,10 @@ This is the first entry in this file; earlier releases were not tracked here.
 The faults found after 9.2.1 and small improvements, given to the customers
 who need them before 9.2.3 (TODO.md, "The numbers").
 
+- **The Producer of a PDF is "PDFjet 9.2.2"**, without the "v" of before
+  ("PDFjet v9.2.1"), in all four ports: the number as people read it. The
+  release zips are named the same way, PDFjet-ForJava-Pro-9.2.3.zip; the git
+  tags keep their v (v9.2.3), which Go's modules need.
 - **`TextFrame.skip()`** (`Skip()` in C# and Go): goes past the text that
   fits in the frame as `drawOn(page)` does, drawing nothing, so that the
   next `drawOn` or `skip` goes on after it. `drawOn(null)` measures and keeps
