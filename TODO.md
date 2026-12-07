@@ -58,13 +58,12 @@ their tests.
   of CHANGELOG.md, and what is added is what CHANGELOG.md lists.
 - **The manual viewer pass.** The PDFs in `pdf-files-to-test`, opened by
   hand in Acrobat Reader, and with NVDA where a file is tagged; see the README
-  there for the files of each release. One question is open: Example_42's
-  shapes have their opacity in an ExtGState and in the annotation's `/CA`,
-  and ISO 32000 applies `/CA` to the appearance, so a strict viewer could
-  draw them at 25% where MuPDF, PDFium, Poppler and pdf.js draw them at 50%
-  (all four ignore `/CA` when the annotation has an appearance, tested 14
-  November 2026). Only Acrobat is left to see; if it draws 25%, the fix is
-  to drop `/CA`, not the ExtGState.
+  there for the files of each release. Example_42's shapes have their
+  opacity in an ExtGState and in the annotation's `/CA`, which ISO 32000
+  applies to the appearance, so a strict viewer could draw them at 25%:
+  Acrobat draws them at 50%, as MuPDF, PDFium, Poppler and pdf.js do,
+  beside squares of 50% and 25% over a black stripe (7 December 2026), so
+  they stay as they are.
 - **PAC.** The PDF/UA files in `pdf-files-to-test`, checked with PAC in
   Wine on Ubuntu; see the README there for which files go in.
 - **Windows and macOS.** The Windows and macOS workflows, started by hand
