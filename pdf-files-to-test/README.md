@@ -9,6 +9,17 @@ pass"; it had a folder of its own, viewer-files-to-test, until 28 October 2026.
 
 PAC runs in Wine on Ubuntu (it ran on Windows before 28 October 2026).
 
+**Ten files, since 9.2.3** (the owner, 7 December 2026), in `pac/`, chosen
+so that together they hold every kind of structure element PDFjet writes,
+where all 80 took the pass most of a day: Example_23 (Table, linked markers
+in cells), Example_21 (a large Table, its header repeated), Example_51
+(BigTable, wrapped fields, 30 pages), Example_19 (Markdown: block quote,
+code, lists, links, spans, tables), Example_14 (lists), Example_22
+(figures with captions), Example_26 (217 linked chart points), Example_42
+(annotations), Example_52 (Hindi and Khmer as outlines with their text)
+and Example_04 (Chinese, Japanese and Korean, their languages). When a
+release changes the tagging of something else, add its example.
+
 **Only files that claim PDF/UA go to PAC:** those whose XMP metadata has pdfuaid:part, as an example has when it calls `setCompliance` with a PDF/UA level. A file that does not is untagged, and PAC fails it on every text object and its metadata, which says nothing about PDFjet's tagging. On 28 September 2026 Example_07 (PDF/A-3b), Example_34 (PDF/A-1b), Example_43 (its PDF/UA commented out, as a tagged table of 2,000 pages is too large; its 11.7 MB of 2,000 pages crash PAC) and Example_37, 41, 46 and 51 (no compliance) did not.
 
 **Leave out Example_17.** It claims PDF/UA and passes veraPDF, but its 694
