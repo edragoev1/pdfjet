@@ -25,7 +25,11 @@ README and the guides on PDF/A-3a and PDF/UA-1.
   the cell, a third of a large tagged table; and a structure element is
   written without its `/Type /StructElem`, which is optional, 18 bytes of
   each. A price list of 3,000 rows of 6 columns, PDF/A-3a and PDF/UA-1, is
-  2.5 MB where it was 4.9 MB (the same pages; veraPDF passes both). The text
+  2.5 MB where it was 4.9 MB (the same pages; veraPDF passes both). Making
+  it is faster too, with less memory: at 30,000 rows, Go takes 0.57 s and
+  173 MB where it took 0.68 s and 214 MB, and Java runs in a heap of 132 MB
+  where it needed 155 MB, in 1.26 s where it took 1.36 s (the median of five
+  runs on one machine, 7 December 2026). The text
   of a cell taller than a page is a P of the cell on each page after the
   first, as an element is of one page; those P elements are now listed in
   the cell, where they were left out of the structure tree. In all four
