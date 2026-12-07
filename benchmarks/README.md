@@ -76,6 +76,24 @@ go run ./src/examples/example24 $EV                                # Go: 7 times
 
 Each prints the time of the document in milliseconds; the PDF is checked
 too: 2,546 pages, the last footer "Page 2546 of 2546". The figures of
+7 December 2026, before 9.2.3, for main at 9f0a0dba7 and v9.2.1 from its
+tag, run the same hour on the same machine with nothing else running, the
+two alternated run by run, 7 runs of each, the median:
+
+| Port | v9.2.1 | 9.2.3 | |
+|---|---|---|---|
+| Go | 955 ms | 981 ms | +2.7% |
+| Java | 1,666 ms | 1,662 ms | −0.2% |
+| C# | 2,343 ms | 2,351 ms | +0.3% |
+| Swift | 2,400 ms | 2,393 ms | −0.3% |
+
+Every port within the 5%, every PDF 2,546 pages, 4 bytes smaller than
+9.2.1's (the Producer without its v). Go's 2.7% is steady (v9.2.1's
+slowest run 977 ms, main's fastest 971), within the rule and not looked
+into further. Example_24 draws the full file untagged, so the smaller
+tagged tables of 9.2.3, after these runs, do not change its time.
+
+The figures of
 23 November 2026, for 9.2.1 at 8f38d79bd and v9.1.9 from its tag, run the
 same hour on the machine of the results below with nothing else running,
 the two alternated run by run (Java: the median of 7 runs of each in turn):
