@@ -130,7 +130,8 @@ func TestGraphicsStateAFormThatIsDrawnOnKeepsItsFields(t *testing.T) {
 	noForm := append([]string{"<< /Type /Catalog /Pages 2 0 R >>"}, form[1:]...)
 	// References of another generation take 0, as every object's (review of
 	// 20 October 2026)
-	generationOne := append([]string{"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 1 R] /NeedAppearances true >> >>"}, form[1:]...)
+	generationOne := append([]string{
+		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 1 R] /NeedAppearances true >> >>"}, form[1:]...)
 	referenceOne := append([]string{"<< /Type /Catalog /Pages 2 0 R /AcroForm 6 1 R >>"}, form[1:]...)
 	cases := [][]string{form, byReference, noForm, generationOne, referenceOne}
 	expected := []string{"/AcroForm << /Fields [ 4 0 R ] /NeedAppearances true >>\n", "/AcroForm 6 0 R\n", "",

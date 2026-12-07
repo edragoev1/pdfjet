@@ -700,7 +700,8 @@ import Testing
         let pdf = TestSupport.newPDF()
         let font = TestSupport.helvetica(pdf)
         let words = 20000
-        let texts = [words: String(repeating: "word ", count: words), 2 * words: String(repeating: "word ", count: 2 * words)]
+        let texts = [words: String(repeating: "word ", count: words), 2 * words: String(repeating: "word ",
+                count: 2 * words)]
         expectLinearTime(words) { n in
             let frame = TextFrame([Paragraph().add(TextLine(font, texts[n]!))])
                     .setLocation(10, 10).setWidth(300).setHeight(60)
@@ -808,7 +809,8 @@ import Testing
         // The word on the second row: that row lowered for it, the third under
         // it by its descent, the rest the main text's advance apart
         #expect(rows[0] - rows[1] > advance + 5, "the large word's row lowered")
-        #expect(abs(rows[1] - rows[2] - under) <= 0.02, "the row under the large word \(rows[1] - rows[2]) below it, want \(under)")
+        #expect(abs(rows[1] - rows[2] - under) <= 0.02,
+                "the row under the large word \(rows[1] - rows[2]) below it, want \(under)")
         for i in 3..<rows.count {
             let gap = rows[i - 1] - rows[i]
             #expect(abs(gap - advance) <= 0.02, "rows \(i - 1) and \(i) \(gap) apart, want \(advance)")

@@ -321,7 +321,8 @@ enum TestSupport {
 
     static func expectNear(_ expected: Float, _ actual: Float, _ tolerance: Float = delta,
             _ comment: Comment? = nil, sourceLocation: SourceLocation = #_sourceLocation) {
-        #expect(abs(expected - actual) <= tolerance, "expected \(expected), got \(actual) \(comment?.description ?? "")",
+        #expect(abs(expected - actual) <= tolerance,
+                "expected \(expected), got \(actual) \(comment?.description ?? "")",
                 sourceLocation: sourceLocation)
     }
 
@@ -334,7 +335,8 @@ enum TestSupport {
         expectNear(y, xy[1], delta, "y", sourceLocation: sourceLocation)
     }
 
-    static func expectRGB(_ r: Float, _ g: Float, _ b: Float, _ rgb: [Float]?, sourceLocation: SourceLocation = #_sourceLocation) {
+    static func expectRGB(_ r: Float, _ g: Float, _ b: Float, _ rgb: [Float]?,
+            sourceLocation: SourceLocation = #_sourceLocation) {
         guard let rgb = rgb, rgb.count == 3 else {
             Issue.record("not an RGB color: \(String(describing: rgb))", sourceLocation: sourceLocation)
             return

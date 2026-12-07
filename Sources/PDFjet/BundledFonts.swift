@@ -53,7 +53,9 @@ enum BundledFonts {
         }
         // Noto Sans of the scripts TextBlock shapes, Regular and Bold
         for family in [
-                "NotoSansBengali", "NotoSansDevanagari", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansKannada", "NotoSansKhmer", "NotoSansLao", "NotoSansMalayalam", "NotoSansMyanmar", "NotoSansOriya", "NotoSansSinhala", "NotoSansTamil", "NotoSansTelugu"] {
+                "NotoSansBengali", "NotoSansDevanagari", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansKannada",
+                        "NotoSansKhmer", "NotoSansLao", "NotoSansMalayalam", "NotoSansMyanmar", "NotoSansOriya",
+                        "NotoSansSinhala", "NotoSansTamil", "NotoSansTelugu"] {
             faces[family] = [family + "-Regular.otf", family + "-Bold.otf"]
         }
         return faces
@@ -109,7 +111,8 @@ enum BundledFonts {
     static let WORLD_PRODUCT = ".product(name: \"PDFjetFontsWorld\", package: \"pdfjet\")"
 
     // What the fonts of the product PDFjetFontsWorld are for.
-    static let WORLD_SCRIPTS = "with PDFjet's fonts for Chinese, Japanese, Korean, Arabic, Hebrew, Thai, the Indic scripts, Sinhala, Khmer, Lao and Myanmar"
+    static let WORLD_SCRIPTS =
+            "with PDFjet's fonts for Chinese, Japanese, Korean, Arabic, Hebrew, Thai, the Indic scripts, Sinhala, Khmer, Lao and Myanmar"
 
     // Returns the name of a font under resources/fonts, Family/File, of a
     // path to it, such as fonts/IBMPlexSans/IBMPlexSans-Regular.otf: its
@@ -338,7 +341,8 @@ enum BundledFonts {
             if name.count >= 2 && (name[0] == "\"" || name[0] == "'") && name[name.count - 1] == name[0] {
                 name = Array(SVGState.trimSpace(SVGState.string(name[1..<(name.count - 1)])).unicodeScalars)
             }
-            for (i, known) in names.enumerated() where known.contains(where: { $0.unicodeScalars.elementsEqual(name) }) {
+            for (i, known) in names.enumerated() where known.contains(
+                    where: { $0.unicodeScalars.elementsEqual(name) }) {
                 return i
             }
         }

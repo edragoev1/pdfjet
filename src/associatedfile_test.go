@@ -248,12 +248,13 @@ func TestAssociatedFileTheMetadataHasOneListOfExtensionSchemas(t *testing.T) {
 		doc := testNewDoc()
 		doc.pdf.SetCompliance(compliance.PDF_A_3A_UA_1).SetTitle("Test")
 		if own {
-			doc.pdf.AddMetadata("<rdf:Description rdf:about=\"\" xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\">\n" +
-				"  <pdfaExtension:schemas>\n" +
-				"    <rdf:Bag>\n" +
-				"    </rdf:Bag>\n" +
-				"  </pdfaExtension:schemas>\n" +
-				"</rdf:Description>\n")
+			doc.pdf.AddMetadata(
+				"<rdf:Description rdf:about=\"\" xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\">\n" +
+					"  <pdfaExtension:schemas>\n" +
+					"    <rdf:Bag>\n" +
+					"    </rdf:Bag>\n" +
+					"  </pdfaExtension:schemas>\n" +
+					"</rdf:Description>\n")
 		}
 		raw := testCarry(doc, "factur-x.xml")
 		if n := strings.Count(raw, "<pdfaExtension:schemas>"); n != 1 {

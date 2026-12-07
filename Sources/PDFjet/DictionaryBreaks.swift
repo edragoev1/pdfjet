@@ -508,7 +508,8 @@ enum DictionaryBreaks {
     /// is. A zero width space is not drawn.
     ///
     static func thaiWordBreaks(_ line: String) -> String {
-        if line.unicodeScalars.contains("\u{200B}") || !line.unicodeScalars.contains(where: { thaiWord(Int($0.value)) }) {
+        if line.unicodeScalars.contains("\u{200B}") || !line.unicodeScalars.contains(
+                where: { thaiWord(Int($0.value)) }) {
             return line
         }
         let cps = codePoints(line)

@@ -346,8 +346,10 @@ func textFlow(pdf *pdfjet.PDF, font *pdfjet.Font) {
 		SetStructureType(structelem.H1)) // Never ends a page
 	flow.AddSpace(8)
 	flow.AddParagraphs([]*pdfjet.Paragraph{
-		pdfjet.NewParagraph().Add(pdfjet.NewTextLine(font, "Greece is divided into 13 regions, each with an elected governor and council.")),
-		pdfjet.NewParagraph().Add(pdfjet.NewTextLine(font, "Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))}, 6)
+		pdfjet.NewParagraph().Add(pdfjet.NewTextLine(font,
+			"Greece is divided into 13 regions, each with an elected governor and council.")),
+		pdfjet.NewParagraph().Add(pdfjet.NewTextLine(font,
+			"Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))}, 6)
 	flow.AddSpace(12)
 	mapImage := pdfjet.NewImageFromFile(pdf, "resources/images/gr-map.jpg")
 	mapImage.SetAltDescription("A map of Greece and its regions.")
@@ -838,7 +840,8 @@ func merge() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, file := range []string{"resources/data/testPDFs/PDFjetLogo.pdf", "resources/data/testPDFs/sample-document.pdf"} {
+	for _, file := range []string{"resources/data/testPDFs/PDFjetLogo.pdf",
+		"resources/data/testPDFs/sample-document.pdf"} {
 		objects, err := pdf.Read(content.OfBinaryFile(file))
 		if err != nil {
 			log.Fatal(err)

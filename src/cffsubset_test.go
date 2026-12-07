@@ -461,7 +461,8 @@ func (p *testType2) run(cs []byte, depth int) {
 			i += 2
 			continue
 		case b0 == 255:
-			p.stack = append(p.stack, float64(int32(uint32(cs[i+1])<<24|uint32(cs[i+2])<<16|uint32(cs[i+3])<<8|uint32(cs[i+4])))/65536)
+			p.stack = append(p.stack, float64(int32(
+				uint32(cs[i+1])<<24|uint32(cs[i+2])<<16|uint32(cs[i+3])<<8|uint32(cs[i+4])))/65536)
 			i += 5
 			continue
 		}

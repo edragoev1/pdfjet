@@ -153,7 +153,8 @@ func readCFFDict(dict []byte) ([]cffEntry, error) {
 			if i+5 > len(dict) {
 				return nil, errNotSubset
 			}
-			integers = append(integers, int(int32(uint32(dict[i+1])<<24|uint32(dict[i+2])<<16|uint32(dict[i+3])<<8|uint32(dict[i+4]))))
+			integers = append(integers, int(int32(
+				uint32(dict[i+1])<<24|uint32(dict[i+2])<<16|uint32(dict[i+3])<<8|uint32(dict[i+4]))))
 			i += 5
 		case b0 == 30: // A real, in nibbles up to one of 0xF
 			isInteger = false

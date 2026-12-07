@@ -43,7 +43,8 @@ func TestEveryLineIsHalfAPointUnlessSet(t *testing.T) {
 	if err := table.Complete(); err != nil {
 		t.Fatal(err)
 	}
-	if content := testContent(table.GetPages()[0]); !strings.Contains(content, "0.5 w\n") || strings.Contains(content, "\n0 w\n") {
+	if content := testContent(table.GetPages()[0]); !strings.Contains(content, "0.5 w\n") ||
+		strings.Contains(content, "\n0 w\n") {
 		t.Errorf("a big table's lines: %q", content)
 	}
 	// Set to 0, the thinnest line, as before

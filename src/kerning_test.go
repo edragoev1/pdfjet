@@ -114,7 +114,8 @@ func TestKerningOfColoredTextIsDrawnAsItIsMeasured(t *testing.T) {
 	shaped := "A V. To Te\u0301 LT"
 	start = len(page.buf)
 	page.drawColoredString(font, shaped, [3]float32{}, map[string]int32{"To": 0xFF0000})
-	testNear(t, "colored, shaped", font.StringWidth(12, shaped), testDrawnWidth(font, string(page.buf[start:]), 12), 0.01)
+	testNear(t, "colored, shaped", font.StringWidth(12, shaped), testDrawnWidth(font, string(page.buf[start:]), 12),
+		0.01)
 }
 
 var drawnCoreText = regexp.MustCompile(`\[([^\]]*)\] TJ`)

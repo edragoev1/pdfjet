@@ -51,7 +51,9 @@ var worldFaces = func() map[string][]string {
 	}
 	// Noto Sans of the scripts TextBlock shapes, Regular and Bold
 	for _, family := range []string{
-		"NotoSansBengali", "NotoSansDevanagari", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansKannada", "NotoSansKhmer", "NotoSansLao", "NotoSansMalayalam", "NotoSansMyanmar", "NotoSansOriya", "NotoSansSinhala", "NotoSansTamil", "NotoSansTelugu",
+		"NotoSansBengali", "NotoSansDevanagari", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansKannada",
+		"NotoSansKhmer", "NotoSansLao", "NotoSansMalayalam", "NotoSansMyanmar", "NotoSansOriya", "NotoSansSinhala",
+		"NotoSansTamil", "NotoSansTelugu",
 	} {
 		faces[family] = []string{family + "-Regular.otf", family + "-Bold.otf"}
 	}
@@ -106,7 +108,8 @@ func bundledFontFolderPath(name string) string {
 // folder resources/fonts or else from the library, or nil.
 func bundledFontData(fontPath string) []byte {
 	for _, name := range bundledFontNamesOf(fontPath) {
-		if buf, err := os.ReadFile(filepath.Join(bundledFolder, filepath.FromSlash(bundledFontFolderPath(name)))); err == nil {
+		if buf, err := os.ReadFile(filepath.Join(bundledFolder,
+			filepath.FromSlash(bundledFontFolderPath(name)))); err == nil {
 			return buf
 		}
 		if buf, err := fonts.ReadFile(name); err == nil {
@@ -120,7 +123,8 @@ func bundledFontData(fontPath string) []byte {
 // resources/fonts or in the library.
 func bundledFontHas(fontPath string) bool {
 	for _, name := range bundledFontNamesOf(fontPath) {
-		if info, err := os.Stat(filepath.Join(bundledFolder, filepath.FromSlash(bundledFontFolderPath(name)))); err == nil && info.Mode().IsRegular() {
+		if info, err := os.Stat(filepath.Join(bundledFolder,
+			filepath.FromSlash(bundledFontFolderPath(name)))); err == nil && info.Mode().IsRegular() {
 			return true
 		}
 		if _, err := fonts.Stat(name); err == nil {

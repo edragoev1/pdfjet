@@ -24,30 +24,59 @@ func TestEveryColorSetterLeavesTheColorForTransparent(t *testing.T) {
 	}{
 		{"Arc.SetStrokeColor", func() any { return NewArc() }, func(o any, c int32) { o.(*Arc).SetStrokeColor(c) }},
 		{"Arc.SetFillColor", func() any { return NewArc() }, func(o any, c int32) { o.(*Arc).SetFillColor(c) }},
-		{"Barcode.SetModuleColor", func() any { return NewBarcode(CODE_128, "A1") }, func(o any, c int32) { o.(*Barcode).SetModuleColor(c) }},
-		{"BarChart.SetGridLineColor", func() any { return NewBarChart(font, font) }, func(o any, c int32) { o.(*BarChart).SetGridLineColor(c) }},
-		{"CheckBox.SetBorderColor", func() any { return NewCheckBox(font, "A") }, func(o any, c int32) { o.(*CheckBox).SetBorderColor(c) }},
-		{"CheckBox.SetCheckmarkColor", func() any { return NewCheckBox(font, "A") }, func(o any, c int32) { o.(*CheckBox).SetCheckmarkColor(c) }},
-		{"BaseAnnotation.SetFillColor", func() any { return NewSquareAnnotation() }, func(o any, c int32) { o.(*SquareAnnotation).SetFillColor(c) }},
-		{"Container.SetBorderColor", func() any { return NewContainer(100, 50) }, func(o any, c int32) { o.(*Container).SetBorderColor(c) }},
+		{"Barcode.SetModuleColor", func() any { return NewBarcode(CODE_128, "A1") },
+			func(o any, c int32) { o.(*Barcode).SetModuleColor(c) }},
+		{"BarChart.SetGridLineColor", func() any { return NewBarChart(font, font) },
+			func(o any, c int32) { o.(*BarChart).SetGridLineColor(c) }},
+		{"CheckBox.SetBorderColor", func() any { return NewCheckBox(font, "A") },
+			func(o any, c int32) { o.(*CheckBox).SetBorderColor(c) }},
+		{"CheckBox.SetCheckmarkColor", func() any { return NewCheckBox(font, "A") },
+			func(o any, c int32) { o.(*CheckBox).SetCheckmarkColor(c) }},
+		{"BaseAnnotation.SetFillColor", func() any { return NewSquareAnnotation() },
+			func(o any, c int32) { o.(*SquareAnnotation).SetFillColor(c) }},
+		{"Container.SetBorderColor", func() any { return NewContainer(100, 50) },
+			func(o any, c int32) { o.(*Container).SetBorderColor(c) }},
 		{"Page.SetPenColor", func() any { return testNewPage() }, func(o any, c int32) { o.(*Page).SetPenColor(c) }},
-		{"Page.SetBrushColor", func() any { return testNewPage() }, func(o any, c int32) { o.(*Page).SetBrushColor(c) }},
-		{"Markup.SetLinkColor", func() any { return NewMarkup(font, font, font, font, font) }, func(o any, c int32) { o.(*Markup).SetLinkColor(c) }},
+		{"Page.SetBrushColor", func() any { return testNewPage() }, func(o any, c int32) {
+			o.(*Page).
+				SetBrushColor(c)
+		}},
+		{"Markup.SetLinkColor", func() any { return NewMarkup(font, font, font, font, font) },
+			func(o any, c int32) { o.(*Markup).SetLinkColor(c) }},
 		{"Form.SetLabelColor", func() any { return NewForm(nil) }, func(o any, c int32) { o.(*Form).SetLabelColor(c) }},
 		{"Form.SetValueColor", func() any { return NewForm(nil) }, func(o any, c int32) { o.(*Form).SetValueColor(c) }},
-		{"Line.SetStrokeColor", func() any { return NewLine(0, 0, 10, 10) }, func(o any, c int32) { o.(*Line).SetStrokeColor(c) }},
-		{"Point.SetStrokeColor", func() any { return NewPoint(1, 1) }, func(o any, c int32) { o.(*Point).SetStrokeColor(c) }},
-		{"Point.SetFillColor", func() any { return NewPoint(1, 1) }, func(o any, c int32) { o.(*Point).SetFillColor(c) }},
-		{"Paragraph.SetTextColor", func() any { return NewParagraph().Add(NewTextLine(font, "A")) }, func(o any, c int32) { o.(*Paragraph).SetTextColor(c) }},
-		{"Stamp.SetStrokeColor", func() any { return NewStamp(pdf) }, func(o any, c int32) { o.(*Stamp).SetStrokeColor(c) }},
-		{"Stamp.SetFillColor", func() any { return NewStamp(pdf) }, func(o any, c int32) { o.(*Stamp).SetFillColor(c) }},
+		{"Line.SetStrokeColor", func() any { return NewLine(0, 0, 10, 10) }, func(o any, c int32) {
+			o.(*Line).
+				SetStrokeColor(c)
+		}},
+		{"Point.SetStrokeColor", func() any { return NewPoint(1, 1) }, func(o any, c int32) {
+			o.(*Point).
+				SetStrokeColor(c)
+		}},
+		{"Point.SetFillColor", func() any { return NewPoint(1, 1) }, func(o any, c int32) {
+			o.(*Point).
+				SetFillColor(c)
+		}},
+		{"Paragraph.SetTextColor", func() any { return NewParagraph().Add(NewTextLine(font, "A")) },
+			func(o any, c int32) { o.(*Paragraph).SetTextColor(c) }},
+		{"Stamp.SetStrokeColor", func() any { return NewStamp(pdf) }, func(o any, c int32) {
+			o.(*Stamp).
+				SetStrokeColor(c)
+		}},
+		{"Stamp.SetFillColor", func() any { return NewStamp(pdf) }, func(o any, c int32) {
+			o.(*Stamp).
+				SetFillColor(c)
+		}},
 		{"Table.SetCellBorderColor", func() any {
 			table := NewTable()
 			table.SetTableData([][]*Cell{{NewCell(font, "A")}}, 0)
 			return table
 		}, func(o any, c int32) { o.(*Table).SetCellBorderColor(c) }},
 		{"Path.SetStrokeColor", func() any { return NewPath() }, func(o any, c int32) { o.(*Path).SetStrokeColor(c) }},
-		{"Rect.SetFillColor", func() any { return NewRect(0, 0, 10, 10) }, func(o any, c int32) { o.(*Rect).SetFillColor(c) }},
+		{"Rect.SetFillColor", func() any { return NewRect(0, 0, 10, 10) }, func(o any, c int32) {
+			o.(*Rect).
+				SetFillColor(c)
+		}},
 	}
 	for _, c := range cases {
 		o := c.make()

@@ -347,7 +347,8 @@ func fuzzBudgetSeeds() [][]byte {
 		fmt.Sprintf("<< /Length %d /Filter /FlateDecode >>\nstream\n%s\nendstream", len(zeros), zeros),
 	}
 	for range kids {
-		joined = append(joined, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [3 0 R 3 0 R 3 0 R 3 0 R] >>")
+		joined = append(joined,
+			"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [3 0 R 3 0 R 3 0 R 3 0 R] >>")
 	}
 	header := "5 0 " + strings.Repeat("1 0 ", 20000)
 	body := testDeflate([]byte(header + "<< /A 1 >>"))

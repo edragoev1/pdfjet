@@ -156,7 +156,8 @@ public class Paragraph {
     /// Sets the alignment of the text in this paragraph. A paragraph with no
     /// alignment set takes the alignment of the text column it is drawn in.
     ///
-    /// - Parameter alignment: the alignment code: Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER or Alignment.JUSTIFY.
+    /// - Parameter alignment: the alignment code: Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER or
+    ///   Alignment.JUSTIFY.
     /// - Returns: this paragraph.
     ///
     @discardableResult
@@ -189,7 +190,8 @@ public class Paragraph {
         return self
     }
 
-    /// Sets the text color of all lines in this paragraph from an array of red, green and blue values between 0.0 and 1.0.
+    /// Sets the text color of all lines in this paragraph from an array of red, green and blue values between 0.0 and
+    /// 1.0.
     @discardableResult
     public func setTextColor(_ rgbColor: [Float]) -> Paragraph {
         for line in lines {
@@ -246,7 +248,8 @@ public class Paragraph {
         return xText
     }
 
-    /// Returns the baseline y coordinate of the first line of this paragraph, once a TextFrame or TextColumn has drawn it.
+    /// Returns the baseline y coordinate of the first line of this paragraph, once a TextFrame or TextColumn has drawn
+    /// it.
     public func getTextY() -> Float {
         return yText
     }
@@ -261,12 +264,14 @@ public class Paragraph {
         return y1
     }
 
-    /// Returns the x coordinate where the last line of this paragraph ends, once a TextFrame or TextColumn has drawn it.
+    /// Returns the x coordinate where the last line of this paragraph ends, once a TextFrame or TextColumn has drawn
+    /// it.
     public func getX2() -> Float {
         return x2
     }
 
-    /// Returns the y coordinate of the bottom of the last line of this paragraph, once a TextFrame or TextColumn has drawn it.
+    /// Returns the y coordinate of the bottom of the last line of this paragraph, once a TextFrame or TextColumn has
+    /// drawn it.
     public func getY2() -> Float {
         return y2
     }

@@ -179,7 +179,9 @@ import Testing
         // Tagged, as PDF/UA asks, where PDF/A-3a alone is not
         #expect(TestSupport.content(page).contains("BDC"), "the text is not tagged")
         let raw = try document(memory, ["factur-x.xml"])
-        for want in ["<pdfuaid:part>1</pdfuaid:part>", "<pdfaid:part>3</pdfaid:part>", "<pdfaid:conformance>A</pdfaid:conformance>", "<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>", "/StructTreeRoot", "/OutputIntents", "/AF ["] {
+        for want in ["<pdfuaid:part>1</pdfuaid:part>", "<pdfaid:part>3</pdfaid:part>",
+                "<pdfaid:conformance>A</pdfaid:conformance>", "<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>",
+                "/StructTreeRoot", "/OutputIntents", "/AF ["] {
             #expect(raw.contains(want), "\(want)")
         }
     }
@@ -191,7 +193,8 @@ import Testing
             let memory = MemoryPDF(Compliance.PDF_A_3A_UA_1)
             memory.pdf.setTitle("Test")
             if own {
-                _ = memory.pdf.addMetadata("<rdf:Description rdf:about=\"\" xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\">\n" +
+                _ = memory.pdf.addMetadata(
+                        "<rdf:Description rdf:about=\"\" xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\">\n" +
                         "  <pdfaExtension:schemas>\n" +
                         "    <rdf:Bag>\n" +
                         "    </rdf:Bag>\n" +

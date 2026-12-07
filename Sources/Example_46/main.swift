@@ -232,7 +232,8 @@ public class Example_46 {
         heading.drawOn(page)
 
         let payment = TextBlock(regular,
-                "Please transfer EUR " + Example_46.money(total) + " by 23 October 2026 to Lindenberg Paper & Print GmbH, "
+                "Please transfer EUR " + Example_46.money(total)
+                + " by 23 October 2026 to Lindenberg Paper & Print GmbH, "
                 + "IBAN DE89 3704 0044 0532 0130 00, with the reference 2026-0147.\n\n"
                 + "Or scan the code with your banking app, which fills in the transfer.")
         payment.setLineSpacing(1.4)

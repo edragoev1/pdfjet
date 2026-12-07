@@ -213,7 +213,8 @@ public class TextFrame : Drawable {
         return self
     }
 
-    /// Sets the border color as a 0xRRGGBB value and draws a border around this text frame. Color.transparent removes the border.
+    /// Sets the border color as a 0xRRGGBB value and draws a border around this text frame. Color.transparent removes
+    /// the border.
     @discardableResult
     public func setBorderColor(_ color: Int32) -> TextFrame {
         if color == Color.transparent {

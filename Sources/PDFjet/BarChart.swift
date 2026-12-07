@@ -739,7 +739,8 @@ public class BarChart : Drawable {
                     gridLine(page, x5, y, x6, y)
                 }
                 if labeled {
-                    BarChart.drawText(page, f2, label, x5 - pad - f2.stringWidth(label), y + ascent / 2.0, BarChart.MUTED)
+                    BarChart.drawText(page, f2, label, x5 - pad - f2.stringWidth(label), y + ascent / 2.0,
+                            BarChart.MUTED)
                 }
             }
         }

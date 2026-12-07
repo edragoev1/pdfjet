@@ -199,7 +199,8 @@ class Util {
                     }
                     i = next + 1
                     if i < bytes.count && bytes[i] == quote {
-                        i += 1                      // Two quotes stand for one; the closing quote is the first single one
+                        // Two quotes stand for one; the closing quote is the first single one
+                        i += 1
                     } else {
                         break                       // The quote that closes the field
                     }

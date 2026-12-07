@@ -39,4 +39,5 @@ for i in 0..<40 {
 let t4 = now()
 try pdf.complete()
 let t5 = now()
-print("new PDF \(ms(t0, t1)), first font \(ms(t1, t2)), second \(ms(t2, t3)), page \(ms(t3, t4)), complete \(ms(t4, t5)), total \(ms(t0, t5)) ms")
+print(
+        "new PDF \(ms(t0, t1)), first font \(ms(t1, t2)), second \(ms(t2, t3)), page \(ms(t3, t4)), complete \(ms(t4, t5)), total \(ms(t0, t5)) ms")

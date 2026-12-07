@@ -36,7 +36,8 @@ public class Example_13 {
 "The Swiss Confederation was founded in 1291 as a defensive alliance among three cantons. In succeeding years, other localities joined the original three. The Swiss Confederation secured its independence from the Holy Roman Empire in 1499. Switzerland's sovereignty and neutrality have long been honored by the major European powers, and the country was not involved in either of the two World Wars. The political and economic integration of Europe over the past half century, as well as Switzerland's role in many UN and international organizations, has strengthened Switzerland's ties with its neighbors. However, the country did not officially become a UN member until 2002."))
         column.addParagraph(p1)
 
-        let chinese = "瑞士联邦于1291年作为三个州之间的防御联盟而建立。此后数年间，其他地区陆续加入了最初的三个州。1499年，瑞士联邦脱离神圣罗马帝国，获得独立。长期以来，欧洲各大国一直尊重瑞士的主权和中立地位，瑞士也没有卷入两次世界大战。过去半个世纪欧洲的政治和经济一体化，以及瑞士在许多联合国机构和国际组织中的作用，加强了瑞士与邻国的联系。然而，瑞士直到2002年才正式成为联合国会员国。"
+        let chinese =
+                "瑞士联邦于1291年作为三个州之间的防御联盟而建立。此后数年间，其他地区陆续加入了最初的三个州。1499年，瑞士联邦脱离神圣罗马帝国，获得独立。长期以来，欧洲各大国一直尊重瑞士的主权和中立地位，瑞士也没有卷入两次世界大战。过去半个世纪欧洲的政治和经济一体化，以及瑞士在许多联合国机构和国际组织中的作用，加强了瑞士与邻国的联系。然而，瑞士直到2002年才正式成为联合国会员国。"
         let xy = column.drawOn(page)
 
         // The same paragraph in Chinese, in a column of its own, set tighter: IBM Plex Sans SC has a

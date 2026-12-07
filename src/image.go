@@ -129,7 +129,8 @@ func NewImageFromBytes(pdf *PDF, buf []byte) *Image {
 //   - inputStream: the input stream to read the image from.
 func NewImageForObjects(objects *[]*PDFobj, reader io.Reader) *Image {
 	image := new(Image)
-	image.decode(content.GetFromStream(reader), func(data, alpha []byte, imageType imagetype.ImageType, colorSpace string, bitsPerComponent int) {
+	image.decode(content.GetFromStream(reader), func(data, alpha []byte, imageType imagetype.ImageType,
+		colorSpace string, bitsPerComponent int) {
 		image.addImageToObjects(objects, data, alpha, imageType, colorSpace, bitsPerComponent)
 	})
 	return image
@@ -138,7 +139,8 @@ func NewImageForObjects(objects *[]*PDFobj, reader io.Reader) *Image {
 // decode reads the PNG, JPEG or BMP file of the bytes into the image, and
 // gives its image data to add, which writes the image object: to the PDF
 // being written or to the objects of an existing one.
-func (image *Image) decode(buf []byte, add func(data, alpha []byte, imageType imagetype.ImageType, colorSpace string, bitsPerComponent int)) {
+func (image *Image) decode(buf []byte, add func(data, alpha []byte, imageType imagetype.ImageType, colorSpace string,
+	bitsPerComponent int)) {
 	imageType := imageTypeOf(buf)
 	reader := bytes.NewReader(buf)
 	switch imageType {

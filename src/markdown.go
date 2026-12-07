@@ -857,7 +857,8 @@ func markdownRoundedBox(x, y, side, r float32) []*Point {
 		NewPoint(x+r, y), NewPoint((x+side)-r, y),
 		NewControlPointC(((x+side)-r)+c, y), NewControlPointC(x+side, (y+r)-c), NewPoint(x+side, y+r),
 		NewPoint(x+side, (y+side)-r),
-		NewControlPointC(x+side, ((y+side)-r)+c), NewControlPointC(((x+side)-r)+c, y+side), NewPoint((x+side)-r, y+side),
+		NewControlPointC(x+side, ((y+side)-r)+c), NewControlPointC(((x+side)-r)+c, y+side),
+		NewPoint((x+side)-r, y+side),
 		NewPoint(x+r, y+side),
 		NewControlPointC((x+r)-c, y+side), NewControlPointC(x, ((y+side)-r)+c), NewPoint(x, (y+side)-r),
 		NewPoint(x, y+r),
@@ -983,7 +984,8 @@ func (markdown *Markdown) makeTable(block *markdownBlock, width float32) *Table 
 			cell.properties |= cellLineBreaks // At its <br>
 			cell.SetTextAlignment(block.alignments[c])
 			// The text of a smaller font, as code, is on the baseline of the row
-			cell.SetTopPadding(2.0 + max(0, markdown.regular.GetAscent(markdown.regular.size)-font.GetAscent(font.size)))
+			cell.SetTopPadding(2.0 + max(0,
+				markdown.regular.GetAscent(markdown.regular.size)-font.GetAscent(font.size)))
 			if r > 0 && strings.HasPrefix(plain, markdownCheckMark) {
 				cell.SetTextColor(markdown.checkColor)
 			}

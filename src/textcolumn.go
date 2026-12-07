@@ -319,7 +319,8 @@ func (textColumn *TextColumn) drawParagraphOn(
 					// Its first piece does not fit the rest of the line: a
 					// word wider than the column breaks on the next line,
 					// where it was put whole (the review of 12 October 2026)
-					if broken || len(list) == 0 || textLineWidth(line.copyWithText(token+after), token) <= textColumn.w {
+					if broken || len(list) == 0 || textLineWidth(line.copyWithText(token+after),
+						token) <= textColumn.w {
 						break
 					}
 					textColumn.drawLineOfText(page, list, textAlignment)
@@ -451,7 +452,8 @@ func (textColumn *TextColumn) drawLineOfText(page *Page, textLines []*TextLine, 
 	}
 }
 
-func (textColumn *TextColumn) drawNonJustifiedLine(page *Page, textLines []*TextLine, textAlignment alignment.Alignment) {
+func (textColumn *TextColumn) drawNonJustifiedLine(page *Page, textLines []*TextLine,
+	textAlignment alignment.Alignment) {
 	markLastToken(textLines)
 	runLength := visibleWidth(textLines)
 

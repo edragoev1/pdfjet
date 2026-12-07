@@ -197,13 +197,16 @@ func TestBarcodeColorTransparentLeavesTheColor(t *testing.T) {
 		want string
 	}{
 		{"PDF417.SetModuleColor", func(page *pdfjet.Page) {
-			pdf417.NewPDF417("A1").SetModuleColor(testNavy).SetModuleColor(color.Transparent).SetLocation(50, 50).DrawOn(page)
+			pdf417.NewPDF417("A1").SetModuleColor(testNavy).SetModuleColor(color.Transparent).SetLocation(50, 50).
+				DrawOn(page)
 		}, testNavyStroke},
 		{"QRCode.SetModuleColor", func(page *pdfjet.Page) {
-			qrcode.NewQRCode("A1", errorcorrectionlevel.M).SetModuleColor(testNavy).SetModuleColor(color.Transparent).SetLocation(50, 50).DrawOn(page)
+			qrcode.NewQRCode("A1", errorcorrectionlevel.M).SetModuleColor(testNavy).SetModuleColor(color.Transparent).
+				SetLocation(50, 50).DrawOn(page)
 		}, testNavyFill},
 		{"DataMatrix.SetModuleColor", func(page *pdfjet.Page) {
-			datamatrix.NewDataMatrix("A1").SetModuleColor(testNavy).SetModuleColor(color.Transparent).SetLocation(50, 50).DrawOn(page)
+			datamatrix.NewDataMatrix("A1").SetModuleColor(testNavy).SetModuleColor(color.Transparent).
+				SetLocation(50, 50).DrawOn(page)
 		}, testNavyFill},
 	}
 	for _, c := range cases {

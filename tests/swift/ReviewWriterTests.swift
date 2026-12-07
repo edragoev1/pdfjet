@@ -511,7 +511,8 @@ import Testing
         }
         for level in [Compliance.PDF_A_1B, Compliance.PDF_A_2B, Compliance.PDF_A_3B] {
             let attached = try complete(level, attach)
-            #expect(attached.contains("cannot have a file attached to a page"), "\(level): a file attached: \(attached)")
+            #expect(attached.contains("cannot have a file attached to a page"),
+                    "\(level): a file attached: \(attached)")
             let embedded = try complete(level, embed)
             #expect(embedded.contains("but as an associated file"), "\(level): a file embedded: \(embedded)")
         }

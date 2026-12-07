@@ -152,7 +152,8 @@ import Testing
             write("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
             write("2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n")
             let stream = TestSupport.deflate(Array((header + "<< /A 1 >> << /B 2 >>").utf8))
-            write("3 0 obj\n<< /Type /ObjStm /N \(n) /First \(header.utf8.count) /Length \(stream.count) /Filter /FlateDecode >>\nstream\n")
+            write(
+                    "3 0 obj\n<< /Type /ObjStm /N \(n) /First \(header.utf8.count) /Length \(stream.count) /Filter /FlateDecode >>\nstream\n")
             pdf.append(contentsOf: stream)
             write("\nendstream\nendobj\n")
             write("trailer\n<< /Root 1 0 R /Size 7 >>\n%%EOF\n")
@@ -195,7 +196,8 @@ import Testing
             write("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
             write("2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n")
             let stream = TestSupport.deflate(Array((header + body).utf8))
-            write("3 0 obj\n<< /Type /ObjStm /N \(n) /First \(header.utf8.count) /Length \(stream.count) /Filter /FlateDecode >>\nstream\n")
+            write(
+                    "3 0 obj\n<< /Type /ObjStm /N \(n) /First \(header.utf8.count) /Length \(stream.count) /Filter /FlateDecode >>\nstream\n")
             pdf.append(contentsOf: stream)
             write("\nendstream\nendobj\ntrailer\n<< /Root 1 0 R /Size 3 >>\n%%EOF\n")
             return pdf
@@ -224,7 +226,8 @@ import Testing
         // 200,000 entries of type 1, at offset 0, with /W [1 0 0]
         let stream = TestSupport.deflate([UInt8](repeating: 1, count: 200000))
         let xref = pdf.count
-        write("3 0 obj\n<< /Type /XRef /W [1 0 0] /Size 200000 /Root 1 0 R /Length \(stream.count) /Filter /FlateDecode >>\nstream\n")
+        write(
+                "3 0 obj\n<< /Type /XRef /W [1 0 0] /Size 200000 /Root 1 0 R /Length \(stream.count) /Filter /FlateDecode >>\nstream\n")
         pdf.append(contentsOf: stream)
         write("\nendstream\nendobj\n")
         write("startxref\n\(xref)\n%%EOF\n")
@@ -308,7 +311,8 @@ import Testing
         let pdf = TestSupport.newPDF()
         pdf.addResourceObjects(from: objects)
         #expect(pdf.importedFonts.joined(separator: " ") == "/F1 4 0 R /F2 5 0 R")
-        #expect(pdf.importedFontNames["/F2"] == 4, "/F2 is at \(String(describing: pdf.importedFontNames["/F2"])) of the fonts, not 4")
+        #expect(pdf.importedFontNames["/F2"] == 4,
+                "/F2 is at \(String(describing: pdf.importedFontNames["/F2"])) of the fonts, not 4")
     }
 
     // A page that /Kids lists again is returned again, but has its entries

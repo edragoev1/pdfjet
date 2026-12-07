@@ -56,7 +56,8 @@ public class Point : Drawable {
     ///
     /// - Parameter x: the x coordinate of this point when drawn on the page.
     /// - Parameter y: the y coordinate of this point when drawn on the page.
-    /// - Parameter controlPoint: the control point type: Point.CONTROL_POINT_C, Point.CONTROL_POINT_V or Point.CONTROL_POINT_Y.
+    /// - Parameter controlPoint: the control point type: Point.CONTROL_POINT_C, Point.CONTROL_POINT_V or
+    ///   Point.CONTROL_POINT_Y.
     ///
     public init(
             _ x: Float,

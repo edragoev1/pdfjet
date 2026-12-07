@@ -59,7 +59,8 @@ func TestReadImageReturnsTheErrorNewImagePanicsWith(t *testing.T) {
 }
 
 func TestReadFontFromFileReturnsTheErrorNewFontFromFilePanicsWith(t *testing.T) {
-	for _, path := range []string{"", "fonts/NoSuchFont/NoSuchFont-Regular.ttf", "../tests/data/PngSuite/BASN2C08.PNG"} {
+	for _, path := range []string{"", "fonts/NoSuchFont/NoSuchFont-Regular.ttf",
+		"../tests/data/PngSuite/BASN2C08.PNG"} {
 		pdf := testNewPDF()
 		font, err := ReadFontFromFile(pdf, path)
 		if font != nil || err == nil {
@@ -85,7 +86,8 @@ func TestReadFontFromFileReturnsTheErrorNewFontFromFilePanicsWith(t *testing.T) 
 		return err.Error()
 	}())
 	font, err := ReadFontFromFile(testNewPDF(), "../tests/fonts/IBMPlexSans-Regular.otf")
-	if err != nil || font.GetName() != NewFontFromFile(testNewPDF(), "../tests/fonts/IBMPlexSans-Regular.otf").GetName() {
+	if err != nil || font.GetName() != NewFontFromFile(testNewPDF(), "../tests/fonts/IBMPlexSans-Regular.otf").
+		GetName() {
 		t.Errorf("%v, %v", font, err)
 	}
 }

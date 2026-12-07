@@ -65,7 +65,8 @@ import Testing
     /// so the initializer checks it.
     @Test func code39RejectsCharactersItCannotEncode() {
         let error = #expect(throws: PDFjetError.self) { _ = try Barcode(Barcode.CODE_39, "hello") }
-        #expect(error?.message == "The input string '*hello*' contains characters that are invalid in a Code39 barcode.")
+        #expect(
+                error?.message == "The input string '*hello*' contains characters that are invalid in a Code39 barcode.")
     }
 
     @Test func upcAndEanNeedTheirNumberOfDigits() {
@@ -76,7 +77,8 @@ import Testing
     }
 
     @Test func code128RefusesATextItCannotHold() throws {
-        let tooLong = "Code 128 barcodes hold at most 48 codewords, and a character below 32 or from 160 to 255 takes two, and one from 128 to 159 three!"
+        let tooLong =
+                "Code 128 barcodes hold at most 48 codewords, and a character below 32 or from 160 to 255 takes two, and one from 128 to 159 three!"
         for (text, message) in [(String(repeating: "A", count: 49), tooLong),
                                 (String(repeating: "\u{e9}", count: 25), tooLong),
                                 (String(repeating: "7", count: 98), tooLong),
@@ -172,9 +174,11 @@ import Testing
     @Test func gs1128RefusesDataThatIsNotGS1OrTooLong() throws {
         _ = try Barcode(Barcode.GS1_128, "(91)" + String(repeating: "X", count: 46))     // 48 characters
         for (data, message) in [
-            ("(91)" + String(repeating: "X", count: 47), "GS1-128 barcodes hold at most 48 characters, not counting the separators!"),
+            ("(91)" + String(repeating: "X", count: 47),
+                    "GS1-128 barcodes hold at most 48 characters, not counting the separators!"),
             ("(01)09506000134353", "The check digit of (01) is wrong!"),
-            ("01095060001343", "GS1 data is Application Identifiers in parentheses, each followed by its data, such as (01)09506000134352(17)261231!"),
+            ("01095060001343",
+            "GS1 data is Application Identifiers in parentheses, each followed by its data, such as (01)09506000134352(17)261231!"),
         ] {
             let error = #expect(throws: PDFjetError.self) { _ = try Barcode(Barcode.GS1_128, data) }
             #expect(error?.message == message)

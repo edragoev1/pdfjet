@@ -193,6 +193,7 @@ func TestTextLineTheUnderlineOfALastTokenIsAsLongAsTheKernedToken(t *testing.T) 
 	for i, m := range lines {
 		x1, _ := strconv.ParseFloat(m[1], 32)
 		x2, _ := strconv.ParseFloat(m[2], 32)
-		testNear(t, []string{"the underline", "the strikeout"}[i], font.StringWidth(14, "WAY"), float32(x2-x1), testDelta)
+		testNear(t, []string{"the underline", "the strikeout"}[i], font.StringWidth(14, "WAY"), float32(x2-x1),
+			testDelta)
 	}
 }

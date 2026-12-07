@@ -268,7 +268,8 @@ import Testing
         // The largest size, where the sizes multiplied overflow a 64-bit integer.
         #expect(decodeError(png(2147483647, 2147483647, 16, 6, nil, TestSupport.deflate([0])))
                 == "The PNG image is larger than 268435456 bytes.")
-        #expect(decodeError(png(2147483647, 2147483647, 1, 3, [UInt8](repeating: 0, count: 6), TestSupport.deflate([0])))
+        #expect(decodeError(png(2147483647, 2147483647, 1, 3, [UInt8](repeating: 0, count: 6),
+                TestSupport.deflate([0])))
                 == "The PNG image is larger than 268435456 bytes.")
         #expect(decodeError(png(2147483647, 1, 16, 6, nil, TestSupport.deflate([0])))
                 == "The PNG image is larger than 268435456 bytes.")

@@ -107,7 +107,8 @@ func TestTextFlowAnImageKeepsWithItsCaption(t *testing.T) {
 			testNear(t, "the caption, under it", image.y+image.GetHeight()+2, caption.GetY1(), testDelta)
 		} else {
 			testNear(t, "the image, under the text", text.GetY2(), image.y, testDelta)
-			testNear(t, "a paragraph that is not a caption, on the next page", testFlowMargin, caption.GetY1(), testDelta)
+			testNear(t, "a paragraph that is not a caption, on the next page", testFlowMargin, caption.GetY1(),
+				testDelta)
 		}
 	}
 }

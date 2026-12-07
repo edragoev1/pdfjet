@@ -105,7 +105,8 @@ func TestReviewLayoutMarkdownQuotesNestedDeeplyKeepTheTextWide(t *testing.T) {
 	var pages []*Page
 	took := testShortest(3*time.Second, func() {
 		pages = []*Page{}
-		NewMarkdown(font, font, font, font, font).DrawOnPages(pdf, strings.Repeat(">", 20000), &pages, letter.Portrait())
+		NewMarkdown(font, font, font, font, font).DrawOnPages(pdf, strings.Repeat(">", 20000), &pages,
+			letter.Portrait())
 	})
 	if took > 3*time.Second {
 		t.Errorf("took %v", took)

@@ -108,5 +108,6 @@ if mode == "cold" {
         ms.append(now() - t)
     }
     ms.sort()
-    print("swift \(rows) rows: median \(ms[ms.count / 2]) ms (min \(ms[0]), max \(ms[ms.count - 1]), \(ms.count) runs), \(pages) pages, \(size) bytes")
+    print(
+            "swift \(rows) rows: median \(ms[ms.count / 2]) ms (min \(ms[0]), max \(ms[ms.count - 1]), \(ms.count) runs), \(pages) pages, \(size) bytes")
 }

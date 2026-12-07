@@ -89,7 +89,10 @@ func TestBarcodeCode39RejectsCharactersItCannotEncode(t *testing.T) {
 
 func TestBarcodeITF14NeedsThirteenDigits(t *testing.T) {
 	for _, text := range []string{"154001412887", "15400141288763", "154001412887A"} {
-		if message, _ := testPanic(func() { NewBarcode(ITF_14, text) }); message != "ITF-14 barcodes must have exactly 13 digits!" {
+		if message, _ := testPanic(func() {
+			NewBarcode(ITF_14,
+				text)
+		}); message != "ITF-14 barcodes must have exactly 13 digits!" {
 			t.Errorf("%q: %q", text, message)
 		}
 	}
@@ -109,10 +112,16 @@ func TestBarcodeITF14DrawsTheBarsAndTheBearerBars(t *testing.T) {
 }
 
 func TestBarcodeUpcAndEanNeedTheirNumberOfDigits(t *testing.T) {
-	if message, _ := testPanic(func() { NewBarcode(UPC_A, "123") }); message != "UPC-A barcodes must have exactly 11 digits!" {
+	if message, _ := testPanic(func() {
+		NewBarcode(UPC_A,
+			"123")
+	}); message != "UPC-A barcodes must have exactly 11 digits!" {
 		t.Errorf("UPC-A: %q", message)
 	}
-	if message, _ := testPanic(func() { NewBarcode(EAN_13, "0123456789012") }); message != "EAN-13 barcodes must have exactly 12 digits!" {
+	if message, _ := testPanic(func() {
+		NewBarcode(EAN_13,
+			"0123456789012")
+	}); message != "EAN-13 barcodes must have exactly 12 digits!" {
 		t.Errorf("EAN-13: %q", message)
 	}
 }

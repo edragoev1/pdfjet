@@ -621,7 +621,8 @@ private struct Reader {
             let attributePrefix = Reader.prefixOf(attribute.0)
             if !attributePrefix.isEmpty && attributePrefix != "xmlns" && !skipDoctype {
                 guard let attributeNamespace = namespaceOf(attributePrefix, declared) else {
-                    throw error("The prefix \(attributePrefix) of the attribute \(attribute.0) of \(name) is not declared")
+                    throw error(
+                            "The prefix \(attributePrefix) of the attribute \(attribute.0) of \(name) is not declared")
                 }
                 let key = attributeNamespace + " " + attribute.0.dropFirst(attributePrefix.count + 1)
                 if let other = expanded[key] {

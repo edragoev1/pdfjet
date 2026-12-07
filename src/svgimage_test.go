@@ -83,7 +83,8 @@ func TestSVGImageKeepsTheLastNumberOfAPathThatIsNotClosed(t *testing.T) {
 
 func TestSVGImageSingleQuotesAndLineBreaksBetweenAttributesParseLikeDoubleQuotes(t *testing.T) {
 	doubleQuotes := testDrawSVG(t, `<svg width="100" height="50"><path d="M10 10 L90 40 L10 40 Z" fill="red"/></svg>`)
-	singleQuotes := testDrawSVG(t, "<svg width='100' height='50'><path\n fill='red'\n d='M10 10 L90 40 L10 40 Z'/></svg>")
+	singleQuotes := testDrawSVG(t,
+		"<svg width='100' height='50'><path\n fill='red'\n d='M10 10 L90 40 L10 40 Z'/></svg>")
 	if doubleQuotes != singleQuotes {
 		t.Errorf("%q != %q", doubleQuotes, singleQuotes)
 	}
@@ -101,7 +102,8 @@ func TestSVGImageEllipticalArcsBecomeCubicCurves(t *testing.T) {
 }
 
 func TestSVGImageAStrokeOnlyPathIsStroked(t *testing.T) {
-	content := testDrawSVG(t, `<svg width="100" height="50"><path d="M10 10 L90 40 L10 40 Z" fill="none" stroke="red"/></svg>`)
+	content := testDrawSVG(t,
+		`<svg width="100" height="50"><path d="M10 10 L90 40 L10 40 Z" fill="none" stroke="red"/></svg>`)
 	if !strings.Contains(content, "1 0 0 RG\n") || !strings.HasSuffix(content, "h\nS\n") {
 		t.Errorf("content %q", content)
 	}
@@ -115,7 +117,8 @@ func TestSVGImageAnOpenPathWithAStrokeIsStroked(t *testing.T) {
 }
 
 func TestSVGImageAClosedSubpathIsClosedAndThePathStrokedOnceAtTheEnd(t *testing.T) {
-	content := testDrawSVG(t, `<svg width="100" height="50"><path d="M10 10 L90 40 Z M20 20 L30 30" fill="none" stroke="red"/></svg>`)
+	content := testDrawSVG(t,
+		`<svg width="100" height="50"><path d="M10 10 L90 40 Z M20 20 L30 30" fill="none" stroke="red"/></svg>`)
 	if !strings.HasSuffix(content, "10 782 m\n90 752 l\nh\n20 772 m\n30 762 l\nS\n") {
 		t.Errorf("content %q", content)
 	}
@@ -242,7 +245,8 @@ func TestSVGImagePathDataThatDoesNotStartWithAMovetoDrawsNothing(t *testing.T) {
 		"L90 40", "H90", "V40", "Q10 10 90 40", "T90 40",
 		"C1 1 2 2 90 40", "S1 1 90 40", "A5 5 0 0 1 90 40", "l90 40", "Z L90 40",
 	} {
-		content := testDrawSVG(t, `<svg width="100" height="50"><path d="`+data+`"/><path d="M1 1 L2 2" fill="none" stroke="red"/></svg>`)
+		content := testDrawSVG(t,
+			`<svg width="100" height="50"><path d="`+data+`"/><path d="M1 1 L2 2" fill="none" stroke="red"/></svg>`)
 		if content != "1 0 0 RG\n1 w\n1 791 m\n2 790 l\nS\n" {
 			t.Errorf("%q draws %q", data, content)
 		}
@@ -418,7 +422,8 @@ func TestSVGImageAPathIsFilledBlackUnlessItsFillIsNoneAndStrokedOneUnitWide(t *t
 	if !strings.HasPrefix(content, "0 0 0 rg\n") || !strings.Contains(content, "1 0 0 RG\n1 w\n") {
 		t.Errorf("content %q", content)
 	}
-	content = testDrawSVG(t, `<svg width="100" height="50"><path d="M10 10 L90 40 L10 40 Z" stroke="red" stroke-width="0"/></svg>`)
+	content = testDrawSVG(t,
+		`<svg width="100" height="50"><path d="M10 10 L90 40 L10 40 Z" stroke="red" stroke-width="0"/></svg>`)
 	if strings.Contains(content, "RG") || !strings.HasSuffix(content, "\nf\n") {
 		t.Errorf("content %q", content)
 	}
@@ -448,7 +453,8 @@ func TestSVGImageTransformsOfGroupsAndPathsAreAppliedInTurn(t *testing.T) {
 		"translate(1e1) scale(.5.5)":  "10 792 m\n15 792 l\n",
 		"translate(-5-5) scale(+1+1)": "-5 797 m\n5 797 l\n",
 	} {
-		content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0" transform="`+transform+`"/></svg>`)
+		content := testDrawSVG(t,
+			`<svg width="100" height="100"><path d="M0 0 L10 0" transform="`+transform+`"/></svg>`)
 		if !strings.Contains(content, want) {
 			t.Errorf("%q draws %q, not %q", transform, content, want)
 		}
@@ -461,7 +467,8 @@ func TestSVGImageTransformsOfGroupsAndPathsAreAppliedInTurn(t *testing.T) {
 }
 
 func TestSVGImageAShapeWithATransformThatFlattensItIsNotDrawn(t *testing.T) {
-	content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" transform="scale(0)"/></svg>`)
+	content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" transform="scale(0)"/></svg>`)
 	if content != "" {
 		t.Errorf("content %q", content)
 	}
@@ -662,14 +669,15 @@ func TestSVGImageValuesThatCannotBeReadAreLeftOut(t *testing.T) {
 
 func TestSVGImageDrawsTheSeedOfTheFuzzTestOfGroupsTransformsShapesAndStyles(t *testing.T) {
 	// The seed of FuzzSVGImage for what drawing programs write.
-	content := testDrawSVG(t, `<svg width="100" height="50" viewBox="0 0 200 100" preserveAspectRatio="xMinYMax slice">`+
-		`<style>.a{fill:rgb(10%,20,30);stroke:currentColor;stroke-width:2px} .b{opacity:.5}</style>`+
-		`<g transform="translate(10,5) rotate(30 5 5) skewX(10)" color="blue" class="a" fill-rule="evenodd">`+
-		`<rect x="1" y="2" width="30" height="20" rx="4" class="b"/><circle cx="50" cy="20" r="8"/>`+
-		`<ellipse cx="80" cy="20" rx="10" ry="5" style="fill-opacity:0.3;stroke-linecap:round"/>`+
-		`<line x1="0" y1="40" x2="90" y2="45" stroke-linejoin="bevel"/>`+
-		`<polyline points="0,50 10,60 20,50"/><polygon points="30 50 40 60 50 50"/></g>`+
-		`<defs><path d="M0 0 L5 5"/></defs><g display="none"><rect width="5" height="5"/></g></svg>`)
+	content := testDrawSVG(t,
+		`<svg width="100" height="50" viewBox="0 0 200 100" preserveAspectRatio="xMinYMax slice">`+
+			`<style>.a{fill:rgb(10%,20,30);stroke:currentColor;stroke-width:2px} .b{opacity:.5}</style>`+
+			`<g transform="translate(10,5) rotate(30 5 5) skewX(10)" color="blue" class="a" fill-rule="evenodd">`+
+			`<rect x="1" y="2" width="30" height="20" rx="4" class="b"/><circle cx="50" cy="20" r="8"/>`+
+			`<ellipse cx="80" cy="20" rx="10" ry="5" style="fill-opacity:0.3;stroke-linecap:round"/>`+
+			`<line x1="0" y1="40" x2="90" y2="45" stroke-linejoin="bevel"/>`+
+			`<polyline points="0,50 10,60 20,50"/><polygon points="30 50 40 60 50 50"/></g>`+
+			`<defs><path d="M0 0 L5 5"/></defs><g display="none"><rect width="5" height="5"/></g></svg>`)
 	// Every shape but the line, which has no inside, is filled with the
 	// even-odd rule; the first in a graphics state of its opacity.
 	if n := strings.Count(content, "\nf*\n"); n != 5 {
@@ -698,7 +706,8 @@ func TestSVGImageASizeOrATransformTooLargeForAFloatDrawsNothing(t *testing.T) {
 
 func TestSVGImageASkewOfNinetyDegreesIsNotRead(t *testing.T) {
 	for _, transform := range []string{"skewX(90)", "skewY(-270)"} {
-		content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" transform="`+transform+`"/></svg>`)
+		content := testDrawSVG(t,
+			`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" transform="`+transform+`"/></svg>`)
 		if content != "0 0 0 rg\n0 792 m\n10 792 l\n10 782 l\nf\n" {
 			t.Errorf("%s draws %q", transform, content)
 		}
@@ -959,7 +968,8 @@ func TestSVGImageAMarkerIsDrawnAtTheEndTurnedWithThePath(t *testing.T) {
 		`<path d="M10 10 L10 50" stroke="black" stroke-width="2" marker-end="url(#m)"/></svg>`)
 	// Turned 90 degrees down the path and twice the size, for the stroke
 	// width: from 10, 48 to 8, 52.
-	if !strings.Contains(content, "S\nq\n10 744 m\n10 736 l\n2 736 l\n2 744 l\nh\nW\nn\n10 744 m\n10 740 l\n8 740 l\n8 744 l\nf\nQ\n") {
+	if !strings.Contains(content,
+		"S\nq\n10 744 m\n10 736 l\n2 736 l\n2 744 l\nh\nW\nn\n10 744 m\n10 740 l\n8 740 l\n8 744 l\nf\nQ\n") {
 		t.Errorf("content %q", content)
 	}
 }
@@ -1066,8 +1076,10 @@ func TestSVGImageTheOperationsDrawnAgainAreLimited(t *testing.T) {
 		"uses of a text": `<svg width="10" height="10"><defs><text id="p">` + strings.Repeat("a", 10000) +
 			`</text></defs>` + strings.Repeat(`<use href="#p"/>`, 1000) + `</svg>`,
 		"paths in a text clip": `<svg width="10" height="10"><clipPath id="c"><text>` + strings.Repeat("a", 1000) +
-			`</text></clipPath><g clip-path="url(#c)">` + strings.Repeat(`<rect width="1" height="1"/>`, 5000) + `</g></svg>`,
-		"tspans in a text clip": `<svg width="10" height="10"><clipPath id="c"><text>a` + strings.Repeat(`<tspan/>`, 100000) +
+			`</text></clipPath><g clip-path="url(#c)">` + strings.Repeat(`<rect width="1" height="1"/>`, 5000) +
+			`</g></svg>`,
+		"tspans in a text clip": `<svg width="10" height="10"><clipPath id="c"><text>a` +
+			strings.Repeat(`<tspan/>`, 100000) +
 			`</text></clipPath>` + strings.Repeat(`<g clip-path="url(#c)"/>`, 100) + `</svg>`,
 		"clips of viewports": testSVGNested(`<svg width="1" height="1">`, `</svg>`,
 			strings.Repeat(`<rect width="1" height="1"/>`, 20000), 45),
@@ -1084,28 +1096,42 @@ func TestSVGImageTheOperationsDrawnAgainAreLimited(t *testing.T) {
 }
 
 func TestSVGImageAUseInAClipPathDrawsTheShapeItNames(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="200" height="100"><defs><rect id="r" width="50" height="50"/></defs><clipPath id="c"><use href="#r" x="5" y="5" transform="translate(10,0)"/></clipPath><g clip-path="url(#c)"><rect x="10" y="10" width="80" height="20"/></g></svg>`); content != "q\n15 787 m\n65 787 l\n65 737 l\n15 737 l\nh\nW\nn\n0 0 0 rg\n10 782 m\n90 782 l\n90 762 l\n10 762 l\nf\nQ\n" {
+	if content := testDrawSVG(t,
+		`<svg width="200" height="100"><defs><rect id="r" width="50" height="50"/></defs><clipPath id="c">`+
+			`<use href="#r" x="5" y="5" transform="translate(10,0)"/></clipPath><g clip-path="url(#c)">`+
+			`<rect x="10" y="10" width="80" height="20"/></g>`+
+			`</svg>`); content != "q\n15 787 m\n65 787 l\n65 737 l\n15 737 l\nh\nW\nn\n0 0 0 rg\n10 782 m\n90 782 l\n90 762 l\n10 762 l\nf\nQ\n" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="200" height="100"><clipPath id="c"><use href="#missing"/></clipPath><rect width="5" height="5" clip-path="url(#c)"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="200" height="100"><clipPath id="c"><use href="#missing"/></clipPath>`+
+			`<rect width="5" height="5" clip-path="url(#c)"/></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageTheClipRuleOfAClipPathIsDrawn(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><clipPath id="c"><path clip-rule="evenodd" d="M0 0 H50 V50 H0 Z"/></clipPath><rect width="5" height="5" clip-path="url(#c)"/></svg>`); !strings.Contains(content, "h\nW*\nn\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><clipPath id="c"><path clip-rule="evenodd" d="M0 0 H50 V50 H0 Z"/></clipPath>`+
+			`<rect width="5" height="5" clip-path="url(#c)"/></svg>`); !strings.Contains(content, "h\nW*\nn\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><clipPath id="c" style="clip-rule:evenodd"><rect width="50" height="50"/></clipPath><rect width="5" height="5" clip-path="url(#c)"/></svg>`); !strings.Contains(content, "h\nW*\nn\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><clipPath id="c" style="clip-rule:evenodd"><rect width="50" height="50"/>`+
+			`</clipPath><rect width="5" height="5" clip-path="url(#c)"/></svg>`); !strings.Contains(content,
+		"h\nW*\nn\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><clipPath id="c"><rect width="50" height="50"/></clipPath><rect width="5" height="5" clip-path="url(#c)"/></svg>`); !strings.Contains(content, "h\nW\nn\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><clipPath id="c"><rect width="50" height="50"/></clipPath>`+
+			`<rect width="5" height="5" clip-path="url(#c)"/></svg>`); !strings.Contains(content, "h\nW\nn\n") {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageATextInAClipPathClips(t *testing.T) {
-	const svg, clipped = `<svg width="100" height="100"><clipPath id="c">`, `</clipPath><rect width="50" height="50" clip-path="url(#c)"/></svg>`
+	const svg, clipped = `<svg width="100" height="100"><clipPath id="c">`,
+		`</clipPath><rect width="50" height="50" clip-path="url(#c)"/></svg>`
 	content := testDrawSVG(t, svg+`<text x="10" y="20" font-size="12">Hi</text>`+clipped)
 	if !strings.HasPrefix(content, "q\nBT\n7 Tr\n/") || !strings.Contains(content, " 12 Tf\n1 0 0 1 10 772 Tm\n<") ||
 		!strings.Contains(content, "> Tj\nET\n0 0 0 rg\n0 792 m\n") || !strings.HasSuffix(content, "f\nQ\n") ||
@@ -1113,26 +1139,38 @@ func TestSVGImageATextInAClipPathClips(t *testing.T) {
 		t.Errorf("content %q", content)
 	}
 	// A text drawn in it is drawn in the mode of its own.
-	if content := testDrawSVG(t, `<svg width="100" height="100"><clipPath id="c"><text y="20">Hi</text></clipPath><text y="20" clip-path="url(#c)">Hi</text></svg>`); !strings.Contains(content, "0 Tr\n1 0 0 1 0 772 Tm\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><clipPath id="c"><text y="20">Hi</text></clipPath>`+
+			`<text y="20" clip-path="url(#c)">Hi</text></svg>`); !strings.Contains(content,
+		"0 Tr\n1 0 0 1 0 772 Tm\n") {
 		t.Errorf("content %q", content)
 	}
 	// All the texts are in one text object, each with its transform.
-	content = testDrawSVG(t, `<svg width="100" height="100"><clipPath id="c" transform="translate(5,0)"><text x="1" y="20">a<tspan x="1" y="40" font-weight="bold">b</tspan></text><text x="1" y="60" transform="scale(2)">c</text>`+clipped)
-	if strings.Count(content, "BT\n") != 1 || strings.Count(content, "> Tj\n") != 3 || strings.Count(content, " Tf\n") != 3 ||
+	content = testDrawSVG(t,
+		`<svg width="100" height="100"><clipPath id="c" transform="translate(5,0)">`+
+			`<text x="1" y="20">a<tspan x="1" y="40" font-weight="bold">b</tspan></text>`+
+			`<text x="1" y="60" transform="scale(2)">c</text>`+clipped)
+	if strings.Count(content, "BT\n") != 1 || strings.Count(content, "> Tj\n") != 3 ||
+		strings.Count(content, " Tf\n") != 3 ||
 		!strings.Contains(content, "1 0 0 1 6 772 Tm\n") || !strings.Contains(content, "1 0 0 1 6 752 Tm\n") ||
 		!strings.Contains(content, "2 0 0 2 7 672 Tm\n") {
 		t.Errorf("content %q", content)
 	}
 	// A use names a text.
-	if content := testDrawSVG(t, `<svg width="100" height="100"><defs><text id="t" y="20">Hi</text></defs><clipPath id="c"><use href="#t" x="5"/>`+clipped); !strings.Contains(content, "1 0 0 1 5 772 Tm\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><defs><text id="t" y="20">Hi</text></defs><clipPath id="c">`+
+			`<use href="#t" x="5"/>`+clipped); !strings.Contains(content, "1 0 0 1 5 772 Tm\n") {
 		t.Errorf("content %q", content)
 	}
 	// Shapes and texts: a PDF cannot have them in one path, and the shapes stay.
-	if content := testDrawSVG(t, svg+`<text y="20">Hi</text><rect width="5" height="5"/>`+clipped); strings.Contains(content, " Tr\n") || !strings.Contains(content, "h\nW\nn\n") {
+	if content := testDrawSVG(t,
+		svg+`<text y="20">Hi</text><rect width="5" height="5"/>`+clipped); strings.Contains(content, " Tr\n") ||
+		!strings.Contains(content, "h\nW\nn\n") {
 		t.Errorf("content %q", content)
 	}
 	// With no glyph it clips all away; out of the range of a PDF nothing is drawn.
-	for _, text := range []string{`<text y="20"> </text>`, `<text y="20" font-size="0">Hi</text>`, `<text y="20" display="none">Hi</text>`,
+	for _, text := range []string{`<text y="20"> </text>`, `<text y="20" font-size="0">Hi</text>`,
+		`<text y="20" display="none">Hi</text>`,
 		`<text y="20" visibility="hidden">Hi</text>`, `<text y="20"><tspan visibility="hidden">Hi</tspan></text>`,
 		`<text y="20" transform="scale(0)">Hi</text>`, `<text y="20" transform="scale(1e30)">Hi</text>`} {
 		if content := testDrawSVG(t, svg+text+clipped); content != "" {
@@ -1140,11 +1178,14 @@ func TestSVGImageATextInAClipPathClips(t *testing.T) {
 		}
 	}
 	// In the fill of no color, too: a clip path takes the shape of the glyphs.
-	if content := testDrawSVG(t, svg+`<text y="20" fill="none">Hi</text>`+clipped); !strings.Contains(content, "7 Tr\n") {
+	if content := testDrawSVG(t, svg+`<text y="20" fill="none">Hi</text>`+clipped); !strings.Contains(content,
+		"7 Tr\n") {
 		t.Errorf("content %q", content)
 	}
 	// In the space of the image, and of its scale.
-	image := testNewSVG(t, `<svg width="200" height="200" viewBox="0 0 100 100"><clipPath id="c"><text x="10" y="20" font-size="12">Hi</text>`+clipped)
+	image := testNewSVG(t,
+		`<svg width="200" height="200" viewBox="0 0 100 100"><clipPath id="c">`+
+			`<text x="10" y="20" font-size="12">Hi</text>`+clipped)
 	page := testNewPage()
 	image.SetLocation(0, 0)
 	image.DrawOn(page)
@@ -1161,133 +1202,207 @@ func TestSVGImageATextInAClipPathClips(t *testing.T) {
 }
 
 func TestSVGImageTheShapesOfAClipPathGoTheSameWayRound(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><clipPath id="c"><polygon points="0,0 20,0 20,20 0,20"/><polygon clip-rule="evenodd" points="10,10 10,30 30,30 30,10"/></clipPath><rect width="5" height="5" clip-path="url(#c)"/></svg>`); !strings.Contains(content, "0 792 m\n20 792 l\n20 772 l\n0 772 l\nh\n10 782 m\n30 782 l\n30 762 l\n10 762 l\n10 782 l\nW\nn\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><clipPath id="c"><polygon points="0,0 20,0 20,20 0,20"/>`+
+			`<polygon clip-rule="evenodd" points="10,10 10,30 30,30 30,10"/></clipPath>`+
+			`<rect width="5" height="5" clip-path="url(#c)"/></svg>`); !strings.Contains(content,
+		"0 792 m\n20 792 l\n20 772 l\n0 772 l\nh\n10 782 m\n30 782 l\n30 762 l\n10 762 l\n10 782 l\nW\nn\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><clipPath id="c"><rect width="20" height="20"/><path d="M50 0 C50 10 60 20 70 20 L70 0 Z"/></clipPath><rect width="5" height="5" clip-path="url(#c)"/></svg>`); !strings.Contains(content, "50 792 m\n70 792 l\n70 772 l\n60 772 50 782 50 792 c\nW\nn\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><clipPath id="c"><rect width="20" height="20"/>`+
+			`<path d="M50 0 C50 10 60 20 70 20 L70 0 Z"/></clipPath><rect width="5" height="5" clip-path="url(#c)"/>`+
+			`</svg>`); !strings.Contains(content, "50 792 m\n70 792 l\n70 772 l\n60 772 50 782 50 792 c\nW\nn\n") {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageTheAlphaOfAColorIsDrawn(t *testing.T) {
-	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="rgba(255,0,0,0.5)"/></svg>`).paths[0].fillAlpha; alpha != 0.5 {
+	if alpha := testNewSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="rgba(255,0,0,0.5)"/></svg>`).
+		paths[0].fillAlpha; alpha != 0.5 {
 		t.Errorf("alpha %v", alpha)
 	}
-	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="rgb(255 0 0 / 25%)"/></svg>`).paths[0].fillAlpha; alpha != 0.25 {
+	if alpha := testNewSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="rgb(255 0 0 / 25%)"/></svg>`).
+		paths[0].fillAlpha; alpha != 0.25 {
 		t.Errorf("alpha %v", alpha)
 	}
-	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="rgba(255,0,0,0.5)" fill-opacity="0.5"/></svg>`).paths[0].fillAlpha; alpha != 0.25 {
+	if alpha := testNewSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="rgba(255,0,0,0.5)" fill-opacity="0.5"/>`+
+			`</svg>`).paths[0].fillAlpha; alpha != 0.25 {
 		t.Errorf("alpha %v", alpha)
 	}
-	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="#ff000040"/></svg>`).paths[0].fillAlpha; alpha != 0.2509804 {
+	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="#ff000040"/></svg>`).
+		paths[0].fillAlpha; alpha != 0.2509804 {
 		t.Errorf("alpha %v", alpha)
 	}
-	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="#f004"/></svg>`).paths[0].fillAlpha; alpha != 0.26666668 {
+	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="#f004"/></svg>`).
+		paths[0].fillAlpha; alpha != 0.26666668 {
 		t.Errorf("alpha %v", alpha)
 	}
-	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" stroke="#00ff0080"/></svg>`).paths[0].strokeAlpha; alpha != 0.5019608 {
+	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" stroke="#00ff0080"/></svg>`).
+		paths[0].strokeAlpha; alpha != 0.5019608 {
 		t.Errorf("alpha %v", alpha)
 	}
-	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="red"/></svg>`).paths[0].fillAlpha; alpha != 1.0 {
+	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="red"/></svg>`).
+		paths[0].fillAlpha; alpha != 1.0 {
 		t.Errorf("alpha %v", alpha)
 	}
-	if alpha := testNewSVG(t, `<svg width="100" height="100"><g fill="rgba(0,0,0,0.5)"><path d="M0 0 L10 0 L10 10 Z"/></g></svg>`).paths[0].fillAlpha; alpha != 0.5 {
+	if alpha := testNewSVG(t,
+		`<svg width="100" height="100"><g fill="rgba(0,0,0,0.5)"><path d="M0 0 L10 0 L10 10 Z"/></g></svg>`).
+		paths[0].fillAlpha; alpha != 0.5 {
 		t.Errorf("alpha %v", alpha)
 	}
-	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" color="rgba(0,0,255,0.5)" fill="currentColor"/></svg>`).paths[0].fillAlpha; alpha != 0.5 {
+	if alpha := testNewSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" color="rgba(0,0,255,0.5)" fill="currentColor"/>`+
+			`</svg>`).paths[0].fillAlpha; alpha != 0.5 {
 		t.Errorf("alpha %v", alpha)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="rgba(0,0,0,0.5)"/></svg>`); !strings.HasPrefix(content, "q\n/GS1 gs\n0 0 0 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="rgba(0,0,0,0.5)"/>`+
+			`</svg>`); !strings.HasPrefix(content, "q\n/GS1 gs\n0 0 0 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="#ff000040"/></svg>`); !strings.HasPrefix(content, "q\n/GS1 gs\n1 0 0 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="#ff000040"/></svg>`); !strings.HasPrefix(
+		content, "q\n/GS1 gs\n1 0 0 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="#f004"/></svg>`); !strings.HasPrefix(content, "q\n/GS1 gs\n1 0 0 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="#f004"/></svg>`); !strings.HasPrefix(content,
+		"q\n/GS1 gs\n1 0 0 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="#ff000000"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="#ff000000"/></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageHslColorsAreDrawn(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(120, 100%, 50%)"/></svg>`); !strings.HasPrefix(content, "0 1 0 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(120, 100%, 50%)"/>`+
+			`</svg>`); !strings.HasPrefix(content, "0 1 0 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(240deg 100% 50%)"/></svg>`); !strings.HasPrefix(content, "0 0 1 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(240deg 100% 50%)"/>`+
+			`</svg>`); !strings.HasPrefix(content, "0 0 1 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="HSL(-120, 100%, 50%)"/></svg>`); !strings.HasPrefix(content, "0 0 1 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="HSL(-120, 100%, 50%)"/>`+
+			`</svg>`); !strings.HasPrefix(content, "0 0 1 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(0.5turn 100% 50%)"/></svg>`); !strings.HasPrefix(content, "0 1 1 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(0.5turn 100% 50%)"/>`+
+			`</svg>`); !strings.HasPrefix(content, "0 1 1 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(0, 0%, 100%)"/></svg>`); !strings.HasPrefix(content, "1 1 1 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(0, 0%, 100%)"/>`+
+			`</svg>`); !strings.HasPrefix(content, "1 1 1 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsla(0, 100%, 50%, 0.5)"/></svg>`).paths[0].fillAlpha; alpha != 0.5 {
+	if alpha := testNewSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsla(0, 100%, 50%, 0.5)"/></svg>`).
+		paths[0].fillAlpha; alpha != 0.5 {
 		t.Errorf("alpha %v", alpha)
 	}
-	if alpha := testNewSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(0 100% 50% / 25%)"/></svg>`).paths[0].fillAlpha; alpha != 0.25 {
+	if alpha := testNewSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(0 100% 50% / 25%)"/></svg>`).
+		paths[0].fillAlpha; alpha != 0.25 {
 		t.Errorf("alpha %v", alpha)
 	}
 }
 
 func TestSVGImageTheKeywordsOfAPaintAreInAnyCase(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" color="red" fill="currentcolor"/></svg>`); !strings.HasPrefix(content, "1 0 0 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" color="red" fill="currentcolor"/>`+
+			`</svg>`); !strings.HasPrefix(content, "1 0 0 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" color="red" fill="CURRENTCOLOR"/></svg>`); !strings.HasPrefix(content, "1 0 0 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" color="red" fill="CURRENTCOLOR"/>`+
+			`</svg>`); !strings.HasPrefix(content, "1 0 0 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="NONE"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="NONE"/></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="None"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="None"/></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageWhatIsNotVisibleIsNotDrawn(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><g visibility="hidden"><rect width="5" height="5"/></g></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><g visibility="hidden"><rect width="5" height="5"/></g></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><rect width="5" height="5" style="visibility:collapse"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><rect width="5" height="5" style="visibility:collapse"/></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><g visibility="hidden"><rect width="5" height="5" fill="red"/><rect width="5" height="5" fill="blue" visibility="visible"/></g></svg>`); !strings.HasPrefix(content, "0 0 1 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><g visibility="hidden"><rect width="5" height="5" fill="red"/>`+
+			`<rect width="5" height="5" fill="blue" visibility="visible"/></g></svg>`); !strings.HasPrefix(content,
+		"0 0 1 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><text visibility="hidden" x="1" y="50">a</text></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><text visibility="hidden" x="1" y="50">a</text></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><text x="1" y="9">a<tspan visibility="hidden">b</tspan>c</text></svg>`); strings.Count(content, "BT\n") != 2 {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><text x="1" y="9">a<tspan visibility="hidden">b</tspan>c</text>`+
+			`</svg>`); strings.Count(content, "BT\n") != 2 {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><defs><rect id="r" width="5" height="5"/></defs><use href="#r" visibility="hidden"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><defs><rect id="r" width="5" height="5"/></defs>`+
+			`<use href="#r" visibility="hidden"/></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><clipPath id="c"><rect width="5" height="5" visibility="hidden"/></clipPath><rect width="5" height="5" clip-path="url(#c)"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><clipPath id="c"><rect width="5" height="5" visibility="hidden"/></clipPath>`+
+			`<rect width="5" height="5" clip-path="url(#c)"/></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><marker id="m"><rect width="5" height="5"/></marker><path d="M0 0 L1 1" stroke="red" visibility="hidden" marker-end="url(#m)"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><marker id="m"><rect width="5" height="5"/></marker>`+
+			`<path d="M0 0 L1 1" stroke="red" visibility="hidden" marker-end="url(#m)"/></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageASwitchDrawsTheFirstChildItCan(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><switch><rect width="5" height="5" fill="red"/><rect width="5" height="5" fill="blue"/></switch></svg>`); content != "1 0 0 rg\n0 792 m\n5 792 l\n5 787 l\n0 787 l\nf\n" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><switch><rect width="5" height="5" fill="red"/>`+
+			`<rect width="5" height="5" fill="blue"/></switch>`+
+			`</svg>`); content != "1 0 0 rg\n0 792 m\n5 792 l\n5 787 l\n0 787 l\nf\n" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><switch><title>a</title><foreignObject width="5" height="5"><rect width="5" height="5" fill="blue"/></foreignObject><g><rect width="5" height="5" fill="red"/></g><rect width="5" height="5" fill="blue"/></switch></svg>`); !strings.HasPrefix(content, "1 0 0 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><switch><title>a</title><foreignObject width="5" height="5">`+
+			`<rect width="5" height="5" fill="blue"/></foreignObject><g><rect width="5" height="5" fill="red"/></g>`+
+			`<rect width="5" height="5" fill="blue"/></switch></svg>`); !strings.HasPrefix(content, "1 0 0 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><switch><rect width="5" height="5" requiredExtensions="http://a" fill="blue"/><rect width="5" height="5" fill="red"/><rect width="5" height="5" fill="blue"/></switch></svg>`); strings.Count(content, "0 0 1 rg") != 0 {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><switch><rect width="5" height="5" requiredExtensions="http://a" fill="blue"/>`+
+			`<rect width="5" height="5" fill="red"/><rect width="5" height="5" fill="blue"/></switch>`+
+			`</svg>`); strings.Count(content, "0 0 1 rg") != 0 {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><switch><rect width="5" height="5" requiredExtensions="http://a" fill="blue"/><rect width="5" height="5" fill="red"/><rect width="5" height="5" fill="blue"/></switch></svg>`); strings.Count(content, "1 0 0 rg") != 1 {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><switch><rect width="5" height="5" requiredExtensions="http://a" fill="blue"/>`+
+			`<rect width="5" height="5" fill="red"/><rect width="5" height="5" fill="blue"/></switch>`+
+			`</svg>`); strings.Count(content, "1 0 0 rg") != 1 {
 		t.Errorf("content %q", content)
 	}
 }
@@ -1324,7 +1439,9 @@ func TestSVGImageASwitchHonorsTheSystemLanguage(t *testing.T) {
 		}
 	}
 	// No child of the language, and none without a systemLanguage: nothing.
-	if content := testDrawSVGInLanguage(t, `<svg width="100" height="100"><switch><rect width="5" height="5" systemLanguage="de"/></switch></svg>`, ""); content != "" {
+	if content := testDrawSVGInLanguage(t,
+		`<svg width="100" height="100"><switch><rect width="5" height="5" systemLanguage="de"/></switch></svg>`,
+		""); content != "" {
 		t.Errorf("content %q", content)
 	}
 	// One image, drawn in the language of each PDF.
@@ -1339,253 +1456,410 @@ func TestSVGImageASwitchHonorsTheSystemLanguage(t *testing.T) {
 		}
 	}
 	// Texts, in a switch in a used group, nested, and a marker in a child.
-	if content := testDrawSVGInLanguage(t, `<svg width="100" height="100"><defs><g id="g"><switch><text systemLanguage="de" y="10" fill="red">a</text><switch><text systemLanguage="en" y="10" fill="blue">b</text></switch></switch></g></defs><use href="#g"/></svg>`, "en"); !strings.Contains(content, "0 0 1 rg") || strings.Contains(content, "1 0 0 rg") {
+	if content := testDrawSVGInLanguage(t,
+		`<svg width="100" height="100"><defs><g id="g"><switch><text systemLanguage="de" y="10" fill="red">a</text>`+
+			`<switch><text systemLanguage="en" y="10" fill="blue">b</text></switch></switch></g></defs>`+
+			`<use href="#g"/></svg>`, "en"); !strings.Contains(content, "0 0 1 rg") ||
+		strings.Contains(content, "1 0 0 rg") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGInLanguage(t, `<svg width="100" height="100"><marker id="m"><rect width="5" height="5" fill="red"/></marker><switch><path systemLanguage="de" d="M0 0 L9 9" stroke="blue" marker-end="url(#m)"/></switch></svg>`, "en"); content != "" {
+	if content := testDrawSVGInLanguage(t,
+		`<svg width="100" height="100"><marker id="m"><rect width="5" height="5" fill="red"/></marker><switch>`+
+			`<path systemLanguage="de" d="M0 0 L9 9" stroke="blue" marker-end="url(#m)"/></switch></svg>`,
+		"en"); content != "" {
 		t.Errorf("content %q", content)
 	}
 	// What is not drawn leaves no cut, and no miter limit, for itself.
-	if content := testDrawSVGInLanguage(t, `<svg width="100" height="100"><switch><path systemLanguage="de" d="M0 0 L900 900" stroke="blue"/><rect width="5" height="5"/></switch></svg>`, "en"); strings.Contains(content, "W\n") || strings.Contains(content, " M\n") {
+	if content := testDrawSVGInLanguage(t,
+		`<svg width="100" height="100"><switch><path systemLanguage="de" d="M0 0 L900 900" stroke="blue"/>`+
+			`<rect width="5" height="5"/></switch></svg>`, "en"); strings.Contains(content, "W\n") ||
+		strings.Contains(content, " M\n") {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageAUseGivesASymbolItsSize(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol><use href="#s" x="5" y="5" width="20" height="20"/></svg>`); !strings.Contains(content, "5 787 m\n25 787 l\n25 767 l\n5 767 l\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol>`+
+			`<use href="#s" x="5" y="5" width="20" height="20"/></svg>`); !strings.Contains(content,
+		"5 787 m\n25 787 l\n25 767 l\n5 767 l\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol><use href="#s" width="20" height="40"/></svg>`); !strings.Contains(content, "0 782 m\n20 782 l\n20 762 l\n0 762 l\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol>`+
+			`<use href="#s" width="20" height="40"/></svg>`); !strings.Contains(content,
+		"0 782 m\n20 782 l\n20 762 l\n0 762 l\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10" preserveAspectRatio="xMinYMin"><rect width="10" height="10"/></symbol><use href="#s" width="20" height="40"/></svg>`); !strings.Contains(content, "0 792 m\n20 792 l\n20 772 l\n0 772 l\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10" preserveAspectRatio="xMinYMin">`+
+			`<rect width="10" height="10"/></symbol><use href="#s" width="20" height="40"/></svg>`); !strings.Contains(
+		content, "0 792 m\n20 792 l\n20 772 l\n0 772 l\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10" preserveAspectRatio="none"><rect width="10" height="10"/></symbol><use href="#s" width="20" height="40"/></svg>`); !strings.Contains(content, "0 792 m\n20 792 l\n20 752 l\n0 752 l\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10" preserveAspectRatio="none">`+
+			`<rect width="10" height="10"/></symbol><use href="#s" width="20" height="40"/></svg>`); !strings.Contains(
+		content, "0 792 m\n20 792 l\n20 752 l\n0 752 l\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10" preserveAspectRatio="xMaxYMax slice"><rect width="10" height="10"/></symbol><use href="#s" width="20" height="40"/></svg>`); !strings.Contains(content, "-20 792 m\n20 792 l\n20 752 l\n-20 752 l\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10" preserveAspectRatio="xMaxYMax slice">`+
+			`<rect width="10" height="10"/></symbol><use href="#s" width="20" height="40"/></svg>`); !strings.Contains(
+		content, "-20 792 m\n20 792 l\n20 752 l\n-20 752 l\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol><use href="#s"/></svg>`); !strings.Contains(content, "0 792 m\n100 792 l\n100 692 l\n0 692 l\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol>`+
+			`<use href="#s"/></svg>`); !strings.Contains(content, "0 792 m\n100 792 l\n100 692 l\n0 692 l\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol><use href="#s" width="0" height="20"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol>`+
+			`<use href="#s" width="0" height="20"/></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageANestedSvgIsAViewport(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><svg x="10" y="20" width="20" height="20" viewBox="0 0 10 10"><rect width="10" height="10"/></svg></svg>`); !strings.Contains(content, "10 772 m\n30 772 l\n30 752 l\n10 752 l\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><svg x="10" y="20" width="20" height="20" viewBox="0 0 10 10">`+
+			`<rect width="10" height="10"/></svg></svg>`); !strings.Contains(content,
+		"10 772 m\n30 772 l\n30 752 l\n10 752 l\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><svg x="10" y="20"><rect width="10" height="10"/></svg></svg>`); !strings.Contains(content, "10 772 m\n20 772 l\n20 762 l\n10 762 l\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><svg x="10" y="20"><rect width="10" height="10"/></svg>`+
+			`</svg>`); !strings.Contains(content, "10 772 m\n20 772 l\n20 762 l\n10 762 l\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><svg x="50%" y="10%" width="20" height="20" viewBox="5 5 10 10"><rect x="5" y="5" width="10" height="10"/></svg></svg>`); !strings.Contains(content, "50 782 m\n70 782 l\n70 762 l\n50 762 l\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><svg x="50%" y="10%" width="20" height="20" viewBox="5 5 10 10">`+
+			`<rect x="5" y="5" width="10" height="10"/></svg></svg>`); !strings.Contains(content,
+		"50 782 m\n70 782 l\n70 762 l\n50 762 l\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100" viewBox="0 0 200 200"><svg width="50%" height="50%" viewBox="0 0 10 10"><rect width="10" height="10"/></svg></svg>`); !strings.Contains(content, "0 792 m\n50 792 l\n50 742 l\n0 742 l\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100" viewBox="0 0 200 200"><svg width="50%" height="50%" viewBox="0 0 10 10">`+
+			`<rect width="10" height="10"/></svg></svg>`); !strings.Contains(content,
+		"0 792 m\n50 792 l\n50 742 l\n0 742 l\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg><svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg></svg>`); !strings.Contains(content, "0 792 m\n10 792 l\n10 782 l\n0 782 l\n") {
+	if content := testDrawSVG(t,
+		`<svg><svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg></svg>`); !strings.Contains(content,
+		"0 792 m\n10 792 l\n10 782 l\n0 782 l\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><svg width="0" viewBox="0 0 10 10"><rect width="10" height="10"/></svg></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><svg width="0" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`+
+			`</svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><svg viewBox="0 0 -10 10"><rect width="10" height="10"/></svg></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><svg viewBox="0 0 -10 10"><rect width="10" height="10"/></svg>`+
+			`</svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageASymbolAndANestedSvgClipToTheirViewports(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10"><rect width="20" height="20"/></symbol><use href="#s" x="5" y="5" width="20" height="20"/></svg>`); content != "q\n5 787 m\n25 787 l\n25 767 l\n5 767 l\nh\nW\nn\n0 0 0 rg\n5 787 m\n45 787 l\n45 747 l\n5 747 l\nf\nQ\n" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><symbol id="s" viewBox="0 0 10 10"><rect width="20" height="20"/></symbol>`+
+			`<use href="#s" x="5" y="5" width="20" height="20"/>`+
+			`</svg>`); content != "q\n5 787 m\n25 787 l\n25 767 l\n5 767 l\nh\nW\nn\n0 0 0 rg\n5 787 m\n45 787 l\n45 747 l\n5 747 l\nf\nQ\n" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><svg x="10" y="20" width="20" height="20"><rect width="50" height="50"/></svg></svg>`); !strings.HasPrefix(content, "q\n10 772 m\n30 772 l\n30 752 l\n10 752 l\nh\nW\nn\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><svg x="10" y="20" width="20" height="20"><rect width="50" height="50"/></svg>`+
+			`</svg>`); !strings.HasPrefix(content, "q\n10 772 m\n30 772 l\n30 752 l\n10 752 l\nh\nW\nn\n") {
 		t.Errorf("content %q", content)
 	}
 	// The viewport, not the viewBox, and in the space of the image.
-	if content := testDrawSVG(t, `<svg width="100" height="100"><svg width="20" height="40" viewBox="0 0 10 10" preserveAspectRatio="xMaxYMax slice"><rect width="10" height="10"/></svg></svg>`); !strings.Contains(content, "q\n0 792 m\n20 792 l\n20 752 l\n0 752 l\nh\nW\nn\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100">`+
+			`<svg width="20" height="40" viewBox="0 0 10 10" preserveAspectRatio="xMaxYMax slice">`+
+			`<rect width="10" height="10"/></svg></svg>`); !strings.Contains(content,
+		"q\n0 792 m\n20 792 l\n20 752 l\n0 752 l\nh\nW\nn\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="200" height="200" viewBox="0 0 100 100"><svg width="10" height="10"><rect width="5" height="5"/></svg></svg>`); !strings.HasPrefix(content, "q\n0 792 m\n20 792 l\n20 772 l\n0 772 l\nh\nW\nn\n") {
+	if content := testDrawSVG(t,
+		`<svg width="200" height="200" viewBox="0 0 100 100"><svg width="10" height="10"><rect width="5" height="5"/>`+
+			`</svg></svg>`); !strings.HasPrefix(content, "q\n0 792 m\n20 792 l\n20 772 l\n0 772 l\nh\nW\nn\n") {
 		t.Errorf("content %q", content)
 	}
 	// Moved and scaled by the scale of the image, too.
-	image := testNewSVG(t, `<svg width="100" height="100"><svg width="10" height="10"><rect width="5" height="5"/></svg></svg>`)
+	image := testNewSVG(t,
+		`<svg width="100" height="100"><svg width="10" height="10"><rect width="5" height="5"/></svg></svg>`)
 	image.ScaleBy(2)
 	image.SetLocation(10, 0)
 	page := testNewPage()
 	image.DrawOn(page)
-	if content := testContent(page); !strings.HasPrefix(content, "q\n10 792 m\n30 792 l\n30 772 l\n10 772 l\nh\nW\nn\n") {
+	if content := testContent(page); !strings.HasPrefix(content,
+		"q\n10 792 m\n30 792 l\n30 772 l\n10 772 l\nh\nW\nn\n") {
 		t.Errorf("content %q", content)
 	}
 	// Each viewport clips, and an overflow is not inherited.
-	if content := testDrawSVG(t, `<svg width="100" height="100"><svg width="50" height="50"><svg width="20" height="20"><rect width="5" height="5"/></svg></svg></svg>`); strings.Count(content, "h\nW\nn\n") != 2 {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><svg width="50" height="50"><svg width="20" height="20">`+
+			`<rect width="5" height="5"/></svg></svg></svg>`); strings.Count(content, "h\nW\nn\n") != 2 {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><svg width="50" height="50" overflow="visible"><svg width="20" height="20"><rect width="5" height="5"/></svg></svg></svg>`); strings.Count(content, "h\nW\nn\n") != 1 {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><svg width="50" height="50" overflow="visible"><svg width="20" height="20">`+
+			`<rect width="5" height="5"/></svg></svg></svg>`); strings.Count(content, "h\nW\nn\n") != 1 {
 		t.Errorf("content %q", content)
 	}
 	// Overflow, as an attribute, in a style and in rules; hidden and scroll clip.
-	for _, overflow := range []string{`overflow="visible"`, `overflow="auto"`, `overflow="VISIBLE"`, `style="overflow: visible"`, `class="o"`} {
-		if content := testDrawSVG(t, `<svg width="100" height="100"><style>.o { overflow: visible }</style><symbol id="s" `+overflow+`><rect width="500" height="5"/></symbol><use href="#s"/></svg>`); strings.Contains(content, "h\nW\nn\n") {
+	for _, overflow := range []string{`overflow="visible"`, `overflow="auto"`, `overflow="VISIBLE"`,
+		`style="overflow: visible"`, `class="o"`} {
+		if content := testDrawSVG(t,
+			`<svg width="100" height="100"><style>.o { overflow: visible }</style>`+
+				`<symbol id="s" `+overflow+`><rect width="500" height="5"/></symbol><use href="#s"/>`+
+				`</svg>`); strings.Contains(content, "h\nW\nn\n") {
 			t.Errorf("%s content %q", overflow, content)
 		}
 	}
 	for _, overflow := range []string{`overflow="hidden"`, `overflow="scroll"`} {
-		if content := testDrawSVG(t, `<svg width="100" height="100"><svg width="5" height="5" `+overflow+`><rect width="5" height="5"/></svg></svg>`); !strings.Contains(content, "h\nW\nn\n") {
+		if content := testDrawSVG(t,
+			`<svg width="100" height="100">`+
+				`<svg width="5" height="5" `+overflow+`><rect width="5" height="5"/></svg>`+
+				`</svg>`); !strings.Contains(content, "h\nW\nn\n") {
 			t.Errorf("%s content %q", overflow, content)
 		}
 	}
 	// A viewport of no known size clips nothing, and one of no size hides.
-	if content := testDrawSVG(t, `<svg><svg x="1"><rect width="5" height="5"/></svg></svg>`); strings.Contains(content, "W\n") {
+	if content := testDrawSVG(t, `<svg><svg x="1"><rect width="5" height="5"/></svg></svg>`); strings.Contains(content,
+		"W\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><svg width="0"><rect width="5" height="5"/></svg></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><svg width="0"><rect width="5" height="5"/></svg></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageThePaintOrderOfAShapeIsDrawn(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="red" stroke="blue" paint-order="stroke"/></svg>`); !strings.Contains(content, "S\n1 0 0 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="red" stroke="blue" paint-order="stroke"/>`+
+			`</svg>`); !strings.Contains(content, "S\n1 0 0 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="red" stroke="blue" style="paint-order: stroke fill markers"/></svg>`); !strings.Contains(content, "S\n1 0 0 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 0 L10 0 L10 10 Z" fill="red" stroke="blue" style="paint-order: stroke fill markers"/>`+
+			`</svg>`); !strings.Contains(content, "S\n1 0 0 rg\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="red" stroke="blue" /></svg>`); !strings.Contains(content, "f\n0 0 1 RG\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="red" stroke="blue" />`+
+			`</svg>`); !strings.Contains(content, "f\n0 0 1 RG\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="red" stroke="blue" paint-order="fill stroke"/></svg>`); !strings.Contains(content, "f\n0 0 1 RG\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 0 L10 0 L10 10 Z" fill="red" stroke="blue" paint-order="fill stroke"/>`+
+			`</svg>`); !strings.Contains(content, "f\n0 0 1 RG\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="red" stroke="blue" paint-order="normal"/></svg>`); !strings.Contains(content, "f\n0 0 1 RG\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="red" stroke="blue" paint-order="normal"/>`+
+			`</svg>`); !strings.Contains(content, "f\n0 0 1 RG\n") {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageTheMiterLimitOfAStrokeIsWritten(t *testing.T) {
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" /></svg>`); !strings.HasPrefix(content, "q\n4 M\n1 0 0 RG\n") {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" />`+
+			`</svg>`); !strings.HasPrefix(content, "q\n4 M\n1 0 0 RG\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" stroke-miterlimit="2.5"/></svg>`); !strings.HasPrefix(content, "q\n2.5 M\n") {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" stroke-miterlimit="2.5"/>`+
+			`</svg>`); !strings.HasPrefix(content, "q\n2.5 M\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" style="stroke-miterlimit:1"/></svg>`); !strings.HasPrefix(content, "q\n1 M\n") {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" style="stroke-miterlimit:1"/>`+
+			`</svg>`); !strings.HasPrefix(content, "q\n1 M\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" stroke-miterlimit="10"/></svg>`); !strings.HasPrefix(content, "q\n10 M\n") {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" stroke-miterlimit="10"/>`+
+			`</svg>`); !strings.HasPrefix(content, "q\n10 M\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" stroke-miterlimit="0.5"/></svg>`); !strings.HasPrefix(content, "q\n4 M\n1 0 0 RG\n") {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" stroke-miterlimit="0.5"/>`+
+			`</svg>`); !strings.HasPrefix(content, "q\n4 M\n1 0 0 RG\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" stroke-miterlimit="1e30"/></svg>`); !strings.HasPrefix(content, "q\n4 M\n1 0 0 RG\n") {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" stroke-miterlimit="1e30"/>`+
+			`</svg>`); !strings.HasPrefix(content, "q\n4 M\n1 0 0 RG\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><g fill="none" stroke="red"><path d="M0 0 L10 0 L10 10 Z"/><path d="M0 0 L9 0 L9 9 Z"/></g></svg>`); strings.Count(content, " M\n") != 1 {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100"><g fill="none" stroke="red"><path d="M0 0 L10 0 L10 10 Z"/>`+
+			`<path d="M0 0 L9 0 L9 9 Z"/></g></svg>`); strings.Count(content, " M\n") != 1 {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" stroke-linejoin="round"/></svg>`); strings.Contains(content, " M\n") {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 0 L10 0 L10 10 Z" fill="none" stroke="red" stroke-linejoin="round"/>`+
+			`</svg>`); strings.Contains(content, " M\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z"/></svg>`); strings.Contains(content, " M\n") {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z"/></svg>`); strings.Contains(content, " M\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><text x="1" y="50" stroke="red">a</text></svg>`); !strings.HasPrefix(content, "q\n4 M\n") {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100"><text x="1" y="50" stroke="red">a</text></svg>`); !strings.HasPrefix(content,
+		"q\n4 M\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><text x="1" y="50" stroke="red" stroke-miterlimit="3">a</text></svg>`); !strings.Contains(content, "3 M\n") {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100"><text x="1" y="50" stroke="red" stroke-miterlimit="3">a</text>`+
+			`</svg>`); !strings.Contains(content, "3 M\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVGAsItIs(t, `<svg width="100" height="100"><text x="1" y="50">a</text></svg>`); strings.Contains(content, " M\n") {
+	if content := testDrawSVGAsItIs(t,
+		`<svg width="100" height="100"><text x="1" y="50">a</text></svg>`); strings.Contains(content, " M\n") {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageADashOffsetBelowZeroIsWrittenInsideThePattern(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 10 L100 10" stroke="red" stroke-dasharray="4 2" stroke-dashoffset="-1"/></svg>`); !strings.Contains(content, "[4 2] 5 d\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 10 L100 10" stroke="red" stroke-dasharray="4 2" stroke-dashoffset="-1"/>`+
+			`</svg>`); !strings.Contains(content, "[4 2] 5 d\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 10 L100 10" stroke="red" stroke-dasharray="4 2" stroke-dashoffset="-7"/></svg>`); !strings.Contains(content, "[4 2] 5 d\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 10 L100 10" stroke="red" stroke-dasharray="4 2" stroke-dashoffset="-7"/>`+
+			`</svg>`); !strings.Contains(content, "[4 2] 5 d\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 10 L100 10" stroke="red" stroke-dasharray="4 2" stroke-dashoffset="-6"/></svg>`); !strings.Contains(content, "[4 2] 0 d\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 10 L100 10" stroke="red" stroke-dasharray="4 2" stroke-dashoffset="-6"/>`+
+			`</svg>`); !strings.Contains(content, "[4 2] 0 d\n") {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 10 L100 10" stroke="red" stroke-dasharray="4 2" stroke-dashoffset="7"/></svg>`); !strings.Contains(content, "[4 2] 7 d\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 10 L100 10" stroke="red" stroke-dasharray="4 2" stroke-dashoffset="7"/>`+
+			`</svg>`); !strings.Contains(content, "[4 2] 7 d\n") {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageHugeDashesAndClipPathsSkipThePath(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 10 L100 10" stroke="red" stroke-dasharray="1e30 1"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 10 L100 10" stroke="red" stroke-dasharray="1e30 1"/>`+
+			`</svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 10 L100 10" stroke="red" stroke-dasharray="4 2" stroke-dashoffset="1e30"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 10 L100 10" stroke="red" stroke-dasharray="4 2" stroke-dashoffset="1e30"/>`+
+			`</svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 10 L100 10" stroke="red" stroke-dasharray="1e30 1e30" stroke-dashoffset="-1"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100">`+
+			`<path d="M0 10 L100 10" stroke="red" stroke-dasharray="1e30 1e30" stroke-dashoffset="-1"/>`+
+			`</svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><clipPath id="c"><rect width="1e30" height="5"/></clipPath><rect width="5" height="5" clip-path="url(#c)"/></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><clipPath id="c"><rect width="1e30" height="5"/></clipPath>`+
+			`<rect width="5" height="5" clip-path="url(#c)"/></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><clipPath id="c"><rect width="1e30" height="5"/></clipPath><text x="1" y="50" clip-path="url(#c)">a</text></svg>`); content != "" {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><clipPath id="c"><rect width="1e30" height="5"/></clipPath>`+
+			`<text x="1" y="50" clip-path="url(#c)">a</text></svg>`); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 10 L100 10 L0 20" stroke-dasharray="1e30 1"/></svg>`); !strings.HasPrefix(content, "0 0 0 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 10 L100 10 L0 20" stroke-dasharray="1e30 1"/>`+
+			`</svg>`); !strings.HasPrefix(content, "0 0 0 rg\n") {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageASizeInAUnitWithoutAViewBoxIsInPixels(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="75pt" height="75pt"><rect width="100" height="100"/></svg>`); content != "0 0 0 rg\n0 792 m\n75 792 l\n75 717 l\n0 717 l\nf\n" {
+	if content := testDrawSVG(t,
+		`<svg width="75pt" height="75pt"><rect width="100" height="100"/>`+
+			`</svg>`); content != "0 0 0 rg\n0 792 m\n75 792 l\n75 717 l\n0 717 l\nf\n" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="1in" height="1in"><rect width="96" height="96"/></svg>`); content != "0 0 0 rg\n0 792 m\n72 792 l\n72 720 l\n0 720 l\nf\n" {
+	if content := testDrawSVG(t,
+		`<svg width="1in" height="1in"><rect width="96" height="96"/>`+
+			`</svg>`); content != "0 0 0 rg\n0 792 m\n72 792 l\n72 720 l\n0 720 l\nf\n" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="10mm" height="10mm"><rect width="37.79" height="37.79"/></svg>`); strings.Contains(content, "W\n") {
+	if content := testDrawSVG(t,
+		`<svg width="10mm" height="10mm"><rect width="37.79" height="37.79"/></svg>`); strings.Contains(content,
+		"W\n") {
 		t.Errorf("content %q", content)
 	}
-	if image := testNewSVG(t, `<svg width="75pt" height="75pt"><rect width="100" height="100"/></svg>`); image.GetWidth() != 75 || image.GetHeight() != 75 {
+	if image := testNewSVG(t,
+		`<svg width="75pt" height="75pt"><rect width="100" height="100"/></svg>`); image.GetWidth() != 75 ||
+		image.GetHeight() != 75 {
 		t.Errorf("size %v x %v", image.GetWidth(), image.GetHeight())
 	}
-	if content := testDrawSVG(t, `<svg width="100px" height="100"><rect width="100" height="100"/></svg>`); content != "0 0 0 rg\n0 792 m\n100 792 l\n100 692 l\n0 692 l\nf\n" {
+	if content := testDrawSVG(t,
+		`<svg width="100px" height="100"><rect width="100" height="100"/>`+
+			`</svg>`); content != "0 0 0 rg\n0 792 m\n100 792 l\n100 692 l\n0 692 l\nf\n" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="75pt" height="75pt" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`); content != "0 0 0 rg\n0 792 m\n75 792 l\n75 717 l\n0 717 l\nf\n" {
+	if content := testDrawSVG(t,
+		`<svg width="75pt" height="75pt" viewBox="0 0 10 10"><rect width="10" height="10"/>`+
+			`</svg>`); content != "0 0 0 rg\n0 792 m\n75 792 l\n75 717 l\n0 717 l\nf\n" {
 		t.Errorf("content %q", content)
 	}
-	if content := testDrawSVG(t, `<svg width="75pt" height="75pt"><rect width="10" height="10" fill="none" stroke="red" stroke-width="4"/></svg>`); !strings.Contains(content, "3 w\n") {
+	if content := testDrawSVG(t,
+		`<svg width="75pt" height="75pt"><rect width="10" height="10" fill="none" stroke="red" stroke-width="4"/>`+
+			`</svg>`); !strings.Contains(content, "3 w\n") {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageAViewBoxOfNegativeSizeIsRefused(t *testing.T) {
-	if _, err := NewSVGImage(strings.NewReader(`<svg width="10" height="10" viewBox="0 0 -10 10"/>`)); err == nil || !strings.Contains(err.Error(), "have to be above zero") {
+	if _, err := NewSVGImage(strings.NewReader(`<svg width="10" height="10" viewBox="0 0 -10 10"/>`)); err == nil ||
+		!strings.Contains(err.Error(), "have to be above zero") {
 		t.Errorf("error %v", err)
 	}
-	if _, err := NewSVGImage(strings.NewReader(`<svg width="10" height="10" viewBox="0 0 10 -10"/>`)); err == nil || !strings.Contains(err.Error(), "have to be above zero") {
+	if _, err := NewSVGImage(strings.NewReader(`<svg width="10" height="10" viewBox="0 0 10 -10"/>`)); err == nil ||
+		!strings.Contains(err.Error(), "have to be above zero") {
 		t.Errorf("error %v", err)
 	}
 }
 
 func TestSVGImageAHueTooLargeForItsUnitIsNotAColor(t *testing.T) {
-	if content := testDrawSVG(t, `<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(1e308turn, 100%, 50%)"/></svg>`); !strings.HasPrefix(content, "0 0 0 rg\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><path d="M0 0 L10 0 L10 10 Z" fill="hsl(1e308turn, 100%, 50%)"/>`+
+			`</svg>`); !strings.HasPrefix(content, "0 0 0 rg\n") {
 		t.Errorf("content %q", content)
 	}
 }
 
 func TestSVGImageAMarkerClipsToItsViewport(t *testing.T) {
 	const head = `<svg width="100" height="100"><style>.o { overflow: visible }</style><marker id="m" `
-	const tail = `><rect width="20" height="20"/></marker><path d="M10 10 L20 20" fill="none" marker-end="url(#m)"/></svg>`
+	const tail = `><rect width="20" height="20"/></marker><path d="M10 10 L20 20" fill="none" marker-end="url(#m)"/>` +
+		`</svg>`
 	clip := func(x0, y0, x1, y1 string) string {
-		return "q\n" + x0 + " " + y0 + " m\n" + x1 + " " + y0 + " l\n" + x1 + " " + y1 + " l\n" + x0 + " " + y1 + " l\nh\nW\nn\n"
+		return "q\n" + x0 + " " + y0 + " m\n" + x1 + " " + y0 + " l\n" + x1 + " " + y1 + " l\n" + x0 + " " + y1 +
+			" l\nh\nW\nn\n"
 	}
 	for _, test := range []struct{ attributes, clip string }{
 		{`markerWidth="4" markerHeight="4" markerUnits="userSpaceOnUse"`, clip("20", "772", "24", "768")},
@@ -1598,10 +1872,14 @@ func TestSVGImageAMarkerClipsToItsViewport(t *testing.T) {
 		{`markerWidth="6" markerHeight="6" viewBox="0 -5 10 10" refX="5"`, clip("17", "775", "23", "769")},
 		// The viewport, not the viewBox: the aspect moves one in the other.
 		{`markerWidth="20" markerHeight="10" viewBox="0 0 10 10"`, clip("15", "772", "35", "762")},
-		{`markerWidth="20" markerHeight="10" viewBox="0 0 10 10" preserveAspectRatio="xMinYMin"`, clip("20", "772", "40", "762")},
-		{`markerWidth="20" markerHeight="10" viewBox="0 0 10 10" preserveAspectRatio="xMaxYMax"`, clip("10", "772", "30", "762")},
-		{`markerWidth="20" markerHeight="10" viewBox="0 0 10 10" preserveAspectRatio="none"`, clip("20", "772", "40", "762")},
-		{`markerWidth="20" markerHeight="10" viewBox="0 0 10 10" preserveAspectRatio="xMidYMid slice"`, clip("20", "767", "40", "757")},
+		{`markerWidth="20" markerHeight="10" viewBox="0 0 10 10" preserveAspectRatio="xMinYMin"`,
+			clip("20", "772", "40", "762")},
+		{`markerWidth="20" markerHeight="10" viewBox="0 0 10 10" preserveAspectRatio="xMaxYMax"`,
+			clip("10", "772", "30", "762")},
+		{`markerWidth="20" markerHeight="10" viewBox="0 0 10 10" preserveAspectRatio="none"`,
+			clip("20", "772", "40", "762")},
+		{`markerWidth="20" markerHeight="10" viewBox="0 0 10 10" preserveAspectRatio="xMidYMid slice"`,
+			clip("20", "767", "40", "757")},
 		// Hidden and scroll clip, in an attribute and a style.
 		{`markerWidth="4" markerHeight="4" overflow="hidden"`, clip("20", "772", "24", "768")},
 		{`markerWidth="4" markerHeight="4" style="overflow: scroll"`, clip("20", "772", "24", "768")},
@@ -1610,21 +1888,31 @@ func TestSVGImageAMarkerClipsToItsViewport(t *testing.T) {
 			t.Errorf("%s content %q", test.attributes, content)
 		}
 	}
-	for _, attributes := range []string{`overflow="visible"`, `overflow="auto"`, `style="overflow: visible"`, `class="o"`} {
-		if content := testDrawSVG(t, head+attributes+tail); strings.Contains(content, "W\n") || !strings.Contains(content, "f\n") {
+	for _, attributes := range []string{`overflow="visible"`, `overflow="auto"`, `style="overflow: visible"`,
+		`class="o"`} {
+		if content := testDrawSVG(t, head+attributes+tail); strings.Contains(content, "W\n") ||
+			!strings.Contains(content, "f\n") {
 			t.Errorf("%s content %q", attributes, content)
 		}
 	}
 	// Turned with the path, and the rectangle with it.
-	if content := testDrawSVG(t, `<svg width="100" height="100"><marker id="m" markerWidth="4" markerHeight="2" orient="auto"><rect width="20" height="20"/></marker><path d="M20 10 L20 20" fill="none" marker-end="url(#m)"/></svg>`); !strings.HasPrefix(content, "q\n20 772 m\n20 768 l\n18 768 l\n18 772 l\nh\nW\nn\n") {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><marker id="m" markerWidth="4" markerHeight="2" orient="auto">`+
+			`<rect width="20" height="20"/></marker><path d="M20 10 L20 20" fill="none" marker-end="url(#m)"/>`+
+			`</svg>`); !strings.HasPrefix(content, "q\n20 772 m\n20 768 l\n18 768 l\n18 772 l\nh\nW\nn\n") {
 		t.Errorf("content %q", content)
 	}
 	// The clip is on the marker, what is in it stays in it, and each is clipped.
-	if content := testDrawSVG(t, `<svg width="100" height="100"><marker id="m" markerWidth="4" markerHeight="4"><rect width="20" height="20"/><rect width="30" height="30"/></marker><path d="M10 10 L20 20 L30 20" fill="none" marker-mid="url(#m)" marker-end="url(#m)"/></svg>`); strings.Count(content, "h\nW\nn\n") != 4 {
+	if content := testDrawSVG(t,
+		`<svg width="100" height="100"><marker id="m" markerWidth="4" markerHeight="4"><rect width="20" height="20"/>`+
+			`<rect width="30" height="30"/></marker>`+
+			`<path d="M10 10 L20 20 L30 20" fill="none" marker-mid="url(#m)" marker-end="url(#m)"/>`+
+			`</svg>`); strings.Count(content, "h\nW\nn\n") != 4 {
 		t.Errorf("content %q", content)
 	}
 	// A size of nothing draws nothing, with a viewBox or without.
-	for _, attributes := range []string{`markerWidth="0"`, `markerHeight="0"`, `markerWidth="0" overflow="visible"`, `markerHeight="0" viewBox="0 0 10 10"`} {
+	for _, attributes := range []string{`markerWidth="0"`, `markerHeight="0"`, `markerWidth="0" overflow="visible"`,
+		`markerHeight="0" viewBox="0 0 10 10"`} {
 		if content := testDrawSVG(t, head+attributes+tail); content != "" {
 			t.Errorf("%s content %q", attributes, content)
 		}
@@ -1655,17 +1943,25 @@ func TestSVGImageAnOverflowOfInheritTakesThatOfTheParent(t *testing.T) {
 		{`<g overflow="visible"><g>` + inner + `</g></g>`, 0},
 		{`<g overflow="hidden"><g>` + inner + `</g></g>`, 0},
 		// In a style and in rules; the last of them counts.
-		{`<g overflow="visible"><svg width="20" height="20" style="overflow: inherit"><rect width="50" height="50"/></svg></g>`, 0},
-		{`<style>.o { overflow: inherit }</style><g overflow="visible"><svg width="20" height="20" class="o"><rect width="50" height="50"/></svg></g>`, 0},
-		{`<g overflow="visible"><svg width="20" height="20" overflow="INHERIT"><rect width="50" height="50"/></svg></g>`, 0},
-		{`<g overflow="visible"><svg width="20" height="20" overflow="inherit" style="overflow: hidden"><rect width="50" height="50"/></svg></g>`, 1},
-		{`<g overflow="visible"><svg width="20" height="20" overflow="hidden" style="overflow: inherit"><rect width="50" height="50"/></svg></g>`, 0},
+		{`<g overflow="visible"><svg width="20" height="20" style="overflow: inherit"><rect width="50" height="50"/>` +
+			`</svg></g>`, 0},
+		{`<style>.o { overflow: inherit }</style><g overflow="visible"><svg width="20" height="20" class="o">` +
+			`<rect width="50" height="50"/></svg></g>`, 0},
+		{`<g overflow="visible"><svg width="20" height="20" overflow="INHERIT"><rect width="50" height="50"/></svg>` +
+			`</g>`, 0},
+		{`<g overflow="visible"><svg width="20" height="20" overflow="inherit" style="overflow: hidden">` +
+			`<rect width="50" height="50"/></svg></g>`, 1},
+		{`<g overflow="visible"><svg width="20" height="20" overflow="hidden" style="overflow: inherit">` +
+			`<rect width="50" height="50"/></svg></g>`, 0},
 		// A symbol takes it from the use element.
-		{`<symbol id="s" overflow="inherit"><rect width="500" height="5"/></symbol><use href="#s" overflow="visible"/>`, 0},
-		{`<symbol id="s" overflow="inherit"><rect width="500" height="5"/></symbol><use href="#s" overflow="hidden"/>`, 1},
+		{`<symbol id="s" overflow="inherit"><rect width="500" height="5"/></symbol><use href="#s" overflow="visible"/>`,
+			0},
+		{`<symbol id="s" overflow="inherit"><rect width="500" height="5"/></symbol><use href="#s" overflow="hidden"/>`,
+			1},
 		{`<symbol id="s" overflow="inherit"><rect width="500" height="5"/></symbol><use href="#s"/>`, 0},
 		// A marker takes it from the base it is drawn on: visible.
-		{`<marker id="m" overflow="inherit"><rect width="20" height="20"/></marker><path d="M0 0 L9 9" fill="none" marker-end="url(#m)"/>`, 0},
+		{`<marker id="m" overflow="inherit"><rect width="20" height="20"/></marker>` +
+			`<path d="M0 0 L9 9" fill="none" marker-end="url(#m)"/>`, 0},
 	} {
 		content := testDrawSVG(t, `<svg width="100" height="100">`+test.svg+`</svg>`)
 		if strings.Count(content, clips) != test.clips || !strings.Contains(content, "f\n") {
@@ -1716,7 +2012,8 @@ func TestSVGImageAnyElementHonorsTheSystemLanguage(t *testing.T) {
 		`<symbol id="s" ` + de + ` viewBox="0 0 5 5">` + rect + `</symbol><use href="#s"/>`,
 		`<symbol id="s" viewBox="0 0 5 5"><g ` + de + `>` + rect + `</g></symbol><use href="#s"/>`,
 		`<marker id="m" ` + de + `>` + rect + `</marker><path d="M0 0 L9 9" fill="none" marker-end="url(#m)"/>`,
-		`<marker id="m"><rect ` + de + ` width="5" height="5"/></marker><path d="M0 0 L9 9" fill="none" marker-end="url(#m)"/>`,
+		`<marker id="m"><rect ` + de +
+			` width="5" height="5"/></marker><path d="M0 0 L9 9" fill="none" marker-end="url(#m)"/>`,
 		`<marker id="m">` + rect + `</marker><path ` + de + ` d="M0 0 L9 9" fill="none" marker-end="url(#m)"/>`,
 		`<switch ` + de + `>` + rect + `</switch>`,
 		`<switch ` + de + `><rect ` + en + ` width="5" height="5"/>` + rect + `</switch>`,
@@ -1733,17 +2030,22 @@ func TestSVGImageAnyElementHonorsTheSystemLanguage(t *testing.T) {
 	if content := drawn(`<defs `+en+`>`+rect+`</defs>`, "en"); content != "" {
 		t.Errorf("content %q", content)
 	}
-	if content := drawn(`<rect `+de+` width="5" height="5" fill="red"/><rect `+en+` width="5" height="5" fill="lime"/>`, "en"); strings.Contains(content, "1 0 0 rg") || strings.Count(content, " rg\n") != 1 {
+	if content := drawn(`<rect `+de+` width="5" height="5" fill="red"/><rect `+en+` width="5" height="5" fill="lime"/>`,
+		"en"); strings.Contains(content, "1 0 0 rg") || strings.Count(content, " rg\n") != 1 {
 		t.Errorf("content %q", content)
 	}
 	// One image, drawn in the language of each PDF.
-	image := testNewSVG(t, svg+`<g `+de+`><rect width="5" height="5" fill="red"/></g><g `+en+`><rect width="5" height="5" fill="blue"/></g>`+end)
-	for _, test := range []struct{ language, color string }{{"de", "1 0 0 rg"}, {"en", "0 0 1 rg"}, {"de", "1 0 0 rg"}} {
+	image := testNewSVG(t,
+		svg+`<g `+de+`><rect width="5" height="5" fill="red"/></g>`+
+			`<g `+en+`><rect width="5" height="5" fill="blue"/></g>`+end)
+	for _, test := range []struct{ language, color string }{{"de", "1 0 0 rg"}, {"en", "0 0 1 rg"},
+		{"de", "1 0 0 rg"}} {
 		pdf := testNewPDF()
 		pdf.SetLanguage(test.language)
 		page := NewPage(pdf, letter.Portrait())
 		image.DrawOn(page)
-		if content := testContent(page); !strings.Contains(content, test.color) || strings.Count(content, " rg\n") != 1 {
+		if content := testContent(page); !strings.Contains(content, test.color) ||
+			strings.Count(content, " rg\n") != 1 {
 			t.Errorf("language %q content %q", test.language, content)
 		}
 	}
@@ -1765,25 +2067,35 @@ func TestSVGImageATspanHonorsTheSystemLanguage(t *testing.T) {
 	}
 	for _, test := range []struct{ svg, same string }{
 		// What it would have started at goes to the next that is drawn.
-		{`<text x="10" y="20"><tspan ` + de + `>Hallo</tspan><tspan ` + en + `>Hello</tspan></text>`, `<text x="10" y="20">Hello</text>`},
+		{`<text x="10" y="20"><tspan ` + de + `>Hallo</tspan><tspan ` + en + `>Hello</tspan></text>`,
+			`<text x="10" y="20">Hello</text>`},
 		// Its own place goes with it.
-		{`<text x="10" y="20"><tspan ` + de + ` x="50" y="60" dx="3" dy="4">Hallo</tspan><tspan ` + en + `>Hello</tspan></text>`, `<text x="10" y="20">Hello</text>`},
+		{`<text x="10" y="20"><tspan ` + de + ` x="50" y="60" dx="3" dy="4">Hallo</tspan><tspan ` + en +
+			`>Hello</tspan></text>`, `<text x="10" y="20">Hello</text>`},
 		{`<text x="10" y="20"><tspan ` + de + ` x="50">Hallo</tspan>Hello</text>`, `<text x="10" y="20">Hello</text>`},
 		// A place of its own in the run after it stays.
-		{`<text y="20"><tspan ` + de + ` x="50">Hallo</tspan><tspan x="70">Hello</tspan></text>`, `<text y="20" x="70">Hello</text>`},
-		{`<text x="10" y="20" dx="2"><tspan ` + de + `>Hallo</tspan><tspan dx="3">Hello</tspan></text>`, `<text x="10" y="20" dx="3">Hello</text>`},
+		{`<text y="20"><tspan ` + de + ` x="50">Hallo</tspan><tspan x="70">Hello</tspan></text>`,
+			`<text y="20" x="70">Hello</text>`},
+		{`<text x="10" y="20" dx="2"><tspan ` + de + `>Hallo</tspan><tspan dx="3">Hello</tspan></text>`,
+			`<text x="10" y="20" dx="3">Hello</text>`},
 		// Spaces collapse among what is drawn.
-		{`<text x="10" y="20"> <tspan ` + de + `>Hallo</tspan> <tspan ` + en + `>Hello</tspan> </text>`, `<text x="10" y="20">Hello</text>`},
-		{`<text x="10" y="20">Hello <tspan ` + de + `>Welt</tspan> <tspan ` + de + `>x</tspan></text>`, `<text x="10" y="20">Hello</text>`},
+		{`<text x="10" y="20"> <tspan ` + de + `>Hallo</tspan> <tspan ` + en + `>Hello</tspan> </text>`,
+			`<text x="10" y="20">Hello</text>`},
+		{`<text x="10" y="20">Hello <tspan ` + de + `>Welt</tspan> <tspan ` + de + `>x</tspan></text>`,
+			`<text x="10" y="20">Hello</text>`},
 		{`<text x="10" y="20">a<tspan ` + de + `> b</tspan> c</text>`, `<text x="10" y="20">a<tspan> c</tspan></text>`},
 		// In a tspan, and what is in it.
-		{`<text x="10" y="20"><tspan ` + de + ` x="50"><tspan x="60">Hallo</tspan></tspan><tspan>Hello</tspan></text>`, `<text x="10" y="20">Hello</text>`},
-		{`<text x="10" y="20"><tspan ` + en + `>He<tspan ` + de + `>xx</tspan>llo</tspan></text>`, `<text x="10" y="20">He<tspan>llo</tspan></text>`},
+		{`<text x="10" y="20"><tspan ` + de + ` x="50"><tspan x="60">Hallo</tspan></tspan><tspan>Hello</tspan></text>`,
+			`<text x="10" y="20">Hello</text>`},
+		{`<text x="10" y="20"><tspan ` + en + `>He<tspan ` + de + `>xx</tspan>llo</tspan></text>`,
+			`<text x="10" y="20">He<tspan>llo</tspan></text>`},
 		// In an a, as a text has them, and of a used text.
 		{`<text x="10" y="20"><a ` + de + `>Hallo</a>Hello</text>`, `<text x="10" y="20">Hello</text>`},
-		{`<defs><text id="t" x="10" y="20"><tspan ` + de + `>Hallo</tspan><tspan>Hello</tspan></text></defs><use href="#t"/>`, `<text x="10" y="20">Hello</text>`},
+		{`<defs><text id="t" x="10" y="20"><tspan ` + de +
+			`>Hallo</tspan><tspan>Hello</tspan></text></defs><use href="#t"/>`, `<text x="10" y="20">Hello</text>`},
 		// A text-anchor, of the runs drawn.
-		{`<text x="100" y="20" text-anchor="end"><tspan ` + de + `>Hallo</tspan><tspan>Hello</tspan></text>`, `<text x="100" y="20" text-anchor="end">Hello</text>`},
+		{`<text x="100" y="20" text-anchor="end"><tspan ` + de + `>Hallo</tspan><tspan>Hello</tspan></text>`,
+			`<text x="100" y="20" text-anchor="end">Hello</text>`},
 	} {
 		content := testDrawSVGInLanguage(t, text(test.svg), "en")
 		if want := testDrawSVGInLanguage(t, text(test.same), "en"); content != want || content == "" {
@@ -1791,25 +2103,31 @@ func TestSVGImageATspanHonorsTheSystemLanguage(t *testing.T) {
 		}
 	}
 	// All of it left out: nothing.
-	if content := testDrawSVGInLanguage(t, text(`<text x="10" y="20"><tspan `+de+`>Hallo</tspan></text>`), "en"); content != "" {
+	if content := testDrawSVGInLanguage(t, text(`<text x="10" y="20"><tspan `+de+`>Hallo</tspan></text>`),
+		"en"); content != "" {
 		t.Errorf("content %q", content)
 	}
 	// One image, in the language of each PDF, each drawing it as read.
-	image := testNewSVG(t, text(`<text x="10" y="20"> <tspan `+de+` dx="7">Hallo</tspan> <tspan `+en+`>Hello</tspan> </text>`))
+	image := testNewSVG(t, text(
+		`<text x="10" y="20"> <tspan `+de+` dx="7">Hallo</tspan> <tspan `+en+`>Hello</tspan> </text>`))
 	for _, test := range []struct{ language, same string }{
-		{"en", `<text x="10" y="20">Hello</text>`}, {"de", `<text x="17" y="20">Hallo</text>`}, {"en", `<text x="10" y="20">Hello</text>`},
+		{"en", `<text x="10" y="20">Hello</text>`}, {"de", `<text x="17" y="20">Hallo</text>`},
+		{"en", `<text x="10" y="20">Hello</text>`},
 	} {
 		pdf := testNewPDF()
 		pdf.SetLanguage(test.language)
 		page := NewPage(pdf, letter.Portrait())
 		image.SetLocation(0, 0)
 		image.DrawOn(page)
-		if content, want := testContent(page), testDrawSVGInLanguage(t, text(test.same), test.language); content != want {
+		if content, want := testContent(page), testDrawSVGInLanguage(t, text(test.same),
+			test.language); content != want {
 			t.Errorf("language %q content %q, not %q", test.language, content, want)
 		}
 	}
 	// A clipPath reads its shapes and texts with no language.
-	if content := testDrawSVGInLanguage(t, text(`<clipPath id="c"><text y="20"><tspan `+de+`>Hallo</tspan></text></clipPath><rect width="50" height="50" clip-path="url(#c)"/>`), "en"); content == "" {
+	if content := testDrawSVGInLanguage(t, text(
+		`<clipPath id="c"><text y="20"><tspan `+de+`>Hallo</tspan></text></clipPath>`+
+			`<rect width="50" height="50" clip-path="url(#c)"/>`), "en"); content == "" {
 		t.Errorf("content %q", content)
 	}
 }
@@ -1870,7 +2188,8 @@ func TestSVGImageDrawsWithTheStrokeOfSVGNotThatOfThePage(t *testing.T) {
 	if !strings.Contains(string(page.buf), "q\n[] 0 d\n0 J\n0 j\n") {
 		t.Errorf("the page has %q", page.buf)
 	}
-	if page.strokeDashPattern != "[3 3] 0" || page.lineCapStyle != capstyle.Round || page.lineJoinStyle != joinstyle.Round {
+	if page.strokeDashPattern != "[3 3] 0" || page.lineCapStyle != capstyle.Round ||
+		page.lineJoinStyle != joinstyle.Round {
 		t.Error("the state of the page is not back")
 	}
 }
@@ -1959,7 +2278,8 @@ func TestSVGEachSetOfASmoothCurveReflectsTheControlPointOfTheOneBefore(t *testin
 	}
 	// The Material circle icon: the third curve starts out of the reflection
 	// of the second control point of the one before, 6.48,22 through 12,22.
-	operations, err = toPDF(newSVGParser().getOperations("M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"))
+	operations, err = toPDF(newSVGParser().getOperations(
+		"M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2040,8 +2360,9 @@ func TestSVGMarkersAreAtTheVerticesOfThePathData(t *testing.T) {
 }
 
 func TestSVGAnIdNamesTheFirstElementInTheOrderOfTheDocument(t *testing.T) {
-	content := testDrawSVG(t, `<svg width="100" height="100"><defs><g><rect id="a" width="10" height="10" fill="red"/></g>`+
-		`<rect id="a" width="10" height="10" fill="blue"/></defs><use href="#a"/></svg>`)
+	content := testDrawSVG(t,
+		`<svg width="100" height="100"><defs><g><rect id="a" width="10" height="10" fill="red"/></g>`+
+			`<rect id="a" width="10" height="10" fill="blue"/></defs><use href="#a"/></svg>`)
 	if !strings.Contains(content, "1 0 0 rg") || strings.Contains(content, "0 0 1 rg") {
 		t.Errorf("content %q", content)
 	}
@@ -2140,7 +2461,8 @@ func TestSVGTextEachOfXAndDxIsOfTheElementClosestToTheCharacter(t *testing.T) {
 		{`<text x="10" y="50" dy="5"><tspan dy="3">B</tspan></text>`, `<text x="10" y="53">B</text>`},
 		{`<text x="10" y="50"><tspan dx="5">C</tspan></text>`, `<text x="15" y="50">C</text>`},
 	} {
-		if content, want := testDrawSVG(t, text(test.svg)), testDrawSVG(t, text(test.same)); content != want || content == "" {
+		if content, want := testDrawSVG(t, text(test.svg)), testDrawSVG(t, text(test.same)); content != want ||
+			content == "" {
 			t.Errorf("%s: content %q, not %q", test.svg, content, want)
 		}
 	}

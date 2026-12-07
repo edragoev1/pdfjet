@@ -511,10 +511,12 @@ class Subset {
         newHmtx.reserveCapacity(4 * glyphs)
         func appendOffset(_ offset: Int) {
             if longOffsets == 1 {
-                newLoca.append(contentsOf: [UInt8(truncatingIfNeeded: offset >> 24), UInt8(truncatingIfNeeded: offset >> 16),
+                newLoca.append(contentsOf: [UInt8(truncatingIfNeeded: offset >> 24), UInt8(
+                        truncatingIfNeeded: offset >> 16),
                         UInt8(truncatingIfNeeded: offset >> 8), UInt8(truncatingIfNeeded: offset)])
             } else {
-                newLoca.append(contentsOf: [UInt8(truncatingIfNeeded: offset >> 9), UInt8(truncatingIfNeeded: offset >> 1)])
+                newLoca.append(contentsOf: [UInt8(truncatingIfNeeded: offset >> 9), UInt8(
+                        truncatingIfNeeded: offset >> 1)])
             }
         }
         for gid in 0...last where keep[gid] {

@@ -123,7 +123,8 @@ func TestTextBlockDrawsEachParagraphAsItNeeds(t *testing.T) {
 	doc := testNewDoc()
 	doc.pdf.SetCompliance(compliance.PDF_UA_1).SetTitle("Title")
 	font := NewFontFromFile(doc.pdf, testRepoPath(t, testComplexDevanagari))
-	arabic := NewFontFromFile(doc.pdf, testRepoPath(t, "resources/fonts/world/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf"))
+	arabic := NewFontFromFile(doc.pdf, testRepoPath(t,
+		"resources/fonts/world/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf"))
 	page := NewPage(doc.pdf, letter.Portrait())
 	text := NewTextBlock(font, "Hello\nकखग\nمرحبا").SetFallbackFont(arabic).SetFontSize(10).
 		SetLanguage("hi").SetShaper(&testLetterShaper{font})
@@ -216,7 +217,8 @@ func testAligned(t *testing.T, textAlignment alignment.Alignment) []float32 {
 	block.SetLocation(50, 100)
 	block.DrawOn(page)
 	var xs []float32
-	for _, m := range regexp.MustCompile(`q \S+ 0 0 \S+ (\S+) \S+ cm /Fm`).FindAllStringSubmatch(testContent(page), -1) {
+	for _, m := range regexp.MustCompile(`q \S+ 0 0 \S+ (\S+) \S+ cm /Fm`).FindAllStringSubmatch(testContent(page),
+		-1) {
 		xs = append(xs, testNumber(t, m[1]))
 	}
 	return xs
@@ -271,7 +273,8 @@ func TestTextBlockShapedInTableCellsWrapsAndRepeatsTheHeader(t *testing.T) {
 	}
 	data := [][]*Cell{{NewCell(font, "").SetTextBlock(hindi("क")), NewCell(font, "").SetTextBlock(hindi("ख"))}}
 	for r := 0; r < 40; r++ {
-		data = append(data, []*Cell{NewCell(font, "Row "+strconv.Itoa(r+1)), NewCell(font, "").SetTextBlock(hindi("कखग"))})
+		data = append(data, []*Cell{NewCell(font, "Row "+strconv.Itoa(r+1)), NewCell(font, "").
+			SetTextBlock(hindi("कखग"))})
 	}
 	table := NewTable().SetTableData(data, 1)
 	table.SetLocation(50, 50)
@@ -409,7 +412,8 @@ func TestTextFrameMeasuresShapedWords(t *testing.T) {
 	page := NewPage(doc.pdf, letter.Portrait())
 	frame.DrawOn(page)
 	var xs []float32
-	for _, m := range regexp.MustCompile(`q \S+ 0 0 \S+ (\S+) \S+ cm /Fm`).FindAllStringSubmatch(testContent(page), -1) {
+	for _, m := range regexp.MustCompile(`q \S+ 0 0 \S+ (\S+) \S+ cm /Fm`).FindAllStringSubmatch(testContent(page),
+		-1) {
 		xs = append(xs, testNumber(t, m[1]))
 	}
 	if len(xs) != 6 {
@@ -434,7 +438,8 @@ func TestTextFrameMeasuresShapedWords(t *testing.T) {
 	page = NewPage(doc.pdf, letter.Portrait())
 	narrow.DrawOn(page)
 	rows := map[string]bool{}
-	for _, m := range regexp.MustCompile(`q \S+ 0 0 \S+ (\S+) (\S+) cm /Fm`).FindAllStringSubmatch(testContent(page), -1) {
+	for _, m := range regexp.MustCompile(`q \S+ 0 0 \S+ (\S+) (\S+) cm /Fm`).FindAllStringSubmatch(testContent(page),
+		-1) {
 		rows[m[2]] = true
 		if testNumber(t, m[1])+7 > 53.01 {
 			t.Errorf("a glyph at %s, past the frame:\n%s", m[1], testContent(page))

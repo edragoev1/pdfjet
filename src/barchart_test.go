@@ -498,7 +498,8 @@ func TestBarChartSaysHowManyValuesOfItsLinesAreOutsideTheRange(t *testing.T) {
 		{"both", base().AddLineSeries("x", []float32{1, 50, -50}).SetValueAxisRange(0, 10), two},
 		{"two lines", base().AddLineSeries("x", []float32{1, 50, 3}).AddLineSeries("y", []float32{50, 2, 3}).
 			SetValueAxisRange(0, 10), two},
-		{"horizontal", base().SetHorizontal(true).AddLineSeries("x", []float32{1, 50, 3}).SetValueAxisRange(0, 10), one},
+		{"horizontal", base().SetHorizontal(true).AddLineSeries("x", []float32{1, 50, 3}).SetValueAxisRange(0, 10),
+			one},
 	}
 	for _, c := range cases {
 		page := NewPage(pdf, testLetterPortrait())
@@ -541,7 +542,8 @@ func TestBarChartTheNoteIsUnderThePlot(t *testing.T) {
 			t.Errorf("the note at %v", at)
 		}
 		testNear(t, "the baseline", 792-(250-font.bodyHeight/2.0), at[1], 0.01)
-		testNear(t, "the plot", testPositionOf(t, without, "0")[1]+float32(1.4*small), testPositionOf(t, with, "0")[1], 0.02)
+		testNear(t, "the plot", testPositionOf(t, without, "0")[1]+float32(1.4*small), testPositionOf(t, with, "0")[1],
+			0.02)
 		last := testPositionOf(t, with, "a")[1]
 		if title != "" {
 			last = testPositionOf(t, with, title)[1]

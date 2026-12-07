@@ -159,7 +159,8 @@ import Testing
         let memory = MemoryPDF()
         let page = Page(memory.pdf, Letter.PORTRAIT)
         let root = Bookmark(memory.pdf)
-        _ = root.addBookmark(page, Title(TestSupport.helvetica(memory.pdf), "\u{dc}bersicht \u{2013} r\u{e9}sum\u{e9}", 10, 10))
+        _ = root.addBookmark(page, Title(TestSupport.helvetica(memory.pdf), "\u{dc}bersicht \u{2013} r\u{e9}sum\u{e9}",
+                10, 10))
         try memory.pdf.complete()
         let obj = try item(try TestSupport.read(memory.bytes), "\u{dc}bersicht \u{2013} r\u{e9}sum\u{e9}")
         #expect(obj.getValue("/Title").lowercased().hasPrefix("<feff00dc"))

@@ -110,7 +110,8 @@ func TestMarkdownTasksAreLabeledByTheirBoxes(t *testing.T) {
 	// The boxes are read as ☑ and ☐, in UTF-16BE, their actual text and their
 	// description, the plain item by its bullet
 	for _, actualText := range []string{"<feff2611>", "<feff2610>"} {
-		if strings.Count(drawn.pdf, "/ActualText "+actualText) != 1 || strings.Count(drawn.pdf, "/Alt "+actualText) != 1 {
+		if strings.Count(drawn.pdf, "/ActualText "+actualText) != 1 || strings.Count(drawn.pdf,
+			"/Alt "+actualText) != 1 {
 			t.Errorf("no /ActualText %s", actualText)
 		}
 	}
@@ -297,7 +298,8 @@ func TestMarkdownAParagraphThatEndsInAColonStaysWithItsTable(t *testing.T) {
 	for k := 0; k <= 60; k++ {
 		drawn := testDrawMarkdown(testFillerAndTable(k, "555:", 8), "")
 		leadIn := testMarkdownPagesOf(drawn, "555:")
-		if !slices.Equal(leadIn, testMarkdownPagesOf(drawn, "r1")) || !slices.Equal(leadIn, testMarkdownPagesOf(drawn, "r8")) {
+		if !slices.Equal(leadIn, testMarkdownPagesOf(drawn, "r1")) || !slices.Equal(leadIn, testMarkdownPagesOf(drawn,
+			"r8")) {
 			t.Fatalf("%d paragraphs: the lead-in or the table is apart", k)
 		}
 		lastFiller := 0

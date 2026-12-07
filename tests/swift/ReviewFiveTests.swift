@@ -23,7 +23,8 @@ import Testing
 
     @Test func theTextOfAParagraphHasNoSpaceWhereItsRunsAreJoined() {
         let markup = ReviewFiveTests.markup(TestSupport.newPDF())
-        #expect(ReviewFiveTests.joinFields(markup.paragraph("Version **9.1.5**: notes").text()) == "Version 9.1.5: notes")
+        #expect(ReviewFiveTests.joinFields(markup.paragraph("Version **9.1.5**: notes")
+                .text()) == "Version 9.1.5: notes")
         #expect(ReviewFiveTests.joinFields(markup.paragraph("The `Table`s").text()) == "The Tables")
         #expect(ReviewFiveTests.joinFields(markup.paragraph("one<br>two").text()) == "one two")
     }

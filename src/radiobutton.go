@@ -158,6 +158,7 @@ func (radioButton *RadioButton) DrawOn(page *Page) [2]float32 {
 // corner returns the bottom right corner of the radio button and its label.
 func (radioButton *RadioButton) corner() [2]float32 {
 	return [2]float32{
-		radioButton.x + float32(6*radioButton.r1) + radioButton.font.StringWidth(radioButton.fontSize, radioButton.label),
+		radioButton.x + float32(6*radioButton.r1) + radioButton.font.StringWidth(radioButton.fontSize,
+			radioButton.label),
 		radioButton.y + radioButton.font.GetBodyHeight(radioButton.fontSize)}
 }

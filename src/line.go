@@ -127,7 +127,8 @@ func (line *Line) GetEndPoint() *Point {
 	return NewPoint(line.x2, line.y2)
 }
 
-// SetStrokeWidth sets the stroke width of this line, 0.5 points unless set, as every line PDFjet draws by default (9.1.9); 0 is
+// SetStrokeWidth sets the stroke width of this line, 0.5 points unless set, as every line PDFjet draws by default
+// (9.1.9); 0 is
 // the thinnest line of the device, a pixel on a screen, faint or gone in print.
 //   - width: the width.
 //
@@ -157,7 +158,9 @@ func (line *Line) SetStrokeColorRGB(rgbColor [3]float32) *Line {
 }
 
 // SetLineCapStyle sets the line cap style.
-//   - style: the cap style of the current line. Supported values: capstyle.Butt, capstyle.Round and capstyle.ProjectingSquare
+//   - style: the cap style of the current line. Supported values: capstyle.Butt, capstyle.Round and
+//
+// capstyle.ProjectingSquare
 //
 // Returns this Line object.
 func (line *Line) SetLineCapStyle(style capstyle.CapStyle) *Line {

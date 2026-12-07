@@ -140,7 +140,8 @@ func newDecryptor(encrypt *PDFobj, objects []*PDFobj, id []byte, password string
 		// revisions 5 and 6 have.
 		for _, method := range []int{d.streamMethod, d.stringMethod} {
 			if (method == cryptAES128 && length < 11) || method == cryptAES256 {
-				return nil, fmt.Errorf("The encryption of the PDF is not valid: /R %d with a key of %d bits for AES", r, 8*length)
+				return nil, fmt.Errorf("The encryption of the PDF is not valid: /R %d with a key of %d bits for AES", r,
+					8*length)
 			}
 		}
 		d.key, err = getRC4Key(r, length, latin1Password(password),

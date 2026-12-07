@@ -58,7 +58,8 @@ import Testing
         #expect(content.hasPrefix("/Figure <</MCID 0>>\nBDC\n"), "\(content)")
         #expect(content.hasSuffix("EMC\n"), "\(content)")
         #expect(TestSupport.fillColorBefore(content, "Apples") == "0.13 0.15 0.17 rg")
-        #expect(TestSupport.fillColorBefore(content, "25%") == "0.07 0.07 0.07 rg")    // On red, which white contrasts 4:1
+        // On red, which white contrasts 4:1
+        #expect(TestSupport.fillColorBefore(content, "25%") == "0.07 0.07 0.07 rg")
         chart(memory.pdf).setRadii(100, 0).add("", 1, Color.red).drawOn(page)
         chart(memory.pdf).setAltDescription("Most are oranges.")
                 .add("Apples", 1, Color.red).drawOn(page)
@@ -247,7 +248,8 @@ import Testing
         chart(pdf).setRadii(50, 100).add("a", 1).drawOn(page)
         // The same but for the names of the fonts, a new one for each chart
         #expect(outer.replacingOccurrences(of: "/F\\d+ ", with: "/F ", options: .regularExpression)
-                == TestSupport.content(page).replacingOccurrences(of: "/F\\d+ ", with: "/F ", options: .regularExpression))
+                == TestSupport.content(page).replacingOccurrences(of: "/F\\d+ ", with: "/F ",
+                        options: .regularExpression))
 
         page = Page(pdf, Letter.PORTRAIT)
         let eleven = chart(pdf)

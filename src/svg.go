@@ -485,7 +485,8 @@ func addArc(operations *[]*svgPathOp, lastOp *svgPathOp,
 	dy := float64(float64(y1-y) / 2.0)
 	x1p := float64(cosPhi*dx) + float64(sinPhi*dy)
 	y1p := float64(-sinPhi*dx) + float64(cosPhi*dy)
-	lambda := (float64(x1p*x1p))/(float64(float64(rx)*float64(rx))) + (float64(y1p*y1p))/(float64(float64(ry)*float64(ry)))
+	lambda := (float64(x1p*x1p))/(float64(float64(rx)*float64(rx))) +
+		(float64(y1p*y1p))/(float64(float64(ry)*float64(ry)))
 	if lambda > 1.0 {
 		rx = float32(rx * (float32(math.Sqrt(lambda))))
 		ry = float32(ry * (float32(math.Sqrt(lambda))))

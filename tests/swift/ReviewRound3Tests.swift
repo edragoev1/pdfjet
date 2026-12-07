@@ -92,7 +92,8 @@ import Testing
         let error = #expect(throws: PDFjetError.self) {
             _ = try markdown.drawOn(pdf, text, &pages, Letter.PORTRAIT)
         }
-        #expect(error?.message == "The tables of the Markdown have more than 100000 cells: draw a table that large with BigTable.")
+        #expect(
+                error?.message == "The tables of the Markdown have more than 100000 cells: draw a table that large with BigTable.")
     }
 
     /// Two characters copied as the same text, as a letter and its
@@ -129,7 +130,8 @@ import Testing
         TextLine(font, "\u{0629}\u{0650}\u{0645}\u{0649}").setLocation(50, 100).drawOn(page)
         let content = TestSupport.content(page)
         #expect(!content.contains("/ActualText <FEFF0020"), "\(content)")
-        #expect(content.contains("/ActualText <" + Page.toUTF16Hex("\u{0629}\u{0650}\u{0645}\u{0649}") + ">"), "\(content)")
+        #expect(content.contains("/ActualText <" + Page.toUTF16Hex("\u{0629}\u{0650}\u{0645}\u{0649}") + ">"),
+                "\(content)")
     }
 
     /// A cell's word broken between its characters breaks again at a soft
@@ -316,7 +318,8 @@ import Testing
                 _ = arc.setStrokeColor(Color.red)
             }
             _ = arc.drawOn(page)
-            #expect(pdf.error == "The dash pattern \"\" is not an array of non-negative numbers, not all zero, followed by a phase, such as \"[3 3] 0\".")
+            #expect(
+                    pdf.error == "The dash pattern \"\" is not an array of non-negative numbers, not all zero, followed by a phase, such as \"[3 3] 0\".")
         }
     }
 
@@ -351,14 +354,17 @@ import Testing
         for path in paths {
             let pdf = TestSupport.newPDF()
             Page(pdf, Letter.PORTRAIT).drawPath(path, PathOperator.STROKE)
-            #expect(pdf.error == "A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.")
+            #expect(
+                    pdf.error == "A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.")
             let pdf2 = TestSupport.newPDF()
             try Stamp(pdf2).setSize(200, 200).drawPath(path, PathOperator.STROKE)
-            #expect(pdf2.error == "A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.")
+            #expect(
+                    pdf2.error == "A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.")
         }
         let pdf = TestSupport.newPDF()
         Page(pdf, Letter.PORTRAIT).drawPath(
-            [start, Point(20, 20, Point.CONTROL_POINT_C), Point(30, 30, Point.CONTROL_POINT_C), end], PathOperator.STROKE)
+            [start, Point(20, 20, Point.CONTROL_POINT_C), Point(30, 30, Point.CONTROL_POINT_C), end],
+            PathOperator.STROKE)
         #expect(pdf.error == nil)
     }
 
@@ -475,7 +481,8 @@ import Testing
             _ = Page(memory.pdf, Letter.PORTRAIT)
         }
         let error = #expect(throws: PDFjetError.self) { try memory.pdf.complete() }
-        #expect(error?.message == "PDF/A-1 limits an array to 8191 entries, and the page tree has 8192: make the document PDF/A-2 or PDF/A-3.")
+        #expect(
+                error?.message == "PDF/A-1 limits an array to 8191 entries, and the page tree has 8192: make the document PDF/A-2 or PDF/A-3.")
 
         let text = String(repeating: "a", count: 16383)
         let fits = MemoryPDF(Compliance.PDF_A_2B)
@@ -485,7 +492,8 @@ import Testing
         let tooLong = MemoryPDF(Compliance.PDF_A_2B)
         let tooLongFont = try TestSupport.plexSans(tooLong.pdf)
         TextLine(tooLongFont, text + "a").setLocation(10, 20).drawOn(Page(tooLong.pdf, Letter.PORTRAIT))
-        #expect(tooLong.pdf.error == "A text of more than 16383 characters is a string longer than PDF/A allows, 32767 bytes: draw it as several lines.")
+        #expect(
+                tooLong.pdf.error == "A text of more than 16383 characters is a string longer than PDF/A allows, 32767 bytes: draw it as several lines.")
     }
 
     /// A /MediaBox of a NaN or infinite size is no size, and the page is
@@ -543,7 +551,8 @@ import Testing
         let column = TextColumn()
         _ = column.setLocation(50, 100)
         _ = column.setWidth(100)
-        _ = column.addParagraph(Paragraph().add(TextLine(font, "aaaaaaaaaaaaaaaaa bbbbbbbbbb\u{00AD}bbbbbbbbbb\u{00AD}bbbbbbbbbb\u{00AD}bbbbbbbbbb")))
+        _ = column.addParagraph(Paragraph().add(TextLine(font,
+                "aaaaaaaaaaaaaaaaa bbbbbbbbbb\u{00AD}bbbbbbbbbb\u{00AD}bbbbbbbbbb\u{00AD}bbbbbbbbbb")))
         let page = Page(pdf, Letter.PORTRAIT)
         _ = column.drawOn(page)
         // aaaaaaaaaaaaaaaaa / bbbbbbbbbb- / bbbbbbbbbb- / bbbbbbbbbb- / bbbbbbbbbb

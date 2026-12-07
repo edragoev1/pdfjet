@@ -173,7 +173,8 @@ func TestSimpleScatterChartALinkedDotIsADotWithADescription(t *testing.T) {
 		if alt != plainAlt {
 			t.Errorf("series %v: described as %q, not as %q", withSeries, alt, plainAlt)
 		}
-		if strings.Count(raw, "/Subtype /Link") != 1 || !strings.Contains(raw, "/Contents "+testTextString("Andorra: 84.0 years")) {
+		if strings.Count(raw, "/Subtype /Link") != 1 || !strings.Contains(raw,
+			"/Contents "+testTextString("Andorra: 84.0 years")) {
 			t.Errorf("series %v: no link described by the name", withSeries)
 		}
 		if !strings.Contains(raw, "/URI <"+hex.EncodeToString([]byte("https://pdfjet.com/a"))+">") {
@@ -232,7 +233,8 @@ func TestSimpleScatterChartALinkedDotIsAFigureInItsLink(t *testing.T) {
 		last := strings.Index(content, "/Figure <</MCID 3>>")
 		artifact := strings.Index(content, "/Artifact BMC")
 		if chartFigure == -1 || first == -1 || second == -1 || last == -1 || artifact < second || artifact > last {
-			t.Fatalf("the order of the figures: %d, %d, %d, %d, the artifact %d", chartFigure, first, second, last, artifact)
+			t.Fatalf("the order of the figures: %d, %d, %d, %d, the artifact %d", chartFigure, first, second, last,
+				artifact)
 		}
 		dot := content[first:second]
 		if strings.Contains(dot, "1 0 0 rg") {
@@ -504,8 +506,10 @@ func TestSimpleScatterChartSaysHowManyPointsAreOutsideTheRange(t *testing.T) {
 		{"both of one", base().Add(50, 50).SetXAxisRange(0, 10).SetYAxisRange(0, 10), "1 point outside the range"},
 		{"x twice", base().Add(50, 1).Add(-50, 1).SetXAxisRange(0, 10), "2 points outside the range"},
 		{"y twice", base().Add(1, 50).AddNamed("far", 2, 60).SetYAxisRange(0, 10), "2 points outside the range"},
-		{"x and y", base().Add(50, 1).Add(1, 50).SetXAxisRange(0, 10).SetYAxisRange(0, 10), "2 points outside the range"},
-		{"a linked dot", base().AddLinkedDot("a", 50, 1, "https://pdfjet.com/a").SetXAxisRange(0, 10), "1 point outside the range"},
+		{"x and y", base().Add(50, 1).Add(1, 50).SetXAxisRange(0, 10).SetYAxisRange(0, 10),
+			"2 points outside the range"},
+		{"a linked dot", base().AddLinkedDot("a", 50, 1, "https://pdfjet.com/a").SetXAxisRange(0, 10),
+			"1 point outside the range"},
 	}
 	for _, c := range cases {
 		content, description := testScatterNote(pdf, c.chart)

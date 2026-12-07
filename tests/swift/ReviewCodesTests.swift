@@ -377,7 +377,8 @@ import Testing
                 _ = try Image(TestSupport.newPDF(), obj)
                 Issue.record("\(width) is read")
             } catch {
-                #expect(TestSupport.message(error) == "The /Width of the image object is not a positive number: \(width)")
+                #expect(
+                        TestSupport.message(error) == "The /Width of the image object is not a positive number: \(width)")
             }
         }
     }

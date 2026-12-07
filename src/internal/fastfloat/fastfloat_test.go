@@ -68,7 +68,8 @@ func TestFastFloatAppendsAfterWhatTheSliceHolds(t *testing.T) {
 }
 
 func TestFastFloatRefusesNumbersAPdfCannotHold(t *testing.T) {
-	for _, value := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1)), 2147483648, -3.4e38} {
+	for _, value := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1)), 2147483648,
+		-3.4e38} {
 		if IsWritable(value) {
 			t.Errorf("%v is writable", value)
 		}

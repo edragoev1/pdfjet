@@ -1748,7 +1748,8 @@ func (page *Page) SetStrokeDashPattern(strokeDashPattern string) *Page {
 
 const dashNumber = `[+-]?(?:\d+(?:\.\d*)?|\.\d+)`
 
-var dashPattern = regexp.MustCompile(`^\s*\[\s*(` + dashNumber + `(?:\s+` + dashNumber + `)*)?\s*\]\s*` + dashNumber + `\s*$`)
+var dashPattern = regexp.MustCompile(`^\s*\[\s*(` + dashNumber + `(?:\s+` + dashNumber + `)*)?\s*\]\s*` + dashNumber +
+	`\s*$`)
 
 // isDashPattern returns true for a dash array of non-negative numbers, not all
 // zero, and a phase, like "[3 3] 0"; "[] 0" is a solid line.
@@ -2621,7 +2622,8 @@ func (page *Page) addBDC(
 		// A figure stands for what it draws, which only the one who draws it
 		// can say, so PDF/UA asks for a description of every one.
 		if structure == structelem.Figure && strings.TrimSpace(altDescription) == "" {
-			page.pdf.fail("A figure of a tagged document, PDF/UA or PDF/A of level A, needs an alternative description.")
+			page.pdf.fail(
+				"A figure of a tagged document, PDF/UA or PDF/A of level A, needs an alternative description.")
 		}
 		// The marked content of a paragraph that is drawn word by word
 		// belongs to the one element of the paragraph; a figure in it, as the
@@ -3079,7 +3081,8 @@ func (page *Page) endLink(link *structElement) {
 // after it, like a table row, as a kid of the parent, or of the Document
 // element when the parent is nil. It returns nil when the document is not
 // tagged or the content drawn is an artifact.
-func (page *Page) addStructElement(parent *structElement, structure structelem.StructElem, attributes string) *structElement {
+func (page *Page) addStructElement(parent *structElement, structure structelem.StructElem,
+	attributes string) *structElement {
 	return page.addStructElementOpen(parent, structure, attributes, false)
 }
 
@@ -3675,7 +3678,8 @@ func (page *Page) drawTextBlock(
 		page.appendFloat32(page.height - (yText + font.GetAscent(fontSize)))
 		page.appendString(" Tm\n")
 		if hasFallbackFont {
-			page.drawTextBlockLine(font, fallbackFont, fontSize, fallbackFontSize, textLine.text, textColor, highlightColors)
+			page.drawTextBlockLine(font, fallbackFont, fontSize, fallbackFontSize, textLine.text, textColor,
+				highlightColors)
 		} else if highlightColors == nil {
 			page.showString(font, textLine.text)
 		} else {

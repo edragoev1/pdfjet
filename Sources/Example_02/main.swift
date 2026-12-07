@@ -35,7 +35,8 @@ public class Example_02 {
         // The heading is in IBM Plex Sans, and the characters it has no glyph for,
         // the name of the language, are in the fallback font.
         // The line above each block is its heading
-        TextLine(f0, "This block is Simplified Chinese: 简体中文").setFallbackFont(f1).setStructureType(StructElem.H1).setLocation(50.0, 50.0).drawOn(page)
+        TextLine(f0, "This block is Simplified Chinese: 简体中文").setFallbackFont(f1).setStructureType(StructElem.H1)
+                .setLocation(50.0, 50.0).drawOn(page)
 
         var textBlock = TextBlock(
                 f1, try Content.ofTextFile("resources/data/languages/simplified-chinese.txt"))
@@ -46,7 +47,8 @@ public class Example_02 {
 
         page = Page(pdf, Letter.PORTRAIT)
 
-        TextLine(f0, "This block is Traditional Chinese: 繁體中文").setFallbackFont(f2).setStructureType(StructElem.H1).setLocation(50.0, 50.0).drawOn(page)
+        TextLine(f0, "This block is Traditional Chinese: 繁體中文").setFallbackFont(f2).setStructureType(StructElem.H1)
+                .setLocation(50.0, 50.0).drawOn(page)
 
         textBlock = TextBlock(
                 f2, try Content.ofTextFile("resources/data/languages/traditional-chinese.txt"))

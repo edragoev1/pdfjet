@@ -186,7 +186,8 @@ func TestTableHeaderAndFooterRowsThatRunOffThePageFail(t *testing.T) {
 	draw := func(y, bodySize float32) error {
 		doc := testNewDoc()
 		font := testHelvetica(doc.pdf)
-		data := [][]*Cell{{NewCell(font, "header")}, {NewCell(font, "x").SetFontSize(bodySize)}, {NewCell(font, "footer")}}
+		data := [][]*Cell{{NewCell(font, "header")}, {NewCell(font, "x").SetFontSize(bodySize)},
+			{NewCell(font, "footer")}}
 		table := NewTable().SetTableData(data, 1).SetNumberOfFooterRows(1)
 		table.SetLocation(50, y)
 		table.SetBottomMargin(20)
@@ -1463,7 +1464,8 @@ func TestTableTheTotalBroughtForwardIsTheTotalCarriedFromThePageBefore(t *testin
 	for isNaN(testYOf(pages[1], fmt.Sprintf("r%d", firstRow))) {
 		firstRow++
 	}
-	testNear(t, "over the rows", rowHeight, testYOf(pages[1], "brought")-testYOf(pages[1], fmt.Sprintf("r%d", firstRow)), 0.02)
+	testNear(t, "over the rows", rowHeight, testYOf(pages[1], "brought")-testYOf(pages[1], fmt.Sprintf("r%d",
+		firstRow)), 0.02)
 	// The rows are each drawn once, and the total is that of all of them.
 	for r := 2; r < 59; r++ {
 		n := 0

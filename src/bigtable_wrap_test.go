@@ -286,7 +286,8 @@ func TestBigTableTheFallbackFontsDrawWhatTheFontsDoNotHave(t *testing.T) {
 		f2 := NewFontFromFile(pdf, IBMPlexSans.Regular)
 		bt := NewBigTable(pdf, f1, f2, letter.Portrait()).SetNumberOfColumns(2)
 		if fallback {
-			bt.SetFallbackFonts(NewFontFromFile(pdf, IBMPlexSansKR.SemiBold), NewFontFromFile(pdf, IBMPlexSansKR.Regular))
+			bt.SetFallbackFonts(NewFontFromFile(pdf, IBMPlexSansKR.SemiBold), NewFontFromFile(pdf,
+				IBMPlexSansKR.Regular))
 		}
 		bt.SetTableRows([]string{"No", "Answer"}, slices.Values([][]string{{"1", text}}))
 		bt.SetLocation(20, 20)
@@ -300,7 +301,8 @@ func TestBigTableTheFallbackFontsDrawWhatTheFontsDoNotHave(t *testing.T) {
 	if !(with.widths[1] > without.widths[1]) {
 		t.Errorf("the answer is not measured in the Korean font: %v, without it %v", with.widths[1], without.widths[1])
 	}
-	if content := testContent(with.GetPages()[0]); !strings.Contains(content, "Tf") || strings.Count(content, " Tf") < 3 {
+	if content := testContent(with.GetPages()[0]); !strings.Contains(content, "Tf") ||
+		strings.Count(content, " Tf") < 3 {
 		t.Errorf("the Korean font is not drawn with: %q", content)
 	}
 }

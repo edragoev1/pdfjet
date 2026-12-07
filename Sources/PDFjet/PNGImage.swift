@@ -88,7 +88,8 @@ class PNGImage {
             // that NewImage refused was given (review of 12 October 2026, R28)
             if chunkType != "IEND" {
                 if (chunks == 0) != (chunkType == "IHDR") {
-                    throw PDFjetError(message: "Invalid PNG: the IHDR chunk must be the first chunk, and only the first.")
+                    throw PDFjetError(
+                            message: "Invalid PNG: the IHDR chunk must be the first chunk, and only the first.")
                 }
                 chunks += 1
             }

@@ -143,7 +143,8 @@ public enum GS1 {
         var key = -1
         for (i, field) in fields.enumerated() where digitalLinkKeys[field.ai] != nil {
             if key >= 0 {
-                throw PDFjetError(message: "A GS1 Digital Link has one primary key, not (\(fields[key].ai)) and (\(field.ai))!")
+                throw PDFjetError(
+                        message: "A GS1 Digital Link has one primary key, not (\(fields[key].ai)) and (\(field.ai))!")
             }
             key = i
         }

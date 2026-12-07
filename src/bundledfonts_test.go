@@ -200,8 +200,10 @@ func TestBundledFontsTheWorldFontsAreReadFromTheLibraryWhenTheProgramImportsTheP
 	// one the package world, which this test imports, builds in
 	t.Chdir(t.TempDir())
 	doc := testNewDoc()
-	for _, path := range []string{IBMPlexSansJP.Regular, IBMPlexSansKR.SemiBold, IBMPlexSansSC.Bold, IBMPlexSansTC.Regular,
-		IBMPlexSansArabic.Regular, NotoSansDevanagari.Regular, NotoSansKhmer.Bold, IBMPlexSansHebrew.Thin, IBMPlexSansThai.Text} {
+	for _, path := range []string{IBMPlexSansJP.Regular, IBMPlexSansKR.SemiBold, IBMPlexSansSC.Bold,
+		IBMPlexSansTC.Regular,
+		IBMPlexSansArabic.Regular, NotoSansDevanagari.Regular, NotoSansKhmer.Bold, IBMPlexSansHebrew.Thin,
+		IBMPlexSansThai.Text} {
 		font := NewFontFromFile(doc.pdf, path)
 		if family := filepath.Base(filepath.Dir(path)); !strings.HasPrefix(font.GetName(), family) {
 			t.Errorf("%s: the font %s", path, font.GetName())
@@ -297,7 +299,8 @@ func TestBundledFontsAPathToTheTTFOfAFontPDFjetCarriesAsOTFNamesTheOTF(t *testin
 			t.Fatal(err)
 		}
 	}
-	for _, path := range []string{"fonts/IBMPlexSans/IBMPlexSans-Regular.ttf", "fonts/IBMPlexSerif/IBMPlexSerif-Regular.ttf"} {
+	for _, path := range []string{"fonts/IBMPlexSans/IBMPlexSans-Regular.ttf",
+		"fonts/IBMPlexSerif/IBMPlexSerif-Regular.ttf"} {
 		if buf, err := readFontFile(path); err != nil || !slices.Equal(buf, ttf) {
 			t.Errorf("%s: not the file (%v)", path, err)
 		}

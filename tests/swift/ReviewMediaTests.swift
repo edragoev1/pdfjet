@@ -362,11 +362,13 @@ import Testing
     // it as it does a soft mask.
     @Test
     func aCopiedJPEG2000ImageKeepsItsAlpha() throws {
-        let image = "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /Filter /JPXDecode /SMaskInData 1 /Length 4 >>"
+        let image =
+                "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /Filter /JPXDecode /SMaskInData 1 /Length 4 >>"
         let (message, written) = try copiedImage(Compliance.PDF_1_7, image)
         #expect(message == "")
         #expect(written.contains("/SMaskInData 1\n"))
-        #expect(try copiedImage(Compliance.PDF_A_1B, image).0 == "The PDF was not completed because of an earlier error: "
+        #expect(try copiedImage(Compliance.PDF_A_1B, image)
+                .0 == "The PDF was not completed because of an earlier error: "
                 + "A document of PDF_A_1B cannot hold an image with transparency: "
                 + "PDF/A-1 has no soft masks, so its images are opaque.")
     }
@@ -403,10 +405,12 @@ import Testing
         #expect(try Self.pdfADrawError(Compliance.PDF_A_1B, alpha).0 == failed
                 + "A document of PDF_A_1B cannot draw with an opacity below 1: PDF/A-1 has no transparency.")
         #expect(try Self.pdfADrawError(Compliance.PDF_A_2B, alpha).0 == "")
-        #expect(try Self.pdfADrawError(Compliance.PDF_A_1A, { _, page in page.setGraphicsState(GraphicsState()) }).0 == "")
+        #expect(try Self.pdfADrawError(Compliance.PDF_A_1A, { _, page in page.setGraphicsState(GraphicsState()) })
+                .0 == "")
 
         let svg: (PDF, Page) throws -> Void = { _, page in
-            let image = try SVGImage(stream: InputStream(data: Data("<svg width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\" fill=\"blue\" fill-opacity=\"0.5\"/></svg>".utf8)))
+            let image = try SVGImage(stream: InputStream(data: Data(
+                    "<svg width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\" fill=\"blue\" fill-opacity=\"0.5\"/></svg>".utf8)))
             _ = image.setLocation(50, 100)
             image.drawOn(page)
         }

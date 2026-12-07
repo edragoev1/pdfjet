@@ -26,7 +26,8 @@ import (
 //
 //	PDFJET_FONT_REFERENCE=LIST PDFJET_FONT_REFERENCE_OUT=OUT go test ./src -run '^TestFontReference$'
 //
-// LIST has a font on each line: the absolute path of a .otf or .ttf file, or core/NAME for one of the 14 core fonts. Each font is loaded as a
+// LIST has a font on each line: the absolute path of a .otf or .ttf file, or core/NAME for one of the 14 core fonts.
+// Each font is loaded as a
 // user loads it, with NewFontFromFile or NewCoreFont, and what PDFjet read is
 // written to OUT as a line of JSON: the values it keeps, the glyph of each
 // character, the advance widths, where the GPOS table puts the marks, and the

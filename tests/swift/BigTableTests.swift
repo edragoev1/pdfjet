@@ -490,7 +490,8 @@ import Testing
         percent.setLocation(36, 20)
         percent.setFooter(nil, nil)
         try percent.complete()
-        #expect(TestSupport.latin1(percent.getPages()[0].getContent()).contains("\n576 "), "the percentages were not used")
+        #expect(TestSupport.latin1(percent.getPages()[0].getContent()).contains("\n576 "),
+                "the percentages were not used")
     }
 
     // setTopLine(false) leaves out the line above the header, and only it.
@@ -674,7 +675,8 @@ import Testing
         let margin = try fill(edgeTable(pdf))
         margin.setColumnWidthsInPercent(20, 30, 50)
         margin.setLocation(400, 20)
-        #expect(pdf.error == "The margin of the table, its x, is half the width of the page or more: the columns have no room.")
+        #expect(
+                pdf.error == "The margin of the table, its x, is half the width of the page or more: the columns have no room.")
     }
 
     // The pages are counted with the arithmetic of the drawing, rounded as it

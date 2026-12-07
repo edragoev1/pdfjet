@@ -14,9 +14,11 @@ type Relationship string
 
 // Constants used to specify how an attached file relates to the document.
 const (
-	Source      Relationship = "/Source"      // The file is the source the document was made from
-	Data        Relationship = "/Data"        // The file holds the data behind what the document shows, such as the numbers of a chart
-	Alternative Relationship = "/Alternative" // The file is the same content in another form, such as the invoice of a bill in XML
+	Source Relationship = "/Source" // The file is the source the document was made from
+	// The file holds the data behind what the document shows, such as the numbers of a chart
+	Data Relationship = "/Data"
+	// The file is the same content in another form, such as the invoice of a bill in XML
+	Alternative Relationship = "/Alternative"
 	Supplement  Relationship = "/Supplement"  // The file adds to the document without being part of what it shows
 	Unspecified Relationship = "/Unspecified" // The relationship is none of the others, or is not known
 )

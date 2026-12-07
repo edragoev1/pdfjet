@@ -204,7 +204,8 @@ import Testing
         let font = TestSupport.helvetica(pdf)
         font.setSize(12)
         let plain = "ab \u{00A9} 2026 word"
-        let marked = "a\u{FE0F}b \u{00A9}\u{FE0F} 2026\u{200B} wo\u{2060}r\u{200D}d\u{200E}\u{200C}\u{200F}\u{FEFF}\u{E0041}"
+        let marked =
+                "a\u{FE0F}b \u{00A9}\u{FE0F} 2026\u{200B} wo\u{2060}r\u{200D}d\u{200E}\u{200C}\u{200F}\u{FEFF}\u{E0041}"
         #expect(font.stringWidth(12, plain) == font.stringWidth(12, marked),
                 "the text is \(font.stringWidth(12, marked)) wide with the marks, \(font.stringWidth(12, plain)) without")
         func draw(_ text: String) -> String {
@@ -285,10 +286,12 @@ import Testing
     // the end of the line, on its left: it was cut between two characters, with
     // no hyphen (review of 12 October 2026, R17).
     @Test func aRightToLeftWordBreaksAtASoftHyphen() throws {
-        let font = try Font(TestSupport.newPDF(), TestSupport.open("fonts/IBMPlexSansHebrew/IBMPlexSansHebrew-Regular.otf"))
+        let font = try Font(TestSupport.newPDF(), TestSupport.open(
+                "fonts/IBMPlexSansHebrew/IBMPlexSansHebrew-Regular.otf"))
         font.setSize(12)
         let width = font.stringWidth(12, "\u{05E9}\u{05DC}\u{05D5}\u{05DD}-") + 1
-        let word = "\u{05E9}\u{05DC}\u{05D5}\u{05DD}\u{00AD}\u{05E2}\u{05D5}\u{05DC}\u{05DD}\u{00AD}\u{05D0}\u{05D7}\u{05D3}"
+        let word =
+                "\u{05E9}\u{05DC}\u{05D5}\u{05DD}\u{00AD}\u{05E2}\u{05D5}\u{05DC}\u{05DD}\u{00AD}\u{05D0}\u{05D7}\u{05D3}"
         let lines = "-\u{05DD}\u{05D5}\u{05DC}\u{05E9}|-\u{05DD}\u{05DC}\u{05D5}\u{05E2}|\u{05D3}\u{05D7}\u{05D0}"
         #expect(lineTexts(font, word, width, true) == lines)
         #expect(lineTexts(font, "\u{05D0} " + word, width, true) == "\u{05D0}|" + lines)
@@ -316,7 +319,8 @@ import Testing
             try memory.pdf.complete()
             Issue.record("complete() did not throw")
         } catch {
-            #expect(TestSupport.message(error).contains("The vertical alignment of a text block is top, center or bottom."))
+            #expect(TestSupport.message(error).contains(
+                    "The vertical alignment of a text block is top, center or bottom."))
         }
     }
 

@@ -489,7 +489,8 @@ import Testing
         #expect(readError("1 0 obj<</Type/ObjStm/N 1/First 2147483648/Length 9>>stream\n5 0 <<>>\nendstream endobj")
                 == "The object stream of the PDF is malformed: \"2147483648\" is not a number.")
         // An offset past the end of the stream, which overflowed an int of 32 bits.
-        #expect(readError("1 0 obj<</Type/ObjStm/N 2/First 2147483000/Length 13>>stream\n5 1000 6 1001\nendstream endobj")
+        #expect(readError(
+                "1 0 obj<</Type/ObjStm/N 2/First 2147483000/Length 13>>stream\n5 1000 6 1001\nendstream endobj")
                 == "(no error)")
     }
 
@@ -553,7 +554,8 @@ import Testing
         // 30 October 2026, B8).
         let data = Array("0 0 1 rg 10 10 50 50 re f\n".utf8)
         let deflated = TestSupport.deflate(data)
-        #expect(try streamData("/Filter [/ASCIIHexDecode /FlateDecode]", hex(Array(deflated.dropLast(4))) + ">") == data)
+        #expect(try streamData("/Filter [/ASCIIHexDecode /FlateDecode]", hex(Array(deflated.dropLast(4)))
+                + ">") == data)
     }
 
     @Test func aFilterThatIsAnObjectAndACryptFilterAreDecoded() throws {
@@ -735,7 +737,8 @@ import Testing
         }
         var out = TestSupport.bytes("%PDF-1.7\n")
         let offset4 = out.count
-        out += TestSupport.bytes("4 0 obj\n<< /Length 5 0 R \(contentEntries)>>\nstream\n\(content)\nendstream\nendobj\n")
+        out += TestSupport.bytes(
+                "4 0 obj\n<< /Length 5 0 R \(contentEntries)>>\nstream\n\(content)\nendstream\nendobj\n")
         var header = ""
         var body = ""
         for number in numbers {

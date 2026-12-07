@@ -233,7 +233,8 @@ public class CheckBox : Drawable {
         if !(uri ?? "").isEmpty {
             // The link is the P of the box and its label, see Page.addLinkBDC.
             page!.addAnnotation(Annotation.link(
-                    x + 3.0*w/2.0, y, x + 3.0*w/2.0 + font.stringWidth(fontSize, label), y + font.getBodyHeight(fontSize),
+                    x + 3.0*w/2.0, y, x + 3.0*w/2.0 + font.stringWidth(fontSize, label), y
+                    + font.getBodyHeight(fontSize),
                     uri, nil, language, actualText, altDescription).joining(link))
         }
 

@@ -62,7 +62,9 @@ func init() {
 	for _, family := range []string{
 		"IBMPlexSansJP", "IBMPlexSansKR", "IBMPlexSansSC", "IBMPlexSansTC",
 		"IBMPlexSansArabic", "IBMPlexSansHebrew", "IBMPlexSansThai", "ICUDictionaries",
-		"NotoSansBengali", "NotoSansDevanagari", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansKannada", "NotoSansKhmer", "NotoSansLao", "NotoSansMalayalam", "NotoSansMyanmar", "NotoSansOriya", "NotoSansSinhala", "NotoSansTamil", "NotoSansTelugu",
+		"NotoSansBengali", "NotoSansDevanagari", "NotoSansGujarati", "NotoSansGurmukhi", "NotoSansKannada",
+		"NotoSansKhmer", "NotoSansLao", "NotoSansMalayalam", "NotoSansMyanmar", "NotoSansOriya", "NotoSansSinhala",
+		"NotoSansTamil", "NotoSansTelugu",
 	} {
 		sub, err := fs.Sub(files, family)
 		if err != nil {

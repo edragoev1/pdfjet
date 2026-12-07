@@ -443,7 +443,8 @@ func (cell *Cell) GetHeight(width float32) float32 {
 		if textBlock, ok := cell.drawable.(*TextBlock); ok {
 			textBlock.SetWidth(width)
 		}
-		cellHeight = measureDrawable(cell.drawable)[1] + cell.paddingAt(cellTopPadding) + cell.paddingAt(cellBottomPadding)
+		cellHeight = measureDrawable(cell.drawable)[1] + cell.paddingAt(cellTopPadding) +
+			cell.paddingAt(cellBottomPadding)
 	} else if cell.hasText {
 		fontHeight := cell.font.GetBodyHeight(cell.fontSize)
 		if cell.fallbackFont != nil && cell.fallbackFont.GetBodyHeight(cell.fontSize) > fontHeight {
@@ -509,7 +510,8 @@ func (cell *Cell) GetBorderColor() *[3]float32 {
 	return &borderColor
 }
 
-// SetBorderWidth sets the width of the cell borders, 0.5 points unless set, as every line PDFjet draws by default (9.1.9); 0 is
+// SetBorderWidth sets the width of the cell borders, 0.5 points unless set, as every line PDFjet draws by default
+// (9.1.9); 0 is
 // the thinnest line of the device, a pixel on a screen, faint or gone in print.
 //   - borderWidth: the width of the cell borders.
 //
@@ -735,7 +737,8 @@ func (cell *Cell) drawOn(page *Page, x, y, w, h float32) {
 		defer keepLocation(cell.drawable)()
 		if cell.alignmentAt(cellTextAlignment) == alignment.Right {
 			drawableWidth := measureDrawable(cell.drawable)[0]
-			cell.drawable.SetLocation((x+w)-(drawableWidth+cell.paddingAt(cellRightPadding)), y+cell.paddingAt(cellTopPadding))
+			cell.drawable.SetLocation((x+w)-(drawableWidth+cell.paddingAt(cellRightPadding)),
+				y+cell.paddingAt(cellTopPadding))
 		} else if cell.alignmentAt(cellTextAlignment) == alignment.Center {
 			drawableWidth := measureDrawable(cell.drawable)[0]
 			cell.drawable.SetLocation((x+float32(w/2.0))-float32(drawableWidth/2.0), y+cell.paddingAt(cellTopPadding))
@@ -886,7 +889,8 @@ func (cell *Cell) drawText(page *Page, x, y, cellW, cellH float32) {
 		xText = (x + cellW) - (cell.getTextWidth() + cell.paddingAt(cellRightPadding))
 	} else if cell.alignmentAt(cellTextAlignment) == alignment.Center {
 		xText = x + cell.paddingAt(cellLeftPadding) +
-			(float32(((cellW - (cell.paddingAt(cellLeftPadding) + cell.paddingAt(cellRightPadding))) - cell.getTextWidth()) / 2))
+			(float32(((cellW - (cell.paddingAt(cellLeftPadding) +
+				cell.paddingAt(cellRightPadding))) - cell.getTextWidth()) / 2))
 	} else {
 		// alignment.Left, and alignment.Justify, which a single line of text cannot use.
 		xText = x + cell.paddingAt(cellLeftPadding)

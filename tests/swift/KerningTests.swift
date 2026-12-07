@@ -38,7 +38,8 @@ import Testing
             return i + bytes.count <= n && Array(content[i..<(i + bytes.count)]) == bytes
         }
         func isHex(_ b: UInt8) -> Bool {
-            return (b >= UInt8(ascii: "0") && b <= UInt8(ascii: "9")) || (b >= UInt8(ascii: "A") && b <= UInt8(ascii: "F"))
+            return (b >= UInt8(ascii: "0") && b <= UInt8(ascii: "9")) || (b >= UInt8(ascii: "A")
+                    && b <= UInt8(ascii: "F"))
         }
         func isNumber(_ b: UInt8) -> Bool {
             return (b >= UInt8(ascii: "0") && b <= UInt8(ascii: "9")) || b == UInt8(ascii: ".")

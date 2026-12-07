@@ -184,7 +184,8 @@ func TestBMPImageTheMasksOfSixteenAndThirtyTwoBitPixelsAreRead(t *testing.T) {
 func TestBMPImageThePaletteFollowsAHeaderOfAnySize(t *testing.T) {
 	palette := []uint32{0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF}
 	for _, headerSize := range []int{40, 124} {
-		if got := testBMPDecode(t, testBMP(headerSize, 8, 0, nil, palette, []byte{2, 3}, []byte{0, 1})); !bytes.Equal(got, testRGB) {
+		if got := testBMPDecode(t, testBMP(headerSize, 8, 0, nil, palette, []byte{2, 3}, []byte{0,
+			1})); !bytes.Equal(got, testRGB) {
 			t.Errorf("a %d byte header: got %v", headerSize, got)
 		}
 	}

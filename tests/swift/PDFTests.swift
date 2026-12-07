@@ -394,7 +394,8 @@ import Testing
         let font = try Font(pdf, TestSupport.open(PDFTests.trueTypeFont))
         let page = Page(pdf, Letter.PORTRAIT)
         page.beginStructElement(StructElem.L)
-        _ = try Image(pdf, TestSupport.open("resources/images/up-arrow.png")).setURIAction("https://pdfjet.com").drawOn(page)
+        _ = try Image(pdf, TestSupport.open("resources/images/up-arrow.png")).setURIAction("https://pdfjet.com")
+                .drawOn(page)
         TextLine(font, "PDFjet").setURIAction("https://pdfjet.com").setLocation(70, 80).drawOn(page)
         page.endStructElement()
         #expect(page.structElementStack.isEmpty)
@@ -736,11 +737,13 @@ import Testing
         // them in comments.pdf and bug1050040: the rest of the PDF is read,
         // and a merge copies the stream as it is. It made the whole PDF
         // unreadable.
-        let objects = try TestSupport.read(pdfWithObjects(["<< /Length 5 /Filter /FlateDecode >>\nstream\nabcde\nendstream"]))
+        let objects = try TestSupport.read(pdfWithObjects(
+                ["<< /Length 5 /Filter /FlateDecode >>\nstream\nabcde\nendstream"]))
         #expect(objects[0].getData().isEmpty)
         #expect(TestSupport.latin1(objects[0].stream ?? []) == "abcde")
         // The objects of an object stream that cannot be decoded cannot be read.
-        #expect(readError("1 0 obj<</Type/ObjStm/N 1/First 4/Length 5/Filter/FlateDecode>>stream\nabcde\nendstream endobj")
+        #expect(readError(
+                "1 0 obj<</Type/ObjStm/N 1/First 4/Length 5/Filter/FlateDecode>>stream\nabcde\nendstream endobj")
                 == "Invalid zlib header")
     }
 

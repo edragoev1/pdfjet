@@ -189,7 +189,8 @@ func Example46() error {
 	for i := 0; i < len(facts); i++ {
 		factY := y + 16.0 + float32(i)*14.0
 		line(page, regular, facts[i][0], middle, factY, color.DimGray)
-		line(page, semiBold, facts[i][1], right-semiBold.StringWidth(semiBold.GetSize(), facts[i][1]), factY, color.Black)
+		line(page, semiBold, facts[i][1], right-semiBold.StringWidth(semiBold.GetSize(), facts[i][1]), factY,
+			color.Black)
 	}
 
 	// The items, and the totals in the footer rows of the table

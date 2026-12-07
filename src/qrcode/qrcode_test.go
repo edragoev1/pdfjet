@@ -45,7 +45,8 @@ func testOverflows(fn func()) (overflows bool) {
 }
 
 func TestQRCodeShortDataKeepsTheSymbolAt33ModulesAtEveryLevel(t *testing.T) {
-	levels := []errorcorrectionlevel.ErrorCorrectionLevel{errorcorrectionlevel.L, errorcorrectionlevel.M, errorcorrectionlevel.Q, errorcorrectionlevel.H}
+	levels := []errorcorrectionlevel.ErrorCorrectionLevel{errorcorrectionlevel.L, errorcorrectionlevel.M,
+		errorcorrectionlevel.Q, errorcorrectionlevel.H}
 	for _, level := range levels {
 		modules := NewQRCode("Hello", level).GetModules()
 		if len(modules) != 33 || len(modules[0]) != 33 {
@@ -92,7 +93,8 @@ func TestQRCodeVersionsFrom7CarryTheirVersionNumber(t *testing.T) {
 func TestQRCodeFinderPatternsAreInThreeCorners(t *testing.T) {
 	modules := NewQRCode("Hello", errorcorrectionlevel.L).GetModules()
 	for i := 0; i < 7; i++ {
-		if !testDark(modules, 0, i) || !testDark(modules, 0, 32-i) || !testDark(modules, 32, i) || !testDark(modules, i, 0) {
+		if !testDark(modules, 0, i) || !testDark(modules, 0, 32-i) || !testDark(modules, 32, i) ||
+			!testDark(modules, i, 0) {
 			t.Errorf("finder module %d is light", i)
 		}
 	}
@@ -175,7 +177,8 @@ func TestFitsTellsAtTheEdge(t *testing.T) {
 	if !Fits(strings.Repeat("\u20AC", 776), m) || Fits(strings.Repeat("\u20AC", 777), m) {
 		t.Error("776 euro signs and the ECI at level M")
 	}
-	if !Fits(strings.Repeat("a", 2953), errorcorrectionlevel.L) || Fits(strings.Repeat("a", 1274), errorcorrectionlevel.H) {
+	if !Fits(strings.Repeat("a", 2953), errorcorrectionlevel.L) || Fits(strings.Repeat("a", 1274),
+		errorcorrectionlevel.H) {
 		t.Error("levels L and H")
 	}
 	if !Fits("", errorcorrectionlevel.H) || Fits("x", 7) {

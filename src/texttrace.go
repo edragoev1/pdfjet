@@ -81,7 +81,8 @@ func init() {
 		encoder.SetEscapeHTML(false)
 		for i, page := range pdf.pages {
 			for _, text := range textTrace.drawn[page] {
-				if err := encoder.Encode(textTraceLine{PDF: name, Page: i + 1, Font: text.font, Text: text.text}); err != nil {
+				if err := encoder.Encode(textTraceLine{PDF: name, Page: i + 1, Font: text.font,
+					Text: text.text}); err != nil {
 					panic(err)
 				}
 			}
@@ -90,7 +91,8 @@ func init() {
 		for owner, texts := range textTrace.drawn {
 			if page, ok := owner.(*Page); ok && page.pdf == pdf && page.pageObj != nil {
 				for _, text := range texts {
-					if err := encoder.Encode(textTraceLine{PDF: name, Xref: page.pageObj.number, Font: text.font, Text: text.text}); err != nil {
+					if err := encoder.Encode(textTraceLine{PDF: name, Xref: page.pageObj.number, Font: text.font,
+						Text: text.text}); err != nil {
 						panic(err)
 					}
 				}

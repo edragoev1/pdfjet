@@ -36,7 +36,8 @@ func testPDFOfStreams(objectStreamBytes, contentBytes int) []byte {
 	body = body + strings.Repeat("x", max(0, objectStreamBytes-len(body)-3)) + " >>"
 	first := len("5 0 ")
 	stream := testDeflate([]byte(body))
-	fmt.Fprintf(&pdf, "3 0 obj\n<< /Type /ObjStm /N 1 /First %d /Length %d /Filter /FlateDecode >>\nstream\n", first, len(stream))
+	fmt.Fprintf(&pdf, "3 0 obj\n<< /Type /ObjStm /N 1 /First %d /Length %d /Filter /FlateDecode >>\nstream\n", first,
+		len(stream))
 	pdf.Write(stream)
 	pdf.WriteString("\nendstream\nendobj\n")
 	content := testDeflate([]byte(strings.Repeat("q Q\n", contentBytes/4)))
@@ -204,7 +205,8 @@ func TestReadAnObjectStreamGivesNoMoreObjectsThanItsN(t *testing.T) {
 		pdf.WriteString("2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n")
 		body := header + "<< /A 1 >> << /B 2 >>"
 		stream := testDeflate([]byte(body))
-		fmt.Fprintf(&pdf, "3 0 obj\n<< /Type /ObjStm /N %d /First %d /Length %d /Filter /FlateDecode >>\nstream\n", n, len(header), len(stream))
+		fmt.Fprintf(&pdf, "3 0 obj\n<< /Type /ObjStm /N %d /First %d /Length %d /Filter /FlateDecode >>\nstream\n", n,
+			len(header), len(stream))
 		pdf.Write(stream)
 		pdf.WriteString("\nendstream\nendobj\n")
 		pdf.WriteString("trailer\n<< /Root 1 0 R /Size 7 >>\n%%EOF\n")
@@ -252,7 +254,9 @@ func TestReadACrossReferenceStreamOfTooManyEntriesIsNotTaken(t *testing.T) {
 	rows := bytes.Repeat([]byte{1}, 200000)
 	stream := testDeflate(rows)
 	xref := pdf.Len()
-	fmt.Fprintf(&pdf, "3 0 obj\n<< /Type /XRef /W [1 0 0] /Size 200000 /Root 1 0 R /Length %d /Filter /FlateDecode >>\nstream\n", len(stream))
+	fmt.Fprintf(&pdf,
+		"3 0 obj\n<< /Type /XRef /W [1 0 0] /Size 200000 /Root 1 0 R /Length %d /Filter /FlateDecode >>\nstream\n",
+		len(stream))
 	pdf.Write(stream)
 	pdf.WriteString("\nendstream\nendobj\n")
 	fmt.Fprintf(&pdf, "startxref\n%d\n%%%%EOF\n", xref)
@@ -451,7 +455,8 @@ func testSharedResources(n int, inNode bool) []string {
 	node := fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), n)
 	page := "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources 3 0 R >>"
 	if inNode {
-		node = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d /Resources %s >>", strings.Join(kids, " "), n, resources)
+		node = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d /Resources %s >>", strings.Join(kids, " "), n,
+			resources)
 		page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"
 	}
 	objects := []string{

@@ -243,7 +243,8 @@ func TestPNGImageTheImageOfAPngWithATransparentColorHasItsMask(t *testing.T) {
 	defer file.Close()
 	objects := make([]*PDFobj, 0)
 	NewImageForObjects(&objects, file)
-	if dict := strings.Join(objects[len(objects)-1].dict, " "); !strings.Contains(dict, "/Mask [ 127 127 127 127 127 127 ]") {
+	if dict := strings.Join(objects[len(objects)-1].dict, " "); !strings.Contains(dict,
+		"/Mask [ 127 127 127 127 127 127 ]") {
 		t.Errorf("the dictionary is %q", dict)
 	}
 }
@@ -801,7 +802,8 @@ func TestPNGImageIDATDataThatIsMoreThanTheRowsIsDecodedAndCompressedAgain(t *tes
 			"/ColorSpace /DeviceRGB\n/BitsPerComponent 8\n/Length "},
 	} {
 		raw, dict := testPNGDictionaries(t, c.png)
-		if !strings.Contains(raw, c.dict) || strings.Contains(raw, "/DecodeParms") || strings.Contains(dict, "/DecodeParms") {
+		if !strings.Contains(raw, c.dict) || strings.Contains(raw, "/DecodeParms") ||
+			strings.Contains(dict, "/DecodeParms") {
 			t.Errorf("%s: %q", c.name, raw)
 		}
 	}

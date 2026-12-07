@@ -245,7 +245,8 @@ var rsBlockTable = [][]int{
 	{20, 45, 15, 61, 46, 16},
 }
 
-func (rsblock *qrRSBlock) getRSBlocks(typeNumber int, errorCorrectionLevel errorcorrectionlevel.ErrorCorrectionLevel) []*qrRSBlock {
+func (rsblock *qrRSBlock) getRSBlocks(typeNumber int,
+	errorCorrectionLevel errorcorrectionlevel.ErrorCorrectionLevel) []*qrRSBlock {
 	rsBlock := rsBlockTable[(typeNumber-1)*4+getTableIndex(errorCorrectionLevel)]
 	length := len(rsBlock) / 3
 	list := make([]*qrRSBlock, 0)

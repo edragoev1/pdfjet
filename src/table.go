@@ -2029,7 +2029,8 @@ func (table *Table) AutoAdjustColumnWidths() *Table {
 						}
 					}
 				} else if cell.drawable != nil {
-					drawableWidth := measureDrawable(cell.drawable)[0] + cell.paddingAt(cellLeftPadding) + cell.paddingAt(cellRightPadding)
+					drawableWidth := measureDrawable(cell.drawable)[0] + cell.paddingAt(cellLeftPadding) +
+						cell.paddingAt(cellRightPadding)
 					if drawableWidth > maxColWidths[i] {
 						maxColWidths[i] = drawableWidth
 					}

@@ -20,7 +20,8 @@ import (
 // passwords. The Java tests are in the encryption package; Go's Encryption is
 // in the root package.
 
-func testEncrypted(t *testing.T, level compliance.Compliance, passwords *encryption.Passwords, permissions *encryption.Permissions) []byte {
+func testEncrypted(t *testing.T, level compliance.Compliance, passwords *encryption.Passwords,
+	permissions *encryption.Permissions) []byte {
 	t.Helper()
 	doc := testNewDoc()
 	doc.pdf.SetCompliance(level)
@@ -92,7 +93,8 @@ func TestEncryptionTheTitleIsNotInTheFileInPlainText(t *testing.T) {
 
 func TestEncryptionAWrongOrMissingPasswordFailsWithAMessage(t *testing.T) {
 	pdf := testEncryptedWith(t, "hello", "world")
-	if _, err := testNewPDF().ReadWithPassword(pdf, "wrong"); err == nil || err.Error() != "The password of the PDF is not correct." {
+	if _, err := testNewPDF().ReadWithPassword(pdf, "wrong"); err == nil ||
+		err.Error() != "The password of the PDF is not correct." {
 		t.Errorf("wrong password: %v", err)
 	}
 	if _, err := testNewPDF().Read(pdf); err == nil || err.Error() != "The PDF needs a password." {

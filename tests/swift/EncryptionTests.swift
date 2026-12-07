@@ -9,7 +9,8 @@ import Testing
 
 /// AES-256 encryption with the standard security handler, read back with the passwords.
 @Suite struct EncryptionTests {
-    private func encrypted(_ compliance: Compliance, _ passwords: Passwords, _ permissions: Permissions) throws -> [UInt8] {
+    private func encrypted(_ compliance: Compliance, _ passwords: Passwords,
+            _ permissions: Permissions) throws -> [UInt8] {
         let memory = MemoryPDF(compliance)
         memory.pdf.coreFontsInCompliance = true    // Helvetica, in PDF/UA too
         _ = memory.pdf.setTitle("Encrypted title")

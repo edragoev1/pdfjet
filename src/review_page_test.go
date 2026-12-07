@@ -365,12 +365,14 @@ func TestReviewPageADashPatternWithAVerticalTabIsRefused(t *testing.T) {
 func TestReviewPageTheSpacesOfUnicodeAreSpaces(t *testing.T) {
 	page := testTaggedPage()
 	font := testHelvetica(page.pdf)
-	NewTextLine(font, "\u3000Annual\u3000 report\u00a0").SetStructureType(structelem.H1).SetLocation(10, 50).DrawOn(page)
+	NewTextLine(font, "\u3000Annual\u3000 report\u00a0").SetStructureType(structelem.H1).SetLocation(10, 50).
+		DrawOn(page)
 	if title := page.pdf.headings[0].title; title != "Annual report" {
 		t.Errorf("title %q", title)
 	}
 	page.AddBDC(structelem.Figure, "", "", "\u3000")
-	testRecorded(t, page.pdf, "A figure of a tagged document, PDF/UA or PDF/A of level A, needs an alternative description.")
+	testRecorded(t, page.pdf,
+		"A figure of a tagged document, PDF/UA or PDF/A of level A, needs an alternative description.")
 }
 
 func TestReviewPageAnEmptyURIIsNoLink(t *testing.T) {

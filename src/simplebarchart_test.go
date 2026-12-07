@@ -28,7 +28,8 @@ func testSimpleBarChart(pdf *PDF) *SimpleBarChart {
 func testRectWidths(t *testing.T, content string) []float32 {
 	t.Helper()
 	widths := make([]float32, 0)
-	for _, m := range regexp.MustCompile(`([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) re`).FindAllStringSubmatch(content, -1) {
+	for _, m := range regexp.MustCompile(`([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) re`).
+		FindAllStringSubmatch(content, -1) {
 		w, err := strconv.ParseFloat(m[3], 32)
 		if err != nil {
 			t.Fatal(err)

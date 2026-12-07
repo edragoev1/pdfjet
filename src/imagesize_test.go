@@ -83,7 +83,8 @@ func TestImageSizeRefusesEarly(t *testing.T) {
 	png.WriteString("\x89PNG\r\n\x1a\n")
 	testPNGChunk(&png, "IHDR", ihdr)
 	testPNGChunk(&png, "IEND", nil)
-	if _, err := ReadImageSize(bytes.NewReader(png.Bytes())); err == nil || !strings.Contains(err.Error(), "larger than") {
+	if _, err := ReadImageSize(bytes.NewReader(png.Bytes())); err == nil || !strings.Contains(err.Error(),
+		"larger than") {
 		t.Errorf("a PNG of 100,000 by 100,000: %v", err)
 	}
 	// Not an image at all
@@ -95,7 +96,8 @@ func TestImageSizeRefusesEarly(t *testing.T) {
 		data := testOrientationJPEG(t, orientation)
 		testImageSizeAgrees(t, "orientation "+orientation, data)
 		// Seen as 32 by 16, whatever it is stored as
-		if size, err := ReadImageSize(bytes.NewReader(data)); err != nil || size.GetWidth() != 32 || size.GetHeight() != 16 {
+		if size, err := ReadImageSize(bytes.NewReader(data)); err != nil || size.GetWidth() != 32 ||
+			size.GetHeight() != 16 {
 			t.Errorf("orientation %s: %v, %v", orientation, size, err)
 		}
 	}
@@ -106,7 +108,8 @@ func TestImageSizeRefusesEarly(t *testing.T) {
 //
 //	go test -run '^$' -fuzz FuzzReadImageSize -fuzztime 60s .
 func FuzzReadImageSize(f *testing.F) {
-	for _, name := range []string{"resources/images/ee-map.png", "resources/images/gr-map.jpg", "resources/images/cmyk.jpg", "resources/images/610-30x30.jpg"} {
+	for _, name := range []string{"resources/images/ee-map.png", "resources/images/gr-map.jpg",
+		"resources/images/cmyk.jpg", "resources/images/610-30x30.jpg"} {
 		if data, err := os.ReadFile("../" + name); err == nil {
 			f.Add(data)
 		}
@@ -145,7 +148,8 @@ func TestImageSizeRefusesWhatNewImageRefusesInTheHeader(t *testing.T) {
 	// A JPEG that ends inside its frame header, after the size, is a size,
 	// as in the other ports: its data is NewImage's to refuse.
 	jpg := []byte{0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03}
-	if size, err := ReadImageSize(bytes.NewReader(jpg)); err != nil || size.GetPixelWidth() != 32 || size.GetPixelHeight() != 16 {
+	if size, err := ReadImageSize(bytes.NewReader(jpg)); err != nil || size.GetPixelWidth() != 32 ||
+		size.GetPixelHeight() != 16 {
 		t.Errorf("a JPEG cut in its frame header: %v, %v", size, err)
 	}
 }

@@ -229,7 +229,8 @@ import Testing
         #expect(inBundle.path.contains("PDFjet_PDFjetFontsWorld."), "\(inBundle.path)")
         #expect(try Data(contentsOf: inBundle) == Data(contentsOf: onDisk))
         for path in [IBMPlexSansKR.Regular, IBMPlexSansSC.SemiBold, IBMPlexSansTC.Bold,
-                IBMPlexSansArabic.Regular, NotoSansDevanagari.Regular, NotoSansKhmer.Bold, IBMPlexSansHebrew.Thin, IBMPlexSansThai.Text] {
+                IBMPlexSansArabic.Regular, NotoSansDevanagari.Regular, NotoSansKhmer.Bold, IBMPlexSansHebrew.Thin,
+                IBMPlexSansThai.Text] {
             #expect(BundledFonts.url(path, missing) != nil, "\(path)")
         }
         let files = try FileManager.default.subpathsOfDirectory(atPath: worldBundle.bundleURL.path)

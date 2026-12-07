@@ -155,10 +155,13 @@ import Testing
     @Test func aTableCellThatStartsWithACheckMarkIsInTheCheckColor() throws {
         let green = fillOf(0x1A7F37)
         let red = fillOf(0xFF0000)
-        let table = "| Feature | \u{2713} |\n|---|---|\n| Tables | \u{2713} |\n| SVG | \u{2713} with a module |\n| Charts | no |"
+        let table =
+                "| Feature | \u{2713} |\n|---|---|\n| Tables | \u{2713} |\n| SVG | \u{2713} with a module |\n| Charts | no |"
         var content = try MarkdownTests.draw(table, nil).contents[0]
-        #expect(content.components(separatedBy: green).count - 1 == 2, "the two cells that start with a check mark are green")
-        #expect(!(try MarkdownTests.draw("| Feature | A |\n|---|---|\n| Tables | yes |", nil).contents[0].contains(green)))
+        #expect(content.components(separatedBy: green).count - 1 == 2,
+                "the two cells that start with a check mark are green")
+        #expect(!(try MarkdownTests.draw("| Feature | A |\n|---|---|\n| Tables | yes |", nil)
+                .contents[0].contains(green)))
         // The color is the check color, which colors the task boxes too.
         content = try MarkdownTests.draw(table, nil) { $0.setCheckColor(0xFF0000) }.contents[0]
         #expect(content.contains(red) && !content.contains(green))
@@ -264,7 +267,8 @@ import Testing
     @Test func aTableIsAsWideAsTheTextWhenSet() throws {
         let text = "| N | V |\n|---|---:|\n| a | 15 |"
         let narrow = TestSupport.positionOf(try MarkdownTests.draw(text, nil).contents[0], "V")[0]
-        let wide = TestSupport.positionOf(try MarkdownTests.draw(text, nil) { $0.setFullWidthTables(true) }.contents[0], "V")[0]
+        let wide = TestSupport.positionOf(try MarkdownTests.draw(text, nil) { $0.setFullWidthTables(true) }.contents[0],
+                "V")[0]
         #expect(narrow < 200, "a table is as wide as its text: \(narrow)")
         #expect(wide > 612 - 72 - 30, "a table is as wide as the text: \(wide)")
     }
@@ -412,7 +416,8 @@ import Testing
             for lines in 15..<35 {
                 let text = String(repeating: "Line\n\n", count: lines) + container + "# HEADING\n" + container
                     + "\n" + container + "after\n"
-                for content in try MarkdownTests.draw(text, nil).contents where content.contains(TestSupport.hex("HEADING")) {
+                for content in try MarkdownTests.draw(text, nil)
+                        .contents where content.contains(TestSupport.hex("HEADING")) {
                     let y = TestSupport.positionOf(content, "HEADING")[1]
                     #expect(y >= 72 + 12, "\(container)\(lines): the heading is at \(y)")
                     #expect(content.contains(TestSupport.hex("after")), "\(container)\(lines): nothing after it")
@@ -438,7 +443,8 @@ import Testing
             drawn = try MarkdownTests.draw(fillerAndTable(k, "555:", 1), nil)
             #expect(pagesOf(drawn, "555:") == pagesOf(drawn, "r1"), "\(k) paragraphs: the short table left its lead-in")
             drawn = try MarkdownTests.draw(filler + "## H7\n\n" + fillerAndTable(0, nil, 8), nil)
-            #expect(pagesOf(drawn, "H7") == pagesOf(drawn, "r1"), "\(k) paragraphs: the heading is apart from its table")
+            #expect(pagesOf(drawn, "H7") == pagesOf(drawn, "r1"),
+                    "\(k) paragraphs: the heading is apart from its table")
         }
     }
 

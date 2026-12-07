@@ -668,7 +668,8 @@ func (chart *BarChart) DrawOn(page *Page) [2]float32 {
 				chart.gridLine(page, x5, y, x6, y)
 			}
 			if labeled {
-				barChartText(page, f2, label, x5-pad-f2.StringWidth(f2.size, label), y+float32(ascent/2.0), barChartMuted)
+				barChartText(page, f2, label, x5-pad-f2.StringWidth(f2.size, label), y+float32(ascent/2.0),
+					barChartMuted)
 			}
 		}
 	}
@@ -740,7 +741,8 @@ func (chart *BarChart) DrawOn(page *Page) [2]float32 {
 		} else if !chart.horizontal && i%everyCategory == 0 {
 			// Centered under its slot, inside the chart: the last one went
 			// past the chart's right edge
-			barChartText(page, f2, category, placed(slotStart+float32(slot/2.0), f2.StringWidth(f2.size, category), chart.x1, x2),
+			barChartText(page, f2, category, placed(slotStart+float32(slot/2.0), f2.StringWidth(f2.size, category),
+				chart.x1, x2),
 				y8+bodyHeight+negative, barChartMuted)
 		}
 		up := float32(0.0)   // the stacked values above 0 so far
@@ -844,7 +846,8 @@ func (chart *BarChart) DrawOn(page *Page) [2]float32 {
 			groupMiddle := groupStart + float32(groupWidth/2.0)
 			if chart.horizontal {
 				x := x5 + scaled(min(up, vMax)-vMin, x6-x5, vMax-vMin)
-				labels = append(labels, barChartLabel{total, x + float32(pad/2.0), groupMiddle + float32(ascent/2.0), barChartInk})
+				labels = append(labels, barChartLabel{total, x + float32(pad/2.0), groupMiddle + float32(ascent/2.0),
+					barChartInk})
 			} else {
 				y := y8 - scaled(min(up, vMax)-vMin, y8-y5, vMax-vMin)
 				labels = append(labels, barChartLabel{total, groupMiddle - float32(f2.StringWidth(f2.size, total)/2.0),

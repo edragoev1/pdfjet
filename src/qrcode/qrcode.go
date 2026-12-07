@@ -153,7 +153,8 @@ func getTypeNumber(dataLength int, eci bool, errorCorrectionLevel errorcorrectio
 // typeNumberOf returns the smallest version, from 4, whose data codewords
 // hold the data, and the ECI before it when there is one, or the error of
 // data that does not fit in version 40.
-func typeNumberOf(dataLength int, eci bool, errorCorrectionLevel errorcorrectionlevel.ErrorCorrectionLevel) (int, string) {
+func typeNumberOf(dataLength int, eci bool, errorCorrectionLevel errorcorrectionlevel.ErrorCorrectionLevel) (int,
+	string) {
 	for typeNumber := 4; typeNumber <= 40; typeNumber++ {
 		if getLengthInBits(dataLength, eci, typeNumber) <= getDataCount(typeNumber, errorCorrectionLevel)*8 {
 			return typeNumber, ""

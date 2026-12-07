@@ -54,7 +54,8 @@ public class Markdown {
     private var headingFont: Font
     private var headingColor: Int32 = Color.transparent    // Leaves the headings in the color of the text
     private var fullWidthTables = false                     // Tables as wide as the text, or as their text
-    private var checkColor: Int32 = 0x1A7F37               // Of the box of a task that is done, and of a check mark in a table
+    // Of the box of a task that is done, and of a check mark in a table
+    private var checkColor: Int32 = 0x1A7F37
     private var marginLeft: Float = 72.0
     private var marginTop: Float = 72.0
     private var marginRight: Float = 72.0
@@ -823,7 +824,8 @@ public class Markdown {
             Point(x + r, y), Point((x + side) - r, y),
             Point(((x + side) - r) + c, y, C), Point(x + side, (y + r) - c, C), Point(x + side, y + r),
             Point(x + side, (y + side) - r),
-            Point(x + side, ((y + side) - r) + c, C), Point(((x + side) - r) + c, y + side, C), Point((x + side) - r, y + side),
+            Point(x + side, ((y + side) - r) + c, C), Point(((x + side) - r) + c, y + side, C),
+            Point((x + side) - r, y + side),
             Point(x + r, y + side),
             Point((x + r) - c, y + side, C), Point(x, ((y + side) - r) + c, C), Point(x, (y + side) - r),
             Point(x, y + r),

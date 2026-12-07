@@ -197,7 +197,8 @@ func (c *Container) DrawOn(page *Page) [2]float32 {
 	m3 := float32(c.scaleY * cos)
 	centerX := c.x + cx
 	centerY := c.y + cy
-	saved := page.pushTransform([6]float32{m0, m1, m2, m3, centerX - float32(m0*cx) - float32(m2*cy), centerY - float32(m1*cx) - float32(m3*cy)})
+	saved := page.pushTransform([6]float32{m0, m1, m2, m3, centerX - float32(m0*cx) - float32(m2*cy),
+		centerY - float32(m1*cx) - float32(m3*cy)})
 	for _, element := range c.elements {
 		element.DrawOn(page)
 	}

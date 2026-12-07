@@ -65,7 +65,8 @@ func testDrawables() []testMaker {
 		}},
 		{"TextColumn", func(t *testing.T, pdf *pdfjet.PDF, font *pdfjet.Font) pdfjet.Drawable {
 			return pdfjet.NewTextColumn().SetWidth(120).
-				AddParagraph(pdfjet.NewParagraph().Add(pdfjet.NewTextLine(font, "Hello column text that wraps around here")))
+				AddParagraph(pdfjet.NewParagraph().Add(pdfjet.NewTextLine(font,
+					"Hello column text that wraps around here")))
 		}},
 		{"TextFrame", func(t *testing.T, pdf *pdfjet.PDF, font *pdfjet.Font) pdfjet.Drawable {
 			return pdfjet.NewTextFrame(font, []string{"Hello frame text"}).SetWidth(120).SetHeight(200)
@@ -83,7 +84,8 @@ func testDrawables() []testMaker {
 			return pdfjet.NewImage(pdf, bufio.NewReader(testOpenRepoFile(t, "resources/images/up-arrow.png")))
 		}},
 		{"SVGImage", func(t *testing.T, pdf *pdfjet.PDF, font *pdfjet.Font) pdfjet.Drawable {
-			image, err := pdfjet.NewSVGImage(testOpenRepoFile(t, "resources/images/svg/arrow_forward_FILL0_wght400_GRAD0_opsz48.svg"))
+			image, err := pdfjet.NewSVGImage(testOpenRepoFile(t,
+				"resources/images/svg/arrow_forward_FILL0_wght400_GRAD0_opsz48.svg"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -130,7 +132,8 @@ func testDrawables() []testMaker {
 			return pdfjet.NewContainer(80, 40).Add(pdfjet.NewRect(0, 0, 80, 40).SetBorderColor(color.Black))
 		}},
 		{"Form", func(t *testing.T, pdf *pdfjet.PDF, font *pdfjet.Font) pdfjet.Drawable {
-			return pdfjet.NewForm([]*pdfjet.Field{pdfjet.NewField(0, "Name", "John")}).SetLabelFont(font).SetValueFont(font)
+			return pdfjet.NewForm([]*pdfjet.Field{pdfjet.NewField(0, "Name", "John")}).SetLabelFont(font).
+				SetValueFont(font)
 		}},
 		{"CheckBox", func(t *testing.T, pdf *pdfjet.PDF, font *pdfjet.Font) pdfjet.Drawable {
 			return pdfjet.NewCheckBox(font, "Check")

@@ -104,7 +104,8 @@ var (
 	defaultShaperSet  Shaper
 )
 
-// SetDefaultShaper sets the shaper of every TextBlock and TextLine given none. The module github.com/edragoev1/pdfjet/harfbuzz/v9 sets
+// SetDefaultShaper sets the shaper of every TextBlock and TextLine given none. The module
+// github.com/edragoev1/pdfjet/harfbuzz/v9 sets
 // its own as it is imported, so that one line shapes with HarfBuzz, nothing
 // to install:
 //
@@ -250,7 +251,8 @@ func (hb *HBShape) ShapeRuns(font []byte, runs []string, language string) ([][]H
 			return nil, fmt.Errorf("hb-shape's output: %v", err)
 		}
 		for _, g := range glyphs {
-			shaped[i] = append(shaped[i], HarfBuzzGlyph{Glyph: g.G, Cluster: g.Cl, XAdvance: g.Ax, XOffset: g.Dx, YOffset: g.Dy})
+			shaped[i] = append(shaped[i], HarfBuzzGlyph{Glyph: g.G, Cluster: g.Cl, XAdvance: g.Ax, XOffset: g.Dx,
+				YOffset: g.Dy})
 		}
 	}
 	return shaped, nil

@@ -40,7 +40,8 @@ func TestStampInContentAnUndescribedStampInAParagraphIsPartOfIt(t *testing.T) {
 	if strings.Contains(content, "/Artifact BMC") {
 		t.Error(content)
 	}
-	if strings.Count(content, "BDC\n") != 1 || strings.Count(content, "EMC\n") != 1 || strings.Count(content, " Do\n") != 3 {
+	if strings.Count(content, "BDC\n") != 1 || strings.Count(content, "EMC\n") != 1 ||
+		strings.Count(content, " Do\n") != 3 {
 		t.Error(content)
 	}
 	raw := string(doc.complete())

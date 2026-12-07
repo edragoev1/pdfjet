@@ -270,7 +270,8 @@ func TestReviewMediaAPDFADocumentHoldsNoCopiedImageItsLevelHasNot(t *testing.T) 
 // testCopiedImage reads a PDF whose object 4 is the image object, with the
 // objects after it, and copies the image into a document of the level. It
 // returns the error, of the copy or of Complete, or "" and the document.
-func testCopiedImage(t *testing.T, level compliance.Compliance, image string, objects ...string) (message, written string) {
+func testCopiedImage(t *testing.T, level compliance.Compliance, image string, objects ...string) (message,
+	written string) {
 	t.Helper()
 	read := testRead(t, testPDFWithObjects(append([]string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
@@ -329,7 +330,8 @@ func TestReviewMediaACopiedImageHasItsValuesInObjectsRead(t *testing.T) {
 		"<< /Type /XObject /Subtype /Image /Width 5 0 R /Height 6 0 R /ColorSpace /DeviceGray "+
 			"/BitsPerComponent 7 0 R /Length 4 >>", "2", "1", "8")
 	testWant(t, "", message)
-	testWant(t, "true", fmt.Sprint(strings.Contains(written, "/Width 2\n/Height 1\n/ColorSpace /DeviceGray\n/BitsPerComponent 8\n")))
+	testWant(t, "true", fmt.Sprint(strings.Contains(written,
+		"/Width 2\n/Height 1\n/ColorSpace /DeviceGray\n/BitsPerComponent 8\n")))
 	message, written = testCopiedImage(t, compliance.PDF_1_7,
 		"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ImageMask 5 0 R /Length 4 >>", "true")
 	testWant(t, "", message)

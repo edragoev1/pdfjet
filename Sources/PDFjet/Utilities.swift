@@ -98,7 +98,8 @@ extension String {
 // The characters that do not start a line of Chinese or Japanese text: closing
 // brackets and quotes, punctuation, iteration marks, the prolonged sound mark
 // and small kana. And those that do not end one: opening brackets and quotes.
-private let notAtLineStart = Set(")]},.:;!?、。，．・：；？！゛゜ヽヾゝゞ々〻ー‐゠–〜～）］｝」』】〕〉》〙〗〟’”｠»ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ".unicodeScalars)
+private let notAtLineStart = Set(
+        ")]},.:;!?、。，．・：；？！゛゜ヽヾゝゞ々〻ー‐゠–〜～）］｝」』】〕〉》〙〗〟’”｠»ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ".unicodeScalars)
 private let notAtLineEnd = Set("([{（［｛「『【〔〈《〘〖〝‘“｟«".unicodeScalars)
 
 /// Returns true for a character that does not start a line of Chinese or

@@ -1116,7 +1116,8 @@ func (tf *TextFrame) tokenize(textLine *TextLine) []string {
 	}
 	var buf strings.Builder
 	for _, ch := range textLine.text {
-		if textLine.font.StringWidthUsingFallbackFont(textLine.fallbackFont, textLine.fontSize, buf.String()+string(ch)) <= tf.w {
+		if textLine.font.StringWidthUsingFallbackFont(textLine.fallbackFont, textLine.fontSize,
+			buf.String()+string(ch)) <= tf.w {
 			buf.WriteRune(ch)
 		} else {
 			full := []rune(buf.String())

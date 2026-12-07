@@ -27,7 +27,8 @@ func TestQRCodeTextThatIsNotASCIIStartsWithTheECIOfUTF8(t *testing.T) {
 		t.Errorf("the data starts with %x", data[:2])
 	}
 	// ASCII starts with byte mode, as before
-	if data := NewQRCode("Hello", errorcorrectionlevel.L).createData(errorcorrectionlevel.L); data[0] != 0x40 || data[1] != 0x54 {
+	if data := NewQRCode("Hello", errorcorrectionlevel.L).createData(errorcorrectionlevel.L); data[0] != 0x40 ||
+		data[1] != 0x54 {
 		t.Errorf("the data starts with %x", data[:2])
 	}
 }
@@ -147,8 +148,10 @@ func TestReviewCodesEncodeQRCodeReturnsTheErrorNewQRCodePanicsWith(t *testing.T)
 		level errorcorrectionlevel.ErrorCorrectionLevel
 		want  string
 	}{
-		{strings.Repeat("a", 2332), errorcorrectionlevel.M, "The data is too long for a QR code at level M: 2332 bytes, at most 2331."},
-		{strings.Repeat("é", 1200), errorcorrectionlevel.H, "The data is too long for a QR code at level H: 2400 bytes, at most 1272."},
+		{strings.Repeat("a", 2332), errorcorrectionlevel.M,
+			"The data is too long for a QR code at level M: 2332 bytes, at most 2331."},
+		{strings.Repeat("é", 1200), errorcorrectionlevel.H,
+			"The data is too long for a QR code at level H: 2400 bytes, at most 1272."},
 		{"a", 7, "The error correction level 7 is not one: use errorcorrectionlevel.L, M, Q or H."},
 	} {
 		qr, err := EncodeQRCode(c.text, c.level)

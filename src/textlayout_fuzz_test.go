@@ -183,7 +183,8 @@ func FuzzTextBlockLayout(f *testing.F) {
 		w := float32(width%600) + 1
 		block := NewTextBlock(font, text).SetFallbackFont(fallback).SetFontSize(float32(size%48) + 1).
 			SetShaper(&fuzzShaper{font, fallback}).
-			SetTextAlignment([]alignment.Alignment{alignment.Left, alignment.Center, alignment.Right, alignment.Left}[align%4])
+			SetTextAlignment([]alignment.Alignment{alignment.Left, alignment.Center, alignment.Right,
+				alignment.Left}[align%4])
 		block.SetWidth(w)
 		block.SetLocation(20, 20)
 		measured := block.DrawOn(nil)

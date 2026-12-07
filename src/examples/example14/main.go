@@ -105,7 +105,8 @@ func Example14() {
 	for _, p := range paragraphs {
 		if !p.StartsWith("**") {
 			pdfjet.NewLine(
-				p.GetX1()-3.0, p.GetY1(), p.GetX1()-3.0, p.GetY2()).SetStrokeColor(color.Navy).SetStrokeWidth(1.0).DrawOn(page)
+				p.GetX1()-3.0, p.GetY1(), p.GetX1()-3.0, p.GetY2()).SetStrokeColor(color.Navy).SetStrokeWidth(1.0).
+				DrawOn(page)
 		}
 	}
 

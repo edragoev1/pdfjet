@@ -432,7 +432,8 @@ func (textBlock *TextBlock) appendShapedLines(
 	lines, ok := textBlock.shapedLines[key]
 	if !ok {
 		var err error
-		lines, err = shapeText(textBlock.shaper, fonts, textBlock.fontSize, textBlock.language, paragraph, textAreaWidth)
+		lines, err = shapeText(textBlock.shaper, fonts, textBlock.fontSize, textBlock.language, paragraph,
+			textAreaWidth)
 		if err != nil {
 			if textBlock.shapeErr == nil {
 				textBlock.shapeErr = err
@@ -1211,7 +1212,8 @@ func (textBlock *TextBlock) DrawOn(page *Page) [2]float32 {
 	page.RestoreGraphicsState()
 
 	if textBlock.uri != "" {
-		page.addAnnotation(newLinkAnnotation(textBlock.x, textBlock.y, textBlock.x+textBlock.width, textBlock.y+blockHeight,
+		page.addAnnotation(newLinkAnnotation(textBlock.x, textBlock.y, textBlock.x+textBlock.width,
+			textBlock.y+blockHeight,
 			textBlock.uri, "", "", "", "", nil))
 	}
 

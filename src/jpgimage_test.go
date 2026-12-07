@@ -405,7 +405,8 @@ func testImagePDF(file []byte, overwrite bool) []byte {
 func testPDFOf(file []byte, overwrite bool) string {
 	pdf := testImagePDF(file, overwrite)
 	raw := strings.ReplaceAll(string(pdf), testTrailerID(pdf), "")
-	return regexp.MustCompile(`\d{4}-?\d\d-?\d\dT?\d\d:?\d\d:?\d\dZ|/CreationDate <[0-9a-f]*>`).ReplaceAllString(raw, "")
+	return regexp.MustCompile(`\d{4}-?\d\d-?\d\dT?\d\d:?\d\d:?\d\dZ|/CreationDate <[0-9a-f]*>`).
+		ReplaceAllString(raw, "")
 }
 
 // The bytes given to NewImageFromBytes are the caller's to reuse after the
@@ -415,7 +416,8 @@ func testPDFOf(file []byte, overwrite bool) string {
 // reader of them, which NewImage makes with NewImageFromBytes, so it compared
 // a code path with itself (the review of 28 October 2026).
 func TestJPGImageTheBytesOfAnImageFileCanBeReusedAfterTheImageIsMade(t *testing.T) {
-	for _, name := range []string{"resources/images/italy-admin.jpg", "resources/images/cmyk.jpg", "resources/images/ee-map.png",
+	for _, name := range []string{"resources/images/italy-admin.jpg", "resources/images/cmyk.jpg",
+		"resources/images/ee-map.png",
 		"tests/data/jpeg/restart.jpg"} {
 		file, err := os.ReadFile(testRepoPath(t, name))
 		if err != nil {

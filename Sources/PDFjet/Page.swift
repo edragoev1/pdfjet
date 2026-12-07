@@ -1614,7 +1614,8 @@ public class Page {
         if rgbColor[0] < 0.0 || rgbColor[0] > 1.0 ||
                 rgbColor[1] < 0.0 || rgbColor[1] > 1.0 ||
                 rgbColor[2] < 0.0 || rgbColor[2] > 1.0 {
-            FileHandle.standardError.write(Data("Warning: RGB color values must be between 0f and 1f. Ignoring request.\n".utf8))
+            FileHandle.standardError.write(Data(
+                    "Warning: RGB color values must be between 0f and 1f. Ignoring request.\n".utf8))
             return
         }
         if written && color[0] == rgbColor[0] && color[1] == rgbColor[1] && color[2] == rgbColor[2] {
@@ -1891,7 +1892,8 @@ public class Page {
     ///
     /// Sets the line join style.
     ///
-    /// - Parameter style: the line join style code. Supported values: JoinStyle.MITER, JoinStyle.ROUND and JoinStyle.BEVEL
+    /// - Parameter style: the line join style code. Supported values: JoinStyle.MITER, JoinStyle.ROUND and
+    ///   JoinStyle.BEVEL
     ///
     @discardableResult
     public func setLineJoinStyle(_ style: JoinStyle) -> Page {
@@ -2896,7 +2898,8 @@ public class Page {
         addBDC(structure, nil, actualText, altDescription)
     }
 
-    /// Begins marked content in the specified language for a structure element when the document is tagged: PDF/UA, or a PDF/A of level A.
+    /// Begins marked content in the specified language for a structure element when the document is tagged: PDF/UA, or
+    /// a PDF/A of level A.
     public func addBDC(
             _ structure: StructElem,
             _ language: String?,
@@ -3823,7 +3826,8 @@ public class Page {
         return addFooter(textLine, textLine.font!.getAscent(textLine.fontSize))
     }
 
-    /// Draws the text line centered at the bottom of the page, with its baseline at the specified offset from the bottom.
+    /// Draws the text line centered at the bottom of the page, with its baseline at the specified offset from the
+    /// bottom.
     @discardableResult
     public func addFooter(_ textLine: TextLine, _ offset: Float) -> [Float] {
         textLine.setLocation((getWidth() - textLine.getWidth())/2, getHeight() - offset)
@@ -4087,7 +4091,8 @@ public class Page {
             append(height - (yText + font.getAscent(fontSize)))
             append(" Tm\n")
             if hasFallbackFont {
-                drawTextBlockLine(font, fallbackFont!, fontSize, fallbackFontSize, textLine.text!, color, highlightColors)
+                drawTextBlockLine(font, fallbackFont!, fontSize, fallbackFontSize, textLine.text!, color,
+                        highlightColors)
             } else if highlightColors == nil {
                 if font.isCoreFont {
                     append("[<")

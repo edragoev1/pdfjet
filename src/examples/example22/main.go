@@ -139,7 +139,8 @@ func Example22() {
 	pages := make([]*pdfjet.Page, 0)
 	flow.DrawOnPages(&pages)
 	for i, page := range pages {
-		page.AddFooter(pdfjet.NewTextLine(f1, "Page "+strconv.Itoa(i+1)+" of "+strconv.Itoa(len(pages))).SetFontSize(9.0))
+		page.AddFooter(pdfjet.NewTextLine(f1, "Page "+strconv.Itoa(i+1)+" of "+strconv.Itoa(len(pages))).
+			SetFontSize(9.0))
 	}
 	pdf.AddPages(pages)
 

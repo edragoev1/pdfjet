@@ -118,8 +118,9 @@ func drawQRCodes(pdf *pdfjet.PDF) {
 	text.DrawOn(page2)
 
 	link := pdfjet.GS1DigitalLink("https://id.gs1.org", "(01)09506000134352(10)ABC123(17)261231")
-	note := pdfjet.NewTextBlock(f1, "The GS1 data (01)09506000134352(10)ABC123(17)261231, a GTIN, a batch and an expiry date, "+
-		"is this web address, a GS1 Digital Link, which an ordinary QR code carries and any phone opens:")
+	note := pdfjet.NewTextBlock(f1,
+		"The GS1 data (01)09506000134352(10)ABC123(17)261231, a GTIN, a batch and an expiry date, "+
+			"is this web address, a GS1 Digital Link, which an ordinary QR code carries and any phone opens:")
 	note.SetFontSize(12.0)
 	note.SetLineSpacing(1.5)
 	note.SetLocation(70.0, 95.0)

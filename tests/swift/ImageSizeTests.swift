@@ -26,7 +26,8 @@ import Testing
         if let error = sizeError {
             problems.append("\(name): Image takes it, ImageSize refuses it: \(error)")
         } else if let size, size.getWidth() != image.getWidth() || size.getHeight() != image.getHeight() {
-            problems.append("\(name): \(size.getWidth()) by \(size.getHeight()); Image \(image.getWidth()) by \(image.getHeight())")
+            problems.append(
+                    "\(name): \(size.getWidth()) by \(size.getHeight()); Image \(image.getWidth()) by \(image.getHeight())")
         }
         return true
     }

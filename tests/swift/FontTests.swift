@@ -264,7 +264,8 @@ import Testing
         let jp = try Font(pdf, TestSupport.open("fonts/IBMPlexSansJP/IBMPlexSansJP-Regular.otf"))
         let helvetica = TestSupport.helvetica(pdf)
         // The Latin letters after the Japanese ones are in the font again.
-        TestSupport.expectNear(latin.stringWidth(10, "abc") + jp.stringWidth(10, "\u{65E5}\u{672C}") + latin.stringWidth(10, "def"),
+        TestSupport.expectNear(latin.stringWidth(10, "abc") + jp.stringWidth(10, "\u{65E5}\u{672C}")
+                + latin.stringWidth(10, "def"),
                 latin.stringWidth(jp, 10, "abc\u{65E5}\u{672C}def"), 0.001)
         // A core font has a fallback font too.
         TestSupport.expectNear(helvetica.stringWidth(10, "Tokyo ") + jp.stringWidth(10, "\u{6771}\u{4EAC}"),
@@ -309,7 +310,8 @@ import Testing
         for i in 0..<tables {
             let entry = 12 + 16 * i
             if TestSupport.latin1(Array(ttf[entry..<(entry + 4)])) == "hmtx" {
-                let at = Int(ttf[entry + 8]) << 24 | Int(ttf[entry + 9]) << 16 | Int(ttf[entry + 10]) << 8 | Int(ttf[entry + 11])
+                let at = Int(ttf[entry + 8]) << 24 | Int(ttf[entry + 9]) << 16 | Int(ttf[entry
+                        + 10]) << 8 | Int(ttf[entry + 11])
                 let width = (Int(ttf[at]) << 8 | Int(ttf[at + 1])) + 1
                 other[at] = UInt8(width >> 8)
                 other[at + 1] = UInt8(width & 0xFF)

@@ -199,7 +199,8 @@ func TestBookmarkOfHeadingsOnlyInATaggedDocumentWithoutBookmarks(t *testing.T) {
 	objects := testRead(t, own.complete())
 	testOutlineItem(t, objects, "Mine")
 	for _, obj := range objects {
-		if value := obj.GetValue("/Title"); value != "" && obj.GetValue("/Producer") == "" && testUTF16Hex(t, value) == "Intro" {
+		if value := obj.GetValue("/Title"); value != "" && obj.GetValue("/Producer") == "" &&
+			testUTF16Hex(t, value) == "Intro" {
 			t.Error("the bookmarks of the document were replaced by those of its headings")
 		}
 	}

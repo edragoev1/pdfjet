@@ -331,7 +331,8 @@ import Testing
     // them, which the initializer of a stream makes with the one of bytes, so
     // it compared a code path with itself (the review of 28 October 2026).
     @Test(.enabled(if: TestSupport.exists("resources/images/italy-admin.jpg"), "the images directory is not here"),
-          arguments: ["resources/images/italy-admin.jpg", "resources/images/cmyk.jpg", "resources/images/ee-map.png", "tests/data/jpeg/restart.jpg"])
+          arguments: ["resources/images/italy-admin.jpg", "resources/images/cmyk.jpg", "resources/images/ee-map.png",
+          "tests/data/jpeg/restart.jpg"])
     func theBytesOfAnImageFileCanBeReusedAfterTheImageIsMade(_ name: String) throws {
         let file = [UInt8](try Data(contentsOf: URL(fileURLWithPath: TestSupport.path(name))))
         #expect(try pdfOf(file, false) == pdfOf(file, true))

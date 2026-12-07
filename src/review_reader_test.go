@@ -495,7 +495,8 @@ func TestReviewReaderTheNumbersOfAnObjectStreamAreDigits(t *testing.T) {
 		testReadError(t, "1 0 obj<</Type/ObjStm/N 1/First 2147483648/Length 9>>stream\n5 0 <<>>\nendstream endobj"))
 	// An offset past the end of the stream, which overflowed an int of 32 bits.
 	testWant(t, "(no error)",
-		testReadError(t, "1 0 obj<</Type/ObjStm/N 2/First 2147483000/Length 13>>stream\n5 1000 6 1001\nendstream endobj"))
+		testReadError(t,
+			"1 0 obj<</Type/ObjStm/N 2/First 2147483000/Length 13>>stream\n5 1000 6 1001\nendstream endobj"))
 }
 
 // testLZW returns the bytes as LZW data with a code for each, in codes that get
@@ -545,7 +546,8 @@ func TestReviewReaderAnLZWStreamHasItsEarlyChange(t *testing.T) {
 		data[i] = byte(i * i % 251)
 	}
 	for _, earlyChange := range []int{1, 0} {
-		entries := fmt.Sprintf("/Filter [/ASCIIHexDecode /LZWDecode] /DecodeParms [null << /EarlyChange %d >>]", earlyChange)
+		entries := fmt.Sprintf("/Filter [/ASCIIHexDecode /LZWDecode] /DecodeParms [null << /EarlyChange %d >>]",
+			earlyChange)
 		got := testStreamData(t, entries, fmt.Sprintf("%x>", testLZW(data, earlyChange)))
 		if !bytes.Equal(got, data) {
 			t.Errorf("EarlyChange %d: %d bytes", earlyChange, len(got))
@@ -825,7 +827,8 @@ func testPDFWithObjectStream(content string, encrypted bool) []byte {
 			rows.Write([]byte{2, 0, 0, 0, 6, 0, byte(index)})
 		}
 	}
-	fmt.Fprintf(&sb, "7 0 obj\n<< /Type /XRef /Size %d /W [1 4 2] /Root 1 0 R %s/Length %d >>\nstream\n%s\nendstream\nendobj\n",
+	fmt.Fprintf(&sb,
+		"7 0 obj\n<< /Type /XRef /Size %d /W [1 4 2] /Root 1 0 R %s/Length %d >>\nstream\n%s\nendstream\nendobj\n",
 		len(indexes), trailerEntries, rows.Len(), rows.String())
 	fmt.Fprintf(&sb, "startxref\n%d\n%%%%EOF\n", offsets[7])
 	return []byte(sb.String())

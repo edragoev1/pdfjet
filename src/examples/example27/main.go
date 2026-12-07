@@ -173,7 +173,8 @@ func drawVertical(pdf *pdfjet.PDF) {
 	chart.AddSeries("2026", units2026)
 	chart.SetGroupGap(0.4)
 	chart.SetBarGap(0.1)
-	chart.SetAltDescription("Units sold by month in 2025 and 2026, side by side: from 31 to 72 a month in 2025 and from 20 to 80 in 2026, the most in December in both years.")
+	chart.SetAltDescription(
+		"Units sold by month in 2025 and 2026, side by side: from 31 to 72 a month in 2025 and from 20 to 80 in 2026, the most in December in both years.")
 	chart.SetLocation(70.0, 70.0)
 	chart.DrawOn(page)
 
@@ -187,7 +188,8 @@ func drawVertical(pdf *pdfjet.PDF) {
 	stacked.AddSeries("2026", units2026)
 	stacked.SetStacked(true)
 	stacked.SetValueLabels(true)
-	stacked.SetAltDescription("Units sold by month in 2025 and 2026, stacked: from 85 a month, in February and May, to 152 in December.")
+	stacked.SetAltDescription(
+		"Units sold by month in 2025 and 2026, stacked: from 85 a month, in February and May, to 152 in December.")
 	stacked.SetLocation(70.0, 420.0)
 	stacked.DrawOn(page)
 }

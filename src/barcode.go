@@ -28,7 +28,8 @@ import (
 // a scanner needs it: 10 modules for Code 128 and Code 39, 9 for UPC-A, and 11
 // on the left and 7 on the right for EAN-13. ITF-14 draws its own.
 // The text of an ITF-14 barcode is the 13 digits of a GTIN
-// without its check digit, which is added, as for UPC-A and EAN-13. The text of a GS1-128 barcode is GS1 data written as people read
+// without its check digit, which is added, as for UPC-A and EAN-13. The text of a GS1-128 barcode is GS1 data written
+// as people read
 // it, each Application Identifier in parentheses and its data after it, such as
 // "(01)09506000134352(10)ABC123", and is drawn so under its bars.
 // Please see Example_36.
@@ -310,7 +311,8 @@ func (barcode *Barcode) drawCodeUPC(page *Page, x1, y1 float32) *barcodeExtent {
 	// must be safe to call more than once on the same Barcode instance
 	// (e.g. drawing the same barcode on several pages).
 	fullText := barcode.text + strconv.Itoa(checkDigit)
-	bars := &barcodeBars{x1: x1, y1: y1, length: float32(95 * barcode.m1), height: long, direction: barcode.direction} // 95 modules
+	// 95 modules
+	bars := &barcodeBars{x1: x1, y1: y1, length: float32(95 * barcode.m1), height: long, direction: barcode.direction}
 
 	x = barcode.drawEGuard(page, bars, x, long)
 	xGroup1Start := x
@@ -381,7 +383,8 @@ func (barcode *Barcode) drawCodeUPC(page *Page, x1, y1 float32) *barcodeExtent {
 			xGroup1Start+float32(((xLeftGroupEnd-xGroup1Start)-barcode.font.StringWidth(barcode.font.size, group1))/2),
 			yText)
 		barcode.drawText(page, bars, group2,
-			xRightGroupStart+float32(((xGroup2End-xRightGroupStart)-barcode.font.StringWidth(barcode.font.size, group2))/2),
+			xRightGroupStart+float32(((xGroup2End-xRightGroupStart)-barcode.font.StringWidth(barcode.font.size,
+				group2))/2),
 			yText)
 		xy := barcode.drawText(page, bars, lastDigit, x+gap, yText)
 		right = xy[0]
@@ -455,7 +458,8 @@ func (barcode *Barcode) drawText(page *Page, bars *barcodeBars, text string, x, 
 		textLine.SetTextRotation(-90)
 	}
 	textLine.DrawOn(page)
-	return [2]float32{x + barcode.font.StringWidth(barcode.font.size, text), y + barcode.font.GetDescent(barcode.font.size)}
+	return [2]float32{x + barcode.font.StringWidth(barcode.font.size, text), y +
+		barcode.font.GetDescent(barcode.font.size)}
 }
 
 // code128Codewords returns the start and the codewords of the text: runs of
@@ -481,7 +485,8 @@ func code128Codewords(text string) (rune, []rune) {
 	}
 	start, list := code128Encode(items)
 	if len(list) > 48 {
-		panic("Code 128 barcodes hold at most 48 codewords, and a character below 32 or from 160 to 255 takes two, and one from 128 to 159 three!")
+		panic(
+			"Code 128 barcodes hold at most 48 codewords, and a character below 32 or from 160 to 255 takes two, and one from 128 to 159 three!")
 	}
 	return start, list
 }
@@ -801,7 +806,8 @@ func (barcode *Barcode) drawCodeEAN13(page *Page, x1, y1 float32) *barcodeExtent
 	// must be safe to call more than once on the same Barcode instance
 	// (e.g. drawing the same barcode on several pages).
 	fullText := barcode.text + strconv.Itoa(checkDigit)
-	bars := &barcodeBars{x1: x1, y1: y1, length: float32(95 * barcode.m1), height: long, direction: barcode.direction} // 95 modules
+	// 95 modules
+	bars := &barcodeBars{x1: x1, y1: y1, length: float32(95 * barcode.m1), height: long, direction: barcode.direction}
 
 	x = barcode.drawEGuard(page, bars, x, long)
 	xLeftGroupStart := x
@@ -859,10 +865,12 @@ func (barcode *Barcode) drawCodeEAN13(page *Page, x1, y1 float32) *barcodeExtent
 		left = x1 - gap - barcode.font.StringWidth(barcode.font.size, firstDigit)
 		barcode.drawText(page, bars, firstDigit, left, yText)
 		barcode.drawText(page, bars, leftGroup,
-			xLeftGroupStart+float32(((xLeftGroupEnd-xLeftGroupStart)-barcode.font.StringWidth(barcode.font.size, leftGroup))/2),
+			xLeftGroupStart+float32(((xLeftGroupEnd-xLeftGroupStart)-barcode.font.StringWidth(barcode.font.size,
+				leftGroup))/2),
 			yText)
 		xy := barcode.drawText(page, bars, rightGroup,
-			xRightGroupStart+float32(((xRightGroupEnd-xRightGroupStart)-barcode.font.StringWidth(barcode.font.size, rightGroup))/2),
+			xRightGroupStart+float32(((xRightGroupEnd-xRightGroupStart)-barcode.font.StringWidth(barcode.font.size,
+				rightGroup))/2),
 			yText)
 		right = max(right, xy[0])
 		bottom = max(bottom, xy[1])

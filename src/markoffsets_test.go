@@ -83,11 +83,13 @@ var markTestFonts = []struct {
 	{"../resources/fonts/IBMPlexSans/IBMPlexSans-Regular.otf",
 		[]rune("aeoAEOgíyЖж"), []rune{0x0300, 0x0301, 0x0302, 0x0303, 0x0308, 0x0316, 0x0323, 0x0327, 0x05B4, 0x05BC}},
 	{"../resources/fonts/world/IBMPlexSansHebrew/IBMPlexSansHebrew-Regular.otf",
-		[]rune("אבגדשת"), []rune{0x05B0, 0x05B1, 0x05B4, 0x05B7, 0x05B8, 0x05BC, 0x05BF, 0x05C1, 0x05C2, 0x05C7, 0x0301}},
+		[]rune("אבגדשת"), []rune{0x05B0, 0x05B1, 0x05B4, 0x05B7, 0x05B8, 0x05BC, 0x05BF, 0x05C1, 0x05C2, 0x05C7,
+			0x0301}},
 	{"../resources/fonts/world/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf",
 		[]rune("بتثسلم"), []rune{0x064B, 0x064C, 0x064E, 0x064F, 0x0650, 0x0651, 0x0652, 0x0670, 0x0654}},
 	{"../resources/fonts/world/IBMPlexSansThai/IBMPlexSansThai-Regular.otf",
-		[]rune("กขคนบ"), []rune{0x0E31, 0x0E34, 0x0E35, 0x0E38, 0x0E39, 0x0E3A, 0x0E47, 0x0E48, 0x0E49, 0x0E4A, 0x0E4B, 0x0E4C}},
+		[]rune("กขคนบ"), []rune{0x0E31, 0x0E34, 0x0E35, 0x0E38, 0x0E39, 0x0E3A, 0x0E47, 0x0E48, 0x0E49, 0x0E4A, 0x0E4B,
+			0x0E4C}},
 }
 
 // TestMarkOffsets checks that markOffsets puts each mark where
@@ -110,7 +112,8 @@ func TestMarkOffsets(t *testing.T) {
 			for i, c := range text {
 				gids[i] = font.unicodeToGID.get(c)
 			}
-			if got, want := markOffsets(font, text, gids), markOffsetsBefore(font, text, gids); !slices.Equal(got, want) {
+			if got, want := markOffsets(font, text, gids), markOffsetsBefore(font, text, gids); !slices.Equal(got,
+				want) {
 				t.Fatalf("%s: %q:\n got  %v\n want %v", f.path, string(text), got, want)
 			}
 		}

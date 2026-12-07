@@ -63,7 +63,8 @@ func TestWriterAPDFAOfLevelBIsNotTagged(t *testing.T) {
 		compliance.PDF_A_1A, compliance.PDF_A_2A, compliance.PDF_A_3A,
 		compliance.PDF_UA_1, compliance.PDF_A_3A_UA_1} {
 		raw := testWriterDoc(t, level, nil)
-		for _, entry := range []string{"/StructTreeRoot", "/MarkInfo <</Marked true>>", "/Tabs /S", "/StructParents 0"} {
+		for _, entry := range []string{"/StructTreeRoot", "/MarkInfo <</Marked true>>", "/Tabs /S",
+			"/StructParents 0"} {
 			if !strings.Contains(raw, entry) {
 				t.Errorf("%v has no %s", level, entry)
 			}
@@ -510,7 +511,9 @@ func TestWriterTheFontFileRefersToItsMetadataWhoseNoticeIsEscaped(t *testing.T) 
 	page := NewPage(doc.pdf, letter.Portrait())
 	NewTextLine(font, "Hello").SetLocation(50, 50).DrawOn(page)
 	raw := string(doc.complete())
-	if !regexp.MustCompile(`\d+ 0 obj\n<<\n/Filter /FlateDecode\n/Length1 \d+\n/Metadata \d+ 0 R\n/Length \d+\n>>\nstream\n`).MatchString(raw) {
+	if !regexp.MustCompile(
+		`\d+ 0 obj\n<<\n/Filter /FlateDecode\n/Length1 \d+\n/Metadata \d+ 0 R\n/Length \d+\n>>\nstream\n`).
+		MatchString(raw) {
 		t.Error("the font file does not refer to its metadata")
 	}
 	if !strings.Contains(raw, "<xmpRights:UsageTerms>") || !strings.Contains(raw, " &amp; ") {
@@ -572,7 +575,8 @@ func TestWriterACompliantDocumentRefusesWhatItCannotBe(t *testing.T) {
 		NewEmbeddedFile(pdf, "a.txt", strings.NewReader("A file"), false)
 	}
 	for _, level := range []compliance.Compliance{compliance.PDF_A_1B, compliance.PDF_A_2B, compliance.PDF_A_3B} {
-		if err := complete(level, attach); err == nil || !strings.Contains(err.Error(), "cannot have a file attached to a page") {
+		if err := complete(level, attach); err == nil || !strings.Contains(err.Error(),
+			"cannot have a file attached to a page") {
 			t.Errorf("%v: a file attached: %v", level, err)
 		}
 		if err := complete(level, embed); err == nil || !strings.Contains(err.Error(), "but as an associated file") {
@@ -606,7 +610,8 @@ func TestWriterAFileOfPDFA3AttachedToAPageIsTakenWhenItIsAssociated(t *testing.T
 	if err := complete(compliance.PDF_A_3B, true); err != nil {
 		t.Errorf("an associated file attached: %v", err)
 	}
-	if err := complete(compliance.PDF_A_3B, false); err == nil || !strings.Contains(err.Error(), "cannot have a file attached to a page") {
+	if err := complete(compliance.PDF_A_3B, false); err == nil || !strings.Contains(err.Error(),
+		"cannot have a file attached to a page") {
 		t.Errorf("a file attached alone: %v", err)
 	}
 }

@@ -286,7 +286,8 @@ func testSubsetDoc(t *testing.T, level compliance.Compliance, path string, subse
 // testSubsetProgram returns the font program embedded in the document.
 func testSubsetProgram(t *testing.T, raw string) []byte {
 	t.Helper()
-	match := regexp.MustCompile(`/Length1 (\d+)\n(?:/Metadata \d+ 0 R\n)?/Length (\d+)\n>>\nstream\n`).FindStringSubmatchIndex(raw)
+	match := regexp.MustCompile(`/Length1 (\d+)\n(?:/Metadata \d+ 0 R\n)?/Length (\d+)\n>>\nstream\n`).
+		FindStringSubmatchIndex(raw)
 	if match == nil {
 		t.Fatal("no font program")
 	}

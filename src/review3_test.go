@@ -183,7 +183,8 @@ func TestReview3TheRowsPastTheTableLimitAreNotKept(t *testing.T) {
 	font := testHelvetica(pdf)
 	var pages []*Page
 	NewMarkdown(font, font, font, font, font).DrawOnPages(pdf, text, &pages, testLetterPortrait())
-	testRecorded(t, pdf, "The tables of the Markdown have more than 100000 cells: draw a table that large with BigTable.")
+	testRecorded(t, pdf,
+		"The tables of the Markdown have more than 100000 cells: draw a table that large with BigTable.")
 }
 
 // Two characters copy as the same text, as a letter and its presentation
@@ -362,7 +363,8 @@ func TestReview3AFontDictionaryOfItsOwnIsAddedOnce(t *testing.T) {
 		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
 	}
 	for range pages {
-		objects = append(objects, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font 3 0 R >> >>")
+		objects = append(objects,
+			"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font 3 0 R >> >>")
 	}
 	pdf := testNewPDF()
 	read := testRead(t, testPDFWithObjects(objects...))
@@ -635,13 +637,15 @@ func TestReview3ACurveOfTheWrongControlPointsIsRefused(t *testing.T) {
 		pdf := testNewPDF()
 		page := NewPage(pdf, testLetterPortrait())
 		page.DrawPath(path, pathoperator.Stroke)
-		testRecorded(t, pdf, "A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.")
+		testRecorded(t, pdf,
+			"A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.")
 		if strings.Contains(testContent(page), " c\n") {
 			t.Errorf("the curve is drawn: %q", testContent(page))
 		}
 		pdf = testNewPDF()
 		NewStamp(pdf).SetSize(200, 200).DrawPath(path, pathoperator.Stroke)
-		testRecorded(t, pdf, "A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.")
+		testRecorded(t, pdf,
+			"A curve of a path has two \"c\" control points, or one \"v\" or \"y\" control point, before the point it ends at.")
 	}
 	for _, path := range [][]*Point{
 		{start, NewControlPointC(20, 20), NewControlPointC(30, 30), end},
@@ -733,7 +737,8 @@ func TestReview3AHeadingThatStartsAnItemStaysAboveTheMargin(t *testing.T) {
 	testAllowCoreFonts(t)
 	for _, container := range []string{"- ", "> "} {
 		for lines := 15; lines < 35; lines++ {
-			text := strings.Repeat("Line\n\n", lines) + container + "# HEADING\n" + container + "\n" + container + "after\n"
+			text := strings.Repeat("Line\n\n", lines) + container + "# HEADING\n" + container + "\n" + container +
+				"after\n"
 			drawn := testDrawMarkdown(text, "")
 			for _, content := range drawn.contents {
 				if !strings.Contains(content, testHex("HEADING")) {
@@ -775,7 +780,8 @@ func TestReview3AParagraphOfATextColumnHasItsCoordinates(t *testing.T) {
 func TestReview3AValueThatIsNotOneOfItsTypeIsRefused(t *testing.T) {
 	page := testNewPage()
 	page.SetLineCapStyle(capstyle.CapStyle(7))
-	testRecorded(t, page.pdf, "The cap style 7 is not one: use capstyle.Butt, capstyle.Round or capstyle.ProjectingSquare.")
+	testRecorded(t, page.pdf,
+		"The cap style 7 is not one: use capstyle.Butt, capstyle.Round or capstyle.ProjectingSquare.")
 	page = testNewPage()
 	page.SetLineJoinStyle(joinstyle.JoinStyle(-1))
 	testRecorded(t, page.pdf, "The join style -1 is not one: use joinstyle.Miter, joinstyle.Round or joinstyle.Bevel.")

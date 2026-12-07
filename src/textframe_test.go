@@ -883,7 +883,8 @@ func TestTextFrameMeasuringInsideATextLineKeepsItsWords(t *testing.T) {
 	doc := testNewDoc()
 	font := testHelvetica(doc.pdf)
 	text := strings.TrimSpace(strings.Repeat("alpha ", 40))
-	frame := NewTextFrameFromParagraphs([]*Paragraph{NewParagraph().Add(NewTextLine(font, text))}).SetWidth(100).SetHeight(40)
+	frame := NewTextFrameFromParagraphs([]*Paragraph{NewParagraph().Add(NewTextLine(font, text))}).SetWidth(100).
+		SetHeight(40)
 	frame.SetLocation(10, 10)
 	page := NewPage(doc.pdf, letter.Portrait())
 	frame.DrawOn(page)
@@ -976,7 +977,8 @@ func TestTextFrameALargerWordMakesOnlyItsOwnRowTaller(t *testing.T) {
 	paragraph := NewParagraph().
 		Add(NewTextLine(font, "Some words of text before the ").SetFontSize(11)).
 		Add(NewTextLine(big, "BIG").SetFontSize(24)).
-		Add(NewTextLine(font, " word, and many more words after it, so that the paragraph wraps into several rows of text in a narrow frame.").SetFontSize(11))
+		Add(NewTextLine(font,
+			" word, and many more words after it, so that the paragraph wraps into several rows of text in a narrow frame.").SetFontSize(11))
 	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph}).SetWidth(160)
 	frame.SetLocation(10, 100)
 	page := NewPage(doc.pdf, letter.Portrait())
@@ -1015,13 +1017,16 @@ func TestTextFrameAWordALittleTallerDoesNotBringTheNextRowCloser(t *testing.T) {
 	doc := testNewDoc()
 	font := NewCoreFont(doc.pdf, corefont.Courier())
 	word := NewCoreFont(doc.pdf, corefont.TimesRoman())
-	if !(word.GetAscent(11) > font.GetAscent(11) && word.GetBodyHeight(11)+word.GetLineGap(11) > font.GetBodyHeight(11)+font.GetLineGap(11) &&
-		word.GetBodyHeight(11)+word.GetLineGap(11)-word.GetAscent(11) < font.GetBodyHeight(11)+font.GetLineGap(11)-font.GetAscent(11)) {
+	if !(word.GetAscent(11) > font.GetAscent(11) &&
+		word.GetBodyHeight(11)+word.GetLineGap(11) > font.GetBodyHeight(11)+font.GetLineGap(11) &&
+		word.GetBodyHeight(11)+word.GetLineGap(11)-word.GetAscent(11) <
+			font.GetBodyHeight(11)+font.GetLineGap(11)-font.GetAscent(11)) {
 		t.Fatal("the fonts no longer make the case")
 	}
 	paragraph := NewParagraph().
 		Add(NewTextLine(word, "Word").SetFontSize(11)).
-		Add(NewTextLine(font, " and many more words after it, so that the paragraph wraps into several rows.").SetFontSize(11))
+		Add(NewTextLine(font, " and many more words after it, so that the paragraph wraps into several rows.").
+			SetFontSize(11))
 	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph}).SetWidth(200)
 	frame.SetLocation(10, 100)
 	page := NewPage(doc.pdf, letter.Portrait())
@@ -1313,7 +1318,8 @@ func TestTextFrameALetterWithManyMarksWiderThanTheFrameKeepsThemAll(t *testing.T
 	letter := "W" + strings.Repeat("́", 300)
 	texts, _ := testPieces(pdf, []*Paragraph{NewParagraph().Add(NewTextLine(font, letter+" end"))}, 5, 1)
 	if len(texts) == 0 || texts[0] != letter+" " || strings.Join(texts, "") != letter+" end " {
-		t.Errorf("%d characters drawn of %d", utf8.RuneCountInString(strings.Join(texts, "")), utf8.RuneCountInString(letter+" end "))
+		t.Errorf("%d characters drawn of %d", utf8.RuneCountInString(strings.Join(texts, "")),
+			utf8.RuneCountInString(letter+" end "))
 	}
 }
 
@@ -1340,7 +1346,8 @@ func TestTextFrameSkipGoesOnAsDrawOnDoes(t *testing.T) {
 		a := drawn.DrawOn(page)
 		b := skipped.Skip()
 		if a != b || drawn.GetTextBottom() != skipped.GetTextBottom() || drawn.HasMoreText() != skipped.HasMoreText() {
-			t.Fatalf("column %d: drawn %v %v, skipped %v %v", columns, a, drawn.GetTextBottom(), b, skipped.GetTextBottom())
+			t.Fatalf("column %d: drawn %v %v, skipped %v %v", columns, a, drawn.GetTextBottom(), b,
+				skipped.GetTextBottom())
 		}
 		columns++
 	}

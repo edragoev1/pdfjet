@@ -100,7 +100,8 @@ func TestTextBlockLayoutReference(t *testing.T) {
 			if fontsDir != "" {
 				t.Fatalf("there is no font %s in %s (PDFJET_LAYOUT_FONTS)", name, filepath.Join(fontsDir, family))
 			}
-			t.Fatalf("there is no font %s among the fonts PDFjet carries: set PDFJET_LAYOUT_FONTS to the fonts of PDFjet Forms", name)
+			t.Fatalf(
+				"there is no font %s among the fonts PDFjet carries: set PDFJET_LAYOUT_FONTS to the fonts of PDFjet Forms", name)
 		}
 		// Kerned when the check asks for it, as PDFjet Forms kerns its text,
 		// but IBM Plex Sans KR and TC, the fallback fonts of its Korean and

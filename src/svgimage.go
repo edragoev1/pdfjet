@@ -1853,7 +1853,8 @@ func alignOffset(align string, space float32) float32 {
 
 // ScaleBy scales this svgParser image by the specified factor.
 func (image *SVGImage) ScaleBy(factor float32) *SVGImage {
-	all := append(append(make([]*svgPath, 0, len(image.paths)+len(image.clipShapes)), image.paths...), image.clipShapes...)
+	all := append(append(make([]*svgPath, 0, len(image.paths)+len(image.clipShapes)), image.paths...),
+		image.clipShapes...)
 	for _, path := range all {
 		path.strokeWidth = float32(path.strokeWidth * factor)
 		if path.dashArray != nil {
@@ -2191,11 +2192,13 @@ func (image *SVGImage) strokesMiters(paths []*svgPath) bool {
 	for _, path := range paths {
 		if path.text != nil {
 			for _, run := range path.text.runs {
-				if run.stroke != color.Transparent && run.lineJoin == joinstyle.Miter && run.miterLimit == svgMiterLimit {
+				if run.stroke != color.Transparent && run.lineJoin == joinstyle.Miter &&
+					run.miterLimit == svgMiterLimit {
 					return true
 				}
 			}
-		} else if path.stroke != color.Transparent && path.lineJoin == joinstyle.Miter && path.miterLimit == svgMiterLimit {
+		} else if path.stroke != color.Transparent && path.lineJoin == joinstyle.Miter &&
+			path.miterLimit == svgMiterLimit {
 			return true
 		}
 	}

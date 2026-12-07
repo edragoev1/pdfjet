@@ -38,7 +38,8 @@ import (
 // the numbers &#8212; and &#x2014;, are the characters they name.
 //
 // Headings, lists, block quotes and the rest of Markdown's blocks are not
-// read: Paragraphs splits a text into paragraphs at its empty lines. The markup is read in time linear in the length of the
+// read: Paragraphs splits a text into paragraphs at its empty lines. The markup is read in time linear in the length of
+// the
 // text, so it can come from anyone. Please see Example_18.
 //
 // The text is read as characters, as Java reads it, with the whitespace of

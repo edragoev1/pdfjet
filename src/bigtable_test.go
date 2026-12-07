@@ -194,7 +194,8 @@ func TestBigTableTheVerticalLinesCanBeLeftOut(t *testing.T) {
 	if n := strings.Count(rows, "\nS\n"); n != 1 {
 		t.Errorf("the lines of the page are %d paths, not one", n)
 	}
-	if again := testDrawSmallBigTable(t, testNewPDF(), func(table *BigTable) { table.SetVerticalLines(true) }); again != all {
+	if again := testDrawSmallBigTable(t, testNewPDF(),
+		func(table *BigTable) { table.SetVerticalLines(true) }); again != all {
 		t.Error("SetVerticalLines(true) changed the table")
 	}
 }
@@ -308,7 +309,8 @@ func TestBigTableTheHeaderCanHaveAColorOfItsOwn(t *testing.T) {
 		t.Error("the rows are not shaded as before under a colored header")
 	}
 	// color.Transparent is the table as it was.
-	if defaults != testDrawSmallBigTable(t, testNewPDF(), func(table *BigTable) { table.SetHeaderColor(color.Transparent) }) {
+	if defaults != testDrawSmallBigTable(t, testNewPDF(),
+		func(table *BigTable) { table.SetHeaderColor(color.Transparent) }) {
 		t.Error("a transparent header color changed the table")
 	}
 }
@@ -372,7 +374,8 @@ func TestBigTableLineBreaksInFieldsAreDrawnAsSpaces(t *testing.T) {
 	if len(fromFile) != 1 {
 		t.Fatalf("pages %d", len(fromFile))
 	}
-	if testContent(fromFile[0]) != testContent(withSpaces[0]) || testContent(fromMemory[0]) != testContent(withSpaces[0]) {
+	if testContent(fromFile[0]) != testContent(withSpaces[0]) ||
+		testContent(fromMemory[0]) != testContent(withSpaces[0]) {
 		t.Error("a line break is not drawn as a space")
 	}
 }
@@ -390,7 +393,8 @@ func TestBigTableTheRowsAreReadTwice(t *testing.T) {
 	}
 	pdf := testNewPDF()
 	font := testHelvetica(pdf)
-	testDrawBigTable(t, NewBigTable(pdf, font, font, letter.Portrait()).SetNumberOfColumns(3).SetTableRows(testBigTableHeader, source))
+	testDrawBigTable(t, NewBigTable(pdf, font, font, letter.Portrait()).SetNumberOfColumns(3).
+		SetTableRows(testBigTableHeader, source))
 	if opened != 2 {
 		t.Errorf("opened %d times", opened)
 	}

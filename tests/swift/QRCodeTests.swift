@@ -21,10 +21,14 @@ import Testing
     }
 
     @Test func longerDataMakesALargerSymbol() throws {
-        #expect(try QRCode(String(repeating: "a", count: 78), ErrorCorrectionLevel.L).getModules()!.count == 33)     // version 4
-        #expect(try QRCode(String(repeating: "a", count: 79), ErrorCorrectionLevel.L).getModules()!.count == 37)     // version 5
-        #expect(try QRCode(String(repeating: "a", count: 2953), ErrorCorrectionLevel.L).getModules()!.count == 177)  // version 40
-        #expect(try QRCode(String(repeating: "a", count: 1273), ErrorCorrectionLevel.H).getModules()!.count == 177)  // version 40
+        // version 4
+        #expect(try QRCode(String(repeating: "a", count: 78), ErrorCorrectionLevel.L).getModules()!.count == 33)
+        // version 5
+        #expect(try QRCode(String(repeating: "a", count: 79), ErrorCorrectionLevel.L).getModules()!.count == 37)
+        // version 40
+        #expect(try QRCode(String(repeating: "a", count: 2953), ErrorCorrectionLevel.L).getModules()!.count == 177)
+        // version 40
+        #expect(try QRCode(String(repeating: "a", count: 1273), ErrorCorrectionLevel.H).getModules()!.count == 177)
     }
 
     @Test func versionsFrom7CarryTheirVersionNumber() throws {
@@ -51,8 +55,10 @@ import Testing
     }
 
     @Test func dataThatDoesNotFitVersion40Throws() throws {
-        #expect(throws: PDFjetError.self) { _ = try QRCode(String(repeating: "a", count: 2954), ErrorCorrectionLevel.L) }
-        #expect(throws: PDFjetError.self) { _ = try QRCode(String(repeating: "a", count: 1274), ErrorCorrectionLevel.H) }
+        #expect(throws: PDFjetError.self) { _ = try QRCode(String(repeating: "a", count: 2954),
+                ErrorCorrectionLevel.L) }
+        #expect(throws: PDFjetError.self) { _ = try QRCode(String(repeating: "a", count: 1274),
+                ErrorCorrectionLevel.H) }
     }
 
     @Test func drawOnReturnsTheSameCornerEveryTime() throws {
@@ -82,8 +88,10 @@ import Testing
     @Test func fitsTellsAtTheEdge() throws {
         #expect(QRCode.fits(String(repeating: "a", count: 2331), ErrorCorrectionLevel.M))
         #expect(!QRCode.fits(String(repeating: "a", count: 2332), ErrorCorrectionLevel.M))
-        #expect(QRCode.fits(String(repeating: "\u{20AC}", count: 776), ErrorCorrectionLevel.M))   // 2,328 bytes and the ECI
-        #expect(!QRCode.fits(String(repeating: "\u{20AC}", count: 777), ErrorCorrectionLevel.M))  // 2,331 bytes and the ECI
+        // 2,328 bytes and the ECI
+        #expect(QRCode.fits(String(repeating: "\u{20AC}", count: 776), ErrorCorrectionLevel.M))
+        // 2,331 bytes and the ECI
+        #expect(!QRCode.fits(String(repeating: "\u{20AC}", count: 777), ErrorCorrectionLevel.M))
         #expect(QRCode.fits(String(repeating: "a", count: 2953), ErrorCorrectionLevel.L))
         #expect(!QRCode.fits(String(repeating: "a", count: 1274), ErrorCorrectionLevel.H))
         #expect(QRCode.fits("", ErrorCorrectionLevel.H))

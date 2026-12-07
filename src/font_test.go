@@ -298,7 +298,8 @@ func TestFontAFallbackFontDrawsOnlyTheCharactersTheFontHasNoGlyphFor(t *testing.
 	jp := open("fonts/IBMPlexSansJP/IBMPlexSansJP-Regular.otf")
 	helvetica := testHelvetica(pdf)
 	// The Latin letters after the Japanese ones are in the font again.
-	testNear(t, "Latin after Japanese", latin.StringWidth(10, "abc")+jp.StringWidth(10, "\u65e5\u672c")+latin.StringWidth(10, "def"),
+	testNear(t, "Latin after Japanese", latin.StringWidth(10, "abc")+jp.StringWidth(10,
+		"\u65e5\u672c")+latin.StringWidth(10, "def"),
 		latin.StringWidthUsingFallbackFont(jp, 10, "abc\u65e5\u672cdef"), 0.001)
 	// A core font has a fallback font too.
 	testNear(t, "a core font", helvetica.StringWidth(10, "Tokyo ")+jp.StringWidth(10, "\u6771\u4eac"),

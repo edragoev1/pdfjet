@@ -128,7 +128,8 @@ public class Container: Drawable {
         return self
     }
 
-    /// Sets the color of the border around this container from an array of red, green and blue values between 0.0 and 1.0.
+    /// Sets the color of the border around this container from an array of red, green and blue values between 0.0 and
+    /// 1.0.
     @discardableResult
     public func setBorderColor(_ rgbColor: [Float]) -> Container {
         if border == nil {

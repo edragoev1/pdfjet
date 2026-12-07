@@ -43,7 +43,8 @@ func prepare(password string) (string, error) {
 	// Right to left text has no left to right character, and starts and ends
 	// with a right to left one (RFC 3454, 6).
 	if hasRandAL && (hasL || !inRanges(randal, prepared[0]) || !inRanges(randal, prepared[len(prepared)-1])) {
-		return "", errors.New("The password mixes right to left with left to right text, which PDF 2.0 does not allow in one.")
+		return "", errors.New(
+			"The password mixes right to left with left to right text, which PDF 2.0 does not allow in one.")
 	}
 	return string(prepared), nil
 }

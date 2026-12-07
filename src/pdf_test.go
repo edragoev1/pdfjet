@@ -410,7 +410,8 @@ func TestPDFObjectsWithoutAPageTreeHaveNoPages(t *testing.T) {
 func TestPDFTheNameOfAnEmbeddedFileIsATextStringInUFAndBytesInF(t *testing.T) {
 	doc := testNewDoc()
 	page := NewPage(doc.pdf, letter.Portrait())
-	file := NewEmbeddedFile(doc.pdf, "\u00dcbersicht \u2013 r\u00e9sum\u00e9 \U0001F600.txt", strings.NewReader("Hello"), false)
+	file := NewEmbeddedFile(doc.pdf, "\u00dcbersicht \u2013 r\u00e9sum\u00e9 \U0001F600.txt",
+		strings.NewReader("Hello"), false)
 	NewFileAttachment(file).SetLocation(100, 100).DrawOn(page)
 	spec := testFindObject(testRead(t, doc.complete()), "/UF")
 	if spec == nil {
@@ -474,7 +475,8 @@ func TestPDFALinkIsInALinkElementAndAnyOtherAnnotationInAnAnnotElement(t *testin
 // object numbers: the S, the P and the K of each.
 func testElements(raw string) map[string][3]string {
 	elements := map[string][3]string{}
-	re := regexp.MustCompile(`(?s)(\d+) 0 obj\n<<\n/Type /StructElem /S /(\w+)\n/P (\d+) 0 R /Pg \d+ 0 R\n(?:/K (\[[^\n]*\]|<<[^\n]*>>|\d+)\n)?`)
+	re := regexp.MustCompile(
+		`(?s)(\d+) 0 obj\n<<\n/Type /StructElem /S /(\w+)\n/P (\d+) 0 R /Pg \d+ 0 R\n(?:/K (\[[^\n]*\]|<<[^\n]*>>|\d+)\n)?`)
 	for _, m := range re.FindAllStringSubmatch(raw, -1) {
 		elements[m[1]] = [3]string{m[2], m[3], m[4]}
 	}
@@ -552,7 +554,8 @@ func TestPDFALinkedWordIsALinkAmongTheWordsOfItsParagraph(t *testing.T) {
 		}
 		paragraph := elements[link[1]]
 		// The words before it, the Link, and the words after it
-		if paragraph[0] != "P" || !regexp.MustCompile(`^\[\d+( \d+)* `+number+` 0 R( \d+)+\]$`).MatchString(paragraph[2]) {
+		if paragraph[0] != "P" || !regexp.MustCompile(`^\[\d+( \d+)* `+number+` 0 R( \d+)+\]$`).
+			MatchString(paragraph[2]) {
 			t.Errorf("the paragraph holds %v, not the Link %s among its words", paragraph, number)
 		}
 	}
@@ -672,7 +675,8 @@ func TestPDFAStreamThatCannotBeDecodedHasNoData(t *testing.T) {
 	testWant(t, "abcde", string(objects[0].stream))
 	// The objects of an object stream that cannot be decoded cannot be read.
 	testWant(t, "invalid zlib data: zlib: invalid header",
-		testReadError(t, "1 0 obj<</Type/ObjStm/N 1/First 4/Length 5/Filter/FlateDecode>>stream\nabcde\nendstream endobj"))
+		testReadError(t,
+			"1 0 obj<</Type/ObjStm/N 1/First 4/Length 5/Filter/FlateDecode>>stream\nabcde\nendstream endobj"))
 }
 
 func TestPDFAnObjectNumberedHigherThanTheFileHasBytesIsRead(t *testing.T) {
@@ -1116,7 +1120,8 @@ func TestPDFTheTextOfACellHasNoAlt(t *testing.T) {
 	doc.pdf.SetTitle("Title")
 	font := testTrueTypeFont(t, doc.pdf)
 	page := NewPage(doc.pdf, letter.Portrait())
-	table := NewTable().SetTableData([][]*Cell{{NewCell(font, "Name"), NewCell(font, "City")}, {NewCell(font, "Jane"), NewCell(font, "Ottawa")}}, 1)
+	table := NewTable().SetTableData([][]*Cell{{NewCell(font, "Name"), NewCell(font, "City")}, {NewCell(font, "Jane"),
+		NewCell(font, "Ottawa")}}, 1)
 	table.SetLocation(70, 80)
 	table.DrawOn(page)
 	raw := string(doc.complete())

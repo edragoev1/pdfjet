@@ -26,7 +26,8 @@ func TestOptionalContentGroupAHiddenLayerHasTheViewStateOff(t *testing.T) {
 	pdf := testLayer(t, false)
 	// The default configuration lists the hidden group too, for the viewers
 	// that do not apply the usage
-	for _, s := range []string{"/OCProperties", "/View << /ViewState /OFF >>", "/Print << /PrintState /ON >>", "/OFF ["} {
+	for _, s := range []string{"/OCProperties", "/View << /ViewState /OFF >>", "/Print << /PrintState /ON >>",
+		"/OFF ["} {
 		if !strings.Contains(pdf, s) {
 			t.Errorf("no %s", s)
 		}

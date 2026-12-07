@@ -327,7 +327,8 @@ import Testing
     // The objects of a small PDF, as read(from:) returns them.
     private func existingObjects() throws -> [PDFobj] {
         let memory = MemoryPDF()
-        TextLine(TestSupport.helvetica(memory.pdf), "Existing").setLocation(50, 50).drawOn(Page(memory.pdf, Letter.PORTRAIT))
+        TextLine(TestSupport.helvetica(memory.pdf), "Existing").setLocation(50, 50)
+                .drawOn(Page(memory.pdf, Letter.PORTRAIT))
         try memory.pdf.complete()
         return try TestSupport.read(memory.bytes)
     }

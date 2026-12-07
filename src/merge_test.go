@@ -177,7 +177,8 @@ func TestMergeAReferenceWhoseNumberHasLeadingZerosIsMerged(t *testing.T) {
 		"0000000003 0 obj << /Type /Page /Parent 0000000002 0 R /MediaBox [0 0 300 400]" +
 		" /Resources << /Font << /F1 0000000004 0 R >> >> /Contents 0000000005 0 R >> endobj\n" +
 		"0000000004 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n" +
-		"0000000005 0 obj << /Length " + strconv.Itoa(len(content)) + " >>\nstream\n" + content + "\nendstream\nendobj\n" +
+		"0000000005 0 obj << /Length " + strconv.Itoa(len(content)) + " >>\nstream\n" + content +
+		"\nendstream\nendobj\n" +
 		"trailer << /Root 0000000001 0 R >>\n%%EOF\n"
 	doc := testNewDoc()
 	if err := doc.pdf.Merge(testRead(t, []byte(source))); err != nil {
@@ -536,7 +537,8 @@ func TestMergeAGraphicsStateOnAPageThatWasReadIsInItsResources(t *testing.T) {
 			t.Fatal(err)
 		}
 		buf := doc.complete()
-		if value := testResource(t, buf, "/ExtGState", "/GS2"); value[0] != "<<" || value[3] != "/ca" || value[4] != "0.5" {
+		if value := testResource(t, buf, "/ExtGState", "/GS2"); value[0] != "<<" || value[3] != "/ca" ||
+			value[4] != "0.5" {
 			t.Errorf("merge %v: /GS2 is %v", merge, value)
 		}
 		if value := testResource(t, buf, "/ExtGState", "/GS1"); value[2] != "0.1" {
@@ -571,7 +573,8 @@ func TestMergeAStampAndOptionalContentOnAPageThatWasReadAreInItsResources(t *tes
 		t.Fatal(err)
 	}
 	buf := doc.complete()
-	if value := testResource(t, buf, "/XObject", "/Fm"+strconv.Itoa(9+stamp.objNumber)); !slices.Contains(value, "/Form") {
+	if value := testResource(t, buf, "/XObject", "/Fm"+strconv.Itoa(9+stamp.objNumber)); !slices.Contains(value,
+		"/Form") {
 		t.Errorf("the stamp is %v", value)
 	}
 	if value := testResource(t, buf, "/XObject", "/Fm9"); !slices.Contains(value, "/Length") {

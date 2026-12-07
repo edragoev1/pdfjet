@@ -9,7 +9,8 @@ import Foundation
 /// A table of plain rows of any length, a statement, a list or an export: every row
 /// has one style, and a field too wide for its column is cut short, or, with
 /// setWrapText, wraps onto more lines, the row as tall as its tallest field. For
-/// drawables in cells, spanned cells or page totals, use Table. The rows are read row by row from a delimited text file or from a sequence. Each page is written as soon as it is full, so the memory stays
+/// drawables in cells, spanned cells or page totals, use Table. The rows are read row by row from a delimited text file
+/// or from a sequence. Each page is written as soon as it is full, so the memory stays
 /// flat however many rows there are. A PDF/UA document holds no more than that
 /// either: the table is tagged as a table, and the structure elements of a page are
 /// written with it. What is left is one cross-reference entry for each of them,

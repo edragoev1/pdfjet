@@ -444,7 +444,8 @@ import Testing
         let pages = table.getPages()
         #expect(pages.count == 1)
         #expect(pages.first !== first)
-        #expect(!TestSupport.content(first).contains(TestSupport.hex(header[0])), "the header is drawn on the first page")
+        #expect(!TestSupport.content(first).contains(TestSupport.hex(header[0])),
+                "the header is drawn on the first page")
         #expect(TestSupport.content(pages[0]).contains(TestSupport.hex("Page 1 of 1")))
     }
 

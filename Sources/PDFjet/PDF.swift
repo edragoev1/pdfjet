@@ -70,7 +70,8 @@ public final class PDF {
         var result = descriptions
         for (i, description) in result.enumerated() {
             guard let schemas = description.range(of: "<pdfaExtension:schemas>"),
-                    let bag = description.range(of: "<rdf:Bag>", range: schemas.upperBound..<description.endIndex) else {
+                    let bag = description.range(of: "<rdf:Bag>",
+                    range: schemas.upperBound..<description.endIndex) else {
                 continue
             }
             result[i] = String(description[..<bag.upperBound]) + "\n" + String(pdfUASchema.dropLast())
@@ -282,7 +283,8 @@ public final class PDF {
     /// Please note: PDF/A compliance requires all fonts to be embedded in the PDF.
     ///
     /// - Parameter os: the associated output stream.
-    /// - Parameter compliance: must be: Compliance.PDF_UA_1, Compliance.PDF_A_1A to Compliance.PDF_A_3B, or Compliance.PDF_A_3A_UA_1, which is both PDF/A-3a and PDF/UA-1
+    /// - Parameter compliance: must be: Compliance.PDF_UA_1, Compliance.PDF_A_1A to Compliance.PDF_A_3B, or
+    ///   Compliance.PDF_A_3A_UA_1, which is both PDF/A-3a and PDF/UA-1
     ///
     public init(_ os: OutputStream, _ compliance: Compliance) {
         os.open()
@@ -394,7 +396,8 @@ public final class PDF {
     func checkPDFA1Size(_ count: Int, _ limit: Int, _ what: String) {
         if isPDFA1() && count > limit {
             let kind = (limit == PDF.MAX_PDFA1_DICT_ENTRIES) ? "a dictionary" : "an array"
-            fail("PDF/A-1 limits \(kind) to \(limit) entries, and \(what) has \(count): make the document PDF/A-2 or PDF/A-3.")
+            fail(
+                    "PDF/A-1 limits \(kind) to \(limit) entries, and \(what) has \(count): make the document PDF/A-2 or PDF/A-3.")
         }
     }
 

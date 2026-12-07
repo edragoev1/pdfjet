@@ -45,14 +45,16 @@ type Field struct {
 // to (417).
 func Parse(str string) []Field {
 	if !strings.HasPrefix(str, "(") {
-		panic("GS1 data is Application Identifiers in parentheses, each followed by its data, such as (01)09506000134352(17)261231!")
+		panic(
+			"GS1 data is Application Identifiers in parentheses, each followed by its data, such as (01)09506000134352(17)261231!")
 	}
 	fields := make([]Field, 0)
 	rest := str
 	for rest != "" {
 		end := strings.IndexByte(rest, ')')
 		if end < 0 {
-			panic("GS1 data is Application Identifiers in parentheses, each followed by its data, such as (01)09506000134352(17)261231!")
+			panic(
+				"GS1 data is Application Identifiers in parentheses, each followed by its data, such as (01)09506000134352(17)261231!")
 		}
 		ai := rest[1:end]
 		rest = rest[end+1:]

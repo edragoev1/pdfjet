@@ -203,7 +203,8 @@ final class MarkdownParser {
 
     // The lines of a quote, without their >, and the lines that go on from
     // the text of the quote without one, as Markdown allows.
-    private static func parseQuote(_ lines: [Line], _ i: Int, _ depth: Int, _ blocks: inout [Block], _ count: Count) -> Int {
+    private static func parseQuote(_ lines: [Line], _ i: Int, _ depth: Int, _ blocks: inout [Block],
+            _ count: Count) -> Int {
         var quoted = [Line]()
         var j = i
         while j < lines.count {
@@ -228,7 +229,8 @@ final class MarkdownParser {
     // lines indented to its text, with what goes on from its text without an
     // indent. A list ends at an item of another kind, or at a line that is not
     // indented after an empty one.
-    private static func parseList(_ lines: [Line], _ start: Int, _ depth: Int, _ blocks: inout [Block], _ count: Count) -> Int {
+    private static func parseList(_ lines: [Line], _ start: Int, _ depth: Int, _ blocks: inout [Block],
+            _ count: Count) -> Int {
         var i = start
         let first = listMarker(lines[i])!
         let list = Block(.LIST)

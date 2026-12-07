@@ -163,7 +163,8 @@ public class Path : Drawable {
     ///
     /// Sets the line join style.
     ///
-    /// - Parameter style: the line join style code. Supported values: JoinStyle.MITER, JoinStyle.ROUND and JoinStyle.BEVEL
+    /// - Parameter style: the line join style code. Supported values: JoinStyle.MITER, JoinStyle.ROUND and
+    ///   JoinStyle.BEVEL
     /// - Returns: this Path object.
     ///
     @discardableResult

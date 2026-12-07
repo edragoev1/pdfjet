@@ -104,7 +104,8 @@ public class Example_73 {
         topics.append(Example_73.row(semiBold, ["Time", "Topic", "Who"]))
         var time = Example_73.START
         for topic in Example_73.TOPICS {
-            topics.append(Example_73.row(regular, [Example_73.format(time, Example_73.TIME), topic.title, topic.leader]))
+            topics.append(Example_73.row(regular, [Example_73.format(time, Example_73.TIME), topic.title,
+                    topic.leader]))
             time = time.addingTimeInterval(Double(topic.minutes * 60))
         }
         let end = time

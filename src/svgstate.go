@@ -68,11 +68,13 @@ type svgState struct {
 	markerStart      string // The ids of the markers, inherited; "" for none
 	markerMid        string
 	markerEnd        string
-	clipPath         string           // The id of the clip path of the element itself, not inherited
-	overflow         string           // The overflow of the element, not inherited unless it says inherit; "" unless given
-	clips            []*svgPath       // The clip paths of the element and of its ancestors; never changed in place
-	choices          []svgChoice      // The children of the switches it is in, and its tests of systemLanguage; never changed in place
-	paints           map[string]int32 // The colors of the gradients, by id, shared by every state
+	clipPath         string // The id of the clip path of the element itself, not inherited
+	// The overflow of the element, not inherited unless it says inherit; "" unless given
+	overflow string
+	clips    []*svgPath // The clip paths of the element and of its ancestors; never changed in place
+	// The children of the switches it is in, and its tests of systemLanguage; never changed in place
+	choices []svgChoice
+	paints  map[string]int32 // The colors of the gradients, by id, shared by every state
 }
 
 // svgMiterLimit is the stroke-miterlimit of SVG unless given; that of a PDF
@@ -643,7 +645,8 @@ func (state *svgState) setFont(value string) {
 // cannot draw the url, or none, as a browser draws it. ok is false for a
 // value that leaves the paint as it is inherited. none and currentColor are
 // keywords of CSS, in any case.
-func parseSVGPaint(colorMap, paints map[string]int32, value string) (paint int32, alpha float32, current, ok bool, err error) {
+func parseSVGPaint(colorMap, paints map[string]int32, value string) (paint int32, alpha float32, current, ok bool,
+	err error) {
 	if strings.HasPrefix(value, "url(") {
 		end := strings.Index(value, ")")
 		if end < 0 {

@@ -347,7 +347,8 @@ func readBMPSize(r *bufio.Reader) (size *ImageSize, err error) {
 		return nil, errors.New("Unexpected end of the BMP stream.")
 	}
 	le := func(at int) int {
-		return int(int32(uint32(header[at]) | uint32(header[at+1])<<8 | uint32(header[at+2])<<16 | uint32(header[at+3])<<24))
+		return int(int32(
+			uint32(header[at]) | uint32(header[at+1])<<8 | uint32(header[at+2])<<16 | uint32(header[at+3])<<24))
 	}
 	if headerSize := le(14); headerSize < 40 {
 		return nil, fmt.Errorf("Unsupported BMP header of %d bytes.", headerSize)

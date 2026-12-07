@@ -182,7 +182,8 @@ import Testing
         try source.pdf.complete()
 
         let memory = MemoryPDF()
-        TextLine(TestSupport.helvetica(memory.pdf), "Cover").setLocation(50, 50).drawOn(Page(memory.pdf, Letter.PORTRAIT))
+        TextLine(TestSupport.helvetica(memory.pdf), "Cover").setLocation(50, 50)
+                .drawOn(Page(memory.pdf, Letter.PORTRAIT))
         try memory.pdf.merge(TestSupport.read(source.bytes))
         try memory.pdf.complete()
 
@@ -263,7 +264,8 @@ import Testing
     @Test func anEncryptedDocumentIsMergedDecrypted() throws {
         let source = MemoryPDF()
         _ = source.pdf.setEncryption(Encryption(source.pdf, Passwords(), Permissions()))
-        TextLine(TestSupport.helvetica(source.pdf), "Plain").setLocation(50, 50).drawOn(Page(source.pdf, Letter.PORTRAIT))
+        TextLine(TestSupport.helvetica(source.pdf), "Plain").setLocation(50, 50)
+                .drawOn(Page(source.pdf, Letter.PORTRAIT))
         try source.pdf.complete()
 
         let memory = MemoryPDF()
@@ -619,7 +621,8 @@ import Testing
         let objects = try TestSupport.read(document("A1"))
         let memory = MemoryPDF()
         let page = Page(memory.pdf, memory.pdf.getPageObjects(from: objects)[0])
-        let image = try SVGImage(stream: InputStream(data: Data("<svg viewBox=\"0 0 10 10\"><text x=\"1\" y=\"5\">Hi</text></svg>".utf8)))
+        let image = try SVGImage(stream: InputStream(data: Data(
+                "<svg viewBox=\"0 0 10 10\"><text x=\"1\" y=\"5\">Hi</text></svg>".utf8)))
         image.drawOn(page)
         #expect(throws: (any Error).self) { try memory.pdf.complete() }
     }

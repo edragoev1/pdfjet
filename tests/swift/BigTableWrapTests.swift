@@ -108,7 +108,8 @@ import Testing
         #expect(lines.joined(separator: " ") == text)
         for line in lines {
             #expect(!line.hasSuffix(" ..."), "a line was cut: \(line)")
-            #expect(font.stringWidth(line) <= Letter.PORTRAIT.getWidth() - 40, "a line is wider than the table: \(line)")
+            #expect(font.stringWidth(line) <= Letter.PORTRAIT.getWidth() - 40,
+                    "a line is wider than the table: \(line)")
         }
     }
 

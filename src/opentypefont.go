@@ -24,7 +24,8 @@ func registerOpenTypeFont(pdf *PDF, font *Font, buf []byte) {
 	// The font is written at Complete, a subset of the glyphs drawn; its
 	// pages refer to the number reserved for it.
 	if otf.cff {
-		shareFontProgram(pdf, font, otf.buf[otf.cffOff:otf.cffOff+otf.cffLen], true, otf.fsType&0x0100 != 0, otf.numGlyphs)
+		shareFontProgram(pdf, font, otf.buf[otf.cffOff:otf.cffOff+otf.cffLen], true, otf.fsType&0x0100 != 0,
+			otf.numGlyphs)
 	} else {
 		shareFontProgram(pdf, font, otf.buf, false, false, otf.numGlyphs)
 	}

@@ -596,7 +596,8 @@ func (dc *DonutChart) DrawOn(page *Page) [2]float32 {
 // drawLegend returns the box of the legend under the circle, whose bottom is
 // at the y: a swatch, the label and the percentage of each slice, in rows as
 // wide as the circle; and draws it when there is a page.
-func (dc *DonutChart) drawLegend(page *Page, values []float32, percentages []int, colors []int32, y float32) [4]float32 {
+func (dc *DonutChart) drawLegend(page *Page, values []float32, percentages []int, colors []int32,
+	y float32) [4]float32 {
 	box := [4]float32{dc.x, y, dc.x, y}
 	f1 := dc.f1
 	if f1 == nil {

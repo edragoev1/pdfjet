@@ -498,13 +498,15 @@ public class Cell {
         if drawable is BaselineDrawable {
             // A line of text is drawn on the baseline of the cell text, so the
             // cell makes room for the ascent and the descent of both.
-            return ascentOfCell() + descentOfCell() + paddingAt(Cell.topPaddingShift) + paddingAt(Cell.bottomPaddingShift)
+            return ascentOfCell() + descentOfCell() + paddingAt(Cell.topPaddingShift)
+                    + paddingAt(Cell.bottomPaddingShift)
         }
         if let drawable = drawable, text == nil || text == "" {   // The text is drawn first
             if let textBlock = drawable as? TextBlock {
                 textBlock.setWidth(width)
             }
-            cellHeight = Cell.measure(drawable)[1] + paddingAt(Cell.topPaddingShift) + paddingAt(Cell.bottomPaddingShift)
+            cellHeight = Cell.measure(drawable)[1] + paddingAt(Cell.topPaddingShift)
+                    + paddingAt(Cell.bottomPaddingShift)
         } else if text != nil {
             var fontHeight = font.getBodyHeight(fontSize)
             if fallbackFont != nil && fallbackFont!.getBodyHeight(fontSize) > fontHeight {
@@ -808,7 +810,8 @@ public class Cell {
             defer { drawable.setLocation(location[0], location[1]) }
             if getTextAlignment() == Alignment.RIGHT {
                 let drawableWidth = Cell.measure(drawable)[0]
-                drawable.setLocation((x + w) - (drawableWidth + paddingAt(Cell.rightPaddingShift)), y + paddingAt(Cell.topPaddingShift))
+                drawable.setLocation((x + w) - (drawableWidth + paddingAt(Cell.rightPaddingShift)), y
+                        + paddingAt(Cell.topPaddingShift))
             } else if getTextAlignment() == Alignment.CENTER {
                 let drawableWidth = Cell.measure(drawable)[0]
                 drawable.setLocation((x + w/2.0) - drawableWidth/2.0, y + paddingAt(Cell.topPaddingShift))
@@ -965,7 +968,8 @@ public class Cell {
             xText = (x + cellW) - (getTextWidth() + paddingAt(Cell.rightPaddingShift))
         } else if getTextAlignment() == Alignment.CENTER {
             xText = x + paddingAt(Cell.leftPaddingShift) +
-                    (((cellW - (paddingAt(Cell.leftPaddingShift) + paddingAt(Cell.rightPaddingShift))) - getTextWidth()) / 2)
+                    (((cellW - (paddingAt(Cell.leftPaddingShift)
+                    + paddingAt(Cell.rightPaddingShift))) - getTextWidth()) / 2)
         } else {
             // Alignment.LEFT, and Alignment.JUSTIFY, which a single line of text cannot use.
             xText = x + paddingAt(Cell.leftPaddingShift)

@@ -418,7 +418,8 @@ func TestSimpleLineChartTheNoteIsUnderThePlot(t *testing.T) {
 		small := float32(0.8 * font.size)
 		at := testPositionOf(t, with, note)
 		c := testPositionOf(t, with, "c")
-		testNear(t, "the right end", c[0]+font.StringWidth(font.size, "c")/2.0, at[0]+font.StringWidth(small, note), 0.1)
+		testNear(t, "the right end", c[0]+font.StringWidth(font.size, "c")/2.0, at[0]+font.StringWidth(small, note),
+			0.1)
 		if at[0] < 50 || at[0]+font.StringWidth(small, note) > 350 {
 			t.Errorf("the note at %v", at)
 		}

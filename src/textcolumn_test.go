@@ -328,7 +328,8 @@ func TestTextColumnACJKParagraphHasTheLanguageGiven(t *testing.T) {
 		if language == "" {
 			column.AddCJKParagraph(font, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
 		} else {
-			column.AddCJKParagraphWithLanguage(font, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", language)
+			column.AddCJKParagraphWithLanguage(font, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+				language)
 		}
 		page := NewPage(doc.pdf, letter.Portrait())
 		column.DrawOn(page)

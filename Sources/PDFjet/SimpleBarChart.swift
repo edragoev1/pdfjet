@@ -502,7 +502,8 @@ public class SimpleBarChart : Drawable {
             let width = f2.stringWidth(ChartScale.chartSubtitleSize(f2), text)
             // Centered under the line, within the chart
             let textX = Swift.max(x + pad, Swift.min(lineX - width / 2.0, x + w - pad - width))
-            page.drawString(f2, ChartScale.chartSubtitleSize(f2), text, textX, lineBottom + 1.2 * ChartScale.chartSubtitleSize(f2),
+            page.drawString(f2, ChartScale.chartSubtitleSize(f2), text, textX, lineBottom
+                    + 1.2 * ChartScale.chartSubtitleSize(f2),
                     Util.toRGB(SimpleBarChart.INK), nil)
         }
 

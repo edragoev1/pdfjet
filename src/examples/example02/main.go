@@ -50,7 +50,8 @@ func Example02() {
 	// The heading is in IBM Plex Sans, and the characters it has no glyph for,
 	// the name of the language, are in the fallback font.
 	// The line above each block is its heading
-	pdfjet.NewTextLine(f0, "This block is Simplified Chinese: 简体中文").SetFallbackFont(f1).SetStructureType(structelem.H1).SetLocation(50.0, 50.0).DrawOn(page)
+	pdfjet.NewTextLine(f0, "This block is Simplified Chinese: 简体中文").SetFallbackFont(f1).
+		SetStructureType(structelem.H1).SetLocation(50.0, 50.0).DrawOn(page)
 
 	textBlock := pdfjet.NewTextBlock(f1, content.OfTextFile("resources/data/languages/simplified-chinese.txt"))
 	textBlock.SetLanguage("zh-Hans")
@@ -60,7 +61,8 @@ func Example02() {
 
 	page = pdfjet.NewPage(pdf, letter.Portrait())
 
-	pdfjet.NewTextLine(f0, "This block is Traditional Chinese: 繁體中文").SetFallbackFont(f2).SetStructureType(structelem.H1).SetLocation(50.0, 50.0).DrawOn(page)
+	pdfjet.NewTextLine(f0, "This block is Traditional Chinese: 繁體中文").SetFallbackFont(f2).
+		SetStructureType(structelem.H1).SetLocation(50.0, 50.0).DrawOn(page)
 
 	textBlock = pdfjet.NewTextBlock(f2, content.OfTextFile("resources/data/languages/traditional-chinese.txt"))
 	textBlock.SetLanguage("zh-Hant")

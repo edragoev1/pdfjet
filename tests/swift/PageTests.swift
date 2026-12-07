@@ -97,7 +97,8 @@ import Testing
         page.restoreGraphicsState()
         TextLine(font, "e").setFontSize(14).setLocation(10, 100).drawOn(page)
         let content = TestSupport.content(page)
-        let fonts = content.split(separator: "\n").filter { $0.hasSuffix(" Tf") }.map { String($0.split(separator: " ", maxSplits: 1)[1]) }
+        let fonts = content.split(separator: "\n").filter { $0.hasSuffix(" Tf") }.map { String($0.split(separator: " ",
+                maxSplits: 1)[1]) }
         #expect(fonts == ["12 Tf", "14 Tf", "12 Tf"], "\(content)")
     }
 

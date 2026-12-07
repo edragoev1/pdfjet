@@ -68,7 +68,8 @@ func TestShapesAsHBShape(t *testing.T) {
 		files := [][]byte{read(t, l.font), latin}
 		count := 0
 		for _, paragraph := range paragraphs(t, l.text) {
-			request := pdfjet.ShapingRequest{Text: paragraph, Language: l.lang, FontFiles: files, FontSize: 10.5, Width: 512}
+			request := pdfjet.ShapingRequest{Text: paragraph, Language: l.lang, FontFiles: files, FontSize: 10.5,
+				Width: 512}
 			got, err := goText.Shape(request)
 			if err != nil {
 				t.Fatalf("%s: %v", l.name, err)
@@ -140,7 +141,8 @@ func TestKeepsTheLastFacesOnly(t *testing.T) {
 func TestHebrewInAParagraphIsShapedLeftToRight(t *testing.T) {
 	t.Chdir("..")
 	files := [][]byte{read(t, languages[0].font), read(t, world+"IBMPlexSansHebrew/IBMPlexSansHebrew-Regular.otf")}
-	request := pdfjet.ShapingRequest{Text: "שלום עולם नमस्ते दुनिया", Language: "hi", FontFiles: files, FontSize: 12, Width: 80}
+	request := pdfjet.ShapingRequest{Text: "שלום עולם नमस्ते दुनिया", Language: "hi", FontFiles: files, FontSize: 12,
+		Width: 80}
 	got, err := NewShaper().Shape(request)
 	if err != nil || len(got) < 2 {
 		t.Fatalf("%d lines, %v", len(got), err)

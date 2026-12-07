@@ -107,7 +107,8 @@ public class Example_36 {
         heading2.drawOn(page2)
 
         TextLine(f2, "ITF-14").setLocation(70.0, 135.0).drawOn(page2)
-        let cartonNote = TextLine(f1, "The GTIN of a carton, 13 digits and the check digit PDFjet adds, framed by bearer bars")
+        let cartonNote = TextLine(f1,
+                "The GTIN of a carton, 13 digits and the check digit PDFjet adds, framed by bearer bars")
         cartonNote.setFontSize(10.0)
         cartonNote.setTextColor(Color.dimgray)
         cartonNote.setLocation(70.0, 152.0)

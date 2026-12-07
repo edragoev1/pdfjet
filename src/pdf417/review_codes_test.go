@@ -45,7 +45,8 @@ func TestPDF417TheBarsAreOneBlackArtifact(t *testing.T) {
 	page.SetPenColor(color.Red)
 	NewPDF417("Hello, World!").DrawOn(page)
 	content := string(page.GetContent())
-	if !strings.HasPrefix(content, "1 0 0 RG\n/Artifact BMC\nq\n0 0 0 RG\n") || !strings.HasSuffix(content, "Q\nEMC\n") ||
+	if !strings.HasPrefix(content, "1 0 0 RG\n/Artifact BMC\nq\n0 0 0 RG\n") ||
+		!strings.HasSuffix(content, "Q\nEMC\n") ||
 		strings.Count(content, "BMC") != 1 {
 		t.Errorf("the bars are not one black artifact: %.80q", content)
 	}

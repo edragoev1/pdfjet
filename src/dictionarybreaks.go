@@ -250,7 +250,8 @@ func (w *possibleWord) backUp(t *breakText) bool {
 // divideUpDictionaryRange is ICU's engine on a run of the script's
 // characters, from rangeStart to rangeEnd: the positions where its words end,
 // but its end.
-func divideUpDictionaryRange(script *dictionaryScript, d *wordDictionary, t *breakText, rangeStart, rangeEnd int) []int {
+func divideUpDictionaryRange(script *dictionaryScript, d *wordDictionary, t *breakText, rangeStart,
+	rangeEnd int) []int {
 	// Not enough characters for two words: Thai's engine moves four
 	// characters on and wants the end beyond them, the others want four
 	if (script.thai && rangeEnd-rangeStart <= dictionaryMinWordSpan) ||

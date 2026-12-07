@@ -291,7 +291,8 @@ import Testing
         var content = draw(chart(memory.pdf).setTitle(title).setLegend(true).setCategories(longName, "b")
                 .addSeries("Sold", [1, 2])
                 .addLineSeries("Target", [2, 3, 4, 5, 6]), page)
-        #expect(!(content.contains(TestSupport.hex(longName)) || content.contains(TestSupport.hex(title))), "\(content)")
+        #expect(!(content.contains(TestSupport.hex(longName)) || content.contains(TestSupport.hex(title))),
+                "\(content)")
         #expect(content.contains("1 1 1 RG\n3.5 w\n"), "\(content)")
         let description = page.structures[0].altDescription ?? ""
         #expect(description.hasSuffix("Target, a line: " + longName + " 2, b 3."), "\(description)")
@@ -529,7 +530,8 @@ import Testing
                     .setSize(w, 30).setLocation(10, 10).drawOn(page)
             #expect((pdf.error ?? "").contains("has no room for its plot"), "\(pdf.error ?? "")")
         }
-        #expect(ChartScale.noRoom("A BarChart", 1e20, 30.4).hasPrefix("A BarChart of 100000002004087734272 by 30 points"))
+        #expect(ChartScale.noRoom("A BarChart", 1e20, 30.4).hasPrefix(
+                "A BarChart of 100000002004087734272 by 30 points"))
         #expect(ChartScale.noRoom("A BarChart", .infinity, .nan).hasPrefix("A BarChart of +Inf by NaN points"))
     }
 }

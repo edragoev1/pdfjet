@@ -50,7 +50,8 @@ func Example03() {
 	// The heading is in IBM Plex Sans, and the characters it has no glyph for,
 	// the name of the language, are in the fallback font.
 	// The line above each block is its heading
-	pdfjet.NewTextLine(f0, "This block is Japanese: 日本語").SetFallbackFont(f1).SetStructureType(structelem.H1).SetLocation(50.0, 50.0).DrawOn(page)
+	pdfjet.NewTextLine(f0, "This block is Japanese: 日本語").SetFallbackFont(f1).SetStructureType(structelem.H1).
+		SetLocation(50.0, 50.0).DrawOn(page)
 
 	textBlock := pdfjet.NewTextBlock(f1, content.OfTextFile("resources/data/languages/japanese.txt"))
 	textBlock.SetLanguage("ja")
@@ -60,7 +61,8 @@ func Example03() {
 
 	page = pdfjet.NewPage(pdf, letter.Portrait())
 
-	pdfjet.NewTextLine(f0, "This block is Korean: 한국어").SetFallbackFont(f2).SetStructureType(structelem.H1).SetLocation(50.0, 50.0).DrawOn(page)
+	pdfjet.NewTextLine(f0, "This block is Korean: 한국어").SetFallbackFont(f2).SetStructureType(structelem.H1).
+		SetLocation(50.0, 50.0).DrawOn(page)
 
 	textBlock = pdfjet.NewTextBlock(f2, content.OfTextFile("resources/data/languages/korean.txt"))
 	textBlock.SetLanguage("ko")

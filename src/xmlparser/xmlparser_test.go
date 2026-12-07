@@ -342,7 +342,8 @@ func TestXMLParserSkipsADocumentTypeDeclarationAndDoesNotReadItsEntities(t *test
 <svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>`)
 	testEqualText(t, "svg", svg.Name())
 	testCount(t, 1, len(svg.Children()), "elements")
-	testParseSkipping(t, `<!DOCTYPE a [<!-- a ] and a > in a comment --><!ENTITY x "]>"><!ATTLIST a b CDATA "x>">]><a/>`)
+	testParseSkipping(t,
+		`<!DOCTYPE a [<!-- a ] and a > in a comment --><!ENTITY x "]>"><!ATTLIST a b CDATA "x>">]><a/>`)
 	testStartsWith(t, testMessageSkipping(t, `<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>`),
 		"The entity &x; is not one of XML")
 	testStartsWith(t, testMessageSkipping(t, `<!DOCTYPE a [<!ENTITY a "xx"><!ENTITY b "&a;&a;">]><a>&b;</a>`),
@@ -479,7 +480,8 @@ func TestXMLParserReadsAStylesheetInstructionFirstAndAQuoteInAnInstructionOfTheD
 	// the declaration, and its pseudo-attribute as an encoding; a quote in an
 	// instruction of a skipped DOCTYPE as the start of a string (the review
 	// of 9 October 2026).
-	testEqualAttribute(t, testParse(t, `<?xml-stylesheet type="text/xsl" encoding="latin1" href="a.xsl"?><a b="1"/>`), "b", "1")
+	testEqualAttribute(t, testParse(t, `<?xml-stylesheet type="text/xsl" encoding="latin1" href="a.xsl"?><a b="1"/>`),
+		"b", "1")
 	testEqualAttribute(t, testParseSkipping(t, `<!DOCTYPE svg [<?pi don't ?>]><svg b="1"/>`), "b", "1")
 	testContains(t, testMessage(t, `<?xml version="1.0" encoding="latin1"?><a/>`), "is not read")
 	testContains(t, testMessage(t, `<a xmlns:="urn:x"/>`), "empty prefix")
@@ -517,7 +519,8 @@ func FuzzXMLParser(f *testing.F) {
 	for _, seed := range []string{
 		testInvoice,
 		`<?xml version="1.0" encoding="UTF-16"?><a b='1'><![CDATA[x]]><!--c--><?pi d?>&amp;&#x41;</a>`,
-		`<!DOCTYPE svg [<!ENTITY e "x"><?pi don't ?>]><svg xmlns="http://www.w3.org/2000/svg"><use xlink:href="#a"/></svg>`,
+		`<!DOCTYPE svg [<!ENTITY e "x"><?pi don't ?>]><svg xmlns="http://www.w3.org/2000/svg"><use xlink:href="#a"/>` +
+			`</svg>`,
 		"\xFF\xFE<\x00a\x00/\x00>\x00",
 	} {
 		f.Add([]byte(seed))
@@ -546,7 +549,8 @@ func TestXMLParserReadsAMillionElementsAndNoMore(t *testing.T) {
 	if _, err := Parse(many(MaxElements)); err != nil {
 		t.Errorf("%d elements: %v", MaxElements, err)
 	}
-	if _, err := Parse(many(MaxElements + 1)); err == nil || !strings.Contains(err.Error(), "more than 1000000 elements") {
+	if _, err := Parse(many(MaxElements + 1)); err == nil || !strings.Contains(err.Error(),
+		"more than 1000000 elements") {
 		t.Errorf("%d elements: %v", MaxElements+1, err)
 	}
 }

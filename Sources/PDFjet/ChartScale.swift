@@ -364,7 +364,8 @@ enum ChartScale {
     ///
     static func axisOf(_ values: [Float], _ lo: Float, _ hi: Float, _ set: Bool) -> Axis {
         if set {
-            return Axis(min: lo, max: hi, lines: roundLines(lo, hi, Swift.max(roundMaxAndMinValues(hi, lo).numOfGridLines, 1)))
+            return Axis(min: lo, max: hi, lines: roundLines(lo, hi, Swift.max(roundMaxAndMinValues(hi, lo)
+                    .numOfGridLines, 1)))
         }
         var lo = values[0]
         var hi = values[0]

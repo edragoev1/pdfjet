@@ -36,7 +36,8 @@ func TestNoFontsTheFontsAreLeftOutAndSaySo(t *testing.T) {
 	if !errors.As(err, &notFound) || strings.Contains(err.Error(), "pdfjet_nofonts") {
 		t.Errorf("of a font of the program's own, the error is %v", err)
 	}
-	svg, err := NewSVGImage(strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20"><text x="0" y="15">PDFjet</text></svg>`))
+	svg, err := NewSVGImage(strings.NewReader(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20"><text x="0" y="15">PDFjet</text></svg>`))
 	if err != nil {
 		t.Fatal(err)
 	}

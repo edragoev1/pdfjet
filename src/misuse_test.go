@@ -91,7 +91,8 @@ func TestMisuseADashPatternIsAnArrayAndAPhase(t *testing.T) {
 	if content := testContent(page); !strings.HasSuffix(content, " [2.5 .5 1]  0.5  d\n") || page.pdf.err != nil {
 		t.Errorf("content %q, error %v", content, page.pdf.err)
 	}
-	for _, bad := range []string{"3 3", "[3 3]", "[a] 0", "[0 0] 0", "[-1 2] 0", "[3-3] 0", "[1.5.5] 0", "[3 3] 0 ET", ""} {
+	for _, bad := range []string{"3 3", "[3 3]", "[a] 0", "[0 0] 0", "[-1 2] 0", "[3-3] 0", "[1.5.5] 0", "[3 3] 0 ET",
+		""} {
 		pdf := testNewPDF()
 		page2 := NewPage(pdf, letter.Portrait())
 		page2.SetStrokeDashPattern(bad)
@@ -295,7 +296,8 @@ func TestMisuseEncryptionAndComplianceComeBeforeTheContent(t *testing.T) {
 	pdf := testNewPDF()
 	testHelvetica(pdf)
 	enc, err := NewEncryption(pdf, encryption.NewPasswords(), encryption.NewPermissions())
-	if enc != nil || err == nil || err.Error() != "Set the encryption before adding fonts, images or pages to the PDF." {
+	if enc != nil || err == nil ||
+		err.Error() != "Set the encryption before adding fonts, images or pages to the PDF." {
 		t.Errorf("NewEncryption: %v %v", enc, err)
 	}
 	testRecorded(t, pdf, "Set the encryption before adding fonts, images or pages to the PDF.")
@@ -506,7 +508,8 @@ func TestAStructureTypeOrRelationshipThatIsNotOneIsRefused(t *testing.T) {
 	pdf = testNewPDF()
 	NewEmbeddedFileWithRelationship(pdf, "a.xml", strings.NewReader("<a/>"), false,
 		"text/xml", relationship.Relationship("/Data /Bogus"), "")
-	testRecorded(t, pdf, `The relationship "/Data /Bogus" is not one: use relationship.Source, Data, Alternative, Supplement or Unspecified.`)
+	testRecorded(t, pdf,
+		`The relationship "/Data /Bogus" is not one: use relationship.Source, Data, Alternative, Supplement or Unspecified.`)
 }
 
 type testFailingReader struct{}
@@ -578,7 +581,8 @@ func TestADecimalNumber(t *testing.T) {
 			t.Errorf("%q is not taken", text)
 		}
 	}
-	for _, text := range []string{"", "+", ".", "-.", "e3", "1e", "1e+", "0x10", "1f", " 1", "1 ", "1_0", "inf", "NaN", "1.2.3"} {
+	for _, text := range []string{"", "+", ".", "-.", "e3", "1e", "1e+", "0x10", "1f", " 1", "1 ", "1_0", "inf", "NaN",
+		"1.2.3"} {
 		if isDecimalNumber(text) {
 			t.Errorf("%q is taken", text)
 		}
