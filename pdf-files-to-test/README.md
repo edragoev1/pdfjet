@@ -152,6 +152,18 @@ says which files to copy (17 October 2026, for 9.1.1).
 Build them again from the frozen main
 before the pass of Oct 15-20.
 
+## The pass of 9.2.3 (7 December 2026)
+
+The ten files of `pac/`, built from the frozen main (17:55): all pass PAC,
+in Wine. In Acrobat Reader on Windows with NVDA: Example_01's three
+languages, Example_23's table cell by cell, Example_21's header read once,
+Example_42's shapes at 50% and its annotation over the 50% square. In
+Acrobat's Chrome extension on Linux, all ten read as they should, and
+Example_42's shapes and annotations look right; the extension cannot save
+the attached files, which pdfdetach saves byte for byte (circles.png and
+Example_02.java). The extension is slow to open each PDF, small ones too;
+Firefox and Brave open them at once.
+
 ## The pass of 9.0.5 (9 October 2026)
 
 The Java examples of the check of ed6b1c9b, the files of the new code only,
