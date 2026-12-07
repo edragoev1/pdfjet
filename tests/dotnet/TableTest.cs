@@ -330,13 +330,13 @@ public sealed class TableTest : IDisposable {
         Assert.Equal(5, Count(raw, "/S /TD\n"));
         Assert.Equal(2, Count(raw, "/A <</O /Table /Scope /Column>>"));
         Assert.Equal(1, Count(raw, "/A <</O /Table /ColSpan 2>>"));
-        // The note is one paragraph of four lines, as a screen reader reads
-        // it, not four paragraphs (the review of PDFjet Forms, 5 October 2026)
+        // The note is one cell of four lines, as a screen reader reads it,
+        // not four paragraphs (the review of PDFjet Forms, 5 October 2026)
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(raw,
-                "/S /P\n[^\n]*\n/K \\[\\d+ \\d+ \\d+ \\d+\\]"));
-        // The text of the cells, and not the underline, is in P elements,
-        // the four lines of the note in one.
-        Assert.Equal(7, Count(raw, "/S /P\n"));
+                "/S /TD\n[^\n]*\n/K \\[\\d+ \\d+ \\d+ \\d+\\]"));
+        // The text of a cell, and not the underline, is the marked content of the
+        // cell itself, as in a BigTable: no P in a cell (7 December 2026).
+        Assert.Equal(0, Count(raw, "/S /P\n"));
     }
 
     [Fact]
@@ -944,6 +944,51 @@ public sealed class TableTest : IDisposable {
         Assert.True(firstPage.Contains(TestSupport.Hex("r1")) && firstPage.Contains(TestSupport.Hex("word0")),
                 "the row does not start on the first page, after the row above it");
         Assert.Contains(TestSupport.Hex("word199"), TestSupport.Content(pages[pages.Count - 1]));
+    }
+
+    [Fact]
+    public void ACellTallerThanAPageHoldsItsTextAndAPOfItOnEachPageAfter() {
+        // A cell's text is the marked content of the cell, its TD, which is an
+        // element of the page it starts on: the lines on the next pages are a P
+        // of the cell there, one on each page, as an element is of one page, and
+        // the TD lists them after its text, or a screen reader would not find them.
+        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
+        System.IO.MemoryStream stream = new System.IO.MemoryStream();
+        PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        Font font = TestSupport.Helvetica(pdf);
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 200; i++) {
+            text.Append("word").Append(i).Append(' ');
+        }
+        List<List<Cell>> data = new List<List<Cell>>();
+        foreach (string[] texts in new string[][] {
+                new string[] {"header", "h"}, new string[] {"r1", "x"},
+                new string[] {text.ToString().Trim(), "beside"}}) {
+            List<Cell> row = new List<Cell>();
+            foreach (string t in texts) {
+                row.Add(new Cell(font, t).SetWidth(60f));
+            }
+            data.Add(row);
+        }
+        Table table = new Table().SetTableData(data, 1).SetLocation(50f, 50f).SetBottomMargin(20f);
+        List<Page> pages = new List<Page>();
+        table.DrawOn(pdf, pages, Letter.PORTRAIT);
+        pdf.AddPages(pages);
+        pdf.Complete();
+        string raw = TestSupport.Latin1(stream.ToArray());
+        string parent = null;
+        StringBuilder kids = new StringBuilder();
+        var onPages = new HashSet<string>();
+        foreach (System.Text.RegularExpressions.Match p in System.Text.RegularExpressions.Regex.Matches(raw,
+                "(\\d+) 0 obj\n<</S /P\n/P (\\d+) 0 R /Pg (\\d+) 0 R")) {
+            parent ??= p.Groups[2].Value;
+            Assert.Equal(parent, p.Groups[2].Value);
+            kids.Append(' ').Append(p.Groups[1].Value).Append(" 0 R");
+            onPages.Add(p.Groups[3].Value);
+        }
+        Assert.Equal(pages.Count - 1, onPages.Count);
+        Assert.Matches("\n" + parent + " 0 obj\n<</S /TD\n[^\n]*\n/K \\[\\d+[ \\d]*"
+                + System.Text.RegularExpressions.Regex.Escape(kids.ToString()) + "\\]", raw);
     }
 
     // A table of 60 rows of two cells, "r0" to "r59" and "x", whose row at

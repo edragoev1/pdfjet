@@ -372,12 +372,12 @@ class TableTest {
         assertEquals(5, count(raw, "/S /TD\n"), raw);
         assertEquals(2, count(raw, "/A <</O /Table /Scope /Column>>"), raw);
         assertEquals(1, count(raw, "/A <</O /Table /ColSpan 2>>"), raw);
-        // The note is one paragraph of four lines, as a screen reader reads
-        // it, not four paragraphs (the review of PDFjet Forms, 5 October 2026)
-        assertEquals(1, raw.split("/S /P\n[^\n]*\n/K \\[\\d+ \\d+ \\d+ \\d+\\]", -1).length - 1, raw);
-        // The text of the cells, and not the underline, is in P elements,
-        // the four lines of the note in one.
-        assertEquals(7, count(raw, "/S /P\n"), raw);
+        // The note is one cell of four lines, as a screen reader reads it,
+        // not four paragraphs (the review of PDFjet Forms, 5 October 2026)
+        assertEquals(1, raw.split("/S /TD\n[^\n]*\n/K \\[\\d+ \\d+ \\d+ \\d+\\]", -1).length - 1, raw);
+        // The text of a cell, and not the underline, is the marked content of the
+        // cell itself, as in a BigTable: no P in a cell (7 December 2026).
+        assertEquals(0, count(raw, "/S /P\n"), raw);
     }
 
     @Test
@@ -976,6 +976,53 @@ class TableTest {
         assertTrue(firstPage.contains(TestSupport.hex("r1")) && firstPage.contains(TestSupport.hex("word0")),
                 "the row does not start on the first page, after the row above it");
         assertTrue(TestSupport.content(pages.get(pages.size() - 1)).contains(TestSupport.hex("word199")));
+    }
+
+    @Test
+    void aCellTallerThanAPageHoldsItsTextAndAPOfItOnEachPageAfter() throws Exception {
+        // A cell's text is the marked content of the cell, its TD, which is an
+        // element of the page it starts on: the lines on the next pages are a P
+        // of the cell there, one on each page, as an element is of one page, and
+        // the TD lists them after its text, or a screen reader would not find them.
+        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        Font font = TestSupport.helvetica(pdf);
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 200; i++) {
+            text.append("word").append(i).append(' ');
+        }
+        List<List<Cell>> data = new ArrayList<List<Cell>>();
+        for (String[] texts : new String[][] {{"header", "h"}, {"r1", "x"}, {text.toString().trim(), "beside"}}) {
+            List<Cell> row = new ArrayList<Cell>();
+            for (String t : texts) {
+                row.add(new Cell(font, t).setWidth(60f));
+            }
+            data.add(row);
+        }
+        Table table = new Table().setTableData(data, 1).setLocation(50f, 50f).setBottomMargin(20f);
+        List<Page> pages = new ArrayList<Page>();
+        table.drawOn(pdf, pages, Letter.PORTRAIT);
+        pdf.addPages(pages);
+        pdf.complete();
+        String raw = TestSupport.latin1(bos.toByteArray());
+        java.util.regex.Matcher p = java.util.regex.Pattern.compile(
+                "(\\d+) 0 obj\n<</S /P\n/P (\\d+) 0 R /Pg (\\d+) 0 R").matcher(raw);
+        String parent = null;
+        StringBuilder kids = new StringBuilder();
+        java.util.Set<String> onPages = new java.util.HashSet<String>();
+        while (p.find()) {
+            if (parent == null) {
+                parent = p.group(2);
+            }
+            assertEquals(parent, p.group(2), "the P elements of the cell have two parents");
+            kids.append(' ').append(p.group(1)).append(" 0 R");
+            onPages.add(p.group(3));
+        }
+        assertEquals(pages.size() - 1, onPages.size(), "P elements on " + onPages.size() + " pages");
+        assertTrue(java.util.regex.Pattern.compile("\n" + parent + " 0 obj\n<</S /TD\n[^\n]*\n/K \\[\\d+[ \\d]*"
+                + java.util.regex.Pattern.quote(kids.toString()) + "\\]").matcher(raw).find(),
+                "the TD does not hold the text of its page and then the P elements of the pages after it");
     }
 
     // A table of 60 rows of two cells, "r0" to "r59" and "x", whose row at

@@ -300,14 +300,14 @@ import Testing
         #expect(count(raw, "/S /TD\n") == 5)
         #expect(count(raw, "/A <</O /Table /Scope /Column>>") == 2)
         #expect(count(raw, "/A <</O /Table /ColSpan 2>>") == 1)
-        // The note is one paragraph of four lines, as a screen reader reads
-        // it, not four paragraphs (the review of PDFjet Forms, 5 October 2026)
+        // The note is one cell of four lines, as a screen reader reads it,
+        // not four paragraphs (the review of PDFjet Forms, 5 October 2026)
         let fourLines = try NSRegularExpression(
-                pattern: "/S /P\n[^\n]*\n/K \\[\\d+ \\d+ \\d+ \\d+\\]")
+                pattern: "/S /TD\n[^\n]*\n/K \\[\\d+ \\d+ \\d+ \\d+\\]")
         #expect(fourLines.numberOfMatches(in: raw, range: NSRange(raw.startIndex..., in: raw)) == 1)
-        // The text of the cells, and not the underline, is in P elements,
-        // the four lines of the note in one.
-        #expect(count(raw, "/S /P\n") == 7)
+        // The text of a cell, and not the underline, is the marked content of the
+        // cell itself, as in a BigTable: no P in a cell (7 December 2026).
+        #expect(count(raw, "/S /P\n") == 0)
     }
 
     @Test func theLinkedMarkerOfAWrappedCellIsAFigure() throws {
@@ -884,6 +884,52 @@ import Testing
         #expect(firstPage.contains(TestSupport.hex("r1")) && firstPage.contains(TestSupport.hex("word0")),
                 "the row does not start on the first page, after the row above it")
         #expect(TestSupport.content(pages[pages.count - 1]).contains(TestSupport.hex("word199")))
+    }
+
+    @Test func aCellTallerThanAPageHoldsItsTextAndAPOfItOnEachPageAfter() throws {
+        // A cell's text is the marked content of the cell, its TD, which is an
+        // element of the page it starts on: the lines on the next pages are a P
+        // of the cell there, one on each page, as an element is of one page, and
+        // the TD lists them after its text, or a screen reader would not find them.
+        let memory = MemoryPDF(Compliance.PDF_UA_1)
+        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
+        memory.pdf.setTitle("Test")
+        let font = TestSupport.helvetica(memory.pdf)
+        let text = (0..<200).map { "word\($0)" }.joined(separator: " ")
+        let data = [["header", "h"], ["r1", "x"], [text, "beside"]].map { texts in
+            texts.map { t in
+                let cell = Cell(font, t)
+                cell.setWidth(60)
+                return cell
+            }
+        }
+        let table = Table().setTableData(data, 1).setLocation(50, 50)
+        table.setBottomMargin(20)
+        var pages = [Page]()
+        _ = table.drawOn(memory.pdf, &pages, Letter.PORTRAIT)
+        memory.pdf.addPages(pages)
+        try memory.pdf.complete()
+        let raw = TestSupport.latin1(memory.bytes)
+        let range = NSRange(raw.startIndex..., in: raw)
+        let p = try NSRegularExpression(pattern: "(\\d+) 0 obj\n<</S /P\n/P (\\d+) 0 R /Pg (\\d+) 0 R")
+        var parent: String?
+        var kids = ""
+        var onPages = Set<String>()
+        for match in p.matches(in: raw, range: range) {
+            let group = { (n: Int) in String(raw[Range(match.range(at: n), in: raw)!]) }
+            if parent == nil {
+                parent = group(2)
+            }
+            #expect(group(2) == parent, "the P elements of the cell have two parents")
+            kids += " " + group(1) + " 0 R"
+            onPages.insert(group(3))
+        }
+        #expect(onPages.count == pages.count - 1, "P elements on \(onPages.count) pages")
+        let cell = try NSRegularExpression(pattern: "\n" + (parent ?? "-")
+                + " 0 obj\n<</S /TD\n[^\n]*\n/K \\[\\d+[ \\d]*"
+                + NSRegularExpression.escapedPattern(for: kids) + "\\]")
+        #expect(cell.numberOfMatches(in: raw, range: range) == 1,
+                "the TD does not hold the text of its page and then the P elements of the pages after it")
     }
 
     // A table of 60 rows of two cells, "r0" to "r59" and "x", whose row at

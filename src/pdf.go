@@ -870,7 +870,9 @@ func (pdf *PDF) addStructElementObject(element *structElement) {
 				pdf.roles[role[0]] = true
 			}
 		}
-		pdf.appendString("<<\n/Type /StructElem /S /")
+		// /Type /StructElem is optional, and left out: 18 bytes of each
+		// element, a tenth of a large tagged table (7 December 2026)
+		pdf.appendString("<</S /")
 		pdf.appendString(element.structure)
 		pdf.appendString("\n/P ")
 		if element.parent != nil {
@@ -907,6 +909,7 @@ func (pdf *PDF) addStructElementObject(element *structElement) {
 			// The marked contents of a paragraph drawn word by word, and the
 			// Link elements of its words that are links
 			pdf.appendString("/K [")
+			listed := make(map[int]bool)
 			for i, mcid := range element.mcids {
 				if i > 0 {
 					pdf.appendString(" ")
@@ -914,8 +917,18 @@ func (pdf *PDF) addStructElementObject(element *structElement) {
 				if mcid < 0 {
 					pdf.appendInteger(-mcid)
 					pdf.appendString(" 0 R")
+					listed[-mcid] = true
 				} else {
 					pdf.appendInteger(mcid)
+				}
+			}
+			// The kids not drawn among them follow, like the P of a table
+			// cell's text on the next page, which were left out of the tree
+			for _, kid := range element.kids {
+				if !listed[kid] {
+					pdf.appendString(" ")
+					pdf.appendInteger(kid)
+					pdf.appendString(" 0 R")
 				}
 			}
 			pdf.appendString("]\n")

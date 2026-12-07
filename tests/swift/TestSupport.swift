@@ -160,7 +160,7 @@ enum TestSupport {
     /// S, the P and the K of each.
     static func structElements(_ raw: String) throws -> [String: [String]] {
         let regex = try NSRegularExpression(pattern:
-            "(\\d+) 0 obj\\n<<\\n/Type /StructElem /S /(\\w+)\\n/P (\\d+) 0 R /Pg \\d+ 0 R\\n(?:/K (\\[[^\\n]*\\]|<<[^\\n]*>>|\\d+)\\n)?")
+            "(\\d+) 0 obj\\n<</S /(\\w+)\\n/P (\\d+) 0 R /Pg \\d+ 0 R\\n(?:/K (\\[[^\\n]*\\]|<<[^\\n]*>>|\\d+)\\n)?")
         let string = raw as NSString
         var found = [String: [String]]()
         for match in regex.matches(in: raw, range: NSRange(location: 0, length: string.length)) {

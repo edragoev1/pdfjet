@@ -1307,13 +1307,14 @@ public class Table implements Drawable {
                 && spanAbove(r, column) == -1;
     }
 
-    // Makes the lines of the text of a cell that wraps one paragraph, as a
-    // screen reader reads it: the P the first of them on a page begins gets
-    // the marked content of the lines after it on that page, which were each a
-    // P of their own (the review of PDFjet Forms, 5 October 2026). A line on
-    // the next page begins a P of its own there, as an element is of one page.
-    // Returns whether the page's marked content goes to such a P, false for a
-    // cell whose text does not wrap, which is a P of its own as before.
+    // Makes the cell's element, its TD or TH, the element of the marked content
+    // of its text, every line of it, as a BigTable cell holds its text: a screen
+    // reader reads the cell as one, and the PDF has no P of each cell, which was a
+    // third of a large tagged table (7 December 2026). The lines of a wrapped cell
+    // were each a P of their own before 5 October 2026 (the review of PDFjet
+    // Forms), and then one P. An element is of one page, so the lines that go on
+    // to the next page are a P of the cell there. Returns whether the page's
+    // marked content goes to an element of the cell.
     private boolean cellParagraph(Page page, int r, int i, boolean continued) {
         int columns = tableData.get(r).size();
         if (cellParagraphs == null || cellParagraphs.length != columns) {
@@ -1322,10 +1323,9 @@ public class Table implements Drawable {
         }
         StructElement element = cellParagraphs[i];
         if (!continued || element == null || cellParagraphPages[i] != page) {
-            element = null;
-            int next = r + 1;
-            if (next < tableData.size() && isContinuation(next) &&
-                    i < tableData.get(next).size() && tableData.get(next).get(i).text != null) {
+            if (!continued && cellElements != null && i < cellElements.length) {
+                element = cellElements[i];
+            } else {
                 element = page.addStructElement(page.structParent, StructElem.P, null);
             }
             cellParagraphs[i] = element;

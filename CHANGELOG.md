@@ -20,6 +20,20 @@ who need them before 9.2.3 (TODO.md, "The numbers").
   (Example_32), files attached to a page (Example_42), encryption
   (Example_47), and existing PDFs read, merged and split (Example_48 to 50).
   The default of `new PDF(...)` is unchanged, a PDF with no compliance.
+- **Tagged tables are half the size.** A cell of a `Table` holds its text
+  itself, as a `BigTable` cell does, where its text was a P element inside
+  the cell, a third of a large tagged table; and a structure element is
+  written without its `/Type /StructElem`, which is optional, 18 bytes of
+  each. A price list of 3,000 rows of 6 columns, PDF/A-3a and PDF/UA-1, is
+  2.5 MB where it was 4.9 MB (the same pages; veraPDF passes both). The text
+  of a cell taller than a page is a P of the cell on each page after the
+  first, as an element is of one page; those P elements are now listed in
+  the cell, where they were left out of the structure tree. In all four
+  ports.
+
+  Behavior change: a screen reader reads a table cell's text as the cell,
+  not as a paragraph in it; tools that look for `/Type /StructElem` find
+  structure elements by their `/S` instead.
 - **Korean breaks at its spaces, on purpose**, keeping its words whole
   (keep-all), as Korean documents mostly do. It did so by chance: the test
   of a Chinese or Japanese line, which breaks between its characters,

@@ -298,7 +298,7 @@ class PDFTest {
     private static Map<String, String[]> elements(String raw) {
         Map<String, String[]> elements = new HashMap<String, String[]>();
         Matcher m = Pattern.compile(
-                "(\\d+) 0 obj\n<<\n/Type /StructElem /S /(\\w+)\n/P (\\d+) 0 R /Pg \\d+ 0 R\n(?:/K (\\[[^\n]*\\]|<<[^\n]*>>|\\d+)\n)?")
+                "(\\d+) 0 obj\n<</S /(\\w+)\n/P (\\d+) 0 R /Pg \\d+ 0 R\n(?:/K (\\[[^\n]*\\]|<<[^\n]*>>|\\d+)\n)?")
                 .matcher(raw);
         while (m.find()) {
             elements.put(m.group(1), new String[] {m.group(2), m.group(3), m.group(4)});
@@ -422,7 +422,7 @@ class PDFTest {
     // The /A of the structure element, or "".
     private static String elementAttributes(String raw, String number) {
         Matcher object = Pattern.compile(
-                "(?s)\n" + number + " 0 obj\n<<\n/Type /StructElem .*?\nendobj").matcher(raw);
+                "(?s)\n" + number + " 0 obj\n<</S .*?\nendobj").matcher(raw);
         if (!object.find()) {
             return "";
         }

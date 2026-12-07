@@ -649,7 +649,7 @@ import Testing
             _ = line.addComponent(TextLine(font, " of five"))
             line.drawOn(page)
         }
-        let figure = try #require(raw.firstMatch(of: /(\d+) 0 obj\n<<\n\/Type \/StructElem \/S \/Figure\n/))
+        let figure = try #require(raw.firstMatch(of: /(\d+) 0 obj\n<<\/S \/Figure\n/))
         // The heading is the marked content 0
         let want = "/K [1 \(figure.1) 0 R 3]"
         #expect(raw.components(separatedBy: "/S /P\n").dropFirst()
@@ -687,7 +687,7 @@ import Testing
             }
         }
         let figure = try #require(raw.firstMatch(
-                of: /(\d+) 0 obj\n<<\n\/Type \/StructElem \/S \/Figure\n[^>]*\/K \[\d+ \d+/),
+                of: /(\d+) 0 obj\n<<\/S \/Figure\n[^>]*\/K \[\d+ \d+/),
                 "no Figure of the marked contents of its pieces")
         #expect(raw.components(separatedBy: "/S /Figure\n").count == 2, "more than one Figure")
         let k = try #require(raw.firstMatch(of: /\/S \/P\n[^>]*\/K \[([^\]]*)\]/), "no P")

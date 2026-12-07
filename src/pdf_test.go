@@ -476,7 +476,7 @@ func TestPDFALinkIsInALinkElementAndAnyOtherAnnotationInAnAnnotElement(t *testin
 func testElements(raw string) map[string][3]string {
 	elements := map[string][3]string{}
 	re := regexp.MustCompile(
-		`(?s)(\d+) 0 obj\n<<\n/Type /StructElem /S /(\w+)\n/P (\d+) 0 R /Pg \d+ 0 R\n(?:/K (\[[^\n]*\]|<<[^\n]*>>|\d+)\n)?`)
+		`(?s)(\d+) 0 obj\n<</S /(\w+)\n/P (\d+) 0 R /Pg \d+ 0 R\n(?:/K (\[[^\n]*\]|<<[^\n]*>>|\d+)\n)?`)
 	for _, m := range re.FindAllStringSubmatch(raw, -1) {
 		elements[m[1]] = [3]string{m[2], m[3], m[4]}
 	}
@@ -1072,7 +1072,7 @@ func TestPDFTheALevelsOfPDFAAreTagged(t *testing.T) {
 
 // testElementAttributes returns the /A of the structure element, or "".
 func testElementAttributes(raw, number string) string {
-	object := regexp.MustCompile(`(?s)\n` + number + ` 0 obj\n<<\n/Type /StructElem .*?\nendobj`).FindString(raw)
+	object := regexp.MustCompile(`(?s)\n` + number + ` 0 obj\n<</S .*?\nendobj`).FindString(raw)
 	if m := regexp.MustCompile(`\n/A ([^\n]*)\n`).FindStringSubmatch(object); m != nil {
 		return m[1]
 	}

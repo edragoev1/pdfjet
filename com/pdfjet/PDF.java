@@ -986,7 +986,9 @@ final public class PDF {
                     roles.add(role[0]);
                 }
             }
-            append("<<\n/Type /StructElem /S /");
+            // /Type /StructElem is optional, and left out: 18 bytes of each
+            // element, a tenth of a large tagged table (7 December 2026)
+            append("<</S /");
             append(element.structure);
             append("\n/P ");
             if (element.parent != null) {
@@ -1033,6 +1035,21 @@ final public class PDF {
                         append(" 0 R");
                     } else {
                         append(mcid);
+                    }
+                }
+                // The kids not drawn among them follow, like the P of a table
+                // cell's text on the next page, which were left out of the tree
+                java.util.Set<Integer> listed = new java.util.HashSet<Integer>();
+                for (Integer mcid : element.mcids) {
+                    if (mcid.intValue() < 0) {
+                        listed.add(-mcid.intValue());
+                    }
+                }
+                for (Integer kid : element.kids) {
+                    if (!listed.contains(kid)) {
+                        append(Token.SPACE);
+                        append(kid.intValue());
+                        append(" 0 R");
                     }
                 }
                 append("]\n");

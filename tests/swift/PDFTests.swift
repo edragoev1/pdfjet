@@ -281,7 +281,7 @@ import Testing
     // the P and the K of each.
     private func elements(_ raw: String) throws -> [String: [String]] {
         let regex = try NSRegularExpression(pattern:
-            "(\\d+) 0 obj\\n<<\\n/Type /StructElem /S /(\\w+)\\n/P (\\d+) 0 R /Pg \\d+ 0 R\\n(?:/K (\\[[^\\n]*\\]|<<[^\\n]*>>|\\d+)\\n)?")
+            "(\\d+) 0 obj\\n<</S /(\\w+)\\n/P (\\d+) 0 R /Pg \\d+ 0 R\\n(?:/K (\\[[^\\n]*\\]|<<[^\\n]*>>|\\d+)\\n)?")
         let string = raw as NSString
         var found = [String: [String]]()
         for match in regex.matches(in: raw, range: NSRange(location: 0, length: string.length)) {
@@ -407,7 +407,7 @@ import Testing
 
     // The /A of the structure element, or "".
     private func elementAttributes(_ raw: String, _ number: String) -> String {
-        guard let start = raw.range(of: "\n" + number + " 0 obj\n<<\n/Type /StructElem "),
+        guard let start = raw.range(of: "\n" + number + " 0 obj\n<</S "),
               let end = raw.range(of: "\nendobj", range: start.upperBound..<raw.endIndex) else {
             return ""
         }

@@ -118,11 +118,11 @@ their tests.
   confirmed keep-all: Korean named on purpose, and a test of each case.
 
 - **Large documents.** Two parts:
-  1. Smaller tagged documents. Each cell of a PDF/UA table costs 280 to 415
-     bytes, its text and a structure element of its own, each an object
-     written uncompressed: a price list of 3,000 rows of 6 columns is
-     4.7 MB. First the structure elements written in fewer bytes, measured,
-     with the xref table as it is.
+  1. DONE 7 December 2026 (in 9.2.3): smaller tagged documents. A cell holds
+     its text, with no P in it, and an element has no /Type: the price list
+     of 3,000 rows of 6 columns, PDF/A-3a and PDF/UA-1, from 4.9 MB to
+     2.5 MB. The rest, about 120 bytes a cell, is the TD and its line of the
+     xref table: object streams, below, would take most of it.
   2. PDF/A and tagged documents at any size. A PDF/A-1 document past its
      limits is refused today; this writes one within them at any size: a
      balanced page tree, a parent tree of /Kids, and resources for each page

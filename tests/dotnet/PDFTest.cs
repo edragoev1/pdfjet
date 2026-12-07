@@ -262,7 +262,7 @@ public class PDFTest {
     internal static Dictionary<string, string[]> Elements(string raw) {
         Dictionary<string, string[]> elements = new Dictionary<string, string[]>();
         Regex re = new Regex(
-                @"(\d+) 0 obj\n<<\n/Type /StructElem /S /(\w+)\n/P (\d+) 0 R /Pg \d+ 0 R\n(?:/K (\[[^\n]*\]|<<[^\n]*>>|\d+)\n)?");
+                @"(\d+) 0 obj\n<</S /(\w+)\n/P (\d+) 0 R /Pg \d+ 0 R\n(?:/K (\[[^\n]*\]|<<[^\n]*>>|\d+)\n)?");
         foreach (Match m in re.Matches(raw)) {
             elements[m.Groups[1].Value] = new string[] {m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value};
         }
@@ -385,7 +385,7 @@ public class PDFTest {
 
     // The /A of the structure element, or "".
     internal static string ElementAttributes(string raw, string number) {
-        Match obj = Regex.Match(raw, @"\n" + number + @" 0 obj\n<<\n/Type /StructElem .*?\nendobj",
+        Match obj = Regex.Match(raw, @"\n" + number + @" 0 obj\n<</S .*?\nendobj",
                 RegexOptions.Singleline);
         Match a = Regex.Match(obj.Value, @"\n/A ([^\n]*)\n");
         return a.Success ? a.Groups[1].Value : "";

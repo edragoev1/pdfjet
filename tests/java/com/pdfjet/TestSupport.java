@@ -172,7 +172,7 @@ public final class TestSupport {
     public static Map<String, String[]> structElements(String raw) {
         Map<String, String[]> elements = new HashMap<String, String[]>();
         Matcher m = Pattern.compile(
-                "(\\d+) 0 obj\n<<\n/Type /StructElem /S /(\\w+)\n/P (\\d+) 0 R /Pg \\d+ 0 R\n(?:/K (\\[[^\n]*\\]|<<[^\n]*>>|\\d+)\n)?")
+                "(\\d+) 0 obj\n<</S /(\\w+)\n/P (\\d+) 0 R /Pg \\d+ 0 R\n(?:/K (\\[[^\n]*\\]|<<[^\n]*>>|\\d+)\n)?")
                 .matcher(raw);
         while (m.find()) {
             elements.put(m.group(1), new String[] {m.group(2), m.group(3), m.group(4)});

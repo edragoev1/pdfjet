@@ -348,20 +348,21 @@ func TestTableInAPDFUADocumentIsTaggedAsATable(t *testing.T) {
 		"/S /TD\n":                        5,
 		"/A <</O /Table /Scope /Column>>": 2,
 		"/A <</O /Table /ColSpan 2>>":     1,
-		// The text of the cells, and not the underline, is in P elements,
-		// the four lines of the note in one.
-		"/S /P\n": 7,
+		// The text of a cell, and not the underline, is the marked content
+		// of the cell itself, as in a BigTable: no P in a cell (7 December
+		// 2026).
+		"/S /P\n": 0,
 	}
 	for text, want := range counts {
 		if got := strings.Count(raw, text); got != want {
 			t.Errorf("%q is in the PDF %d times, not %d", text, got, want)
 		}
 	}
-	// The note is one paragraph of four lines, as a screen reader reads it,
-	// not four paragraphs (the review of PDFjet Forms, 5 October 2026)
-	fourLines := regexp.MustCompile(`/S /P\n[^\n]*\n/K \[\d+ \d+ \d+ \d+\]`)
+	// The note is one cell of four lines, as a screen reader reads it, not
+	// four paragraphs (the review of PDFjet Forms, 5 October 2026)
+	fourLines := regexp.MustCompile(`/S /TD\n[^\n]*\n/K \[\d+ \d+ \d+ \d+\]`)
 	if n := len(fourLines.FindAllString(raw, -1)); n != 1 {
-		t.Errorf("%d paragraphs with the four lines of the note", n)
+		t.Errorf("%d cells with the four lines of the note", n)
 	}
 }
 
@@ -1065,6 +1066,63 @@ func TestTableTheWrappedLinesOfARowThatFitNoPageAreCutWhereThePageEnds(t *testin
 	}
 	if !strings.Contains(testContent(pages[len(pages)-1]), testHex("word199")) {
 		t.Error("the last line is not on the last page")
+	}
+}
+
+func TestTableACellTallerThanAPageHoldsItsTextAndAPOfItOnEachPageAfter(t *testing.T) {
+	// A cell's text is the marked content of the cell, its TD, which is an
+	// element of the page it starts on: the lines on the next pages are a P
+	// of the cell there, one on each page, as an element is of one page.
+	testAllowCoreFonts(t)
+	doc := testNewDoc()
+	doc.pdf.SetCompliance(compliance.PDF_UA_1).SetTitle("Test")
+	font := testHelvetica(doc.pdf)
+	words := make([]string, 200)
+	for i := range words {
+		words[i] = fmt.Sprintf("word%d", i)
+	}
+	data := make([][]*Cell, 0, 3)
+	for _, texts := range [][]string{{"header", "h"}, {"r1", "x"}, {strings.Join(words, " "), "beside"}} {
+		row := make([]*Cell, 0, 2)
+		for _, text := range texts {
+			row = append(row, NewCell(font, text).SetWidth(60))
+		}
+		data = append(data, row)
+	}
+	table := NewTable().SetTableData(data, 1)
+	table.SetLocation(50, 50)
+	table.SetBottomMargin(20)
+	pages := make([]*Page, 0)
+	table.DrawOnPages(doc.pdf, &pages, letter.Portrait())
+	for _, page := range pages {
+		doc.pdf.AddPage(page)
+	}
+	raw := string(doc.complete())
+	paragraphs := regexp.MustCompile(`/S /P\n/P (\d+) 0 R /Pg (\d+) 0 R`).FindAllStringSubmatch(raw, -1)
+	if len(paragraphs) != len(pages)-1 {
+		t.Fatalf("%d P elements for a cell over %d pages", len(paragraphs), len(pages))
+	}
+	cellPages := map[string]bool{}
+	for _, p := range paragraphs {
+		if p[1] != paragraphs[0][1] {
+			t.Errorf("a P of the cell is a kid of %s 0 R and another of %s 0 R", paragraphs[0][1], p[1])
+		}
+		cellPages[p[2]] = true
+	}
+	if len(cellPages) != len(pages)-1 {
+		t.Errorf("the P elements are on %d pages, not %d", len(cellPages), len(pages)-1)
+	}
+	// The cell lists its text on its own page, and then its P elements, or
+	// a screen reader would not find them in the tree
+	kids := ""
+	for _, p := range paragraphs {
+		kids += " " + regexp.MustCompile(`(\d+) 0 obj\n<</S /P\n/P ` + p[1] + ` 0 R /Pg ` + p[2]).
+			FindStringSubmatch(raw)[1] + " 0 R"
+	}
+	cell := regexp.MustCompile(`\n` + paragraphs[0][1] + ` 0 obj\n<</S /TD\n[^\n]*\n/K \[\d+[ \d]*` +
+		regexp.QuoteMeta(kids) + `\]`)
+	if !cell.MatchString(raw) {
+		t.Error("the TD does not hold the text of its page and then the P elements of the pages after it")
 	}
 }
 

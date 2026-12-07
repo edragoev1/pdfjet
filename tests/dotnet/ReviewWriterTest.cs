@@ -735,7 +735,7 @@ public class ReviewWriterTest {
             line.AddComponent(new TextLine(font, " of five"));
             line.DrawOn(page);
         });
-        Match figure = Regex.Match(raw, "(\\d+) 0 obj\n<<\n/Type /StructElem /S /Figure\n");
+        Match figure = Regex.Match(raw, "(\\d+) 0 obj\n<</S /Figure\n");
         Assert.True(figure.Success, "no Figure");
         // The heading is the marked content 0
         string want = "/K [1 " + figure.Groups[1].Value + " 0 R 3]";
@@ -775,7 +775,7 @@ public class ReviewWriterTest {
                 column.DrawOn(page);
             }
         });
-        Match figure = Regex.Match(raw, "(\\d+) 0 obj\n<<\n/Type /StructElem /S /Figure\n[^>]*/K \\[\\d+ \\d+");
+        Match figure = Regex.Match(raw, "(\\d+) 0 obj\n<</S /Figure\n[^>]*/K \\[\\d+ \\d+");
         Assert.True(figure.Success, "no Figure of the marked contents of its pieces");
         Assert.Single(Regex.Matches(raw, "/S /Figure\n"));
         Match k = Regex.Match(raw, "/S /P\n[^>]*/K \\[([^\\]]*)\\]");

@@ -952,7 +952,9 @@ public final class PDF {
             for role in roleMapOfCompliance() where role.0 == element.structure {
                 roles.insert(role.0)
             }
-            append("<<\n/Type /StructElem /S /")
+            // /Type /StructElem is optional, and left out: 18 bytes of each
+            // element, a tenth of a large tagged table (7 December 2026)
+            append("<</S /")
             append(element.structure!)
             append("\n/P ")
             if let parentObjNumber = element.parent?.objNumber ?? element.parentObjNumber {
@@ -1002,6 +1004,14 @@ public final class PDF {
                     } else {
                         append(mcid)
                     }
+                }
+                // The kids not drawn among them follow, like the P of a table
+                // cell's text on the next page, which were left out of the tree
+                let listed = Set(element.mcids.filter { $0 < 0 }.map { -$0 })
+                for kid in element.kids where !listed.contains(kid) {
+                    append(Token.space)
+                    append(kid)
+                    append(" 0 R")
                 }
                 append("]\n")
             } else if !element.kids.isEmpty {

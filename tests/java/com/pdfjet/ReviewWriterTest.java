@@ -782,7 +782,7 @@ class ReviewWriterTest {
             line.addComponent(new TextLine(font, " of five"));
             line.drawOn(page);
         });
-        Matcher figure = Pattern.compile("(\\d+) 0 obj\n<<\n/Type /StructElem /S /Figure\n").matcher(raw);
+        Matcher figure = Pattern.compile("(\\d+) 0 obj\n<</S /Figure\n").matcher(raw);
         assertTrue(figure.find(), "no Figure");
         // The heading is the marked content 0
         String want = "/K [1 " + figure.group(1) + " 0 R 3]";
@@ -823,7 +823,7 @@ class ReviewWriterTest {
                     column.drawOn(page);
                 }
             });
-            Matcher figure = Pattern.compile("(\\d+) 0 obj\n<<\n/Type /StructElem /S /Figure\n[^>]*/K \\[\\d+ \\d+")
+            Matcher figure = Pattern.compile("(\\d+) 0 obj\n<</S /Figure\n[^>]*/K \\[\\d+ \\d+")
                     .matcher(raw);
             assertTrue(figure.find(), name + ": no Figure of the marked contents of its pieces");
             assertEquals(2, raw.split("/S /Figure\n", -1).length, name + ": more than one Figure");

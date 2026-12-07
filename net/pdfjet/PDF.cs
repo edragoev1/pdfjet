@@ -947,7 +947,9 @@ public sealed class PDF {
                     roles.Add(role[0]);
                 }
             }
-            Append("<<\n/Type /StructElem /S /");
+            // /Type /StructElem is optional, and left out: 18 bytes of each
+            // element, a tenth of a large tagged table (7 December 2026)
+            Append("<</S /");
             Append(element.structure);
             Append("\n/P ");
             if (element.parent != null) {
@@ -994,6 +996,21 @@ public sealed class PDF {
                         Append(" 0 R");
                     } else {
                         Append(mcid);
+                    }
+                }
+                // The kids not drawn among them follow, like the P of a table
+                // cell's text on the next page, which were left out of the tree
+                var listed = new HashSet<int>();
+                foreach (int mcid in element.mcids) {
+                    if (mcid < 0) {
+                        listed.Add(-mcid);
+                    }
+                }
+                foreach (int kid in element.kids) {
+                    if (!listed.Contains(kid)) {
+                        Append(Token.Space);
+                        Append(kid);
+                        Append(" 0 R");
                     }
                 }
                 Append("]\n");
