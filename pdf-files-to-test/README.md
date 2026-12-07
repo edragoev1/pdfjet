@@ -158,7 +158,8 @@ The ten files of `pac/`, built from the frozen main (17:55): all pass PAC,
 in Wine. In Acrobat Reader on Windows with NVDA: Example_01's three
 languages, Example_23's table cell by cell, Example_21's header read once,
 Example_42's shapes at 50% and its annotation over the 50% square. In
-Acrobat's Chrome extension on Linux, all ten read as they should, and
+Acrobat's Chrome extension on Linux, all ten read as they should, so do
+Example_01's three languages, and
 Example_42's shapes and annotations look right; the extension cannot save
 the attached files, which pdfdetach saves byte for byte (circles.png and
 Example_02.java). The extension is slow to open each PDF, small ones too;
