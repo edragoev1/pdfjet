@@ -1087,7 +1087,12 @@ public class TextBlock implements Drawable {
                 }
             }
         }
-        textLines.add(newTextLine(sb.toString(), from));
+        // The last line, unless a word broken between its characters ended it,
+        // as it does in a block with no room for text (a padding of half its
+        // width or more), which drew an empty line under the text
+        if (sb.length() > from) {
+            textLines.add(newTextLine(sb.toString(), from));
+        }
     }
 
     /**

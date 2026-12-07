@@ -12,6 +12,10 @@ This is the first entry in this file; earlier releases were not tracked here.
 The faults found after 9.2.1 and small improvements, given to the customers
 who need them before 9.2.3 (TODO.md, "The numbers").
 
+- **A right to left text block with no room for text** (a padding of half
+  its width or more) no longer ends with an empty line, which made it a line
+  taller: each letter of a word is still a line of its own, in all four
+  ports.
 - **The Producer of a PDF is "PDFjet 9.2.2"**, without the "v" of before
   ("PDFjet v9.2.1"), in all four ports: the number as people read it. The
   release zips are named the same way, PDFjet-ForJava-Pro-9.2.3.zip; the git

@@ -232,6 +232,18 @@ class TextBlockTest {
         TestSupport.assertXY(100f, 120006f, xy);    // As the Go port breaks it
     }
 
+    // A right to left word in a block with no room for text, a padding of half
+    // its width or more, is a letter a line, and no empty line after them,
+    // which made the block a line taller (write-fuzz of PDFjet Forms, 7
+    // December 2026)
+    @Test
+    void aRightToLeftWordWithNoRoomEndsWithItsLastLetter() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = new Font(pdf, TestSupport.open("fonts/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf"));
+        float[] xy = new TextBlock(font, "مرحبا").setWidth(60f).setPadding(40f).setLocation(0f, 0f).drawOn(null);
+        TestSupport.assertXY(60f, 170f, xy);    // Five lines and the padding, as the Go port
+    }
+
     // A right to left text cut to its height keeps the start of its last line,
     // at the right as it is drawn, and its "..." at the left, where the line
     // ends in the reading (review of 11 October 2026, #7).

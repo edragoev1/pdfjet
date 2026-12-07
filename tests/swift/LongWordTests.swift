@@ -42,4 +42,15 @@ import Testing
         let xy = TextBlock(font, word).setRightToLeft(true).setWidth(100).setLocation(0, 0).drawOn(nil)
         TestSupport.expectXY(100, 120006, xy)  // As the Go port breaks it
     }
+
+    @Test func aRightToLeftWordWithNoRoomEndsWithItsLastLetter() throws {
+        // A right to left word in a block with no room for text, a padding of
+        // half its width or more, is a letter a line, and no empty line after
+        // them, which made the block a line taller (write-fuzz of PDFjet
+        // Forms, 7 December 2026)
+        let memory = MemoryPDF()
+        let font = try Font(memory.pdf, TestSupport.open("fonts/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf"))
+        let xy = TextBlock(font, "مرحبا").setWidth(60).setPadding(40).setLocation(0, 0).drawOn(nil)
+        TestSupport.expectXY(60, 170, xy)  // Five lines and the padding, as the Go port
+    }
 }

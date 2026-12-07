@@ -221,6 +221,18 @@ public class TextBlockTest {
     }
 
     [Fact]
+    public void ARightToLeftWordWithNoRoomEndsWithItsLastLetter() {
+        // A right to left word in a block with no room for text, a padding of
+        // half its width or more, is a letter a line, and no empty line after
+        // them, which made the block a line taller (write-fuzz of PDFjet
+        // Forms, 7 December 2026)
+        PDF pdf = TestSupport.NewPDF();
+        Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf"));
+        float[] xy = new TextBlock(font, "مرحبا").SetWidth(60f).SetPadding(40f).SetLocation(0f, 0f).DrawOn(null);
+        TestSupport.AssertXY(60f, 170f, xy);     // Five lines and the padding, as the Go port
+    }
+
+    [Fact]
     public void ARightToLeftTextCutToItsHeightKeepsTheStartOfItsLastLine() {
         // A right to left text cut to its height keeps the start of its last
         // line, at the right as it is drawn, and its "..." at the left, where

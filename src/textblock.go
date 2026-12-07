@@ -983,7 +983,13 @@ func (textBlock *TextBlock) appendRightToLeftLines(
 			}
 		}
 	}
-	return append(textLines, textBlock.newTextLine(sb.String(), from))
+	// The last line, unless a word broken between its characters ended it,
+	// as it does in a block with no room for text (a padding of half its
+	// width or more), which drew an empty line under the text
+	if sb.Len() > from {
+		textLines = append(textLines, textBlock.newTextLine(sb.String(), from))
+	}
+	return textLines
 }
 
 // SetUnderline underlines the text of this text block.

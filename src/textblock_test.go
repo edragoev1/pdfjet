@@ -323,6 +323,25 @@ func TestTextBlockALongRightToLeftWordIsBrokenInTimeThatGrowsWithTheWord(t *test
 	testNear(t, "height", 120006, block.DrawOn(nil)[1], 0.5)
 }
 
+// A right to left word in a block with no room for text, a padding of half
+// its width or more, is a letter a line, and no empty line after them, which
+// made the block a line taller (write-fuzz of PDFjet Forms, 7 December 2026)
+func TestTextBlockARightToLeftWordWithNoRoomEndsWithItsLastLetter(t *testing.T) {
+	pdf := testNewPDF()
+	font := NewFontFromFile(pdf, testRepoPath(t, "fonts/IBMPlexSansArabic/IBMPlexSansArabic-Regular.otf"))
+	block := NewTextBlock(font, "مرحبا").SetWidth(60).SetPadding(40)
+	block.SetLocation(0, 0)
+	var letters []int
+	for _, line := range block.getTextLines() {
+		letters = append(letters, len([]rune(line.text)))
+	}
+	if fmt.Sprint(letters) != "[1 1 1 1 1]" {
+		t.Errorf("the lines' letters: %v, want [1 1 1 1 1]", letters)
+	}
+	// The other ports check the same height: five lines and the padding
+	testNear(t, "height", 170, block.DrawOn(nil)[1], 0.5)
+}
+
 // A right to left text cut to its height keeps the start of its last line,
 // at the right as it is drawn, and its "..." at the left, where the line
 // ends in the reading (review of 11 October 2026, #7).
