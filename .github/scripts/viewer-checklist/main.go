@@ -11,6 +11,7 @@ package main
 import (
 	"log"
 	"os"
+	"regexp"
 
 	pdfjet "github.com/edragoev1/pdfjet/v9/src"
 	"github.com/edragoev1/pdfjet/v9/src/IBMPlexSans"
@@ -166,14 +167,25 @@ func main() {
 		log.Fatal(err)
 	}
 	pdf.SetCompliance(compliance.PDF_UA_1)
-	pdf.SetTitle("PDFjet 9.1.9: the manual viewer pass")
+	// The version of the library the files are built from: the Producer it
+	// writes, in src/pdf.go, so that the title follows each release
+	source, err := os.ReadFile("src/pdf.go")
+	if err != nil {
+		log.Fatal("run from the root of the repository: ", err)
+	}
+	producer := regexp.MustCompile(`pdf\.producer = "(PDFjet [0-9.]+)"`).FindSubmatch(source)
+	if producer == nil {
+		log.Fatal("src/pdf.go: no pdf.producer = \"PDFjet x.y.z\"")
+	}
+	heading := string(producer[1]) + ": the manual viewer pass"
+	pdf.SetTitle(heading)
 	pdf.SetLanguage("en-US")
 
 	regular = pdfjet.NewFontFromFile(pdf, IBMPlexSans.Regular)
 	semiBold = pdfjet.NewFontFromFile(pdf, IBMPlexSans.SemiBold)
 	newPage()
 
-	title := pdfjet.NewTextLine(semiBold, "PDFjet 9.1.9: the manual viewer pass")
+	title := pdfjet.NewTextLine(semiBold, heading)
 	title.SetStructureType(structelem.H1)
 	title.SetFontSize(18)
 	title.SetTextColor(ink)
