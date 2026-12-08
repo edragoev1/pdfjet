@@ -7,7 +7,7 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
-## v9.2.3 — 2026-12-15
+## v9.2.3 — 2026-12-08
 
 The faults found after 9.2.1, smaller tagged tables, and the examples, the
 README and the guides on PDF/A-3a and PDF/UA-1.
