@@ -2070,7 +2070,8 @@ final class FontInstancer {
             size += (table.length + 3) & ~3;
         }
         Bytes font = new Bytes(size);
-        font.u32(0x00010000);
+        // 'OTTO' for CFF outlines
+        font.u32(tables.containsKey("CFF ") ? 0x4F54544F : 0x00010000);
         font.u16(n);
         font.u16(searchRange);
         font.u16(entrySelector);

@@ -75,10 +75,10 @@ class VariableFontCFF2Test {
     void theBytesOfGo() throws Exception {
         byte[] font = cff2Font();
         Object[][] cases = {
-            {200f, "ac872cd667d3727ad7cd742bd1bffe2c6e2b2c6aedefa284112ad349ee8be816"},
-            {250f, "d8e9feafb93c049b3af267c948bd9d3a5fb2d65a805a9da33ee49fc338c49ab4"},
-            {650f, "9582e0e3be18c9c71a9134f166744b38dac4e96ec9a8bd2de2acfc9ad912d8e8"},
-            {900f, "ec0b399beaf683032ea749ebf30a5f23a512b8cc41c71f0958fd048fe69509df"},
+            {200f, "2edbf06af5aeb46ae2ff465b8955be4d4c69175e4e0bea46599b1a16d7f29b40"},
+            {250f, "9624e0a2c1fd90a300292ed89cddce1a4b6f5ee5dd0838e8307f68c3440bfdbb"},
+            {650f, "a18aaef67f4fb45aaaebf136aaa9f06f1c38dcc7da46f1dacb0f53fcf1e185e7"},
+            {900f, "82662e09073b6ebb337eb48d6777cf04bfc2f8af85a1f2501a7f6d6316491d27"},
         };
         for (Object[] c : cases) {
             byte[] instance = VariableFont.instanceFont(font, wght((Float) c[0]));
@@ -102,6 +102,7 @@ class VariableFontCFF2Test {
         byte[] cff = table(instance, "CFF ").bytes();
         assertArrayEquals(new byte[] {1, 0, 4, 4}, Arrays.copyOf(cff, 4));
         assertTrue(contains(cff, 64, "SourceSans3Italic_650wght"));
+        assertEquals("OTTO", new String(instance, 0, 4, StandardCharsets.ISO_8859_1), "the sfnt version");
         assertEquals(0, table(instance, "head").u16(50), "indexToLocFormat");
     }
 

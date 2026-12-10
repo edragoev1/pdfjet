@@ -1029,8 +1029,14 @@ final class FontInstancerCFF2 {
         } else {
             d.add(CFFSubset.THOUSANDTH_MATRIX);
         }
-        appendCFFInt(d, numGlyphs);
-        d.add(12); // CIDCount
+        // CIDCount, in the five-byte form past 32767: a font may have 65,535
+        // glyphs, as Noto Sans CJK has
+        if (numGlyphs > 32767) {
+            CFFSubset.appendOffset(d, numGlyphs);
+        } else {
+            appendCFFInt(d, numGlyphs);
+        }
+        d.add(12);
         d.add(34);
         CFFSubset.appendOffset(d, charset);
         d.add(15);
