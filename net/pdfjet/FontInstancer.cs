@@ -1915,7 +1915,7 @@ internal sealed partial class FontInstancer {
             size += (table.Length + 3) & ~3;
         }
         ByteBuilder font = new ByteBuilder(size);
-        font.U32(0x00010000);
+        font.U32(tables.ContainsKey("CFF ") ? 0x4F54544F : 0x00010000);  // 'OTTO', of CFF outlines
         font.U16(n);
         font.U16(searchRange);
         font.U16(entrySelector);

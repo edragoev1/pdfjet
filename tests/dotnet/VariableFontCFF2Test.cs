@@ -59,10 +59,10 @@ public class VariableFontCFF2Test {
     // the operators of fontTools 4.69's at the same coordinates and points no
     // more than 0.5 from its, and whose every advance width is its
     [Theory]
-    [InlineData(200f, "ac872cd667d3727ad7cd742bd1bffe2c6e2b2c6aedefa284112ad349ee8be816")]
-    [InlineData(250f, "d8e9feafb93c049b3af267c948bd9d3a5fb2d65a805a9da33ee49fc338c49ab4")]
-    [InlineData(650f, "9582e0e3be18c9c71a9134f166744b38dac4e96ec9a8bd2de2acfc9ad912d8e8")]
-    [InlineData(900f, "ec0b399beaf683032ea749ebf30a5f23a512b8cc41c71f0958fd048fe69509df")]
+    [InlineData(200f, "2edbf06af5aeb46ae2ff465b8955be4d4c69175e4e0bea46599b1a16d7f29b40")]
+    [InlineData(250f, "9624e0a2c1fd90a300292ed89cddce1a4b6f5ee5dd0838e8307f68c3440bfdbb")]
+    [InlineData(650f, "a18aaef67f4fb45aaaebf136aaa9f06f1c38dcc7da46f1dacb0f53fcf1e185e7")]
+    [InlineData(900f, "82662e09073b6ebb337eb48d6777cf04bfc2f8af85a1f2501a7f6d6316491d27")]
     public void TheBytesOfGo(float weight, string sha256) {
         byte[] instance = VariableFont.InstanceFont(Font(), Axes("wght", weight));
         using (SHA256 sha = SHA256.Create()) {
@@ -74,6 +74,7 @@ public class VariableFontCFF2Test {
     [Fact]
     public void TheTables() {
         byte[] instance = VariableFont.InstanceFont(Font(), Axes("wght", 650));
+        Assert.Equal("OTTO", Encoding.ASCII.GetString(instance, 0, 4));
         foreach (string tag in new string[] {"CFF ", "head", "hhea", "hmtx", "maxp", "cmap", "name", "OS/2", "post",
                 "GPOS"}) {
             Assert.True(Table(instance, tag) != null, "no " + tag + " table");

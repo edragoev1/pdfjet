@@ -984,9 +984,15 @@ internal sealed partial class FontInstancer {
         } else {
             d.Add(CFFSubset.THOUSANDTH_MATRIX);
         }
-        AppendCFFInt(d, numGlyphs);
+        // CIDCount, in the five-byte form past 32767: a font may have 65,535
+        // glyphs, as Noto Sans CJK has
+        if (numGlyphs > 32767) {
+            CFFSubset.appendOffset(d, numGlyphs);
+        } else {
+            AppendCFFInt(d, numGlyphs);
+        }
         d.Add(12);
-        d.Add(34);  // CIDCount
+        d.Add(34);
         CFFSubset.appendOffset(d, charset);
         d.Add(15);
         CFFSubset.appendOffset(d, fdSelect);
