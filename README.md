@@ -704,9 +704,10 @@ embed. In this order:
    every family there is under the SIL Open Font License, the Apache License
    2.0 or the Ubuntu Font Licence, each of which lets a document embed the
    font. Use the files of the `static` folder of the download, one for each
-   weight. A variable font, such as `Roboto[wght].ttf`, is drawn in its
-   default weight only, so it gives Regular even for Bold, and a CFF2
-   variable font is refused: see the question below.
+   weight, or the variable font, such as `Roboto[wdth,wght].ttf`, through a
+   `VariableFont`, at any weight: see the question below. A variable font
+   loaded as any other font draws its default weight only, Regular even
+   for Bold.
 3. **Any other font only once its license says so.** The SIL Open Font
    License is the one to look for. The fonts that come with Windows or
    macOS, such as Georgia, Tahoma, Arial, Calibri or Helvetica Neue, are
@@ -732,19 +733,47 @@ constant to write, here `IBMPlexSans.Regular`.
 ### I have a variable font: how do I use it with PDFjet?
 
 A PDF embeds one weight of a font at a time, never the variable font
-itself, so each weight you use is a font file of its own. If the download
-has a `static` folder, as those of Google Fonts do, use its files, one for
-each weight. If it has only the variable font, make the weights you need
-with the free fontTools (`pip install fonttools`), once:
+itself. A `VariableFont` makes that weight from the variable font, at any
+value of its axes, not only at its named weights: wght 350, between Light
+and Regular, or 550 with wdth 87.5 for narrower letters.
 
 ```
-fonttools varLib.instancer Roboto[wght].ttf wght=400 -o Roboto-Regular.ttf
-fonttools varLib.instancer Roboto[wght].ttf wght=700 -o Roboto-Bold.ttf
+Java:   VariableFont plex = new VariableFont(Files.readAllBytes(Paths.get("IBMPlexSans[wdth,wght].ttf")));
+        Font light = plex.newFont(pdf, Collections.singletonMap("wght", 350f));
+C#:     VariableFont plex = new VariableFont(File.ReadAllBytes("IBMPlexSans[wdth,wght].ttf"));
+        Font light = plex.NewFont(pdf, new Dictionary<string, float> { ["wght"] = 350 });
+Go:     file, _ := os.ReadFile("IBMPlexSans[wdth,wght].ttf")
+        plex, err := pdfjet.NewVariableFont(file)
+        light, err := plex.NewFont(pdf, map[string]float32{"wght": 350})
+Swift:  let plex = try VariableFont(Array(try Data(contentsOf: URL(fileURLWithPath: "IBMPlexSans[wdth,wght].ttf"))))
+        let light = try plex.newFont(pdf, axes: ["wght": 350])
 ```
 
-and load each file as any other font. A variable font loaded as it is draws
-its default weight only, Regular even where you wanted Bold; a CFF2
-variable font is refused.
+The font is read once; each weight is made the first time it is asked for,
+in a millisecond or two, and kept for the next document, up to 4 MB of
+weights (a dozen of IBM Plex Sans), so keep the `VariableFont` and use it
+for every document. Each weight has the widths, the kerning and the metrics
+of that weight, and a name of its own in the PDF, such as
+IBMPlexSansRoman_350wght. An axis not given keeps its default, and a value
+outside an axis's range is taken as its nearest end, as in CSS.
+`getAxes` (`Axes` in Go, `GetAxes` in C#, `axes()` in Swift) lists the
+font's axes and their ranges, and `instanceFont` (`InstanceFont` in Go and
+C#) makes one weight as the bytes of a static `.ttf`, to load as any other
+font or to save as a file.
+
+A variable `.otf`, of CFF2 outlines, and a font with an `avar` table of
+version 2 are refused, each with the reason; most variable fonts come as a
+`.ttf` too. For those, make the weights you need with the free fontTools
+(`pip install fonttools`), once, and load each file as any other font:
+
+```
+fonttools varLib.instancer Font[wght].otf wght=400 -o Font-Regular.otf
+fonttools varLib.instancer Font[wght].otf wght=700 -o Font-Bold.otf
+```
+
+A few families change some glyphs at some weights, such as a simpler `$`
+at the heaviest, through the feature variations of their `GSUB` table;
+PDFjet keeps those glyphs in their default form.
 
 ### Wide tables: a condensed font
 
