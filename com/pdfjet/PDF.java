@@ -102,6 +102,8 @@ final public class PDF {
     Map<String, Integer> states = new LinkedHashMap<String, Integer>();
     // The shadings of the gradients of SVG images, by their entries
     Map<String, Integer> shadings = new LinkedHashMap<String, Integer>();
+    // The graphics states of the fades of SVG images, by their masks
+    Map<String, Integer> softMasks = new HashMap<String, Integer>();
     // The fonts PDFjet carries that the document draws in, by their files
     final Map<String, Font> bundledFonts = new HashMap<String, Font>();
     List<Stamp> stamps = new ArrayList<Stamp>();
@@ -157,7 +159,7 @@ final public class PDF {
     private final Map<String, Integer> importedXObjectNames = new HashMap<String, Integer>();
     private final Map<String, Integer> importedExtGStateNames = new HashMap<String, Integer>();
     private Page prevPage = null;
-    private boolean contentStreamsCompression = true;
+    boolean contentStreamsCompression = true;
     // The structure elements of the pages of the document, in page order.
     // complete() collects them, so a detached page that was never added has
     // no part in the structure tree.
@@ -755,7 +757,7 @@ final public class PDF {
         checkPDFA1Size(fonts.size() + importedFontNames.size(), MAX_PDFA1_DICT_ENTRIES, "the /Font resources");
         checkPDFA1Size(images.size() + stamps.size() + importedXObjectNames.size(), MAX_PDFA1_DICT_ENTRIES,
                 "the /XObject resources");
-        checkPDFA1Size(states.size() + importedExtGStateNames.size(), MAX_PDFA1_DICT_ENTRIES,
+        checkPDFA1Size(states.size() + softMasks.size() + importedExtGStateNames.size(), MAX_PDFA1_DICT_ENTRIES,
                 "the /ExtGState resources");
         checkPDFA1Size(shadings.size(), MAX_PDFA1_DICT_ENTRIES, "the /Shading resources");
         if (fonts.size() > 0 || importedFonts.size() > 0) {
@@ -809,7 +811,7 @@ final public class PDF {
         }
         // The graphics states of a PDF that was read and those of the pages
         // go in the same dictionary.
-        if (states.size() > 0 || importedExtGStates.size() > 0) {
+        if (states.size() > 0 || softMasks.size() > 0 || importedExtGStates.size() > 0) {
             append("/ExtGState <<\n");
             appendImportedEntries(importedExtGStates);
             for (Map.Entry<String, Integer> entry : states.entrySet()) {
@@ -818,6 +820,16 @@ final public class PDF {
                 append(" <<");
                 append(entry.getKey());
                 append(Token.END_DICTIONARY);
+            }
+            // The fades, each an object of its own, as its mask refers to an object
+            List<Integer> masks = new ArrayList<Integer>(softMasks.values());
+            Collections.sort(masks);
+            for (int number : masks) {
+                append("/SM");
+                append(number);
+                append(" ");
+                append(number);
+                append(" 0 R\n");
             }
             append(Token.END_DICTIONARY);
         }

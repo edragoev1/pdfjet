@@ -41,9 +41,9 @@ import java.util.Set;
  * font-weight and font-style of the text ask. A linearGradient or
  * radialGradient fill is drawn as a gradient of the PDF, a shading, with its
  * stops, gradientUnits, gradientTransform, spreadMethod and the attributes and
- * stops it takes by href; stops of different opacities draw it at their mean
- * opacity, and a gradient stroke or text is drawn in the mean color of its
- * stops. The width,
+ * stops it takes by href; stops of different opacities fade it, through a
+ * soft mask (opaque in PDF/A-1, which has no transparency), and a gradient
+ * stroke or text is drawn in the mean color of its stops. The width,
  * height, viewBox and preserveAspectRatio of the svg element give the size of
  * the image, and what is drawn outside it is cut off, as a browser does, and so
  * is what a symbol, a marker or a nested svg draws outside its viewport, unless
@@ -2134,21 +2134,51 @@ public class SVGImage implements Drawable {
     // takes to the image's and cm to the page's.
     private void fillGradient(SVGPath path, Page page) {
         double[] m = path.gradient.matrix;
+        float[] values = {
+            (float) m[0], (float) -m[1], (float) m[2], (float) -m[3],
+            (float) (m[4] + (double) x), (float) ((double) page.height - (double) y - m[5]),
+        };
+        StringBuilder cm = new StringBuilder(96);
+        for (int i = 0; i < values.length; i++) {
+            float v = values[i];
+            if (!FastFloat.isWritable(v)) {
+                page.pdf.fail(new IllegalArgumentException(FastFloat.NOT_WRITABLE));
+                return;
+            }
+            if (i < 4) {
+                cm.append(new String(FastFloat.toPreciseByteArray(v), StandardCharsets.US_ASCII));
+            } else {
+                cm.append(new String(FastFloat.toByteArray(v), StandardCharsets.US_ASCII));
+            }
+            if (i < 5) {
+                cm.append(' ');
+            }
+        }
+        cm.append(" cm\n");
         page.saveGraphicsState();
+        // A fade: the shading of the opacities of the stops, painted the same,
+        // is the soft mask of the fill. PDF/A-1 has no transparency, so there the
+        // fill is drawn opaque, as the other paths are.
+        if (path.gradient.mask != null && !page.pdf.isPDFA1()) {
+            double[] b = SVGGradient.bounds(path.operations);
+            if (b != null) {
+                float[] box = {
+                    (float) Math.floor(b[0] + (double) x),
+                    (float) Math.floor((double) page.height - (double) y - b[3]),
+                    (float) Math.ceil(b[2] + (double) x),
+                    (float) Math.ceil((double) page.height - (double) y - b[1]),
+                };
+                page.append(page.softMaskName(path.gradient.mask, cm + "/Sh1 sh\n", box));
+                page.append(" gs\n");
+            }
+        }
         appendPath(page, path.operations, false);
         if (path.evenOdd) {
             page.append("W*\nn\n");
         } else {
             page.clipPath();
         }
-        for (double v : new double[] {m[0], -m[1], m[2], -m[3]}) {
-            page.appendPrecise((float) v);
-            page.append(' ');
-        }
-        page.append((float) (m[4] + (double) x));
-        page.append(' ');
-        page.append((float) ((double) page.height - (double) y - m[5]));
-        page.append(" cm\n");
+        page.append(cm.toString());
         page.append(page.shadingName(path.gradient.shading));
         page.append(" sh\n");
         page.restoreGraphicsState();

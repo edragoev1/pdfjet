@@ -2771,6 +2771,67 @@ final public class Page {
         return resourceName("/Shading", "/Sh", n, value, 0);
     }
 
+    // Returns the name in the resources of the graphics state whose soft mask
+    // is the luminosity of the shading of the entries, painted with the
+    // content in the box: the fade of a gradient of an SVG image, whose opacity
+    // changes from stop to stop. The mask is a transparency group, a form
+    // XObject of its own, and the graphics state another object, which refers
+    // to it; one of each for each mask however often it is drawn, /SM and the
+    // number of the graphics state.
+    String softMaskName(String shading, String content, float[] box) {
+        StringBuilder buf = new StringBuilder(64);
+        for (int i = 0; i < box.length; i++) {
+            if (i > 0) {
+                buf.append(' ');
+            }
+            if (FastFloat.isWritable(box[i])) {
+                buf.append(new String(FastFloat.toByteArray(box[i]), StandardCharsets.US_ASCII));
+            } else {
+                buf.append('0');
+            }
+        }
+        String bbox = buf.toString();
+        String key = bbox + "\n" + content + "\n" + shading;
+        Integer n = pdf.softMasks.get(key);
+        if (n == null) {
+            try {
+                byte[] stream = Util.utf8(content);
+                if (pdf.contentStreamsCompression) {
+                    stream = Compressor.deflate(stream);
+                }
+                if (pdf.encryption != null) {
+                    stream = AES256.encrypt(stream, pdf.encryption.getKey());
+                }
+                pdf.newObj();
+                pdf.append("<<\n/Type /XObject\n/Subtype /Form\n/BBox [");
+                pdf.append(bbox);
+                pdf.append("]\n/Group << /S /Transparency /CS /DeviceGray >>\n/Resources << /Shading << /Sh1 << ");
+                pdf.append(shading);
+                pdf.append(" >> >> >>\n");
+                if (pdf.contentStreamsCompression) {
+                    pdf.append("/Filter /FlateDecode\n");
+                }
+                pdf.append("/Length ");
+                pdf.append(stream.length);
+                pdf.append("\n>>\nstream\n");
+                pdf.append(stream);
+                pdf.append("\nendstream\n");
+                pdf.endObj();
+                int group = pdf.getObjNumber();
+                pdf.newObj();
+                pdf.append("<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G ");
+                pdf.append(group);
+                pdf.append(" 0 R >> >>\n");
+                pdf.endObj();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            n = pdf.getObjNumber();
+            pdf.softMasks.put(key, n);
+        }
+        return resourceName("/ExtGState", "/SM", n, null, n);
+    }
+
     /**
      * Restores the graphics state. Please see Example_30.
      */

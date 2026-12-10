@@ -183,4 +183,74 @@ class SVGGradientTest {
         assertTrue(box[0] == 0 && box[1] == 0 && box[2] == 100 && box[3] == 75,
                 "box " + box[0] + " " + box[1] + " " + box[2] + " " + box[3]);
     }
+
+    private static final String FADE = "<stop offset=\"0\" stop-color=\"#ff0000\"/>"
+            + "<stop offset=\"1\" stop-color=\"#0000ff\" stop-opacity=\"0\"/>";
+
+    @Test
+    void stopsOfDifferentOpacitiesFadeTheFillThroughASoftMask() throws Exception {
+        String[] result = gradientPDF("<svg width=\"200\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                + "</linearGradient><rect x=\"20\" y=\"10\" width=\"100\" height=\"50\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7);
+        String content = result[0];
+        String pdf = result[1];
+        assertTrue(content.startsWith("q\n/SM") && content.contains(" gs\n20 782 m\n")
+                && content.contains("W\nn\n100 0 0 -50 20 782 cm\n/Sh1 sh\nQ\n") && !pdf.contains("/ca"), content);
+        String[] wants = {
+            "/BBox [20 732 120 782]\n/Group << /S /Transparency /CS /DeviceGray >>\n"
+                + "/Resources << /Shading << /Sh1 << /ShadingType 2 /ColorSpace /DeviceGray /Coords [ 0 0 1 0 ] ",
+            "/C0 [ 1 ] /C1 [ 0 ] /N 1 >> ] /Bounds [ ] /Encode [ 0 1 ] >> /Extend [ true true ] >> >> >>\n"
+                + "/Length 30\n>>\nstream\n100 0 0 -50 20 782 cm\n/Sh1 sh\n\nendstream\n",
+            "<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G ",
+            "/C0 [ 1 0 0 ] /C1 [ 0 0 1 ] /N 1",
+        };
+        for (String want : wants) {
+            assertTrue(pdf.contains(want), "no " + want);
+        }
+    }
+
+    @Test
+    void oneColorOfDifferentOpacitiesIsAFade() throws Exception {
+        String[] result = gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\"0.8\"/>"
+                + "<stop offset=\"0.6\" stop-color=\"#fff\" stop-opacity=\"0\"/>"
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        assertTrue(result[0].contains("/Sh1 sh\n") && result[1].contains("/C0 [ 0.8 ] /C1 [ 0 ]"), result[0]);
+    }
+
+    @Test
+    void oneSoftMaskIsWrittenForTheShapesItFadesAlike() throws Exception {
+        String[] result = gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect x=\"50\" width=\"30\" height=\"20\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        assertTrue(count(result[0], "/SM") == 3 && count(result[1], "/Subtype /Form") == 2
+                && count(result[1], "/SMask") == 2, result[0]);
+    }
+
+    @Test
+    void aFadeIsOpaqueInPDFA1() throws Exception {
+        String[] result = gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_A_1B);
+        assertTrue(!result[0].contains(" gs\n") && !result[1].contains("/SMask")
+                && result[1].contains("/ShadingType 2"), result[0]);
+    }
+
+    @Test
+    void aPageThatWasReadGetsTheSoftMaskInItsOwnResources() throws Exception {
+        List<PDFobj> objects = TestSupport.read(PDFTest.pdfWithObjects(new String[] {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"}));
+        PDF pdf = TestSupport.newPDF();
+        Page page = new Page(pdf, pdf.getPageObjects(objects).get(0));
+        SVGImage image = newSVG("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>");
+        image.setLocation(0f, 0f);
+        image.drawOn(page);
+        page.complete(objects);
+        String dict = String.join(" ", pdf.getPageObjects(objects).get(0).getDict());
+        assertTrue(dict.contains("/ExtGState << /SM") && dict.contains("/Shading << /Sh1 << /ShadingType 2"),
+                "page " + dict);
+    }
 }

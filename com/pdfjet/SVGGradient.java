@@ -71,28 +71,31 @@ class SVGGradient {
      * of its dictionary, and the matrix from the space of its coordinates to
      * that of the svg element; or, for a gradient that draws one color, solid,
      * that color. alpha is the opacity the fill is drawn with, the stops' one
-     * opacity, or their mean when they differ.
+     * opacity, or their mean when they differ and the fill is one color. When
+     * the opacities of the stops of a shading differ, mask is the shading of
+     * them, in gray, that fades the fill as a soft mask, and alpha 1.
      */
     static class Fill {
         String shading = null;
+        String mask = null;
         double[] matrix = SVGState.IDENTITY;
         boolean solid = false;
         int color = 0;
         double alpha = 1.0;
     }
 
-    // A piece of the function of a shading: from where to where its colors run.
+    // A piece of the function of a shading: from where to where its stops run.
     private static class Piece {
         final double from;
         final double to;
-        final int c0;
-        final int c1;
+        final Stop s0;
+        final Stop s1;
 
-        Piece(double from, double to, int c0, int c1) {
+        Piece(double from, double to, Stop s0, Stop s1) {
             this.from = from;
             this.to = to;
-            this.c0 = c0;
-            this.c1 = c1;
+            this.s0 = s0;
+            this.s1 = s1;
         }
     }
 
@@ -272,14 +275,14 @@ class SVGGradient {
         if (!same) {
             f.alpha = sum / (double) stops.size();
         }
-        // A gradient of one color, of one stop or of stops of the same color, is
-        // that color
+        // A gradient of one color and one opacity, of one stop or of stops of the
+        // same color and opacity, is that color
         Stop last = stops.get(stops.size() - 1);
         boolean oneColor = true;
         for (Stop stop : stops) {
             oneColor = oneColor && stop.color == last.color;
         }
-        if (oneColor) {
+        if (oneColor && same) {
             f.solid = true;
             f.color = last.color;
             return f;
@@ -375,7 +378,11 @@ class SVGGradient {
         if (t1 - t0 > MAX_GRADIENT_COPIES || (t1 - t0)*((double) (stops.size() + 1)) > MAX_SHADING_PIECES) {
             return paddedFill(state, operations);
         }
-        f.shading = shadingDictionary(coords, t0, t1);
+        f.shading = shadingDictionary(coords, t0, t1, false);
+        if (!same) {
+            f.mask = shadingDictionary(coords, t0, t1, true);
+            f.alpha = 1.0;
+        }
         f.matrix = m;
         return f;
     }
@@ -418,9 +425,10 @@ class SVGGradient {
     // Returns the entries of the shading of the gradient, of the coordinates
     // and the values t0 to t1 of its function: the stops from 0 to 1, and,
     // past them, their copies for a gradient that reflects or repeats, each
-    // copy a value of t long. Its tokens are separated by spaces, as the
+    // copy a value of t long. The shading is of the stops' colors, or, opacity,
+    // of their opacities, in gray. Its tokens are separated by spaces, as the
     // resources of a page that was read are read.
-    String shadingDictionary(double[] coords, double t0, double t1) {
+    String shadingDictionary(double[] coords, double t0, double t1, boolean opacity) {
         List<Piece> pieces = new ArrayList<Piece>();
         for (double k = t0; k < t1; k++) {
             boolean reflected = spread == SPREAD_REFLECT && ((long) Math.abs(k)) % 2 == 1;
@@ -428,12 +436,12 @@ class SVGGradient {
             // last one after the last
             List<Stop> all = new ArrayList<Stop>(stops.size() + 2);
             if (stops.get(0).offset > 0.0) {
-                all.add(new Stop(0.0, stops.get(0).color, 0.0));
+                all.add(new Stop(0.0, stops.get(0).color, stops.get(0).opacity));
             }
             all.addAll(stops);
             Stop last = stops.get(stops.size() - 1);
             if (last.offset < 1.0) {
-                all.add(new Stop(1.0, last.color, 0.0));
+                all.add(new Stop(1.0, last.color, last.opacity));
             }
             for (int i = 0; i + 1 < all.size(); i++) {
                 Stop a = all.get(i);
@@ -442,9 +450,9 @@ class SVGGradient {
                     continue;   // A hard edge: the next piece starts in the next color
                 }
                 if (reflected) {
-                    pieces.add(new Piece(k + 1.0 - b.offset, k + 1.0 - a.offset, b.color, a.color));
+                    pieces.add(new Piece(k + 1.0 - b.offset, k + 1.0 - a.offset, b, a));
                 } else {
-                    pieces.add(new Piece(k + a.offset, k + b.offset, a.color, b.color));
+                    pieces.add(new Piece(k + a.offset, k + b.offset, a, b));
                 }
             }
         }
@@ -463,9 +471,14 @@ class SVGGradient {
         }
         StringBuilder buf = new StringBuilder(256 + pieces.size()*96);
         if (coords.length == 4) {
-            buf.append("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [ ");
+            buf.append("/ShadingType 2 ");
         } else {
-            buf.append("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [ ");
+            buf.append("/ShadingType 3 ");
+        }
+        if (opacity) {
+            buf.append("/ColorSpace /DeviceGray /Coords [ ");
+        } else {
+            buf.append("/ColorSpace /DeviceRGB /Coords [ ");
         }
         for (double v : coords) {
             number(buf, v);
@@ -479,9 +492,9 @@ class SVGGradient {
         buf.append("] /Functions [ ");
         for (Piece p : pieces) {
             buf.append("<< /FunctionType 2 /Domain [ 0 1 ] /C0 ");
-            rgb(buf, p.c0);
+            value(buf, p.s0, opacity);
             buf.append("/C1 ");
-            rgb(buf, p.c1);
+            value(buf, p.s1, opacity);
             buf.append("/N 1 >> ");
         }
         buf.append("] /Bounds [ ");
@@ -502,12 +515,18 @@ class SVGGradient {
         buf.append(' ');
     }
 
-    // Appends a color of the shading, its red, green and blue from 0 to 1.
-    private static void rgb(StringBuilder buf, int c) {
+    // Appends a value of the shading of the stop: its color, its red, green and
+    // blue from 0 to 1, or, opacity, its opacity.
+    private static void value(StringBuilder buf, Stop stop, boolean opacity) {
         buf.append("[ ");
-        number(buf, ((double) ((c >> 16) & 0xFF)) / 255.0);
-        number(buf, ((double) ((c >> 8) & 0xFF)) / 255.0);
-        number(buf, ((double) (c & 0xFF)) / 255.0);
+        if (opacity) {
+            number(buf, stop.opacity);
+        } else {
+            int c = stop.color;
+            number(buf, ((double) ((c >> 16) & 0xFF)) / 255.0);
+            number(buf, ((double) ((c >> 8) & 0xFF)) / 255.0);
+            number(buf, ((double) (c & 0xFF)) / 255.0);
+        }
         buf.append("] ");
     }
 
