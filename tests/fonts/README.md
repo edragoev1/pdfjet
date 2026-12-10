@@ -41,4 +41,12 @@ For kerning:
   kerns it with T, V, W and Y and no font PDFjet carries does. SIL Open Font
   License 1.1, in `SourceSerif4-OFL.txt`.
 
+For the instances of variable fonts (`InstanceFont`):
+
+- IBM Plex Sans (`IBMPlexSans-Variable.ttf`), Google Fonts' variable
+  TrueType edition, `IBMPlexSans[wdth,wght].ttf` there, version 3.201, of
+  the axes `wght` 100 to 700 and `wdth` 75 to 100, with the `avar`, `MVAR`
+  and `GPOS` variations. SIL Open Font License 1.1, the same as in
+  `IBMPlexSans-license.txt`.
+
 They are test data only.
