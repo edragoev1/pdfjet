@@ -253,4 +253,45 @@ class SVGGradientTest {
         assertTrue(dict.contains("/ExtGState << /SM") && dict.contains("/Shading << /Sh1 << /ShadingType 2"),
                 "page " + dict);
     }
+
+    @Test
+    void anImageOfManyCopiesDrawsTheGradientsPastItsBudgetPadded() throws Exception {
+        // 7 stops reflected 511 times, 4088 pieces a rect: 8 rects spend 32704
+        StringBuilder svg = new StringBuilder();
+        svg.append("<svg width=\"200\" height=\"100\"><linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\""
+                + " x2=\"0.2\" spreadMethod=\"reflect\">");
+        for (int i = 0; i < 7; i++) {
+            svg.append("<stop offset=\"" + i + "e-1\" stop-color=\"#" + (100000 + i*11111) + "\"/>");
+        }
+        svg.append("</linearGradient>");
+        for (int i = 0; i < 10; i++) {
+            svg.append("<rect y=\"" + i + "\" width=\"102.2\" height=\"1\" fill=\"url(#g)\"/>");
+        }
+        svg.append("</svg>");
+        String pdf = gradientPDF(svg.toString(), Compliance.PDF_1_7)[1];
+        assertTrue(count(pdf, "/Domain [ 0 511 ]") == 2 && count(pdf, "/ShadingType 2") == 2,
+                count(pdf, "/Domain [ 0 511 ]") + " reflected, " + count(pdf, "/ShadingType") + " shadings");
+    }
+
+    @Test
+    void aFillPastTheBudgetOfTheImageIsTheMeanColorOfItsStops() throws Exception {
+        // 256 stops, 257 pieces a fill: 255 fills spend 65535, and the rest are a color
+        StringBuilder svg = new StringBuilder();
+        svg.append("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">");
+        for (int i = 0; i < 256; i++) {
+            if (i % 2 == 0) {
+                svg.append("<stop offset=\"" + i + "e-3\" stop-color=\"#ffffff\"/>");
+            } else {
+                svg.append("<stop offset=\"" + i + "e-3\" stop-color=\"#000000\"/>");
+            }
+        }
+        svg.append("</linearGradient>");
+        for (int i = 0; i < 260; i++) {
+            svg.append("<rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>");
+        }
+        svg.append("</svg>");
+        String content = gradientPDF(svg.toString(), Compliance.PDF_1_7)[0];
+        assertTrue(count(content, "/Sh1 sh\n") == 255 && count(content, " re\n") + count(content, "f\n") != 0,
+                count(content, "/Sh1 sh\n") + " shadings drawn");
+    }
 }

@@ -108,6 +108,8 @@ public class SVGImage implements Drawable {
     private Map<XMLNode, Switch> switchOf;
     private Map<XMLNode, Switch> testOf;
     private List<Switch> switches = new ArrayList<Switch>();
+    // The pieces of the shadings of its gradients, SVGGradient.MAX_IMAGE_PIECES at most
+    private final int[] shadingPieces = {0};
     // The elements drawn again, by use elements and as markers, at most: a
     // use of a group of uses, and so on, draws ten to the power of the
     // number of groups, as an XML of entities in entities does.
@@ -887,7 +889,7 @@ public class SVGImage implements Drawable {
         // A fill of a gradient: its shading, or its one color, at the opacity of
         // its stops, in the space of the shape as it is before it is moved
         if (state.fillGradient != null && !state.fillCurrent && path.fill != Color.transparent) {
-            SVGGradient.Fill f = state.fillGradient.fill(state, operations);
+            SVGGradient.Fill f = state.fillGradient.fill(state, operations, shadingPieces);
             if (f != null) {
                 if (f.solid) {
                     path.fill = f.color;
