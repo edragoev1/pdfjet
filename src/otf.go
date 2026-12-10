@@ -180,7 +180,8 @@ func newOpenTypeFont(buf []byte) *openTypeFont {
 	// font, was embedded as TrueType, which viewers could not use (review
 	// of 17 October 2026)
 	if !otf.cff && otf.glyf == nil {
-		fontError("no outlines PDFjet can embed, a glyf or a CFF table: a CFF2 font is not supported")
+		fontError("no outlines PDFjet can embed, a glyf or a CFF table: " +
+			"a variable .otf, of CFF2 outlines, is loaded with VariableFont")
 	}
 	// The name goes into the PDF as the name of the font.
 	if !isFontName([]byte(otf.fontName)) {

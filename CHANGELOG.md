@@ -31,7 +31,7 @@ This is the first entry in this file; earlier releases were not tracked here.
   reads the font once and keeps its instances, up to 4 MB of them (a dozen
   of IBM Plex Sans); making one takes 1.4 to 2.3 ms, and one kept takes
   under a microsecond. `instanceFont` (`InstanceFont` in Go and C#) makes a
-  single instance, the bytes of a static .ttf, with no VariableFont; with
+  single instance, the bytes of a static font file, with no VariableFont; with
   a VariableFont, `instance` (`Instance` in Go and C#) gives one as bytes,
   and `getAxes` (`Axes` in Go, `GetAxes` in C#, `axes()` in Swift) the
   font's axes and their ranges. An axis not
@@ -41,11 +41,20 @@ This is the first entry in this file; earlier releases were not tracked here.
 
   The four ports make the same bytes, checked on 12 instances of 10 fonts;
   the outlines and widths are those of fontTools' instancer, but for the
-  bounding boxes of a few composite glyphs, a unit apart. Refused, each with
-  the reason: a variable font with CFF2 outlines, a variable .otf (most come
-  as a .ttf too), and an avar table of version 2. Glyphs that a family
+  bounding boxes of a few composite glyphs, a unit apart. Refused, with
+  the reason: an avar table of version 2. Glyphs that a family
   changes at some weights, through the feature variations of its GSUB
   table, keep their default form.
+
+  A variable .otf, of CFF2 outlines, such as Adobe's Source Serif 4 and
+  Source Sans 3, makes a static .otf the same way: its charstrings are run
+  at the values of the axes, their blends resolved and their subroutines
+  called, and written as a CFF table, with no hints; the advance widths are
+  those of its HVAR table. On 14 instances of Source Serif 4 and Source Sans
+  3, roman and italic, 25,000 glyphs, every outline has the points of
+  fontTools' at the same values, rounded to the unit, and every advance
+  width its; the four ports make the same bytes. Loaded as any other font,
+  a variable .otf is refused, with a message that names VariableFont.
 
   In @pdfjet/core a font's face may be a variable font at the values of its
   axes, `{ variable: bytes, axes: { wght: 350 } }`; the instances are kept

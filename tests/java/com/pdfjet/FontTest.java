@@ -599,6 +599,6 @@ class FontTest {
         }
         java.io.IOException e = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
                 () -> new Font(TestSupport.newPDF(), new java.io.ByteArrayInputStream(font)));
-        assertTrue(e.getMessage().contains("a CFF2 font is not supported"), e.getMessage());
+        assertTrue(e.getMessage().contains("of CFF2 outlines, is loaded with VariableFont"), e.getMessage());
     }
 }

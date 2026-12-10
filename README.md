@@ -735,8 +735,9 @@ constant to write, here `IBMPlexSans.Regular`.
 ### I have a variable font: how do I use it with PDFjet?
 
 A PDF embeds one weight of a font at a time, never the variable font
-itself. A `VariableFont` makes that weight from the variable font, at any
-value of its axes, not only at its named weights: wght 350, between Light
+itself. A `VariableFont` makes that weight from the variable font, a `.ttf`
+or a variable `.otf` of CFF2 outlines, such as Adobe's Source Serif 4 and
+Source Sans 3, at any value of its axes, not only at its named weights: wght 350, between Light
 and Regular, or 550 with wdth 87.5 for narrower letters.
 
 ```
@@ -760,13 +761,12 @@ IBMPlexSansRoman_350wght. An axis not given keeps its default, and a value
 outside an axis's range is taken as its nearest end, as in CSS.
 `getAxes` (`Axes` in Go, `GetAxes` in C#, `axes()` in Swift) lists the
 font's axes and their ranges, and `instanceFont` (`InstanceFont` in Go and
-C#) makes one weight as the bytes of a static `.ttf`, to load as any other
-font or to save as a file.
+C#) makes one weight as the bytes of a static font, a `.ttf`, or a `.otf`
+from a variable `.otf`, to load as any other font or to save as a file.
 
-A variable `.otf`, of CFF2 outlines, and a font with an `avar` table of
-version 2 are refused, each with the reason; most variable fonts come as a
-`.ttf` too. For those, make the weights you need with the free fontTools
-(`pip install fonttools`), once, and load each file as any other font:
+A font with an `avar` table of version 2 is refused, with the reason. For
+one, make the weights you need with the free fontTools (`pip install
+fonttools`), once, and load each file as any other font:
 
 ```
 fonttools varLib.instancer Font[wght].otf wght=400 -o Font-Regular.otf

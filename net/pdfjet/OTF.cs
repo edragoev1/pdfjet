@@ -136,7 +136,8 @@ internal class OTF {
         // font, was embedded as TrueType, which viewers could not use (review
         // of 17 October 2026)
         if (!cff && glyf == null) {
-            throw FontError("no outlines PDFjet can embed, a glyf or a CFF table: a CFF2 font is not supported");
+            throw FontError("no outlines PDFjet can embed, a glyf or a CFF table: " +
+                "a variable .otf, of CFF2 outlines, is loaded with VariableFont");
         }
         // The name goes into the PDF as the name of the font.
         if (fontName == null || !FontWriter.IsFontName(Encoding.UTF8.GetBytes(fontName))) {
