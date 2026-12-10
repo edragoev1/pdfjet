@@ -83,14 +83,14 @@ struct SVGGradient {
         if !same {
             f.alpha = sum / Double(stops.count)
         }
-        // A gradient of one color, of one stop or of stops of the same color, is
-        // that color
+        // A gradient of one color and one opacity, of one stop or of stops of the
+        // same color and opacity, is that color
         let last = stops[stops.count - 1]
         var oneColor = true
         for stop in stops {
             oneColor = oneColor && stop.color == last.color
         }
-        if oneColor {
+        if oneColor && same {
             f.solid = true
             f.color = last.color
             return f
@@ -200,7 +200,11 @@ struct SVGGradient {
                 || (t1 - t0)*Double(stops.count + 1) > Double(SVGGradient.MAX_SHADING_PIECES) {
             return paddedFill(state, operations)
         }
-        f.shading = shadingDictionary(coords, t0, t1)
+        f.shading = shadingDictionary(coords, t0, t1, false)
+        if !same {
+            f.mask = shadingDictionary(coords, t0, t1, true)
+            f.alpha = 1.0
+        }
         f.matrix = m
         return f
     }
@@ -213,20 +217,21 @@ struct SVGGradient {
         return padded.fill(state, operations)
     }
 
-    // A piece of the function of a shading: from where to where, and its colors.
+    // A piece of the function of a shading: from where to where, and its stops.
     private struct Piece {
         var from: Double
         var to: Double
-        var c0: Int32
-        var c1: Int32
+        var s0: SVGStop
+        var s1: SVGStop
     }
 
     /// Returns the entries of the shading of the gradient, of the coordinates
     /// and the values t0 to t1 of its function: the stops from 0 to 1, and,
     /// past them, their copies for a gradient that reflects or repeats, each
-    /// copy a value of t long. Its tokens are separated by spaces, as the
-    /// resources of a page that was read are read.
-    func shadingDictionary(_ coords: [Double], _ t0: Double, _ t1: Double) -> String {
+    /// copy a value of t long. The shading is of the stops' colors, or,
+    /// opacity, of their opacities, in gray. Its tokens are separated by
+    /// spaces, as the resources of a page that was read are read.
+    func shadingDictionary(_ coords: [Double], _ t0: Double, _ t1: Double, _ opacity: Bool) -> String {
         var pieces = [Piece]()
         var k = t0
         while k < t1 {
@@ -236,12 +241,12 @@ struct SVGGradient {
             var all = [SVGStop]()
             all.reserveCapacity(stops.count + 2)
             if stops[0].offset > 0.0 {
-                all.append(SVGStop(offset: 0.0, color: stops[0].color, opacity: 0.0))
+                all.append(SVGStop(offset: 0.0, color: stops[0].color, opacity: stops[0].opacity))
             }
             all.append(contentsOf: stops)
             let last = stops[stops.count - 1]
             if last.offset < 1.0 {
-                all.append(SVGStop(offset: 1.0, color: last.color, opacity: 0.0))
+                all.append(SVGStop(offset: 1.0, color: last.color, opacity: last.opacity))
             }
             var i = 0
             while i + 1 < all.count {
@@ -252,9 +257,9 @@ struct SVGGradient {
                     continue    // A hard edge: the next piece starts in the next color
                 }
                 if reflected {
-                    pieces.append(Piece(from: k + 1.0 - b.offset, to: k + 1.0 - a.offset, c0: b.color, c1: a.color))
+                    pieces.append(Piece(from: k + 1.0 - b.offset, to: k + 1.0 - a.offset, s0: b, s1: a))
                 } else {
-                    pieces.append(Piece(from: k + a.offset, to: k + b.offset, c0: a.color, c1: b.color))
+                    pieces.append(Piece(from: k + a.offset, to: k + b.offset, s0: a, s1: b))
                 }
             }
             k += 1.0
@@ -286,17 +291,27 @@ struct SVGGradient {
             buf.append(contentsOf: FastFloat.toPreciseByteArray(Float(v)))
             buf.append(UInt8(ascii: " "))
         }
-        func rgb(_ c: Int32) {
+        func value(_ stop: SVGStop) {
             append("[ ")
-            number(Double((c >> 16) & 0xFF) / 255.0)
-            number(Double((c >> 8) & 0xFF) / 255.0)
-            number(Double(c & 0xFF) / 255.0)
+            if opacity {
+                number(stop.opacity)
+            } else {
+                let c = stop.color
+                number(Double((c >> 16) & 0xFF) / 255.0)
+                number(Double((c >> 8) & 0xFF) / 255.0)
+                number(Double(c & 0xFF) / 255.0)
+            }
             append("] ")
         }
         if coords.count == 4 {
-            append("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [ ")
+            append("/ShadingType 2 ")
         } else {
-            append("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [ ")
+            append("/ShadingType 3 ")
+        }
+        if opacity {
+            append("/ColorSpace /DeviceGray /Coords [ ")
+        } else {
+            append("/ColorSpace /DeviceRGB /Coords [ ")
         }
         for v in coords {
             number(v)
@@ -310,9 +325,9 @@ struct SVGGradient {
         append("] /Functions [ ")
         for p in pieces {
             append("<< /FunctionType 2 /Domain [ 0 1 ] /C0 ")
-            rgb(p.c0)
+            value(p.s0)
             append("/C1 ")
-            rgb(p.c1)
+            value(p.s1)
             append("/N 1 >> ")
         }
         append("] /Bounds [ ")
@@ -462,9 +477,12 @@ struct SVGGradient {
 /// its dictionary, and the matrix from the space of its coordinates to that of
 /// the svg element; or, for a gradient that draws one color, solid, that
 /// color. alpha is the opacity the fill is drawn with, the stops' one opacity,
-/// or their mean when they differ.
+/// or their mean when they differ and the fill is one color. When the
+/// opacities of the stops of a shading differ, mask is the shading of them, in
+/// gray, that fades the fill as a soft mask, and alpha 1.
 final class SVGGradientFill {
     var shading = ""
+    var mask = ""
     var matrix = SVGState.identity
     var solid = false
     var color: Int32 = Color.black

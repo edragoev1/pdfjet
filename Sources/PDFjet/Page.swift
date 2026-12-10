@@ -1530,6 +1530,60 @@ public class Page {
         return resourceName("/Shading", "/Sh", n!, value, 0)
     }
 
+    // Returns the name in the resources of the graphics state whose soft mask
+    // is the luminosity of the shading of the entries, painted with the
+    // content in the box: the fade of a gradient of an SVG image, whose
+    // opacity changes from stop to stop. The mask is a transparency group, a
+    // form XObject of its own, and the graphics state another object, which
+    // refers to it; one of each for each mask however often it is drawn, /SM
+    // and the number of the graphics state.
+    func softMaskName(_ shading: String, _ content: String, _ box: [Float]) -> String {
+        var buf = [UInt8]()
+        buf.reserveCapacity(64)
+        for (i, v) in box.enumerated() {
+            if i > 0 {
+                buf.append(UInt8(ascii: " "))
+            }
+            FastFloat.append(v, to: &buf)
+        }
+        let bbox = String(decoding: buf, as: UTF8.self)
+        let key = bbox + "\n" + content + "\n" + shading
+        var n = pdf.softMasks[key]
+        if n == nil {
+            var stream = Array(content.utf8)
+            if pdf.contentStreamsCompression {
+                var compressed = [UInt8]()
+                FlateEncode(&compressed, stream, pdf.flateMemory)
+                stream = compressed
+            }
+            stream = pdf.encrypted(stream)
+            pdf.newObj()
+            pdf.append("<<\n/Type /XObject\n/Subtype /Form\n/BBox [")
+            pdf.append(bbox)
+            pdf.append("]\n/Group << /S /Transparency /CS /DeviceGray >>\n/Resources << /Shading << /Sh1 << ")
+            pdf.append(shading)
+            pdf.append(" >> >> >>\n")
+            if pdf.contentStreamsCompression {
+                pdf.append("/Filter /FlateDecode\n")
+            }
+            pdf.append("/Length ")
+            pdf.append(stream.count)
+            pdf.append("\n>>\nstream\n")
+            pdf.append(stream)
+            pdf.append("\nendstream\n")
+            pdf.endObj()
+            let group = pdf.getObjNumber()
+            pdf.newObj()
+            pdf.append("<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G ")
+            pdf.append(group)
+            pdf.append(" 0 R >> >>\n")
+            pdf.endObj()
+            n = pdf.getObjNumber()
+            pdf.softMasks[key] = n
+        }
+        return resourceName("/ExtGState", "/SM", n!, [], n!)
+    }
+
     /// Restores the last saved graphics state. Please see Example_30.
     public func restoreGraphicsState() {
         guard let state = savedStates.popLast() else {

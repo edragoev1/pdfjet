@@ -24,6 +24,7 @@ public final class PDF {
     var groups = [OptionalContentGroup]()
     var states = [String : Int]()
     var shadings = [String : Int]()   // The shadings of the gradients of SVG images, by their entries
+    var softMasks = [String : Int]()  // The graphics states of the fades of SVG images, by their masks
     var stamps = [Stamp]()
     var compliance = Compliance.PDF_1_7
 
@@ -184,7 +185,7 @@ public final class PDF {
     private var structTreeRootNumber = 0
     private var parentTreeNumber = 0
     private var documentElementNumber = 0
-    private var contentStreamsCompression = true
+    private(set) var contentStreamsCompression = true
     var encryption: Encryption?
 
     // The first misuse of the API. Swift records it where Java throws, and
@@ -735,7 +736,7 @@ public final class PDF {
         checkPDFA1Size(fonts.count + importedFontNames.count, PDF.MAX_PDFA1_DICT_ENTRIES, "the /Font resources")
         checkPDFA1Size(images.count + stamps.count + importedXObjectNames.count, PDF.MAX_PDFA1_DICT_ENTRIES,
                 "the /XObject resources")
-        checkPDFA1Size(states.count + importedExtGStateNames.count, PDF.MAX_PDFA1_DICT_ENTRIES,
+        checkPDFA1Size(states.count + softMasks.count + importedExtGStateNames.count, PDF.MAX_PDFA1_DICT_ENTRIES,
                 "the /ExtGState resources")
         checkPDFA1Size(shadings.count, PDF.MAX_PDFA1_DICT_ENTRIES, "the /Shading resources")
         if fonts.count > 0 || importedFonts.count > 0 {
@@ -787,7 +788,7 @@ public final class PDF {
         }
         // The graphics states of a PDF that was read and those of the pages
         // go in the same dictionary.
-        if states.count > 0 || importedExtGStates.count > 0 {
+        if states.count > 0 || softMasks.count > 0 || importedExtGStates.count > 0 {
             append("/ExtGState <<\n")
             appendImportedEntries(importedExtGStates)
             for (state, number) in states.sorted(by: { $0.value < $1.value }) {
@@ -796,6 +797,14 @@ public final class PDF {
                 append(" <<")
                 append(state)
                 append(Token.endDictionary)
+            }
+            // The fades, each an object of its own, as its mask refers to an object
+            for number in softMasks.values.sorted() {
+                append("/SM")
+                append(number)
+                append(" ")
+                append(number)
+                append(" 0 R\n")
             }
             append(Token.endDictionary)
         }

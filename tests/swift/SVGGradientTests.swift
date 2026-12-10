@@ -10,6 +10,8 @@ import Testing
 
 @Suite struct SVGGradientTests {
     private static let stops = "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/>"
+    private static let fade = "<stop offset=\"0\" stop-color=\"#ff0000\"/>"
+            + "<stop offset=\"1\" stop-color=\"#0000ff\" stop-opacity=\"0\"/>"
 
     private func image(_ svg: String) throws -> SVGImage {
         return try SVGImage(stream: InputStream(data: Data(svg.utf8)))
@@ -146,5 +148,68 @@ import Testing
         if let (x0, y0, x1, y1) = box {
             #expect(x0 == 0 && y0 == 0 && x1 == 100 && y1 == 75, "box \(x0) \(y0) \(x1) \(y1)")
         }
+    }
+
+    @Test func stopsOfDifferentOpacitiesFadeTheFillThroughASoftMask() throws {
+        let (content, pdf) = try gradientPDF("<svg width=\"200\" height=\"100\"><linearGradient id=\"g\">"
+                + SVGGradientTests.fade
+                + "</linearGradient><rect x=\"20\" y=\"10\" width=\"100\" height=\"50\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7)
+        #expect(content.hasPrefix("q\n/SM") && content.contains(" gs\n20 782 m\n")
+                && content.contains("W\nn\n100 0 0 -50 20 782 cm\n/Sh1 sh\nQ\n") && !pdf.contains("/ca"),
+                "\(content)")
+        for want in [
+            "/BBox [20 732 120 782]\n/Group << /S /Transparency /CS /DeviceGray >>\n"
+                    + "/Resources << /Shading << /Sh1 << /ShadingType 2 /ColorSpace /DeviceGray /Coords [ 0 0 1 0 ] ",
+            "/C0 [ 1 ] /C1 [ 0 ] /N 1 >> ] /Bounds [ ] /Encode [ 0 1 ] >> /Extend [ true true ] >> >> >>\n"
+                    + "/Length 30\n>>\nstream\n100 0 0 -50 20 782 cm\n/Sh1 sh\n\nendstream\n",
+            "<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G ",
+            "/C0 [ 1 0 0 ] /C1 [ 0 0 1 ] /N 1",
+        ] {
+            #expect(pdf.contains(want), "no \(want)")
+        }
+    }
+
+    @Test func oneColorOfDifferentOpacitiesIsAFade() throws {
+        let (content, pdf) = try gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\"0.8\"/>"
+                + "<stop offset=\"0.6\" stop-color=\"#fff\" stop-opacity=\"0\"/>"
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7)
+        #expect(content.contains("/Sh1 sh\n") && pdf.contains("/C0 [ 0.8 ] /C1 [ 0 ]"), "\(content)")
+    }
+
+    @Test func oneSoftMaskIsWrittenForTheShapesItFadesAlike() throws {
+        let (content, pdf) = try gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + SVGGradientTests.fade + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect x=\"50\" width=\"30\" height=\"20\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7)
+        #expect(count(content, "/SM") == 3 && count(pdf, "/Subtype /Form") == 2 && count(pdf, "/SMask") == 2,
+                "\(content)")
+    }
+
+    @Test func aFadeIsOpaqueInPDFA1() throws {
+        let (content, pdf) = try gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + SVGGradientTests.fade
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_A_1B)
+        #expect(!content.contains(" gs\n") && !pdf.contains("/SMask") && pdf.contains("/ShadingType 2"),
+                "\(content)")
+    }
+
+    @Test func aPageThatWasReadGetsTheSoftMaskInItsOwnResources() throws {
+        var objects = try TestSupport.read(TestSupport.pdfWithObjects([
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"]))
+        let memory = MemoryPDF()
+        let page = Page(memory.pdf, memory.pdf.getPageObjects(from: objects)[0])
+        let svgImage = try image("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + SVGGradientTests.fade
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>")
+        _ = svgImage.setLocation(0, 0)
+        _ = svgImage.drawOn(page)
+        page.complete(&objects)
+        let dict = memory.pdf.getPageObjects(from: objects)[0].dict.joined(separator: " ")
+        #expect(dict.contains("/ExtGState << /SM") && dict.contains("/Shading << /Sh1 << /ShadingType 2"),
+                "page \(dict)")
     }
 }

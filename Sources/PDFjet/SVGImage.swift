@@ -141,8 +141,9 @@ public class SVGImage : Drawable {
      * linearGradient or radialGradient fill is drawn as a gradient of the PDF,
      * a shading, with its stops, gradientUnits, gradientTransform,
      * spreadMethod and the attributes and stops it takes by href; stops of
-     * different opacities draw it at their mean opacity, and a gradient stroke
-     * or text is drawn in the mean color of its stops. The width, height,
+     * different opacities fade it, through a soft mask (opaque in PDF/A-1,
+     * which has no transparency), and a gradient stroke or text is drawn in
+     * the mean color of its stops. The width, height,
      * viewBox and preserveAspectRatio of the <svg> element
      * give the size of the image, and what is drawn outside it is cut off, as
      * a browser does, and so is what a <symbol>, a <marker> or a nested <svg> draws
@@ -1850,21 +1851,51 @@ public class SVGImage : Drawable {
     // takes to the image's and cm to the page's.
     private func fillGradient(_ path: SVGPath, _ page: Page) {
         let m = path.gradient!.matrix
+        let values = [
+            Float(m[0]), Float(-m[1]), Float(m[2]), Float(-m[3]),
+            Float(m[4] + Double(x)), Float(Double(page.height) - Double(y) - m[5]),
+        ]
+        var cm = [UInt8]()
+        cm.reserveCapacity(96)
+        for (i, v) in values.enumerated() {
+            if !FastFloat.isWritable(v) {
+                page.pdf.fail(FastFloat.NOT_WRITABLE)
+                return
+            }
+            if i < 4 {
+                cm.append(contentsOf: FastFloat.toPreciseByteArray(v))
+            } else {
+                FastFloat.append(v, to: &cm)
+            }
+            if i < 5 {
+                cm.append(UInt8(ascii: " "))
+            }
+        }
+        cm.append(contentsOf: " cm\n".utf8)
         page.saveGraphicsState()
+        // A fade: the shading of the opacities of the stops, painted the same,
+        // is the soft mask of the fill. PDF/A-1 has no transparency, so there the
+        // fill is drawn opaque, as the other paths are.
+        if path.gradient!.mask != "" && !page.pdf.isPDFA1() {
+            if let (x0, y0, x1, y1) = SVGGradient.bounds(path.operations) {
+                let box = [
+                    Float((x0 + Double(x)).rounded(.down)),
+                    Float((Double(page.height) - Double(y) - y1).rounded(.down)),
+                    Float((x1 + Double(x)).rounded(.up)),
+                    Float((Double(page.height) - Double(y) - y0).rounded(.up)),
+                ]
+                let content = String(decoding: cm, as: UTF8.self) + "/Sh1 sh\n"
+                page.append(page.softMaskName(path.gradient!.mask, content, box))
+                page.append(" gs\n")
+            }
+        }
         appendOperations(path.operations, page, false)
         if path.evenOdd {
             page.append("W*\nn\n")
         } else {
             page.clipPath()
         }
-        for v in [m[0], -m[1], m[2], -m[3]] {
-            page.appendPrecise(Float(v))
-            page.append(UInt8(ascii: " "))
-        }
-        page.append(Float(m[4] + Double(x)))
-        page.append(UInt8(ascii: " "))
-        page.append(Float(Double(page.height) - Double(y) - m[5]))
-        page.append(" cm\n")
+        page.append(cm)
         page.append(page.shadingName(path.gradient!.shading))
         page.append(" sh\n")
         page.restoreGraphicsState()
