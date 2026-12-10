@@ -37,7 +37,7 @@ public class SVGImage : Drawable {
     // or as a marker, which are not drawn inside themselves; the rules of its
     // style sheet, the states of the elements open, and whether the svg
     // element of the document is still to come.
-    private var ids = [[UInt8]: PDFjetXMLNode]()
+    private(set) var ids = [[UInt8]: PDFjetXMLNode]()
     private var clipShapes = [SVGPath]()
     private var reusing = Set<ObjectIdentifier>()
     private var drawing = Set<ObjectIdentifier>()   // The element being drawn and those it is in
@@ -137,8 +137,13 @@ public class SVGImage : Drawable {
      * Plex Sans for sans-serif, Helvetica, Arial and the like, IBM Plex Serif
      * for serif, Times and the like, Cascadia Mono for monospace, Courier and
      * the like, regular, semibold or bold, upright or italic, as the
-     * font-family, font-weight and font-style of the text ask. A gradient is
-     * drawn in the mean color of its stops. The width, height, viewBox and preserveAspectRatio of the <svg> element
+     * font-family, font-weight and font-style of the text ask. A
+     * linearGradient or radialGradient fill is drawn as a gradient of the PDF,
+     * a shading, with its stops, gradientUnits, gradientTransform,
+     * spreadMethod and the attributes and stops it takes by href; stops of
+     * different opacities draw it at their mean opacity, and a gradient stroke
+     * or text is drawn in the mean color of its stops. The width, height,
+     * viewBox and preserveAspectRatio of the <svg> element
      * give the size of the image, and what is drawn outside it is cut off, as
      * a browser does, and so is what a <symbol>, a <marker> or a nested <svg> draws
      * outside its viewport, unless its overflow is visible or auto.
@@ -205,6 +210,7 @@ public class SVGImage : Drawable {
         }
         var svg = SVGState()
         svg.paints = try gradientColors()
+        svg.gradients = try readGradients()
         stack = [svg]
         try draw(document, false)
         try processPaths(paths)
@@ -284,14 +290,14 @@ public class SVGImage : Drawable {
         return stops
     }
 
-    private static func isGradient(_ node: PDFjetXMLNode) -> Bool {
+    static func isGradient(_ node: PDFjetXMLNode) -> Bool {
         let name = node.getLocalName()
         return name == "linearGradient" || name == "radialGradient"
     }
 
     // Returns the id that the href of an element names, #id, with or without
     // the xlink prefix, or nil.
-    private static func href(_ node: PDFjetXMLNode) -> String? {
+    static func href(_ node: PDFjetXMLNode) -> String? {
         var href: String?
         for (name, value) in node.getAttributes() {
             if name == "href" || href == nil && localName(name) == "href" {
@@ -790,6 +796,18 @@ public class SVGImage : Drawable {
         path.stroke = state.strokeCurrent ? state.color : state.stroke
         path.fillAlpha = state.drawnFillAlpha()
         path.strokeAlpha = state.drawnStrokeAlpha()
+        // A fill of a gradient: its shading, or its one color, at the opacity of
+        // its stops, in the space of the shape as it is before it is moved
+        if let gradient = state.fillGradient, !state.fillCurrent, path.fill != Color.transparent {
+            if let f = gradient.fill(state, operations) {
+                if f.solid {
+                    path.fill = f.color
+                } else {
+                    path.gradient = f
+                }
+                path.fillAlpha = Float(Double(path.fillAlpha) * f.alpha)
+            }
+        }
         if path.fillAlpha == 0.0 {
             path.fill = Color.transparent
         }
@@ -1275,6 +1293,7 @@ public class SVGImage : Drawable {
         // The marker inherits from the svg element, not from the path.
         var base = SVGState()
         base.paints = state.paints
+        base.gradients = state.gradients
         base.clips = state.clips
         base.choices = state.choices
         base.matrix = m
@@ -1537,6 +1556,15 @@ public class SVGImage : Drawable {
                         m[0]*ax, m[1]*ay, m[2]*ax, m[3]*ay,
                         (m[4] - Double(box[0]))*ax + ox, (m[5] - Double(box[1]))*ay + oy]
             }
+            if let gradient = path.gradient {
+                var v = [Double(w / box[2]), 0.0, 0.0, Double(h / box[3]),
+                        -Double(box[0] * (w / box[2])), -Double(box[1] * (h / box[3]))]
+                if uniform {
+                    v = [Double(sx), 0.0, 0.0, Double(sy),
+                            Double(-box[0]*sx) + Double(tx), Double(-box[1]*sy) + Double(ty)]
+                }
+                gradient.matrix = SVGState.multiply(v, gradient.matrix)
+            }
             for op in path.operations {
                 if uniform {
                     op.x = (op.x - box[0])*sx + tx
@@ -1596,6 +1624,10 @@ public class SVGImage : Drawable {
                 let m = text.matrix
                 let f = Double(factor)
                 text.matrix = [m[0]*f, m[1]*f, m[2]*f, m[3]*f, m[4]*f, m[5]*f]
+            }
+            if let gradient = path.gradient {
+                let f = Double(factor)
+                gradient.matrix = SVGState.multiply([f, 0.0, 0.0, f, 0.0, 0.0], gradient.matrix)
             }
             for op in path.operations {
                 op.x1 *= factor
@@ -1786,7 +1818,9 @@ public class SVGImage : Drawable {
 
         for pass in 0..<2 {
             let strokePass = (pass == 0) == path.strokeFirst
-            if !strokePass && fill {
+            if !strokePass && fill && path.gradient != nil {
+                fillGradient(path, page)
+            } else if !strokePass && fill {
                 page.setBrushColor(path.fill)
                 appendOperations(path.operations, page, false)
                 if path.evenOdd {
@@ -1809,6 +1843,31 @@ public class SVGImage : Drawable {
         if state {
             page.restoreGraphicsState()
         }
+    }
+
+    // Fills the path with its gradient: the shading painted inside the path as
+    // a clip, in the space of the gradient's coordinates, which the matrix
+    // takes to the image's and cm to the page's.
+    private func fillGradient(_ path: SVGPath, _ page: Page) {
+        let m = path.gradient!.matrix
+        page.saveGraphicsState()
+        appendOperations(path.operations, page, false)
+        if path.evenOdd {
+            page.append("W*\nn\n")
+        } else {
+            page.clipPath()
+        }
+        for v in [m[0], -m[1], m[2], -m[3]] {
+            page.appendPrecise(Float(v))
+            page.append(UInt8(ascii: " "))
+        }
+        page.append(Float(m[4] + Double(x)))
+        page.append(UInt8(ascii: " "))
+        page.append(Float(Double(page.height) - Double(y) - m[5]))
+        page.append(" cm\n")
+        page.append(page.shadingName(path.gradient!.shading))
+        page.append(" sh\n")
+        page.restoreGraphicsState()
     }
 
     // Writes the moves, the lines and the curves of the path where the image

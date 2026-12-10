@@ -1,0 +1,150 @@
+/**
+ * SVGGradientTests.swift
+ *
+ * Copyright (c) 2026 PDFjet Software
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+import Foundation
+import Testing
+@testable import PDFjet
+
+@Suite struct SVGGradientTests {
+    private static let stops = "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/>"
+
+    private func image(_ svg: String) throws -> SVGImage {
+        return try SVGImage(stream: InputStream(data: Data(svg.utf8)))
+    }
+
+    // Draws the SVG at 0, 0 on a Letter page and returns the page's content
+    // and the PDF, uncompressed.
+    private func gradientPDF(_ svg: String, _ compliance: Compliance) throws -> (String, String) {
+        let memory = MemoryPDF(compliance)
+        memory.pdf.setCompression(false)
+        memory.pdf.setTitle("Gradients")
+        let page = Page(memory.pdf, Letter.PORTRAIT)
+        let svgImage = try image(svg)
+        _ = svgImage.setAltDescription("A gradient")
+        _ = svgImage.setLocation(0, 0)
+        _ = svgImage.drawOn(page)
+        let content = TestSupport.content(page)
+        try memory.pdf.complete()
+        return (content, TestSupport.latin1(memory.bytes))
+    }
+
+    private func count(_ text: String, _ of: String) -> Int {
+        return text.components(separatedBy: of).count - 1
+    }
+
+    @Test func aLinearGradientIsAnAxialShadingInTheBoundingBox() throws {
+        let (content, pdf) = try gradientPDF("<svg width=\"200\" height=\"100\"><linearGradient id=\"g\">"
+                + SVGGradientTests.stops
+                + "</linearGradient><rect x=\"20\" y=\"10\" width=\"100\" height=\"50\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7)
+        #expect(content.contains("W\nn\n100 0 0 -50 20 782 cm\n/Sh1 sh\nQ\n"), "\(content)")
+        let want = "/Shading <<\n/Sh1 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [ 0 0 1 0 ] /Domain [ 0 1 ] "
+                + "/Function << /FunctionType 3 /Domain [ 0 1 ] /Functions [ << /FunctionType 2 /Domain [ 0 1 ] "
+                + "/C0 [ 1 0 0 ] /C1 [ 0 0 1 ] /N 1 >> ] /Bounds [ ] /Encode [ 0 1 ] >> /Extend [ true true ] >>\n>>"
+        #expect(pdf.contains(want), "no shading \(want)")
+    }
+
+    @Test func aRadialGradientIsARadialShadingFromItsFocalPoint() throws {
+        let (_, pdf) = try gradientPDF("<svg width=\"200\" height=\"200\"><radialGradient id=\"g\" fx=\"0.25\">"
+                + SVGGradientTests.stops
+                + "</radialGradient><circle cx=\"100\" cy=\"100\" r=\"80\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7)
+        #expect(pdf.contains("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [ 0.25 0.5 0 0.5 0.5 0.5 ]"),
+                "no radial shading")
+    }
+
+    @Test func stopsOfOneOffsetMakeAHardEdgeAndOffsetsDoNotGoBack() throws {
+        let (_, pdf) = try gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"20%\" stop-color=\"#ff0000\"/><stop offset=\"0.5\" stop-color=\"#00ff00\"/>"
+                + "<stop offset=\"0.3\" stop-color=\"#0000ff\"/><stop offset=\"1\" stop-color=\"#000000\"/>"
+                + "</linearGradient><rect width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7)
+        // Red to 0.2, red to green, then blue from 0.5 (its 0.3 is the 0.5 before
+        // it) to black: four stops, a fifth at 0, and the empty piece left out
+        let want = "/Bounds [ 0.2 0.5 ] /Encode [ 0 1 0 1 0 1 ]"
+        #expect(pdf.contains(want) && pdf.contains("/C0 [ 0 0 1 ] /C1 [ 0 0 0 ]"), "no \(want)")
+    }
+
+    @Test func userSpaceUnitsAndTheGradientTransformArePlaced() throws {
+        let (content, pdf) = try gradientPDF("<svg width=\"200\" height=\"200\"><linearGradient id=\"g\""
+                + " gradientUnits=\"userSpaceOnUse\" x1=\"50\" x2=\"150\" gradientTransform=\"translate(0 10)\">"
+                + SVGGradientTests.stops + "</linearGradient><g transform=\"scale(2)\">"
+                + "<rect width=\"50\" height=\"50\" fill=\"url(#g)\"/></g></svg>", Compliance.PDF_1_7)
+        #expect(content.contains("2 0 0 -2 0 772 cm\n") && pdf.contains("/Coords [ 50 0 150 0 ]"), "\(content)")
+    }
+
+    @Test func aReflectedGradientRunsBackAndForthOverTheShape() throws {
+        let (_, pdf) = try gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\" x1=\"0\" x2=\"0.5\""
+                + " spreadMethod=\"reflect\">" + SVGGradientTests.stops
+                + "</linearGradient><rect width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7)
+        // Two copies over the shape, the second backwards: blue to red
+        #expect(pdf.contains("/Coords [ 0 0 1 0 ] /Domain [ 0 2 ]")
+                && pdf.contains("/C0 [ 1 0 0 ] /C1 [ 0 0 1 ] /N 1 >> << /FunctionType 2 /Domain [ 0 1 ] "
+                        + "/C0 [ 0 0 1 ] /C1 [ 1 0 0 ]") && pdf.contains("/Bounds [ 1 ]"), "no reflected shading")
+    }
+
+    @Test func aGradientThatWouldRepeatTooOftenIsPadded() throws {
+        let (_, pdf) = try gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\" x2=\"0.0001\""
+                + " spreadMethod=\"repeat\">" + SVGGradientTests.stops
+                + "</linearGradient><rect width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7)
+        #expect(pdf.contains("/Domain [ 0 1 ] /Function"), "not padded")
+    }
+
+    @Test func aGradientOfOneColorIsAFillOfThatColor() throws {
+        let (content, _) = try gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"0\" stop-color=\"#00ff00\"/><stop offset=\"1\" stop-color=\"lime\"/>"
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7)
+        #expect(!content.contains(" sh\n") && content.hasPrefix("0 1 0 rg\n"), "\(content)")
+    }
+
+    @Test func stopsOfOneOpacityDrawTheFillAtIt() throws {
+        let (content, pdf) = try gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"0\" stop-color=\"red\" stop-opacity=\"0.5\"/>"
+                + "<stop offset=\"1\" stop-color=\"rgba(0,0,255,0.5)\"/>"
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7)
+        #expect(content.contains(" gs\n") && pdf.contains("/ca 0.5"), "\(content)")
+    }
+
+    @Test func oneShadingIsWrittenForTheShapesItFillsAlike() throws {
+        let (content, pdf) = try gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + SVGGradientTests.stops + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect x=\"50\" width=\"30\" height=\"20\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7)
+        #expect(count(content, "/Sh1 sh\n") == 2 && count(pdf, "/ShadingType") == 1, "\(content)")
+    }
+
+    @Test func theShadingIsTheSameInPDFA1() throws {
+        let (_, pdf) = try gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + SVGGradientTests.stops
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_A_1B)
+        #expect(pdf.contains("/ShadingType 2"), "no shading")
+    }
+
+    @Test func aPageThatWasReadGetsTheShadingInItsOwnResources() throws {
+        var objects = try TestSupport.read(TestSupport.pdfWithObjects([
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"]))
+        let memory = MemoryPDF()
+        let page = Page(memory.pdf, memory.pdf.getPageObjects(from: objects)[0])
+        let svgImage = try image("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + SVGGradientTests.stops
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>")
+        _ = svgImage.setLocation(0, 0)
+        _ = svgImage.drawOn(page)
+        page.complete(&objects)
+        let dict = memory.pdf.getPageObjects(from: objects)[0].dict.joined(separator: " ")
+        #expect(dict.contains("/Shading << /Sh1 << /ShadingType 2"), "page \(dict)")
+    }
+
+    @Test func theBoundingBoxOfACurveIsItsReachNotItsControlPoints() throws {
+        let curve = PathOp("C")
+        curve.setCubicPoints(0, 100, 100, 100, 100, 0)
+        let box = SVGGradient.bounds([PathOp("M", 0, 0), curve])
+        #expect(box != nil)
+        if let (x0, y0, x1, y1) = box {
+            #expect(x0 == 0 && y0 == 0 && x1 == 100 && y1 == 75, "box \(x0) \(y0) \(x1) \(y1)")
+        }
+    }
+}

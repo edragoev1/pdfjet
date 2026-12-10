@@ -56,6 +56,9 @@ struct SVGState {
     var clips: [SVGPath]? = nil             // The clip paths of the element and of its ancestors
     var choices: [Choice]? = nil            // The children of the switches it is in, and its tests of systemLanguage
     var paints: [[UInt8]: Int32]? = nil     // The colors of the gradients, by the bytes of their ids
+    // The gradients, by the bytes of their ids, shared by every state, and the one the fill is, or nil
+    var gradients: [[UInt8]: SVGGradient]? = nil
+    var fillGradient: SVGGradient? = nil
 
     // The matrices of transforms are [a b c d e f], which take x, y to
     // a*x + c*y + e, b*x + d*y + f, as SVG writes them.
@@ -110,6 +113,10 @@ struct SVGState {
                 fill = color
                 fillAlpha = alpha
                 fillCurrent = current
+                fillGradient = nil
+                if SVGState.hasPrefix(value, "url("), let id = SVGState.urlId(value) {
+                    fillGradient = gradients?[Array(id.utf8)]
+                }
             } else {
                 stroke = color
                 strokeAlpha = alpha
@@ -448,7 +455,7 @@ struct SVGState {
     // three numbers or percentages, hsl(), with an alpha after them in either,
     // or a name. Returns nil for a color it does not know, and throws for one
     // that starts with # but is not hexadecimal.
-    private static func parseColor(_ value: String) throws -> (Int32, Float)? {
+    static func parseColor(_ value: String) throws -> (Int32, Float)? {
         if hasPrefix(value, "#") {
             // The digits are counted in bytes, as the other ports count them.
             var hex = Array(value.utf8.dropFirst())

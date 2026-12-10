@@ -23,6 +23,7 @@ public final class PDF {
     private var uriActions = [[UInt8]: Int]()
     var groups = [OptionalContentGroup]()
     var states = [String : Int]()
+    var shadings = [String : Int]()   // The shadings of the gradients of SVG images, by their entries
     var stamps = [Stamp]()
     var compliance = Compliance.PDF_1_7
 
@@ -736,6 +737,7 @@ public final class PDF {
                 "the /XObject resources")
         checkPDFA1Size(states.count + importedExtGStateNames.count, PDF.MAX_PDFA1_DICT_ENTRIES,
                 "the /ExtGState resources")
+        checkPDFA1Size(shadings.count, PDF.MAX_PDFA1_DICT_ENTRIES, "the /Shading resources")
         if fonts.count > 0 || importedFonts.count > 0 {
             append("/Font\n")
             append(Token.beginDictionary)
@@ -794,6 +796,17 @@ public final class PDF {
                 append(" <<")
                 append(state)
                 append(Token.endDictionary)
+            }
+            append(Token.endDictionary)
+        }
+        if shadings.count > 0 {
+            append("/Shading <<\n")
+            for (key, number) in shadings.sorted(by: { $0.value < $1.value }) {
+                append("/Sh")
+                append(number)
+                append(" << ")
+                append(key)
+                append(" >>\n")
             }
             append(Token.endDictionary)
         }

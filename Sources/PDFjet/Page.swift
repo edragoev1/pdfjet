@@ -1517,6 +1517,19 @@ public class Page {
         return self
     }
 
+    // Returns the name of the shading of the entries in the resources, /Sh1
+    // and on, one name for each shading however often it is drawn: the
+    // gradients of SVG images.
+    func shadingName(_ shading: String) -> String {
+        var n = pdf.shadings[shading]
+        if n == nil {
+            n = pdf.shadings.count + 1
+            pdf.shadings[shading] = n
+        }
+        let value = ["<<"] + shading.split(separator: " ", omittingEmptySubsequences: false).map(String.init) + [">>"]
+        return resourceName("/Shading", "/Sh", n!, value, 0)
+    }
+
     /// Restores the last saved graphics state. Please see Example_30.
     public func restoreGraphicsState() {
         guard let state = savedStates.popLast() else {
