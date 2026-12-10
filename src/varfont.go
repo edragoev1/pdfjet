@@ -1914,7 +1914,11 @@ func writeSfnt(tables map[string][]byte) []byte {
 		size += (len(table) + 3) &^ 3
 	}
 	font := make([]byte, 0, size)
-	font = appendU32(font, 0x00010000)
+	version := 0x00010000
+	if tables["CFF "] != nil {
+		version = 0x4F54544F // 'OTTO', of CFF outlines
+	}
+	font = appendU32(font, version)
 	font = appendU16(font, n)
 	font = appendU16(font, searchRange)
 	font = appendU16(font, entrySelector)

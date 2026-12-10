@@ -40,10 +40,10 @@ func TestInstanceCFF2FontBytes(t *testing.T) {
 		weight float32
 		sha256 string
 	}{
-		{200, "ac872cd667d3727ad7cd742bd1bffe2c6e2b2c6aedefa284112ad349ee8be816"},
-		{250, "d8e9feafb93c049b3af267c948bd9d3a5fb2d65a805a9da33ee49fc338c49ab4"},
-		{650, "9582e0e3be18c9c71a9134f166744b38dac4e96ec9a8bd2de2acfc9ad912d8e8"},
-		{900, "ec0b399beaf683032ea749ebf30a5f23a512b8cc41c71f0958fd048fe69509df"},
+		{200, "2edbf06af5aeb46ae2ff465b8955be4d4c69175e4e0bea46599b1a16d7f29b40"},
+		{250, "9624e0a2c1fd90a300292ed89cddce1a4b6f5ee5dd0838e8307f68c3440bfdbb"},
+		{650, "a18aaef67f4fb45aaaebf136aaa9f06f1c38dcc7da46f1dacb0f53fcf1e185e7"},
+		{900, "82662e09073b6ebb337eb48d6777cf04bfc2f8af85a1f2501a7f6d6316491d27"},
 	} {
 		instance, err := InstanceFont(font, map[string]float32{"wght": c.weight})
 		if err != nil {
@@ -80,6 +80,9 @@ func TestInstanceCFF2FontTables(t *testing.T) {
 	cff := in.tables["CFF "]
 	if !bytes.Equal(cff[:4], []byte{1, 0, 4, 4}) || !bytes.Contains(cff[:64], []byte("SourceSans3Italic_650wght")) {
 		t.Errorf("the header of the CFF table: % x", cff[:16])
+	}
+	if string(instance[:4]) != "OTTO" {
+		t.Errorf("the sfnt version % x, not OTTO", instance[:4])
 	}
 	if in.tables["head"].u16(50) != 0 {
 		t.Error("indexToLocFormat is not 0")

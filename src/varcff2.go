@@ -813,8 +813,14 @@ func writeCFF(name string, charStrings [][]byte, bbox [4]int, fontMatrix []float
 		} else {
 			d = append(d, cffThousandthMatrix...)
 		}
-		d = appendCFFInt(d, numGlyphs)
-		d = append(d, 12, 34) // CIDCount
+		// CIDCount, in the five-byte form past 32767: a font may have 65,535
+		// glyphs, as Noto Sans CJK has
+		if numGlyphs > 32767 {
+			d = appendCFFOffset(d, numGlyphs)
+		} else {
+			d = appendCFFInt(d, numGlyphs)
+		}
+		d = append(d, 12, 34)
 		d = append(appendCFFOffset(d, charset), 15)
 		d = append(appendCFFOffset(d, fdSelect), 12, 37)
 		d = append(appendCFFOffset(d, charStringsAt), 17)
