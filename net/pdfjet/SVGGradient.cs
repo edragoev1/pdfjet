@@ -63,6 +63,15 @@ internal class SVGGradient {
     internal const int MAX_SHADING_PIECES = 4096;
     internal const int MAX_GRADIENT_COPIES = 512;
 
+    // The most pieces of the shadings of an SVG image, those of its fades
+    // counted too, and the most it has drawn before its gradients that reflect
+    // or repeat are drawn padded: a small file of many shapes, each filled with
+    // a gradient of many copies, would make a PDF of hundreds of megabytes. A
+    // fill past the most is drawn in the mean color of its stops, as when it
+    // has no shading.
+    internal const int MAX_IMAGE_PIECES = 65536;
+    internal const int MAX_IMAGE_COPYING = 32768;
+
     internal bool radial = false;
     internal bool userSpace = false;    // gradientUnits="userSpaceOnUse"
     // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
@@ -96,7 +105,10 @@ internal class SVGGradient {
     // is filled with the gradient, or null when it is not drawn with it: a
     // shape of no width or height for a gradient of objectBoundingBox, or a
     // transform that flattens it.
-    internal SVGGradientFill Fill(SVGState state, List<PathOp> operations) {
+    //
+    // spent is the number of pieces of the shadings of the image so far, which
+    // the fill adds its own to.
+    internal SVGGradientFill Fill(SVGState state, List<PathOp> operations, ref int spent) {
         SVGGradientFill f = new SVGGradientFill();
         f.alpha = stops[0].opacity;
         double sum = 0.0;
@@ -213,9 +225,20 @@ internal class SVGGradient {
             }
             coords = new double[] {x1 + t0*dx, y1 + t0*dy, x1 + t1*dx, y1 + t1*dy};
         }
-        if (t1 - t0 > MAX_GRADIENT_COPIES || (t1 - t0)*(double) (stops.Count + 1) > MAX_SHADING_PIECES) {
-            return PaddedFill(state, operations);
+        double pieces = (t1 - t0)*(double) (stops.Count + 1);
+        if (t1 - t0 > MAX_GRADIENT_COPIES || pieces > MAX_SHADING_PIECES) {
+            return PaddedFill(state, operations, ref spent);
         }
+        if (!same) {
+            pieces = pieces*2.0;    // The mask, as many pieces again
+        }
+        if (spread != SPREAD_PAD && (double) spent + pieces > MAX_IMAGE_COPYING) {
+            return PaddedFill(state, operations, ref spent);
+        }
+        if ((double) spent + pieces > MAX_IMAGE_PIECES) {
+            return null;
+        }
+        spent += (int) pieces;
         f.shading = ShadingDictionary(coords, t0, t1, false);
         if (!same) {
             f.mask = ShadingDictionary(coords, t0, t1, true);
@@ -252,10 +275,10 @@ internal class SVGGradient {
 
     // Fill for a gradient whose reflections or repeats would be too many to
     // draw: it is drawn padded instead.
-    private SVGGradientFill PaddedFill(SVGState state, List<PathOp> operations) {
+    private SVGGradientFill PaddedFill(SVGState state, List<PathOp> operations, ref int spent) {
         SVGGradient padded = (SVGGradient) MemberwiseClone();
         padded.spread = SPREAD_PAD;
-        return padded.Fill(state, operations);
+        return padded.Fill(state, operations, ref spent);
     }
 
     // A piece of the function of a shading: from where to where, and the

@@ -6,6 +6,7 @@
  */
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using Xunit;
@@ -249,6 +250,47 @@ public class SVGGradientTest {
         string dict = string.Join(" ", pdf.GetPageObjects(objects)[0].dict);
         Assert.Contains("/ExtGState << /SM", dict);
         Assert.Contains("/Shading << /Sh1 << /ShadingType 2", dict);
+    }
+
+    [Fact]
+    public void AnImageOfManyCopiesDrawsTheGradientsPastItsBudgetPadded() {
+        // 7 stops reflected 511 times, 4088 pieces a rect: 8 rects spend 32704
+        StringBuilder svg = new StringBuilder();
+        svg.Append("<svg width=\"200\" height=\"100\"><linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\""
+                + " x2=\"0.2\" spreadMethod=\"reflect\">");
+        for (int i = 0; i < 7; i++) {
+            svg.Append("<stop offset=\"" + i.ToString(CultureInfo.InvariantCulture) + "e-1\" stop-color=\"#"
+                    + (100000 + i*11111).ToString(CultureInfo.InvariantCulture) + "\"/>");
+        }
+        svg.Append("</linearGradient>");
+        for (int i = 0; i < 10; i++) {
+            svg.Append("<rect y=\"" + i.ToString(CultureInfo.InvariantCulture)
+                    + "\" width=\"102.2\" height=\"1\" fill=\"url(#g)\"/>");
+        }
+        svg.Append("</svg>");
+        string[] drawn = GradientPDF(svg.ToString(), Compliance.PDF_1_7);
+        Assert.Equal(2, Count(drawn[1], "/Domain [ 0 511 ]"));
+        Assert.Equal(2, Count(drawn[1], "/ShadingType 2"));
+    }
+
+    [Fact]
+    public void AFillPastTheBudgetOfTheImageIsTheMeanColorOfItsStops() {
+        // 256 stops, 257 pieces a fill: 255 fills spend 65535, and the rest are a color
+        StringBuilder svg = new StringBuilder();
+        svg.Append("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">");
+        for (int i = 0; i < 256; i++) {
+            string color = i%2 == 0 ? "#ffffff" : "#000000";
+            svg.Append("<stop offset=\"" + i.ToString(CultureInfo.InvariantCulture) + "e-3\" stop-color=\""
+                    + color + "\"/>");
+        }
+        svg.Append("</linearGradient>");
+        for (int i = 0; i < 260; i++) {
+            svg.Append("<rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>");
+        }
+        svg.Append("</svg>");
+        string content = GradientPDF(svg.ToString(), Compliance.PDF_1_7)[0];
+        Assert.Equal(255, Count(content, "/Sh1 sh\n"));
+        Assert.True(Count(content, " re\n") + Count(content, "f\n") > 0);
     }
 }
 }
