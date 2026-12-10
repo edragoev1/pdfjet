@@ -10,8 +10,8 @@ using System.IO;
 
 namespace PDFjet.NET {
 /// <summary>
-/// A variable TrueType font read once, whose instances are made for the axis
-/// values asked and kept, up to 4 MB of them, so that a program that makes
+/// A variable font, a .ttf or a .otf, read once, whose instances are made for
+/// the axis values asked and kept, up to 4 MB of them, so that a program that makes
 /// many documents makes each weight once:
 /// <code>
 /// VariableFont plex = new VariableFont(File.ReadAllBytes("IBMPlexSans[wdth,wght].ttf"));
@@ -36,25 +36,27 @@ public sealed class VariableFont {
     private int cached;     // Their bytes
 
     /// <summary>
-    /// Returns a static TrueType font made from a variable TrueType font, a
-    /// .ttf with an fvar and a gvar table, at the axis values given by their
-    /// tags, such as {"wght", 350} for a weight between Light and Regular, or
-    /// {"wght", 350} and {"wdth", 87.5}. An axis not given keeps its default
-    /// value, and a value outside an axis's range is taken as the nearest end
-    /// of it, as in CSS. The result is an ordinary .ttf for new Font(pdf,
-    /// instance). The outlines, the advance widths, the GPOS kerning and mark
-    /// positions and the metrics of the MVAR table are those of the instance;
-    /// the PostScript name names it, as IBMPlexSansRoman_350wght, so two
-    /// instances of one font are two fonts in the PDF. Hinting is left out,
-    /// as viewers draw a PDF's text at any size. Making an instance takes a
-    /// millisecond or two: a program that uses one many times keeps the bytes,
-    /// or uses a VariableFont.
+    /// Returns a static font made from a variable font at the axis values given
+    /// by their tags, such as {"wght", 350} for a weight between Light and
+    /// Regular, or {"wght", 350} and {"wdth", 87.5}: a static .ttf from a
+    /// variable TrueType font, a .ttf with an fvar and a gvar table, and a
+    /// static .otf from a variable font of CFF2 outlines, a variable .otf, such
+    /// as Source Serif 4. An axis not given keeps its default value, and a
+    /// value outside an axis's range is taken as the nearest end of it, as in
+    /// CSS. The result is an ordinary font file for new Font(pdf, instance).
+    /// The outlines, the advance widths, the GPOS kerning and mark positions
+    /// and the metrics of the MVAR table are those of the instance; the
+    /// PostScript name names it, as IBMPlexSansRoman_350wght, so two instances
+    /// of one font are two fonts in the PDF. Hinting is left out, as viewers
+    /// draw a PDF's text at any size. Making an instance takes a millisecond
+    /// or two: a program that uses one many times keeps the bytes, or uses a
+    /// VariableFont.
     /// </summary>
     /// <param name="fontFile">the bytes of the variable font file.</param>
     /// <param name="axes">the values of the axes by their tags; null for the defaults.</param>
     /// <returns>the bytes of the static font.</returns>
-    /// <exception cref="InvalidDataException">the font is not a variable TrueType font, or not valid.</exception>
-    /// <exception cref="NotSupportedException">the font has CFF2 outlines, or an avar table of version 2.</exception>
+    /// <exception cref="InvalidDataException">the font is not a variable font, or not valid.</exception>
+    /// <exception cref="NotSupportedException">the font has an avar table of version 2.</exception>
     /// <exception cref="ArgumentException">the font has no axis of a tag given, or a value is not a number.</exception>
     public static byte[] InstanceFont(byte[] fontFile, IDictionary<string, float> axes) {
         FontInstancer.Points points;
@@ -64,8 +66,9 @@ public sealed class VariableFont {
     }
 
     /// <summary>
-    /// Reads a variable TrueType font, a .ttf with an fvar and a gvar table,
-    /// from the bytes of its file, which it copies. It throws for a font that
+    /// Reads a variable font, a .ttf with an fvar and a gvar table or a .otf
+    /// with an fvar and a CFF2 table, from the bytes of its file, which it
+    /// copies. It throws for a font that
     /// is not one, or not valid, as InstanceFont does.
     /// </summary>
     /// <param name="fontFile">the bytes of the variable font file.</param>
@@ -83,7 +86,7 @@ public sealed class VariableFont {
     }
 
     /// <summary>
-    /// Returns the static TrueType font of the instance at the axis values, as
+    /// Returns the static font of the instance at the axis values, as
     /// InstanceFont makes it: a copy of the one kept, for the caller to change
     /// if it wants, or one made and kept.
     /// </summary>

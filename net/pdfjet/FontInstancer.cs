@@ -12,14 +12,16 @@ using System.Text;
 
 namespace PDFjet.NET {
 /// <summary>
-/// An instance of a variable TrueType font made, as Go's varfont.go makes
-/// it, byte for byte: the font's tables and glyphs read (Parse), the axes at
-/// the values given (At), the glyphs' points moved by the gvar deltas, and
-/// the instance's tables written (Instance). Each offset read is checked and
-/// reckoned in long: a font cut short or made up is an InvalidDataException
-/// with the words "Invalid variable font", never an index out of range.
+/// An instance of a variable font made, as Go's varfont.go makes it, byte
+/// for byte: the font's tables and glyphs read (Parse), the axes at the
+/// values given (At), the glyphs' points moved by the gvar deltas, and the
+/// instance's tables written (Instance). The instances of a variable font of
+/// CFF2 outlines are made in FontInstancerCFF2.cs. Each offset read is
+/// checked and reckoned in long: a font cut short or made up is an
+/// InvalidDataException with the words "Invalid variable font", never an
+/// index out of range.
 /// </summary>
-internal sealed class FontInstancer {
+internal sealed partial class FontInstancer {
 
     // A table of a font, or the whole font, read with every offset checked
     internal struct Sfnt {
@@ -169,6 +171,7 @@ internal sealed class FontInstancer {
         internal Glyph[] glyphs;
         internal List<int> endPts = new List<int>();
         internal List<bool> onCurve = new List<bool>();
+        internal CFF2Font cff2;     // The CFF2 table of a variable .otf, null for a .ttf
 
         internal Sfnt Table(string tag) {
             long[] r;
@@ -213,8 +216,15 @@ internal sealed class FontInstancer {
         shape.file = file;
         ReadTables(shape);
         if (shape.tables.ContainsKey("CFF2")) {
-            throw new NotSupportedException("PDFjet makes instances of TrueType variable fonts, .ttf files: "
-                    + "this font has CFF2 outlines. Most variable fonts come as a .ttf too.");
+            if (!shape.tables.ContainsKey("fvar")) {
+                throw new InvalidDataException("The font is not a variable font: it has no fvar table.");
+            }
+            foreach (string tag in new string[] {"head", "hhea", "hmtx", "maxp"}) {
+                shape.Needed(tag);
+            }
+            ReadAxes(shape, null);  // Checks the axes
+            points = ReadCFF2Metrics(shape);
+            return shape;
         }
         if (!shape.tables.ContainsKey("fvar") || !shape.tables.ContainsKey("gvar")) {
             throw new InvalidDataException(
@@ -534,6 +544,7 @@ internal sealed class FontInstancer {
     internal readonly List<Axis> axes;
     private readonly double[] coords;
     private Points p;
+    private Glyph[] glyphs;     // The font's, or for CFF2 outlines the instance's
     private long[] pp1x;
     private long[] pp2x;
     private long[][] bounds;
@@ -557,6 +568,10 @@ internal sealed class FontInstancer {
     // The instance of the font, its glyphs moved from these points
     internal byte[] Instance(Points points) {
         p = points;
+        if (shape.cff2 != null) {
+            return CFF2Instance();
+        }
+        glyphs = shape.glyphs;
         MoveGlyphs();
         SortedDictionary<string, byte[]> tables = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (KeyValuePair<string, long[]> e in shape.tables) {
@@ -591,12 +606,12 @@ internal sealed class FontInstancer {
     };
 
     private void MoveGlyphs() {
-        int count = shape.glyphs.Length;
+        int count = glyphs.Length;
         GvarReader reader = new GvarReader(shape.Needed("gvar"), axes.Count, count);
         pp1x = new long[count];
         pp2x = new long[count];
         for (int gid = 0; gid < count; gid++) {
-            Glyph glyph = shape.glyphs[gid];
+            Glyph glyph = glyphs[gid];
             int n = glyph.contours < 0 ? glyph.componentsCount : glyph.pointsCount;
             long x1 = glyph.xMin - p.lsb[gid];
             long x2 = x1 + p.advance[gid];
@@ -636,7 +651,7 @@ internal sealed class FontInstancer {
         for (int gid = 0; gid < count; gid++) {
             p.advance[gid] = Math.Max(pp2x[gid] - pp1x[gid], 0);
             p.lsb[gid] = bounds[gid][0] - pp1x[gid];
-            if (shape.glyphs[gid].contours == 0) {
+            if (glyphs[gid].contours == 0) {
                 p.lsb[gid] = -pp1x[gid];
             }
         }
@@ -651,7 +666,7 @@ internal sealed class FontInstancer {
         if (depth > MAX_COMPONENT_DEPTH) {
             throw Bad("composite glyphs nested too deep, or in a loop");
         }
-        Glyph glyph = shape.glyphs[gid];
+        Glyph glyph = glyphs[gid];
         long[] b = new long[4];
         bool has = false;
         if (glyph.contours > 0) {
@@ -670,7 +685,7 @@ internal sealed class FontInstancer {
         } else if (glyph.contours < 0 && MovedOnly(glyph)) {
             for (int i = glyph.componentsStart; i < glyph.componentsStart + glyph.componentsCount; i++) {
                 Component c = p.components[i];
-                if (c.gid >= shape.glyphs.Length) {
+                if (c.gid >= glyphs.Length) {
                     throw Bad("a component that is not a glyph of the font");
                 }
                 long[] cb = GlyphBounds(c.gid, depth + 1);
@@ -733,7 +748,7 @@ internal sealed class FontInstancer {
         if (depth > MAX_COMPONENT_DEPTH) {
             throw Bad("composite glyphs nested too deep, or in a loop");
         }
-        Glyph glyph = shape.glyphs[gid];
+        Glyph glyph = glyphs[gid];
         List<double> xs = new List<double>();
         List<double> ys = new List<double>();
         if (glyph.contours >= 0) {
@@ -744,7 +759,7 @@ internal sealed class FontInstancer {
         } else {
             for (int i = glyph.componentsStart; i < glyph.componentsStart + glyph.componentsCount; i++) {
                 Component c = p.components[i];
-                if (c.gid >= shape.glyphs.Length) {
+                if (c.gid >= glyphs.Length) {
                     throw Bad("a component that is not a glyph of the font");
                 }
                 GlyphPoints(c.gid, depth + 1);
@@ -1102,14 +1117,14 @@ internal sealed class FontInstancer {
     }
 
     private byte[] WriteGlyphs(out byte[] locaTable) {
-        ByteBuilder loca = new ByteBuilder(4 * (shape.glyphs.Length + 1));
+        ByteBuilder loca = new ByteBuilder(4 * (glyphs.Length + 1));
         ByteBuilder glyf = new ByteBuilder((int) shape.Needed("glyf").length);
         ByteBuilder flags = new ByteBuilder(256);
         ByteBuilder xs = new ByteBuilder(256);
         ByteBuilder ys = new ByteBuilder(256);
-        for (int gid = 0; gid < shape.glyphs.Length; gid++) {
+        for (int gid = 0; gid < glyphs.Length; gid++) {
             loca.U32(glyf.Count);
-            Glyph glyph = shape.glyphs[gid];
+            Glyph glyph = glyphs[gid];
             if (glyph.contours == 0) {
                 continue;
             }
@@ -1220,8 +1235,8 @@ internal sealed class FontInstancer {
     }
 
     private byte[] WriteHmtx() {
-        ByteBuilder hmtx = new ByteBuilder(4 * shape.glyphs.Length);
-        for (int gid = 0; gid < shape.glyphs.Length; gid++) {
+        ByteBuilder hmtx = new ByteBuilder(4 * glyphs.Length);
+        for (int gid = 0; gid < glyphs.Length; gid++) {
             hmtx.U16(Math.Min(p.advance[gid], 0xFFFF));
             hmtx.U16(ClampInt16(p.lsb[gid]));
         }
@@ -1235,8 +1250,8 @@ internal sealed class FontInstancer {
         }
         bool first = true;
         long[] b = new long[4];
-        for (int gid = 0; gid < shape.glyphs.Length; gid++) {
-            if (shape.glyphs[gid].contours == 0) {
+        for (int gid = 0; gid < glyphs.Length; gid++) {
+            if (glyphs[gid].contours == 0) {
                 continue;
             }
             long[] g = bounds[gid];
@@ -1270,9 +1285,9 @@ internal sealed class FontInstancer {
         long minLsb = long.MaxValue;
         long minRsb = long.MaxValue;
         long maxExtent = long.MinValue;
-        for (int gid = 0; gid < shape.glyphs.Length; gid++) {
+        for (int gid = 0; gid < glyphs.Length; gid++) {
             advanceMax = Math.Max(advanceMax, p.advance[gid]);
-            if (shape.glyphs[gid].contours == 0) {
+            if (glyphs[gid].contours == 0) {
                 continue;
             }
             long width = bounds[gid][2] - bounds[gid][0];
@@ -1289,7 +1304,7 @@ internal sealed class FontInstancer {
         SetU16(hhea, 12, ClampInt16(minLsb));
         SetU16(hhea, 14, ClampInt16(minRsb));
         SetU16(hhea, 16, ClampInt16(maxExtent));
-        SetU16(hhea, 34, shape.glyphs.Length);
+        SetU16(hhea, 34, glyphs.Length);
         return hhea;
     }
 
@@ -1391,7 +1406,7 @@ internal sealed class FontInstancer {
     }
 
     // An item variation store, its deltas read once each
-    private sealed class ItemVarStore {
+    internal sealed partial class ItemVarStore {
         private readonly Sfnt t;
         private readonly List<long> data = new List<long>();   // The offsets of the item variation data
         private readonly List<double> scalars = new List<double>();
