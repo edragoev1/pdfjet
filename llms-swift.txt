@@ -138,7 +138,7 @@ Headings, lists, tables, quotes, code and links, tagged in a PDF/UA document (Ex
 
 Every example is complete and runnable; start from the one closest to the task. The source: https://github.com/edragoev1/pdfjet/tree/main/Sources (Example_NN/main.swift); the same examples, with the PDF each one makes, for Java at https://pdfjet.com/java/by-example.html. In a clone of the repository, `./run-swift.sh 01` builds and runs one.
 
-- Text: 01 (TextBlock), 06 (embedded fonts), 07 (fonts from .otf and .ttf files), 08 (measuring text), 10 and 11 (TextBlock), 12 (justified paragraphs), 14 and 15 (TextFrame, columns), 16 (mixed styles), 17 (a whole book), 18 and 19 (Markdown), 22 (TextFlow)
+- Text: 01 (TextBlock), 06 (embedded fonts), 07 (fonts from .otf and .ttf files), 86 (a variable font at 25 weights and three widths), 08 (measuring text), 10 and 11 (TextBlock), 12 (justified paragraphs), 14 and 15 (TextFrame, columns), 16 (mixed styles), 17 (a whole book), 18 and 19 (Markdown), 22 (TextFlow)
 - Languages: 02 (Chinese), 03 (Japanese, Korean), 04 (Arabic, Hebrew, Persian, Thai), 13 (Chinese paragraphs), 52 (Hindi and Khmer in TextBlocks, shaped by Apple's Core Text: on Apple systems alone)
 - Tables: 20 (a results page), 21 (header rows, spans, colors), 23 (a table over pages, PDF/A), 24 (BigTable, 2,546 pages), 51 (BigTable with wrapped fields)
 - Charts: 20, 25 (lines), 26 (scatter), 27 (bars), 28 (donut)

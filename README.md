@@ -443,8 +443,9 @@ is that of the whole process writing the 500-page document, runtime included.
 
 ## Examples
 
-The [examples](examples) folder has 85 examples, the same in every port.
-Examples 1 to 52 show the features of the library, one or a few at a time.
+The [examples](examples) folder has 86 examples, the same in every port.
+Examples 1 to 52 show the features of the library, one or a few at a time,
+and Example 86 one variable font at 25 weights and three widths.
 Examples 53 to 85 are whole business documents and printable forms: an
 invoice, a quote, a receipt, a statement, a delivery note, a purchase order,
 a credit note, a payment reminder and a pro forma invoice; letters, reports, a

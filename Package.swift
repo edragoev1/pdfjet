@@ -192,6 +192,7 @@ let package = Package(
         .executableTarget(name: "Example_83", dependencies: ["PDFjet"]),
         .executableTarget(name: "Example_84", dependencies: ["PDFjet"]),
         .executableTarget(name: "Example_85", dependencies: ["PDFjet"]),
+        .executableTarget(name: "Example_86", dependencies: ["PDFjet"]),
         .executableTarget(name: "BookletSnippets", dependencies: ["PDFjet"], path: "booklet/snippets/swift"),
         // The harness of tests/corpus/check-corpus.py --port swift.
         .executableTarget(name: "CorpusSwift", dependencies: ["PDFjet"], path: "tests/corpus/swift"),
