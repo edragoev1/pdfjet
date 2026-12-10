@@ -163,17 +163,19 @@ their tests.
   files, to show beside it, both on the tag of the release, the machine
   otherwise idle.
 
-- **Later, maybe: SVG gradients.** SVGImage draws a linearGradient or a
-  radialGradient in one flat color, the mean of its stops, so a logo built
-  on one (Instagram's, Firefox's, Messenger's, Kotlin's) comes out muddy.
-  PDF draws them itself: an axial or radial shading (types 2 and 3), its
-  stops as a stitching function (type 3) of exponential ones, under the
-  gradient's transform and gradientUnits, clipped to the shape; spreadMethod
-  pad as Extend, reflect and repeat by more stops. Stop opacity needs a
-  soft mask, which PDF/A-2 and later allow. In the four ports, the same
-  PDFs, an example and check-examples.sh. Only if users ask: PDFjet Forms
-  refuses such a logo today and asks for a PNG. Shadows and blurs stay out:
-  PDF has no blur, so they could only be pixels.
+- **Later, maybe: SVG masks.** SVGImage draws gradients as shadings and
+  fades their stops through a soft mask (December 2026), but a mask
+  element is not drawn: the shapes it masks are drawn whole. A mask would
+  be its content, drawn into a transparency group of its own (a form
+  XObject with its own /Resources, its shadings and graphics states), the
+  /SMask of a graphics state with /S /Luminosity, under the mask's
+  maskUnits, maskContentUnits and its x, y, width and height. SVG masks a
+  group as one, where the reader draws path by path, so a masked group
+  would be drawn into a group XObject too. Of the logos tried, only the
+  Thunderbird logo has one, a faint highlight near the head, not seen at
+  the size of a logo (1.9% from Chrome without it). Only when a real file
+  needs it. Gradients on strokes and on text, drawn in the mean color of
+  their stops, are left for the same day.
 
 - **Later, optional: Go with TinyGo.** TinyGo 0.44 (WebAssembly, WASI)
   built Example_51 unchanged on 25 November 2026, the same PDF as standard
