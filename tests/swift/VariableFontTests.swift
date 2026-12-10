@@ -114,6 +114,19 @@ import Testing
     }
 
     @Test
+    func aFontOfTheKeptInstanceLeavesItAsItWas() throws {
+        // newFont gives Font the kept bytes: a PDF drawn with it must not
+        // change them for the next
+        let vf = try VariableFont(try variableFont())
+        let memory = MemoryPDF()
+        let page = Page(memory.pdf, Letter.PORTRAIT)
+        let light = try vf.newFont(memory.pdf, axes: ["wght": 350])
+        TextLine(light, "Weight 350, Hamburg").setLocation(50, 50).drawOn(page)
+        try memory.pdf.complete()
+        #expect(try vf.instance(["wght": 350]) == (try instance(["wght": 350])))
+    }
+
+    @Test
     func twoInstancesDrawTextInAPDF() throws {
         let memory = MemoryPDF()
         let page = Page(memory.pdf, Letter.PORTRAIT)
