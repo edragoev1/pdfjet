@@ -60,6 +60,9 @@ public class PDFobj {
     // read uses, like a stamp: this object stands for it among the objects,
     // and only merge reads the number
     int writtenNumber;
+    // The annotation of a page that was read that this object stands for,
+    // written when the PDF is completed under the number it is given then
+    Annotation annotation;
 
     /**
      * Creates an object with an empty dictionary.
@@ -1371,6 +1374,62 @@ public class PDFobj {
         obj.setStream(content);
         objects.add(obj);
         return Arrays.asList(String.valueOf(obj.number), "0", "R");
+    }
+
+    // Adds the reference to the /Annots of this page: to its array, to the array
+    // that is an object of its own, or to a new one. Returns false when the
+    // /Annots is neither.
+    boolean addAnnotReference(int number, List<PDFobj> objects) {
+        List<String> reference = Arrays.asList(String.valueOf(number), "0", "R");
+        int i = entryIndexOf("/Annots");
+        if (i == -1) {
+            int end = dict.lastIndexOf(">>");
+            if (end == -1) {
+                return false;
+            }
+            List<String> value = new ArrayList<String>(Arrays.asList("/Annots", "["));
+            value.addAll(reference);
+            value.add("]");
+            dict.addAll(end, value);
+            return true;
+        }
+        if (tokenAt(dict, i + 1).equals("[")) {
+            int end = closingBracket(dict, i + 1);
+            if (end == -1) {
+                return false;
+            }
+            dict.addAll(end, reference);
+            return true;
+        }
+        PDFobj array = PDF.isReference(dict, i + 1) ? objectAt(objects, dict.get(i + 1)) : null;
+        if (array == null) {
+            return false;
+        }
+        int open = array.dict.indexOf("[");
+        int end = (open == -1) ? -1 : closingBracket(array.dict, open);
+        if (end == -1) {
+            return false;
+        }
+        array.dict.addAll(end, reference);
+        return true;
+    }
+
+    // Returns the index of the "]" that closes the array opened at the index,
+    // whose annotations can be dictionaries and arrays, or -1.
+    private static int closingBracket(List<String> tokens, int open) {
+        int depth = 0;
+        for (int j = open; j < tokens.size(); j++) {
+            String token = tokens.get(j);
+            if (token.equals("[") || token.equals("<<")) {
+                depth++;
+            } else if (token.equals("]") || token.equals(">>")) {
+                depth--;
+                if (depth == 0) {
+                    return token.equals("]") ? j : -1;
+                }
+            }
+        }
+        return -1;
     }
 
     // Returns the lower left corner of the /MediaBox of this page, or 0, 0 when

@@ -92,14 +92,15 @@ type PDF struct {
 	// page, which a document of PDF/A takes only as PDF/A-3's associated
 	// files (review of 11 October 2026, #5)
 	embeddedFiles             []*EmbeddedFile
-	attachedFiles             []*EmbeddedFile  // Attached to pages, by FileAttachment
-	pagesCreated              int              // The pages made for this document, added or detached.
-	annotElements             []*structElement // The elements of the annotations
-	documentKids              []int            // The elements of the Document element, by number
-	structTreeRootNumber      int              // Reserved with the two numbers after it,
-	parentTreeNumber          int              // the parent tree and the Document element,
-	documentElementNumber     int              // before the first element is written
-	roles                     map[string]bool  // The types of PDF 2.0 among the elements, which the role map maps
+	attachedFiles             []*EmbeddedFile     // Attached to pages, by FileAttachment
+	pagesCreated              int                 // The pages made for this document, added or detached.
+	annotElements             []*structElement    // The elements of the annotations
+	readAnnots                []*annotationObject // Of the pages read from a PDF, written at Complete
+	documentKids              []int               // The elements of the Document element, by number
+	structTreeRootNumber      int                 // Reserved with the two numbers after it,
+	parentTreeNumber          int                 // the parent tree and the Document element,
+	documentElementNumber     int                 // before the first element is written
+	roles                     map[string]bool     // The types of PDF 2.0 among the elements, which the role map maps
 	contentStreamsCompression bool
 	file                      *os.File
 	scratch                   []byte // The digits of the number appendInteger or appendFloat32 writes
@@ -1519,8 +1520,15 @@ func (pdf *PDF) addAnnotationObject(annot *annotationObject, index int) int {
 		uriAction = pdf.addURIAction(annot.uri)
 	}
 
-	pdf.newObj()
-	annot.objNumber = pdf.getObjNumber()
+	if annot.readNumber > 0 {
+		pdf.setObjOffset(annot.readNumber, pdf.byteCount)
+		pdf.appendInteger(annot.readNumber)
+		pdf.appendString(" 0 obj\n")
+		annot.objNumber = annot.readNumber
+	} else {
+		pdf.newObj()
+		annot.objNumber = pdf.getObjNumber()
+	}
 	pdf.appendString("<<\n")
 	pdf.appendString("/Type /Annot\n")
 	pdf.appendString("/Subtype /")
@@ -2038,7 +2046,13 @@ func (pdf *PDF) mergePages(objects []*PDFobj, pageObjects []*PDFobj) {
 			if isObjectReference(value, j) {
 				number, _ := strconv.Atoi(value[j])
 				if _, ok := numbers[number]; !ok {
-					if written := objectNumbered(objects, number); written != nil && written.writtenNumber != 0 {
+					written := objectNumbered(objects, number)
+					if written != nil && written.annotation != nil {
+						// An annotation of a page that was read, written at Complete.
+						written.annotation.readNumber = pdf.reserveObjNumber()
+						pdf.readAnnots = append(pdf.readAnnots, written.annotation)
+						numbers[number] = written.annotation.readNumber
+					} else if written != nil && written.writtenNumber != 0 {
 						numbers[number] = written.writtenNumber
 					} else if isMergedObject(number, objects, mergedPages) {
 						numbers[number] = pdf.reserveObjNumber()
@@ -2469,6 +2483,9 @@ func (pdf *PDF) complete() error {
 	if pdf.pagesObjNumber == 0 {
 		pdf.addAllPages(pdf.addResourcesObject())
 		pdf.addPagesObject()
+	}
+	for _, annotation := range pdf.readAnnots {
+		pdf.addAnnotationObject(annotation, -1)
 	}
 
 	structTreeRootObjNumber := 0
@@ -4297,6 +4314,13 @@ func (pdf *PDF) AddResourceObjects(objects []*PDFobj) {
 
 func (pdf *PDF) addObjectsToPDF(objects []*PDFobj) {
 	for _, obj := range objects {
+		if obj.annotation != nil {
+			// Its number stays taken for the annotation, written at Complete.
+			obj.annotation.readNumber = obj.number
+			pdf.readAnnots = append(pdf.readAnnots, obj.annotation)
+			pdf.setObjOffset(obj.number, 0)
+			continue
+		}
 		obj.dict = generationZero(obj.dict)
 		if len(obj.dict) == 0 && obj.stream == nil {
 			// A number that the PDF that was read has no object for stays a

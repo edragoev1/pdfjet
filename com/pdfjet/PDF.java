@@ -160,6 +160,9 @@ final public class PDF {
     // complete() collects them, so a detached page that was never added has
     // no part in the structure tree.
     private final List<StructElement> annotElements = new ArrayList<StructElement>();
+    // The annotations of the pages read from a PDF, written when it is
+    // completed under the numbers their pages name
+    private final List<Annotation> readAnnots = new ArrayList<Annotation>();
     // The elements of the Document element, by number.
     private final List<Integer> documentKids = new ArrayList<Integer>();
     // The structure tree root, the parent tree and the Document element take
@@ -1782,8 +1785,13 @@ final public class PDF {
             uriAction = addURIAction(annot.uri);
         }
 
-        newObj();
-        annot.objNumber = getObjNumber();
+        if (annot.readNumber > 0) {
+            newObj(annot.readNumber);
+            annot.objNumber = annot.readNumber;
+        } else {
+            newObj();
+            annot.objNumber = getObjNumber();
+        }
         append(Token.BEGIN_DICTIONARY);
         append("/Type /Annot\n");
         append("/Subtype /");
@@ -2138,7 +2146,12 @@ final public class PDF {
                     int number = Integer.parseInt(value.get(j));
                     if (!numbers.containsKey(number)) {
                         PDFobj written = PDFobj.objectNumbered(objects, number);
-                        if (written != null && written.writtenNumber != 0) {
+                        if (written != null && written.annotation != null) {
+                            // An annotation of a page that was read, written at complete.
+                            written.annotation.readNumber = reserveObjNumber();
+                            readAnnots.add(written.annotation);
+                            numbers.put(number, written.annotation.readNumber);
+                        } else if (written != null && written.writtenNumber != 0) {
                             numbers.put(number, written.writtenNumber);
                         } else if (isMergedObject(number, objects, mergedPages)) {
                             numbers.put(number, reserveObjNumber());
@@ -2607,6 +2620,9 @@ final public class PDF {
         if (pagesObjNumber == 0) {
             addAllPages(addResourcesObject());
             addPagesObject();
+        }
+        for (Annotation annotation : readAnnots) {
+            addAnnotationObject(annotation, -1);
         }
 
         int structTreeRootObjNumber = 0;
@@ -4600,6 +4616,13 @@ final public class PDF {
      */
     private void addObjectsToPDF(List<PDFobj> objects) throws Exception {
         for (PDFobj obj : objects) {
+            if (obj.annotation != null) {
+                // Its number stays taken for the annotation, written at complete.
+                obj.annotation.readNumber = obj.number;
+                readAnnots.add(obj.annotation);
+                setObjOffset(obj.number, 0L);
+                continue;
+            }
             obj.dict = generationZero(obj.dict);
             if (obj.dict.isEmpty() && obj.stream == null) {
                 // A number that the PDF that was read has no object for stays

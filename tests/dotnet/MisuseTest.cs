@@ -436,24 +436,5 @@ public class MisuseTest {
         }
     }
 
-    // An annotation drawn on a page read from a PDF was lost without a word,
-    // as the page keeps its own /Annots (9.2.4).
-    [Fact]
-    public void AnAnnotationOnAPageReadFromAPDFIsRefused() {
-        List<PDFobj> objects = TestSupport.Read(PDFTest.PdfWithObjects(new string[] {
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"}));
-        PDF pdf = TestSupport.NewPDF();
-        Page page = new Page(pdf, pdf.GetPageObjects(objects)[0]);
-        TextAnnotation note = new TextAnnotation();
-        note.SetLocation(70f, 70f);
-        note.SetSize(24f, 24f);
-        note.SetContents("A note");
-        string message = Assert.Throws<InvalidOperationException>(() => note.DrawOn(page)).Message;
-        Assert.Equal("A page read from a PDF cannot take annotations, links or attached files: "
-                + "PDFjet draws on such a page, and keeps the annotations it has.", message);
-        AssertRefused(pdf, message);
-    }
 }
 }

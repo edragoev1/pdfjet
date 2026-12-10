@@ -173,6 +173,9 @@ public final class PDF {
     // complete() collects them, so a detached page that was never added has
     // no part in the structure tree.
     private var annotElements = [StructElement]()
+    // The annotations of the pages read from a PDF, written when it is
+    // completed under the numbers their pages name
+    private var readAnnots = [Annotation]()
     // The elements of the Document element, by number.
     private var documentKids = [Int]()
     // The structure tree root, the parent tree and the Document element take
@@ -1637,8 +1640,13 @@ public final class PDF {
             uriAction = addURIAction(uri)
         }
 
-        newObj()
-        annot.objNumber = getObjNumber()
+        if annot.readNumber > 0 {
+            newObj(annot.readNumber)
+            annot.objNumber = annot.readNumber
+        } else {
+            newObj()
+            annot.objNumber = getObjNumber()
+        }
 
         append(Token.beginDictionary)
         append("/Type /Annot\n")
@@ -2029,6 +2037,9 @@ public final class PDF {
         if pagesObjNumber == 0 {
             addAllPages(addResourcesObject())
             addPagesObject()
+        }
+        for annotation in readAnnots {
+            _ = addAnnotationObject(annotation, -1)
         }
 
         var structTreeRootObjNumber = 0
@@ -3491,7 +3502,12 @@ public final class PDF {
                 if PDF.isReference(value, j) {
                     let number = Int(value[j])!
                     if numbers[number] == nil {
-                        if number >= 1 && number <= objects.count && objects[number - 1].writtenNumber != 0 {
+                        if number >= 1 && number <= objects.count, let annotation = objects[number - 1].annotation {
+                            // An annotation of a page that was read, written at complete.
+                            annotation.readNumber = reserveObjNumber()
+                            readAnnots.append(annotation)
+                            numbers[number] = annotation.readNumber
+                        } else if number >= 1 && number <= objects.count && objects[number - 1].writtenNumber != 0 {
                             numbers[number] = objects[number - 1].writtenNumber
                         } else if isMergedObject(number, objects, mergedPages) {
                             numbers[number] = reserveObjNumber()
@@ -4433,6 +4449,13 @@ public final class PDF {
 
     private func addObjectsToPDF(_ objects: [PDFobj]) {
         for obj in objects {
+            if let annotation = obj.annotation {
+                // Its number stays taken for the annotation, written at complete.
+                annotation.readNumber = obj.number
+                readAnnots.append(annotation)
+                setObjOffset(obj.number, 0)
+                continue
+            }
             obj.dict = generationZero(obj.dict)
             if obj.dict.isEmpty && obj.stream == nil {
                 // A number that the PDF that was read has no object for stays a

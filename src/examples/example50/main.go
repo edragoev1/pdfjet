@@ -19,8 +19,10 @@ import (
 
 // Example50 does what programs most often do with an existing PDF: it reads
 // the PDF, stamps every page APPROVED with a date, and adds page numbers at
-// the foot. What is drawn on a page that was read goes on top of its content,
-// and the rest of the document stays as it was.
+// the foot. In the left margin it writes REVIEW COPY up the page, and on the
+// first page it puts a reviewer's note in the right margin. What is drawn on a
+// page that was read goes on top of its content, and the rest of the document
+// stays as it was.
 func Example50(fileName string) {
 	pdf, err := pdfjet.NewPDFFile("Example_50.pdf")
 	if err != nil {
@@ -60,6 +62,24 @@ func Example50(fileName string) {
 		text := fmt.Sprintf("Page %d of %d", i+1, len(pages))
 		x := float32((page.GetWidth() - regular.StringWidth(regular.GetSize(), text)) / 2.0)
 		pdfjet.NewTextLine(regular, text).SetLocation(x, page.GetHeight()-36.0).DrawOn(page)
+
+		// Vertical text: a rotation of -90 degrees turns the line
+		// counterclockwise, so that it reads up the left margin.
+		margin := pdfjet.NewTextLine(regular, "REVIEW COPY")
+		margin.SetTextColor(color.Gray)
+		margin.SetTextRotation(-90)
+		margin.SetLocation(30.0, (page.GetHeight()+regular.StringWidth(regular.GetSize(), "REVIEW COPY"))/2.0)
+		margin.DrawOn(page)
+
+		// A note in the right margin, which a viewer opens when it is clicked.
+		if i == 0 {
+			note := pdfjet.NewTextAnnotation()
+			note.SetLocation(page.GetWidth()-48.0, 160.0)
+			note.SetSize(24.0, 24.0)
+			note.SetTitle("Reviewer")
+			note.SetContents("Please check the dates in the milestones table.")
+			note.DrawOn(page)
+		}
 
 		page.Complete(&objects) // The graphics stack is unwinded automatically
 	}

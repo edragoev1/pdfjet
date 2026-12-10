@@ -49,6 +49,9 @@ type PDFobj struct {
 	// read uses, like a stamp: this object stands for it among the objects,
 	// and only Merge reads the number
 	writtenNumber int
+	// The annotation of a page that was read that this object stands for,
+	// written when the PDF is completed under the number it is given then
+	annotation *annotationObject
 }
 
 // maxDecodedTotal is what all the streams of one PDF may decode to together,
@@ -1363,6 +1366,76 @@ func (obj *PDFobj) contentRefs(objects []*PDFobj) (refs []string, start, end int
 		return refs, start, end, true
 	}
 	return obj.dict[start:end:end], start, end, true
+}
+
+// addAnnotReference adds the reference to the /Annots of this page: to its
+// array, to the array that is an object of its own, or to a new one. Returns
+// false when the /Annots is neither.
+func (obj *PDFobj) addAnnotReference(number int, objects []*PDFobj) bool {
+	reference := []string{strconv.Itoa(number), "0", "R"}
+	i := obj.entryIndexOf("/Annots")
+	if i == -1 {
+		end := -1
+		for j := len(obj.dict) - 1; j >= 0; j-- {
+			if obj.dict[j] == ">>" {
+				end = j
+				break
+			}
+		}
+		if end == -1 {
+			return false
+		}
+		value := append([]string{"/Annots", "["}, reference...)
+		value = append(value, "]")
+		obj.dict = slices.Insert(obj.dict, end, value...)
+		return true
+	}
+	if tokenAt(obj.dict, i+1) == "[" {
+		end := closingBracket(obj.dict, i+1)
+		if end == -1 {
+			return false
+		}
+		obj.dict = slices.Insert(obj.dict, end, reference...)
+		return true
+	}
+	var array *PDFobj
+	if isObjectReference(obj.dict, i+1) {
+		array = objectAt(objects, obj.dict[i+1])
+	}
+	if array == nil {
+		return false
+	}
+	open := slices.Index(array.dict, "[")
+	if open == -1 {
+		return false
+	}
+	end := closingBracket(array.dict, open)
+	if end == -1 {
+		return false
+	}
+	array.dict = slices.Insert(array.dict, end, reference...)
+	return true
+}
+
+// closingBracket returns the index of the "]" that closes the array opened at
+// the index, whose annotations can be dictionaries and arrays, or -1.
+func closingBracket(tokens []string, open int) int {
+	depth := 0
+	for j := open; j < len(tokens); j++ {
+		switch tokens[j] {
+		case "[", "<<":
+			depth++
+		case "]", ">>":
+			depth--
+			if depth == 0 {
+				if tokens[j] == "]" {
+					return j
+				}
+				return -1
+			}
+		}
+	}
+	return -1
 }
 
 // mediaBoxOrigin returns the lower left corner of the /MediaBox of this page,

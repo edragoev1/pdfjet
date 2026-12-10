@@ -164,6 +164,9 @@ public sealed class PDF {
     // Complete() collects them, so a detached page that was never added has
     // no part in the structure tree.
     private readonly List<StructElement> annotElements = new List<StructElement>();
+    // The annotations of the pages read from a PDF, written when it is
+    // completed under the numbers their pages name
+    private readonly List<Annotation> readAnnots = new List<Annotation>();
     // The elements of the Document element, by number.
     private readonly List<int> documentKids = new List<int>();
     // The structure tree root, the parent tree and the Document element take
@@ -1653,8 +1656,13 @@ public sealed class PDF {
             uriAction = AddURIAction(annot.uri);
         }
 
-        NewObj();
-        annot.objNumber = GetObjNumber();
+        if (annot.readNumber > 0) {
+            NewObj(annot.readNumber);
+            annot.objNumber = annot.readNumber;
+        } else {
+            NewObj();
+            annot.objNumber = GetObjNumber();
+        }
         Append(Token.BeginDictionary);
         Append("/Type /Annot\n");
         Append("/Subtype /");
@@ -2043,7 +2051,12 @@ public sealed class PDF {
                     int number = Int32.Parse(value[j], CultureInfo.InvariantCulture);
                     if (!numbers.ContainsKey(number)) {
                         PDFobj written = PDFobj.ObjectNumbered(objects, number);
-                        if (written != null && written.writtenNumber != 0) {
+                        if (written != null && written.annotation != null) {
+                            // An annotation of a page that was read, written at Complete.
+                            written.annotation.readNumber = ReserveObjNumber();
+                            readAnnots.Add(written.annotation);
+                            numbers[number] = written.annotation.readNumber;
+                        } else if (written != null && written.writtenNumber != 0) {
                             numbers[number] = written.writtenNumber;
                         } else if (IsMergedObject(number, objects, mergedPages)) {
                             numbers[number] = ReserveObjNumber();
@@ -2498,6 +2511,9 @@ public sealed class PDF {
         if (pagesObjNumber == 0) {
             AddAllPages(AddResourcesObject());
             AddPagesObject();
+        }
+        foreach (Annotation annotation in readAnnots) {
+            AddAnnotationObject(annotation, -1);
         }
 
         int structTreeRootObjNumber = 0;
@@ -4374,6 +4390,13 @@ public sealed class PDF {
 
     private void AddObjectsToPDF(List<PDFobj> objects) {
         foreach (PDFobj obj in objects) {
+            if (obj.annotation != null) {
+                // Its number stays taken for the annotation, written at Complete.
+                obj.annotation.readNumber = obj.number;
+                readAnnots.Add(obj.annotation);
+                SetObjOffset(obj.number, 0L);
+                continue;
+            }
             obj.dict = GenerationZero(obj.dict);
             if (obj.dict.Count == 0 && obj.stream == null) {
                 // A number that the PDF that was read has no object for stays

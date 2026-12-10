@@ -41,6 +41,9 @@ public class PDFobj {
     // read uses, like a stamp: this object stands for it among the objects,
     // and only Merge reads the number
     internal int writtenNumber;
+    // The annotation of a page that was read that this object stands for,
+    // written when the PDF is completed under the number it is given then
+    internal Annotation annotation;
 
     /// <summary>
     /// Creates an object with an empty dictionary.
@@ -1246,6 +1249,62 @@ public class PDFobj {
         obj.SetStream(content);
         objects.Add(obj);
         return new List<String> {obj.number.ToString(System.Globalization.CultureInfo.InvariantCulture), "0", "R"};
+    }
+
+    // Adds the reference to the /Annots of this page: to its array, to the array
+    // that is an object of its own, or to a new one. Returns false when the
+    // /Annots is neither.
+    internal bool AddAnnotReference(int number, List<PDFobj> objects) {
+        List<String> reference = new List<String> {number.ToString(CultureInfo.InvariantCulture), "0", "R"};
+        int i = EntryIndexOf("/Annots");
+        if (i == -1) {
+            int end = dict.LastIndexOf(">>");
+            if (end == -1) {
+                return false;
+            }
+            List<String> value = new List<String> {"/Annots", "["};
+            value.AddRange(reference);
+            value.Add("]");
+            dict.InsertRange(end, value);
+            return true;
+        }
+        if (TokenAt(dict, i + 1).Equals("[")) {
+            int end = ClosingBracket(dict, i + 1);
+            if (end == -1) {
+                return false;
+            }
+            dict.InsertRange(end, reference);
+            return true;
+        }
+        PDFobj array = PDF.IsReference(dict, i + 1) ? ObjectAt(objects, dict[i + 1]) : null;
+        if (array == null) {
+            return false;
+        }
+        int open = array.dict.IndexOf("[");
+        int close = (open == -1) ? -1 : ClosingBracket(array.dict, open);
+        if (close == -1) {
+            return false;
+        }
+        array.dict.InsertRange(close, reference);
+        return true;
+    }
+
+    // Returns the index of the "]" that closes the array opened at the index,
+    // whose annotations can be dictionaries and arrays, or -1.
+    private static int ClosingBracket(List<String> tokens, int open) {
+        int depth = 0;
+        for (int j = open; j < tokens.Count; j++) {
+            String token = tokens[j];
+            if (token.Equals("[") || token.Equals("<<")) {
+                depth++;
+            } else if (token.Equals("]") || token.Equals(">>")) {
+                depth--;
+                if (depth == 0) {
+                    return token.Equals("]") ? j : -1;
+                }
+            }
+        }
+        return -1;
     }
 
     // Returns the lower left corner of the /MediaBox of this page, or 0, 0 when

@@ -619,23 +619,3 @@ func TestMisuseNaNAndAbsurdSizesAreRefused(t *testing.T) {
 		testRefused(t, pdf, "A coordinate, size or width is NaN, infinite or too large for a PDF.")
 	}
 }
-
-// An annotation drawn on a page read from a PDF was lost without a word, as
-// the page keeps its own /Annots (9.2.4).
-func TestAnAnnotationOnAPageReadFromAPDFIsRefused(t *testing.T) {
-	objects := testRead(t, testPDFWithObjects(
-		"<< /Type /Catalog /Pages 2 0 R >>",
-		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"))
-	pdf := testNewPDF()
-	page := NewPageFromObject(pdf, pdf.GetPageObjects(objects)[0])
-	note := NewTextAnnotation()
-	note.SetLocation(70, 70)
-	note.SetSize(24, 24)
-	note.SetContents("A note")
-	note.DrawOn(page)
-	message := "A page read from a PDF cannot take annotations, links or attached files: " +
-		"PDFjet draws on such a page, and keeps the annotations it has."
-	testRecorded(t, pdf, message)
-	testRefused(t, pdf, message)
-}

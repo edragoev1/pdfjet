@@ -33,6 +33,9 @@ class Annotation {
             "0.2 0.4 l\nh\n0.3 0.66 m\n0.7 0.66 l\n0.3 0.53 m\n0.7 0.53 l\nS\n";
 
     int objNumber;
+    // The number of an annotation of a page read from a PDF, which the page
+    // names in its /Annots before the annotation is written; 0 for any other
+    int readNumber;
     String annotationType = null;
     float x1 = 0f;
     float y1 = 0f;

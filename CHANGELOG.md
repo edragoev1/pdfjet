@@ -12,14 +12,16 @@ This is the first entry in this file; earlier releases were not tracked here.
 The faults found after 9.2.3, given to the customers who need them before
 9.2.5 (TODO.md, "The numbers").
 
-- **An annotation on a page read from a PDF is refused, where it was lost.**
-  A note, a shape, a link or an attached file drawn on a page of an
-  existing PDF (`new Page(pdf, pageObj)`) was left out of the PDF without
-  a word, as the page keeps its own annotations. It now fails, as any
-  misuse does: "A page read from a PDF cannot take annotations, links or
-  attached files: PDFjet draws on such a page, and keeps the annotations
-  it has." Text, images, stamps and shapes are drawn on such a page as
-  before. In the four ports, with a test in each.
+- **Notes, shapes and links on a page of an existing PDF.** A note, a
+  square, a circle, a polygon or a link drawn on a page read from a PDF
+  (`new Page(pdf, pageObj)`) joins the annotations the page already has,
+  with `addObjects` and with `merge`: they were left out of the PDF without
+  a word. The page's `/Annots` can be an array, an array that is
+  an object of its own, or none yet, and the annotations are placed from
+  the corner of its `/MediaBox`, as what is drawn on it is. Example_50 puts
+  a reviewer's note in the margin of the first page, and writes REVIEW COPY
+  up the left margin of every page with `setTextRotation(-90)`. In the four
+  ports, with five tests in each.
 
 ## v9.2.3 — 2026-12-08
 

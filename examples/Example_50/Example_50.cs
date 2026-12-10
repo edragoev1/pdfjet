@@ -15,8 +15,10 @@ using PDFjet.NET;
  *
  * Does what programs most often do with an existing PDF: it reads the PDF,
  * stamps every page APPROVED with a date, and adds page numbers at the foot.
- * What is drawn on a page that was read goes on top of its content, and the
- * rest of the document stays as it was.
+ * In the left margin it writes REVIEW COPY up the page, and on the first page
+ * it puts a reviewer's note in the right margin. What is drawn on a page that
+ * was read goes on top of its content, and the rest of the document stays as
+ * it was.
  */
 public class Example_50 {
     public Example_50(String fileName) {
@@ -53,6 +55,24 @@ public class Example_50 {
             String text = "Page " + (i + 1) + " of " + pages.Count;
             float x = (page.GetWidth() - regular.StringWidth(text)) / 2f;
             new TextLine(regular, text).SetLocation(x, page.GetHeight() - 36f).DrawOn(page);
+
+            // Vertical text: a rotation of -90 degrees turns the line
+            // counterclockwise, so that it reads up the left margin.
+            TextLine margin = new TextLine(regular, "REVIEW COPY");
+            margin.SetTextColor(Color.gray);
+            margin.SetTextRotation(-90);
+            margin.SetLocation(30f, (page.GetHeight() + regular.StringWidth("REVIEW COPY")) / 2f);
+            margin.DrawOn(page);
+
+            // A note in the right margin, which a viewer opens when it is clicked.
+            if (i == 0) {
+                TextAnnotation note = new TextAnnotation();
+                note.SetLocation(page.GetWidth() - 48f, 160f);
+                note.SetSize(24f, 24f);
+                note.SetTitle("Reviewer");
+                note.SetContents("Please check the dates in the milestones table.");
+                note.DrawOn(page);
+            }
 
             page.Complete(objects); // The graphics stack is unwinded automatically
         }

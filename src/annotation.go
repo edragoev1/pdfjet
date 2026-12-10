@@ -31,7 +31,10 @@ const (
 
 // annotationObject represents a PDF annotation object.
 type annotationObject struct {
-	objNumber      int
+	objNumber int
+	// The number of an annotation of a page read from a PDF, which the page
+	// names in its /Annots before the annotation is written; 0 for any other
+	readNumber     int
 	annotationType string
 	x1             float32
 	y1             float32

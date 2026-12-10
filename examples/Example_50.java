@@ -16,8 +16,10 @@ import com.pdfjet.fonts.*;
  *
  * Does what programs most often do with an existing PDF: it reads the PDF,
  * stamps every page APPROVED with a date, and adds page numbers at the foot.
- * What is drawn on a page that was read goes on top of its content, and the
- * rest of the document stays as it was.
+ * In the left margin it writes REVIEW COPY up the page, and on the first page
+ * it puts a reviewer's note in the right margin. What is drawn on a page that
+ * was read goes on top of its content, and the rest of the document stays as
+ * it was.
  */
 class Example_50 {
     public Example_50(String fileName) throws Exception {
@@ -53,6 +55,24 @@ class Example_50 {
             String text = "Page " + (i + 1) + " of " + pages.size();
             float x = (page.getWidth() - regular.stringWidth(text)) / 2f;
             new TextLine(regular, text).setLocation(x, page.getHeight() - 36f).drawOn(page);
+
+            // Vertical text: a rotation of -90 degrees turns the line
+            // counterclockwise, so that it reads up the left margin.
+            TextLine margin = new TextLine(regular, "REVIEW COPY");
+            margin.setTextColor(Color.gray);
+            margin.setTextRotation(-90);
+            margin.setLocation(30f, (page.getHeight() + regular.stringWidth("REVIEW COPY")) / 2f);
+            margin.drawOn(page);
+
+            // A note in the right margin, which a viewer opens when it is clicked.
+            if (i == 0) {
+                TextAnnotation note = new TextAnnotation();
+                note.setLocation(page.getWidth() - 48f, 160f);
+                note.setSize(24f, 24f);
+                note.setTitle("Reviewer");
+                note.setContents("Please check the dates in the milestones table.");
+                note.drawOn(page);
+            }
 
             page.complete(objects); // The graphics stack is unwinded automatically
         }

@@ -34,6 +34,9 @@ class Annotation {
             "0.2 0.4 l\nh\n0.3 0.66 m\n0.7 0.66 l\n0.3 0.53 m\n0.7 0.53 l\nS\n"
 
     var objNumber: Int = 0
+    // The number of an annotation of a page read from a PDF, which the page
+    // names in its /Annots before the annotation is written; 0 for any other
+    var readNumber: Int = 0
     var annotationType: String?
     var x1: Float = 0.0
     var y1: Float = 0.0

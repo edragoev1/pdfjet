@@ -45,6 +45,9 @@ public final class PDFobj {
     // read uses, like a stamp: this object stands for it among the objects,
     // and only merge reads the number
     var writtenNumber = 0
+    // The annotation of a page that was read that this object stands for,
+    // written when the PDF is completed under the number it is given then
+    var annotation: Annotation?
     // The soft mask and the stencil mask of an image that was read, held by
     // the image, as the other objects are held weakly: copied after the list
     // read() returned was let go, it lost them (the review of 28 October 2026)
@@ -1264,6 +1267,59 @@ public final class PDFobj {
         obj.setStream(&stream)
         objects.append(obj)
         return [String(obj.number), "0", "R"]
+    }
+
+    // Adds the reference to the /Annots of this page: to its array, to the array
+    // that is an object of its own, or to a new one. Returns false when the
+    // /Annots is neither.
+    final func addAnnotReference(_ number: Int, _ objects: [PDFobj]) -> Bool {
+        let reference = [String(number), "0", "R"]
+        let i = entryIndexOf("/Annots")
+        if i == -1 {
+            guard let end = dict.lastIndex(of: ">>") else {
+                return false
+            }
+            dict.insert(contentsOf: ["/Annots", "["] + reference + ["]"], at: end)
+            return true
+        }
+        if tokenAt(dict, i + 1) == "[" {
+            let end = PDFobj.closingBracket(dict, i + 1)
+            if end == -1 {
+                return false
+            }
+            dict.insert(contentsOf: reference, at: end)
+            return true
+        }
+        guard PDF.isReference(dict, i + 1), let array = objectAt(objects, dict[i + 1]),
+                let open = array.dict.firstIndex(of: "[") else {
+            return false
+        }
+        let end = PDFobj.closingBracket(array.dict, open)
+        if end == -1 {
+            return false
+        }
+        array.dict.insert(contentsOf: reference, at: end)
+        return true
+    }
+
+    // Returns the index of the "]" that closes the array opened at the index,
+    // whose annotations can be dictionaries and arrays, or -1.
+    private static func closingBracket(_ tokens: [String], _ open: Int) -> Int {
+        var depth = 0
+        var j = open
+        while j < tokens.count {
+            let token = tokens[j]
+            if token == "[" || token == "<<" {
+                depth += 1
+            } else if token == "]" || token == ">>" {
+                depth -= 1
+                if depth == 0 {
+                    return token == "]" ? j : -1
+                }
+            }
+            j += 1
+        }
+        return -1
     }
 
     // Returns the lower left corner of the /MediaBox of this page, or 0, 0 when

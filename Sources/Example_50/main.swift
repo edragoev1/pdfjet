@@ -12,8 +12,10 @@ import PDFjet
  *
  * Does what programs most often do with an existing PDF: it reads the PDF,
  * stamps every page APPROVED with a date, and adds page numbers at the foot.
- * What is drawn on a page that was read goes on top of its content, and the
- * rest of the document stays as it was.
+ * In the left margin it writes REVIEW COPY up the page, and on the first page
+ * it puts a reviewer's note in the right margin. What is drawn on a page that
+ * was read goes on top of its content, and the rest of the document stays as
+ * it was.
  */
 public class Example_50 {
     public init(_ fileName: String) throws {
@@ -47,6 +49,24 @@ public class Example_50 {
             let text = "Page \(i + 1) of \(pages.count)"
             let x = (page.getWidth() - regular.stringWidth(text)) / 2.0
             TextLine(regular, text).setLocation(x, page.getHeight() - 36.0).drawOn(page)
+
+            // Vertical text: a rotation of -90 degrees turns the line
+            // counterclockwise, so that it reads up the left margin.
+            let margin = TextLine(regular, "REVIEW COPY")
+            margin.setTextColor(Color.gray)
+            margin.setTextRotation(-90)
+            margin.setLocation(30.0, (page.getHeight() + regular.stringWidth("REVIEW COPY")) / 2.0)
+            margin.drawOn(page)
+
+            // A note in the right margin, which a viewer opens when it is clicked.
+            if i == 0 {
+                let note = TextAnnotation()
+                _ = note.setLocation(page.getWidth() - 48.0, 160.0)
+                _ = note.setSize(24.0, 24.0)
+                _ = note.setTitle("Reviewer")
+                _ = note.setContents("Please check the dates in the milestones table.")
+                _ = note.drawOn(page)
+            }
 
             page.complete(&objects) // The graphics stack is unwinded automatically
         }

@@ -327,6 +327,23 @@ func (page *Page) Complete(objects *[]*PDFobj) {
 	if !page.pageObj.wrapContents([]byte("q\n"), append([]byte("Q\n"), page.getContent()...), objects) {
 		page.pdf.fail("The /Contents of the page is not a stream or an array of streams: nothing can be drawn on it.")
 	}
+	// The annotations join the page's own, each under a number of the
+	// objects that is written with the PDF, at the corner of the /MediaBox as
+	// the content is. They were lost without a word (9.2.4).
+	x, y := page.pageObj.mediaBoxOrigin()
+	for _, annotation := range page.annots {
+		annotation.x1 += x
+		annotation.x2 += x
+		annotation.y1 += y
+		annotation.y2 += y
+		placeholder := newPDFobj().setNumber(len(*objects) + 1)
+		placeholder.annotation = annotation
+		*objects = append(*objects, placeholder)
+		if !page.pageObj.addAnnotReference(placeholder.number, *objects) {
+			page.pdf.fail("The /Annots of the page is not an array: no annotation can be added to it.")
+		}
+	}
+	page.annots = nil
 }
 
 // resourceName returns the name for a resource of the PDF on this page, and
@@ -3164,13 +3181,6 @@ func (page *Page) addStructure(element, parent *structElement) {
 
 // addAnnotation adds annotation to the page.
 func (page *Page) addAnnotation(annotation *annotationObject) {
-	// A page read from a PDF keeps its own /Annots, which the annotations
-	// drawn on it never reached: they were lost without a word (9.2.4).
-	if page.pageObj != nil {
-		page.pdf.fail("A page read from a PDF cannot take annotations, links or attached files: " +
-			"PDFjet draws on such a page, and keeps the annotations it has.")
-		return
-	}
 	// The element of an annotation of a tagged document is written with its
 	// page, and a page that was written has no place for it.
 	if page.pdf.isTagged() && !page.open() {

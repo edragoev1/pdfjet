@@ -359,6 +359,25 @@ final public class Page {
             pdf.fail(new IllegalStateException(
                     "The /Contents of the page is not a stream or an array of streams: nothing can be drawn on it."));
         }
+        // The annotations join the page's own, each under a number of the
+        // objects that is written with the PDF, at the corner of the /MediaBox
+        // as the content is. They were lost without a word (9.2.4).
+        float[] origin = pageObj.mediaBoxOrigin();
+        for (Annotation annotation : annots) {
+            annotation.x1 += origin[0];
+            annotation.x2 += origin[0];
+            annotation.y1 += origin[1];
+            annotation.y2 += origin[1];
+            PDFobj placeholder = new PDFobj();
+            placeholder.number = objects.size() + 1;
+            placeholder.annotation = annotation;
+            objects.add(placeholder);
+            if (!pageObj.addAnnotReference(placeholder.number, objects)) {
+                pdf.fail(new IllegalStateException(
+                        "The /Annots of the page is not an array: no annotation can be added to it."));
+            }
+        }
+        annots.clear();
     }
 
     // Returns the name for a resource of the PDF on this page, and keeps it for
@@ -3716,12 +3735,6 @@ final public class Page {
     }
 
     void addAnnotation(Annotation annotation) {
-        // A page read from a PDF keeps its own /Annots, which the annotations
-        // drawn on it never reached: they were lost without a word (9.2.4).
-        if (pageObj != null) {
-            pdf.fail(new IllegalStateException("A page read from a PDF cannot take annotations, "
-                    + "links or attached files: PDFjet draws on such a page, and keeps the annotations it has."));
-        }
         // The element of an annotation of a tagged document is written with
         // its page, and a page that was written has no place for it.
         if (pdf.isTagged() && buf instanceof WrittenContent) {

@@ -901,6 +901,33 @@ those files, and so does `PDF.read`. The Swift AES in `Cryptography.swift`
 encrypts about 40 MB per second in a release build and 1 MB per second in a
 debug build.
 
+## Drawing on existing documents
+
+`read` returns the objects of an existing PDF, and `new Page(pdf, pageObj)`
+makes one of its pages a page to draw on: what is drawn goes on top of its
+content, and the rest of the document stays as it was. Example_50 stamps
+every page APPROVED, numbers the pages, writes REVIEW COPY up the left margin
+with `setTextRotation(-90)`, and puts a note in the right margin of the
+first page:
+
+```java
+List<PDFobj> objects = pdf.read(new FileInputStream("report.pdf"));
+Page page = new Page(pdf, pdf.getPageObjects(objects).get(0));
+TextAnnotation note = new TextAnnotation();
+note.setLocation(page.getWidth() - 48f, 160f);
+note.setSize(24f, 24f);
+note.setTitle("Reviewer");
+note.setContents("Please check the dates in the milestones table.");
+note.drawOn(page);
+page.complete(objects);
+pdf.addObjects(objects);
+pdf.complete();
+```
+
+Notes, shapes and links join the annotations the page already has, from
+9.2.5; before, they were left out without a word. Text needs its font added
+to the page first, with `addResource`.
+
 ## Merging documents
 
 `merge` adds all the pages of a document that was read after the pages of a PDF,

@@ -300,6 +300,24 @@ public class Page {
         if !pageObj!.wrapContents(Array("q\n".utf8), Array("Q\n".utf8) + self.buf, &objects) {
             pdf.fail("The /Contents of the page is not a stream or an array of streams: nothing can be drawn on it.")
         }
+        // The annotations join the page's own, each under a number of the
+        // objects that is written with the PDF, at the corner of the /MediaBox
+        // as the content is. They were lost without a word (9.2.4).
+        let origin = pageObj!.mediaBoxOrigin()
+        for annotation in annots {
+            annotation.x1 += origin.x
+            annotation.x2 += origin.x
+            annotation.y1 += origin.y
+            annotation.y2 += origin.y
+            let placeholder = PDFobj()
+            placeholder.setNumber(objects.count + 1)
+            placeholder.annotation = annotation
+            objects.append(placeholder)
+            if !pageObj!.addAnnotReference(placeholder.getNumber(), objects) {
+                pdf.fail("The /Annots of the page is not an array: no annotation can be added to it.")
+            }
+        }
+        annots.removeAll()
     }
 
     // Returns the name for a resource of the PDF on this page, and keeps it for
@@ -3472,13 +3490,6 @@ public class Page {
     }
 
     func addAnnotation(_ annotation: Annotation) {
-        // A page read from a PDF keeps its own /Annots, which the annotations
-        // drawn on it never reached: they were lost without a word (9.2.4).
-        if pageObj != nil {
-            pdf.fail("A page read from a PDF cannot take annotations, links or attached files: "
-                    + "PDFjet draws on such a page, and keeps the annotations it has.")
-            return
-        }
         // The element of an annotation of a tagged document is written with
         // its page, and a page that was written has no place for it.
         if pdf.isTagged() && written {
