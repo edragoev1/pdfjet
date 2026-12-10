@@ -142,7 +142,7 @@ Every example is complete and runnable; start from the one closest to the task. 
 - Languages: 02 (Chinese), 03 (Japanese, Korean), 04 (Arabic, Hebrew, Persian, Thai), 13 (Chinese paragraphs), 52 (Hindi and Khmer in TextBlocks, shaped by the package PDFjet.HarfBuzz, added to the example alone)
 - Tables: 20 (a results page), 21 (header rows, spans, colors), 23 (a table over pages, PDF/A), 24 (BigTable, 2,546 pages), 51 (BigTable with wrapped fields)
 - Charts: 20, 25 (lines), 26 (scatter), 27 (bars), 28 (donut)
-- Graphics and images: 29 (shapes), 30 (transparency), 31 (Stamp, Container), 32 (JPEG, PNG, BMP), 33 (SVG), 34 (a letterhead), 35 (layers)
+- Graphics and images: 29 (shapes), 30 (transparency), 31 (Stamp, Container), 32 (JPEG, PNG, BMP), 33 (SVG), 87 (SVG gradients), 34 (a letterhead), 35 (layers)
 - Barcodes: 36 (linear), 37 (QR, Data Matrix), 38 (PDF417)
 - Documents: 39 (pages finished last), 40 (links), 41 (bookmarks), 42 (attachments, annotations), 43 and 44 (forms), 45 (watermark), 46 (an invoice with its data, PDF/A-3), 47 (encryption)
 - Existing PDFs: 48 (write on pages), 49 (merge and split), 50 (stamp and number pages)

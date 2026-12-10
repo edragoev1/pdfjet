@@ -108,7 +108,7 @@ for port in java dotnet go swift; do
     fi
     mkdir -p "$WORK/pdfs/$port"
     missing=0
-    for i in $(seq -w 1 86); do
+    for i in $(seq -w 1 87); do
         # Swift's Example_52 needs Core Text, which Linux does not have
         if [ $port = swift ] && [ $i = 52 ]; then
             continue

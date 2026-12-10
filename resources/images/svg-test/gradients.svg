@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="300" viewBox="0 0 512 300">
+  <title>Four shapes filled with gradients</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e3a8a"/>
+      <stop offset="0.6" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#f97316"/>
+    </linearGradient>
+    <radialGradient id="sphere" cx="0.5" cy="0.5" r="0.5" fx="0.35" fy="0.3">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.25" stop-color="#7dd3fc"/>
+      <stop offset="1" stop-color="#075985"/>
+    </radialGradient>
+    <linearGradient id="stripes" x1="0" y1="0" x2="0.12" y2="0.12" spreadMethod="reflect">
+      <stop offset="0" stop-color="#facc15"/>
+      <stop offset="1" stop-color="#b45309"/>
+    </linearGradient>
+    <linearGradient id="button" gradientUnits="userSpaceOnUse" x1="0" y1="200" x2="0" y2="270">
+      <stop offset="0" stop-color="#16a34a"/>
+      <stop offset="1" stop-color="#14532d"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="140" rx="12" fill="url(#sky)"/>
+  <circle cx="384" cy="78" r="70" fill="url(#sphere)"/>
+  <rect x="8" y="160" width="240" height="132" rx="12" fill="url(#stripes)"/>
+  <rect x="284" y="200" width="200" height="70" rx="35" fill="url(#button)" stroke="#052e16" stroke-width="2"/>
+  <text x="384" y="243" font-family="sans-serif" font-size="22" font-weight="bold" fill="#ffffff"
+      text-anchor="middle">Download</text>
+</svg>

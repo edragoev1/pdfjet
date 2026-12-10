@@ -21,14 +21,14 @@ done
 # Example_52 is a module of its own: it shapes with go-text/typesetting, its
 # dependency alone, never PDFjet's.
 (cd examples/example52 && go vet . && go build -o ../../../Example_52.exe .)
-for i in $(seq 53 86);
+for i in $(seq 53 87);
 do
     go build -o ../Example_$i.exe examples/example$i/main.go
 done
 
 cd ..
 
-for i in $(seq 1 86);
+for i in $(seq 1 87);
 do
     if [ $i -lt 10 ]; then
         ./Example_0$i.exe

@@ -97,7 +97,7 @@ jobs:
             - name: Check that every example created its PDF file
               run: |
                   missing=0
-                  for i in $(seq -w 1 86); do
+                  for i in $(seq -w 1 87); do
                       # Swift's Example_52 needs Core Text, which Linux does not have
                       if [ "${{ matrix.port }}" = swift ] && [ $i = 52 ]; then
                           continue
@@ -165,7 +165,7 @@ jobs:
                   fi
                   mkdir "$RUNNER_TEMP/net8" "$RUNNER_TEMP/decoded"
                   mv Example_*.pdf "$RUNNER_TEMP/net8"
-                  for i in $(seq -w 1 86); do
+                  for i in $(seq -w 1 87); do
                       DOTNET_ROLL_FORWARD=LatestMajor dotnet examples/Example_$i/bin/release/net8.0/Example_$i.dll
                   done
                   # qpdf exits with 3 for a warning. Example_47's owner password is world.

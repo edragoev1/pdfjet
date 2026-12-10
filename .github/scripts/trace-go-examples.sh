@@ -33,7 +33,7 @@ mkdir -p "$bin"
 
 cd "$out"
 # Example_52 is a module of its own, not built above
-for i in $(seq -w 1 51) $(seq 53 86); do
+for i in $(seq -w 1 51) $(seq 53 87); do
     PDFJET_TEXT_TRACE="$out/text-trace.jsonl" "$bin/example$i"
 done
 rm -rf "$bin"

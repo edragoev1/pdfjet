@@ -14,7 +14,7 @@ bin=$(swift build --configuration release --show-bin-path)
 
 # Example_52 shapes with Core Text, Apple's, which Linux and Windows do not
 # have, so it is not run here.
-for i in $(seq 1 51) $(seq 53 86);
+for i in $(seq 1 51) $(seq 53 87);
 do
     if [ $i -lt 10 ]; then
         "$bin/Example_0$i"

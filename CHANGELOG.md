@@ -51,6 +51,19 @@ This is the first entry in this file; earlier releases were not tracked here.
   axes, `{ variable: bytes, axes: { wght: 350 } }`; the instances are kept
   in JavaScript's memory, not the module's.
 
+- **SVG gradients drawn as gradients.** SVGImage now draws a shape filled
+  with a linearGradient or a radialGradient as a shading of the PDF, axial
+  or radial, so the gradient stays smooth at any zoom and in print. It
+  follows the stops and their offsets, gradientUnits, gradientTransform,
+  spreadMethod pad, reflect and repeat, a focal point off the center, and
+  gradients that take their stops or settings from another by href. The
+  four ports write the same bytes; Example_87 draws one such image.
+
+  Behavior change: a gradient fill used to be drawn in the mean color of its
+  stops, and is now drawn as the gradient. A gradient on a stroke or on text
+  is still drawn in the mean color, and stops of different opacities are
+  drawn at their mean opacity, without a fade.
+
 ## v9.2.4 — customer builds, not released
 
 The faults found after 9.2.3, given to the customers who need them before
