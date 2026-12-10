@@ -6,6 +6,7 @@
 package pdfjet
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -224,5 +225,46 @@ func TestSVGGradientAPageThatWasReadGetsTheSoftMaskInItsOwnResources(t *testing.
 	dict := strings.Join(doc.pdf.GetPageObjects(objects)[0].dict, " ")
 	if !strings.Contains(dict, "/ExtGState << /SM") || !strings.Contains(dict, "/Shading << /Sh1 << /ShadingType 2") {
 		t.Errorf("page %s", dict)
+	}
+}
+
+func TestSVGGradientAnImageOfManyCopiesDrawsTheGradientsPastItsBudgetPadded(t *testing.T) {
+	// 7 stops reflected 511 times, 4088 pieces a rect: 8 rects spend 32704
+	var svg strings.Builder
+	svg.WriteString(`<svg width="200" height="100"><linearGradient id="g" gradientUnits="userSpaceOnUse" x2="0.2"` +
+		` spreadMethod="reflect">`)
+	for i := 0; i < 7; i++ {
+		svg.WriteString(`<stop offset="` + strconv.Itoa(i) + `e-1" stop-color="#` + strconv.Itoa(100000+i*11111) + `"/>`)
+	}
+	svg.WriteString(`</linearGradient>`)
+	for i := 0; i < 10; i++ {
+		svg.WriteString(`<rect y="` + strconv.Itoa(i) + `" width="102.2" height="1" fill="url(#g)"/>`)
+	}
+	svg.WriteString(`</svg>`)
+	_, pdf := testGradientPDF(t, svg.String(), compliance.PDF_1_7)
+	if strings.Count(pdf, "/Domain [ 0 511 ]") != 2 || strings.Count(pdf, "/ShadingType 2") != 2 {
+		t.Errorf("%d reflected, %d shadings", strings.Count(pdf, "/Domain [ 0 511 ]"), strings.Count(pdf, "/ShadingType"))
+	}
+}
+
+func TestSVGGradientAFillPastTheBudgetOfTheImageIsTheMeanColorOfItsStops(t *testing.T) {
+	// 256 stops, 257 pieces a fill: 255 fills spend 65535, and the rest are a color
+	var svg strings.Builder
+	svg.WriteString(`<svg width="100" height="100"><linearGradient id="g">`)
+	for i := 0; i < 256; i++ {
+		if i%2 == 0 {
+			svg.WriteString(`<stop offset="` + strconv.Itoa(i) + `e-3" stop-color="#ffffff"/>`)
+		} else {
+			svg.WriteString(`<stop offset="` + strconv.Itoa(i) + `e-3" stop-color="#000000"/>`)
+		}
+	}
+	svg.WriteString(`</linearGradient>`)
+	for i := 0; i < 260; i++ {
+		svg.WriteString(`<rect width="10" height="10" fill="url(#g)"/>`)
+	}
+	svg.WriteString(`</svg>`)
+	content, _ := testGradientPDF(t, svg.String(), compliance.PDF_1_7)
+	if strings.Count(content, "/Sh1 sh\n") != 255 || strings.Count(content, " re\n")+strings.Count(content, "f\n") == 0 {
+		t.Errorf("%d shadings drawn", strings.Count(content, "/Sh1 sh\n"))
 	}
 }

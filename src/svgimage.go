@@ -50,6 +50,7 @@ type SVGImage struct {
 	clipShapes     []*svgPath // The clip paths of the image
 	inUnits        bool       // A size in a unit such as mm, and no viewBox
 	switches       []*svgSwitch
+	shadingPieces  int // The pieces of the shadings of its gradients, svgMaxImagePieces at most
 }
 
 // maxSVGReused is the most elements drawn again, by use elements and as
@@ -938,7 +939,7 @@ func (image *SVGImage) addPath(state *svgState, operations []*svgPathOp) {
 	// A fill of a gradient: its shading, or its one color, at the opacity of
 	// its stops, in the space of the shape as it is before it is moved
 	if state.fillGradient != nil && !state.fillCurrent && path.fill != color.Transparent {
-		if f, ok := state.fillGradient.fill(state, operations); ok {
+		if f, ok := state.fillGradient.fill(state, operations, &image.shadingPieces); ok {
 			if f.solid {
 				path.fill = f.color
 			} else {

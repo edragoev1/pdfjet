@@ -44,6 +44,16 @@ const (
 	svgMaxGradientCopies = 512
 )
 
+// The most pieces of the shadings of an SVG image, those of its fades counted
+// too, and the most it has drawn before its gradients that reflect or repeat
+// are drawn padded: a small file of many shapes, each filled with a gradient
+// of many copies, would make a PDF of hundreds of megabytes. A fill past the
+// most is drawn in the mean color of its stops, as when it has no shading.
+const (
+	svgMaxImagePieces  = 65536
+	svgMaxImageCopying = 32768
+)
+
 // svgStop is a stop of a gradient: where it is, from 0 to 1, its color and its
 // opacity, its stop-opacity times the alpha of its stop-color.
 type svgStop struct {
@@ -221,7 +231,10 @@ func svgFraction(value string, given float64) float64 {
 // is filled with the gradient, or false when it is not drawn with it: a shape of
 // no width or height for a gradient of objectBoundingBox, or a transform that
 // flattens it.
-func (g *svgGradient) fill(state *svgState, operations []*svgPathOp) (*svgGradientFill, bool) {
+//
+// spent is the number of pieces of the shadings of the image so far, which
+// the fill adds its own to.
+func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, spent *int) (*svgGradientFill, bool) {
 	f := &svgGradientFill{alpha: g.stops[0].opacity}
 	sum := 0.0
 	same := true
@@ -340,9 +353,20 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp) (*svgGradie
 		}
 		coords = []float64{x1 + float64(t0*dx), y1 + float64(t0*dy), x1 + float64(t1*dx), y1 + float64(t1*dy)}
 	}
-	if t1-t0 > svgMaxGradientCopies || float64((t1-t0)*float64(len(g.stops)+1)) > svgMaxShadingPieces {
-		return g.paddedFill(state, operations)
+	pieces := float64((t1 - t0) * float64(len(g.stops)+1))
+	if t1-t0 > svgMaxGradientCopies || pieces > svgMaxShadingPieces {
+		return g.paddedFill(state, operations, spent)
 	}
+	if !same {
+		pieces = float64(pieces * 2.0) // The mask, as many pieces again
+	}
+	if g.spread != svgSpreadPad && float64(*spent)+pieces > svgMaxImageCopying {
+		return g.paddedFill(state, operations, spent)
+	}
+	if float64(*spent)+pieces > svgMaxImagePieces {
+		return nil, false
+	}
+	*spent += int(pieces)
 	f.shading = g.shadingDictionary(coords, t0, t1, false)
 	if !same {
 		f.mask = g.shadingDictionary(coords, t0, t1, true)
@@ -354,10 +378,10 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp) (*svgGradie
 
 // paddedFill is fill for a gradient whose reflections or repeats would be too
 // many to draw: it is drawn padded instead.
-func (g *svgGradient) paddedFill(state *svgState, operations []*svgPathOp) (*svgGradientFill, bool) {
+func (g *svgGradient) paddedFill(state *svgState, operations []*svgPathOp, spent *int) (*svgGradientFill, bool) {
 	padded := *g
 	padded.spread = svgSpreadPad
-	return padded.fill(state, operations)
+	return padded.fill(state, operations, spent)
 }
 
 // shadingDictionary writes the entries of the shading of the gradient, of the

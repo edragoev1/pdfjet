@@ -63,6 +63,12 @@ This is the first entry in this file; earlier releases were not tracked here.
   the shading of their opacities, in gray, is the soft mask the gradient is
   painted through. PDF/A-1 has no transparency, so there it is opaque.
 
+  The shadings of one SVG image have at most 65,536 pieces, so that a small
+  file of many shapes filled with gradients of many copies cannot make a
+  PDF of hundreds of megabytes: past 32,768 a gradient that reflects or
+  repeats is drawn padded, and past 65,536 a fill is drawn in the mean color
+  of its stops.
+
   Behavior change: a gradient fill used to be drawn in the mean color and
   the mean opacity of its stops, and is now drawn as the gradient, faded
   where its stops fade. A gradient on a stroke or on text is still drawn in
