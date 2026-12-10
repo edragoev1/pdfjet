@@ -34,9 +34,9 @@ namespace PDFjet.NET {
 /// font-weight and font-style of the text ask. A linearGradient or
 /// radialGradient fill is drawn as a gradient of the PDF, a shading, with its
 /// stops, gradientUnits, gradientTransform, spreadMethod and the attributes
-/// and stops it takes by href; stops of different opacities draw it at their
-/// mean opacity, and a gradient stroke or text is drawn in the mean color of
-/// its stops. The width,
+/// and stops it takes by href; stops of different opacities fade it, through
+/// a soft mask (opaque in PDF/A-1, which has no transparency), and a gradient
+/// stroke or text is drawn in the mean color of its stops. The width,
 /// height, viewBox and preserveAspectRatio of the svg element give the size of
 /// the image, and what is drawn outside it is cut off, as a browser does, and so
 /// is what a symbol, a marker or a nested svg draws outside its viewport, unless
@@ -2241,7 +2241,47 @@ public class SVGImage : IDrawable {
     // takes to the image's and cm to the page's.
     private void FillGradient(SVGPath path, Page page) {
         double[] m = path.gradient.matrix;
+        float[] values = new float[] {
+            (float) m[0], (float) -m[1], (float) m[2], (float) -m[3],
+            (float) (m[4] + (double) x), (float) ((double) page.height - (double) y - m[5]),
+        };
+        StringBuilder cm = new StringBuilder(96);
+        for (int i = 0; i < values.Length; i++) {
+            float v = values[i];
+            if (!FastFloat.IsWritable(v)) {
+                page.pdf.Fail(new ArgumentException(FastFloat.NOT_WRITABLE));
+                return;
+            }
+            if (i < 4) {
+                cm.Append(Encoding.ASCII.GetString(FastFloat.ToPreciseByteArray(v)));
+            } else {
+                cm.Append(Encoding.ASCII.GetString(FastFloat.ToByteArray(v)));
+            }
+            if (i < 5) {
+                cm.Append(' ');
+            }
+        }
+        cm.Append(" cm\n");
         page.SaveGraphicsState();
+        // A fade: the shading of the opacities of the stops, painted the same,
+        // is the soft mask of the fill. PDF/A-1 has no transparency, so there the
+        // fill is drawn opaque, as the other paths are.
+        if (path.gradient.mask != null && !page.pdf.IsPDFA1()) {
+            double x0;
+            double y0;
+            double x1;
+            double y1;
+            if (SVGGradient.Bounds(path.operations, out x0, out y0, out x1, out y1)) {
+                float[] box = new float[] {
+                    (float) Math.Floor(x0 + (double) x),
+                    (float) Math.Floor((double) page.height - (double) y - y1),
+                    (float) Math.Ceiling(x1 + (double) x),
+                    (float) Math.Ceiling((double) page.height - (double) y - y0),
+                };
+                page.Append(page.SoftMaskName(path.gradient.mask, cm.ToString() + "/Sh1 sh\n", box));
+                page.Append(" gs\n");
+            }
+        }
         foreach (PathOp op in path.operations) {
             if (op.cmd == 'M') {
                 page.MoveTo(op.x + x, op.y + y);
@@ -2259,14 +2299,7 @@ public class SVGImage : IDrawable {
         } else {
             page.ClipPath();
         }
-        foreach (double v in new double[] {m[0], -m[1], m[2], -m[3]}) {
-            page.AppendPrecise((float) v);
-            page.Append(' ');
-        }
-        page.Append((float) (m[4] + (double) x));
-        page.Append(' ');
-        page.Append((float) ((double) page.height - (double) y - m[5]));
-        page.Append(" cm\n");
+        page.Append(cm.ToString());
         page.Append(page.ShadingName(path.gradient.shading));
         page.Append(" sh\n");
         page.RestoreGraphicsState();

@@ -33,10 +33,13 @@ internal class SVGStop {
 /// its dictionary, and the matrix from the space of its coordinates to that of
 /// the svg element; or, for a gradient that draws one color, solid, that color.
 /// alpha is the opacity the fill is drawn with, the stops' one opacity, or
-/// their mean when they differ.
+/// their mean when they differ and the fill is one color. When the opacities
+/// of the stops of a shading differ, mask is the shading of them, in gray,
+/// that fades the fill as a soft mask, and alpha 1.
 /// </summary>
 internal class SVGGradientFill {
     internal String shading = null;
+    internal String mask = null;
     internal double[] matrix = SVGState.IDENTITY;
     internal bool solid = false;
     internal int color = 0;
@@ -107,14 +110,14 @@ internal class SVGGradient {
         if (!same) {
             f.alpha = sum / (double) stops.Count;
         }
-        // A gradient of one color, of one stop or of stops of the same color, is
-        // that color
+        // A gradient of one color and one opacity, of one stop or of stops of the
+        // same color and opacity, is that color
         SVGStop last = stops[stops.Count - 1];
         bool oneColor = true;
         foreach (SVGStop stop in stops) {
             oneColor = oneColor && stop.color == last.color;
         }
-        if (oneColor) {
+        if (oneColor && same) {
             f.solid = true;
             f.color = last.color;
             return f;
@@ -213,7 +216,11 @@ internal class SVGGradient {
         if (t1 - t0 > MAX_GRADIENT_COPIES || (t1 - t0)*(double) (stops.Count + 1) > MAX_SHADING_PIECES) {
             return PaddedFill(state, operations);
         }
-        f.shading = ShadingDictionary(coords, t0, t1);
+        f.shading = ShadingDictionary(coords, t0, t1, false);
+        if (!same) {
+            f.mask = ShadingDictionary(coords, t0, t1, true);
+            f.alpha = 1.0;
+        }
         f.matrix = m;
         return f;
     }
@@ -252,27 +259,28 @@ internal class SVGGradient {
     }
 
     // A piece of the function of a shading: from where to where, and the
-    // colors at its ends.
+    // stops at its ends.
     private class Piece {
         internal double from;
         internal double to;
-        internal int c0;
-        internal int c1;
+        internal SVGStop s0;
+        internal SVGStop s1;
 
-        internal Piece(double from, double to, int c0, int c1) {
+        internal Piece(double from, double to, SVGStop s0, SVGStop s1) {
             this.from = from;
             this.to = to;
-            this.c0 = c0;
-            this.c1 = c1;
+            this.s0 = s0;
+            this.s1 = s1;
         }
     }
 
     // Writes the entries of the shading of the gradient, of the coordinates
     // and the values t0 to t1 of its function: the stops from 0 to 1, and,
     // past them, their copies for a gradient that reflects or repeats, each
-    // copy a value of t long. Its tokens are separated by spaces, as the
-    // resources of a page that was read are read.
-    internal String ShadingDictionary(double[] coords, double t0, double t1) {
+    // copy a value of t long. The shading is of the stops' colors, or,
+    // opacity, of their opacities, in gray. Its tokens are separated by
+    // spaces, as the resources of a page that was read are read.
+    internal String ShadingDictionary(double[] coords, double t0, double t1, bool opacity) {
         List<Piece> pieces = new List<Piece>();
         for (double k = t0; k < t1; k++) {
             bool reflected = spread == SPREAD_REFLECT && ((long) Math.Abs(k)) % 2 == 1;
@@ -283,6 +291,7 @@ internal class SVGGradient {
                 SVGStop first = new SVGStop();
                 first.offset = 0.0;
                 first.color = stops[0].color;
+                first.opacity = stops[0].opacity;
                 all.Add(first);
             }
             all.AddRange(stops);
@@ -291,6 +300,7 @@ internal class SVGGradient {
                 SVGStop end = new SVGStop();
                 end.offset = 1.0;
                 end.color = last.color;
+                end.opacity = last.opacity;
                 all.Add(end);
             }
             for (int i = 0; i + 1 < all.Count; i++) {
@@ -300,9 +310,9 @@ internal class SVGGradient {
                     continue;   // A hard edge: the next piece starts in the next color
                 }
                 if (reflected) {
-                    pieces.Add(new Piece(k + 1.0 - b.offset, k + 1.0 - a.offset, b.color, a.color));
+                    pieces.Add(new Piece(k + 1.0 - b.offset, k + 1.0 - a.offset, b, a));
                 } else {
-                    pieces.Add(new Piece(k + a.offset, k + b.offset, a.color, b.color));
+                    pieces.Add(new Piece(k + a.offset, k + b.offset, a, b));
                 }
             }
         }
@@ -320,9 +330,14 @@ internal class SVGGradient {
         }
         StringBuilder buf = new StringBuilder(256 + pieces.Count*96);
         if (coords.Length == 4) {
-            buf.Append("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [ ");
+            buf.Append("/ShadingType 2 ");
         } else {
-            buf.Append("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [ ");
+            buf.Append("/ShadingType 3 ");
+        }
+        if (opacity) {
+            buf.Append("/ColorSpace /DeviceGray /Coords [ ");
+        } else {
+            buf.Append("/ColorSpace /DeviceRGB /Coords [ ");
         }
         foreach (double v in coords) {
             Number(buf, v);
@@ -336,9 +351,9 @@ internal class SVGGradient {
         buf.Append("] /Functions [ ");
         foreach (Piece p in pieces) {
             buf.Append("<< /FunctionType 2 /Domain [ 0 1 ] /C0 ");
-            RGB(buf, p.c0);
+            Value(buf, p.s0, opacity);
             buf.Append("/C1 ");
-            RGB(buf, p.c1);
+            Value(buf, p.s1, opacity);
             buf.Append("/N 1 >> ");
         }
         buf.Append("] /Bounds [ ");
@@ -359,12 +374,18 @@ internal class SVGGradient {
         buf.Append(' ');
     }
 
-    // Appends a color of the shading, as an array of its red, green and blue.
-    private static void RGB(StringBuilder buf, int c) {
+    // Appends a value of the shading at a stop: the array of its red, green
+    // and blue, or, opacity, of its opacity, in gray.
+    private static void Value(StringBuilder buf, SVGStop stop, bool opacity) {
         buf.Append("[ ");
-        Number(buf, (double) ((c >> 16) & 0xFF) / 255.0);
-        Number(buf, (double) ((c >> 8) & 0xFF) / 255.0);
-        Number(buf, (double) (c & 0xFF) / 255.0);
+        if (opacity) {
+            Number(buf, stop.opacity);
+        } else {
+            int c = stop.color;
+            Number(buf, (double) ((c >> 16) & 0xFF) / 255.0);
+            Number(buf, (double) ((c >> 8) & 0xFF) / 255.0);
+            Number(buf, (double) (c & 0xFF) / 255.0);
+        }
         buf.Append("] ");
     }
 

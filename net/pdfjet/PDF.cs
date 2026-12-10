@@ -21,6 +21,8 @@ public sealed class PDF {
     internal Dictionary<String, Int32> states = new Dictionary<String, Int32>();
     // The shadings of the gradients of SVG images, by their entries
     internal Dictionary<String, Int32> shadings = new Dictionary<String, Int32>();
+    // The graphics states of the fades of SVG images, by their masks
+    internal Dictionary<String, Int32> softMasks = new Dictionary<String, Int32>();
     // The fonts PDFjet carries that the document draws in, by their files
     internal readonly Dictionary<String, Font> bundledFonts = new Dictionary<String, Font>();
     internal List<Stamp> stamps = new List<Stamp>();
@@ -161,7 +163,7 @@ public sealed class PDF {
     private readonly Dictionary<String, int> importedXObjectNames = new Dictionary<String, int>();
     private readonly Dictionary<String, int> importedExtGStateNames = new Dictionary<String, int>();
     private Page prevPage = null;
-    private bool contentStreamsCompression = true;
+    internal bool contentStreamsCompression = true;
     // The structure elements of the pages of the document, in page order.
     // Complete() collects them, so a detached page that was never added has
     // no part in the structure tree.
@@ -708,7 +710,7 @@ public sealed class PDF {
         CheckPDFA1Size(fonts.Count + importedFontNames.Count, MAX_PDFA1_DICT_ENTRIES, "the /Font resources");
         CheckPDFA1Size(images.Count + stamps.Count + importedXObjectNames.Count, MAX_PDFA1_DICT_ENTRIES,
                 "the /XObject resources");
-        CheckPDFA1Size(states.Count + importedExtGStateNames.Count, MAX_PDFA1_DICT_ENTRIES,
+        CheckPDFA1Size(states.Count + softMasks.Count + importedExtGStateNames.Count, MAX_PDFA1_DICT_ENTRIES,
                 "the /ExtGState resources");
         CheckPDFA1Size(shadings.Count, MAX_PDFA1_DICT_ENTRIES, "the /Shading resources");
         if (fonts.Count > 0 || importedFonts.Count > 0) {
@@ -764,7 +766,7 @@ public sealed class PDF {
         }
         // The graphics states of a PDF that was read and those of the pages
         // go in the same dictionary.
-        if (states.Count > 0 || importedExtGStates.Count > 0) {
+        if (states.Count > 0 || softMasks.Count > 0 || importedExtGStates.Count > 0) {
             Append("/ExtGState <<\n");
             AppendImportedEntries(importedExtGStates);
             List<KeyValuePair<String, Int32>> entries =
@@ -779,6 +781,16 @@ public sealed class PDF {
                 Append(" <<");
                 Append(entry.Key);
                 Append(Token.EndDictionary);
+            }
+            // The fades, each an object of its own, as its mask refers to an object
+            List<int> masks = new List<int>(softMasks.Values);
+            masks.Sort();
+            foreach (int number in masks) {
+                Append("/SM");
+                Append(number);
+                Append(" ");
+                Append(number);
+                Append(" 0 R\n");
             }
             Append(Token.EndDictionary);
         }

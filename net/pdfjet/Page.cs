@@ -2764,6 +2764,57 @@ public class Page {
         return ResourceName("/Shading", "/Sh", n, value, 0);
     }
 
+    // Returns the name in the resources of the graphics state whose soft mask
+    // is the luminosity of the shading of the entries, painted with the
+    // content in the box: the fade of a gradient of an SVG image, whose
+    // opacity changes from stop to stop. The mask is a transparency group, a
+    // form XObject of its own, and the graphics state another object, which
+    // refers to it; one of each for each mask however often it is drawn, /SM
+    // and the number of the graphics state.
+    internal String SoftMaskName(String shading, String content, float[] box) {
+        StringBuilder buf = new StringBuilder(64);
+        for (int i = 0; i < box.Length; i++) {
+            if (i > 0) {
+                buf.Append(' ');
+            }
+            buf.Append(Encoding.ASCII.GetString(FastFloat.ToByteArray(box[i])));
+        }
+        String bbox = buf.ToString();
+        String key = bbox + "\n" + content + "\n" + shading;
+        Int32 n;
+        if (!pdf.softMasks.TryGetValue(key, out n)) {
+            byte[] stream = Encoding.ASCII.GetBytes(content);
+            if (pdf.contentStreamsCompression) {
+                stream = Compressor.Deflate(stream);
+            }
+            stream = pdf.Encrypted(stream);
+            pdf.NewObj();
+            pdf.Append("<<\n/Type /XObject\n/Subtype /Form\n/BBox [");
+            pdf.Append(bbox);
+            pdf.Append("]\n/Group << /S /Transparency /CS /DeviceGray >>\n/Resources << /Shading << /Sh1 << ");
+            pdf.Append(shading);
+            pdf.Append(" >> >> >>\n");
+            if (pdf.contentStreamsCompression) {
+                pdf.Append("/Filter /FlateDecode\n");
+            }
+            pdf.Append("/Length ");
+            pdf.Append(stream.Length);
+            pdf.Append("\n>>\nstream\n");
+            pdf.Append(stream);
+            pdf.Append("\nendstream\n");
+            pdf.EndObj();
+            int group = pdf.GetObjNumber();
+            pdf.NewObj();
+            pdf.Append("<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G ");
+            pdf.Append(group);
+            pdf.Append(" 0 R >> >>\n");
+            pdf.EndObj();
+            n = pdf.GetObjNumber();
+            pdf.softMasks[key] = n;
+        }
+        return ResourceName("/ExtGState", "/SM", n, null, n);
+    }
+
     /// <summary>
     /// Restores the graphics state. Please see Example_30.
     /// </summary>

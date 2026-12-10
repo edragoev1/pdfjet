@@ -177,5 +177,78 @@ public class SVGGradientTest {
         bool ok = SVGGradient.Bounds(new List<PathOp> {move, curve}, out x0, out y0, out x1, out y1);
         Assert.True(ok && x0 == 0.0 && y0 == 0.0 && x1 == 100.0 && y1 == 75.0, x0 + " " + y0 + " " + x1 + " " + y1);
     }
+
+    private const string FADE = "<stop offset=\"0\" stop-color=\"#ff0000\"/>"
+            + "<stop offset=\"1\" stop-color=\"#0000ff\" stop-opacity=\"0\"/>";
+
+    [Fact]
+    public void StopsOfDifferentOpacitiesFadeTheFillThroughASoftMask() {
+        string[] drawn = GradientPDF("<svg width=\"200\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                + "</linearGradient><rect x=\"20\" y=\"10\" width=\"100\" height=\"50\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7);
+        Assert.StartsWith("q\n/SM", drawn[0]);
+        Assert.Contains(" gs\n20 782 m\n", drawn[0]);
+        Assert.Contains("W\nn\n100 0 0 -50 20 782 cm\n/Sh1 sh\nQ\n", drawn[0]);
+        Assert.DoesNotContain("/ca", drawn[1]);
+        foreach (string want in new string[] {
+            "/BBox [20 732 120 782]\n/Group << /S /Transparency /CS /DeviceGray >>\n"
+                    + "/Resources << /Shading << /Sh1 << /ShadingType 2 /ColorSpace /DeviceGray /Coords [ 0 0 1 0 ] ",
+            "/C0 [ 1 ] /C1 [ 0 ] /N 1 >> ] /Bounds [ ] /Encode [ 0 1 ] >> /Extend [ true true ] >> >> >>\n"
+                    + "/Length 30\n>>\nstream\n100 0 0 -50 20 782 cm\n/Sh1 sh\n\nendstream\n",
+            "<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G ",
+            "/C0 [ 1 0 0 ] /C1 [ 0 0 1 ] /N 1",
+        }) {
+            Assert.Contains(want, drawn[1]);
+        }
+    }
+
+    [Fact]
+    public void OneColorOfDifferentOpacitiesIsAFade() {
+        string[] drawn = GradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\"0.8\"/>"
+                + "<stop offset=\"0.6\" stop-color=\"#fff\" stop-opacity=\"0\"/>"
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        Assert.Contains("/Sh1 sh\n", drawn[0]);
+        Assert.Contains("/C0 [ 0.8 ] /C1 [ 0 ]", drawn[1]);
+    }
+
+    [Fact]
+    public void OneSoftMaskIsWrittenForTheShapesItFadesAlike() {
+        string[] drawn = GradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect x=\"50\" width=\"30\" height=\"20\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        Assert.Equal(3, Count(drawn[0], "/SM"));
+        Assert.Equal(2, Count(drawn[1], "/Subtype /Form"));
+        Assert.Equal(2, Count(drawn[1], "/SMask"));
+    }
+
+    [Fact]
+    public void AFadeIsOpaqueInPDFA1() {
+        string[] drawn = GradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_A_1B);
+        Assert.DoesNotContain(" gs\n", drawn[0]);
+        Assert.DoesNotContain("/SMask", drawn[1]);
+        Assert.Contains("/ShadingType 2", drawn[1]);
+    }
+
+    [Fact]
+    public void APageThatWasReadGetsTheSoftMaskInItsOwnResources() {
+        List<PDFobj> objects = TestSupport.Read(PDFTest.PdfWithObjects(new string[] {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+        }));
+        PDF pdf = TestSupport.NewPDF();
+        Page page = new Page(pdf, pdf.GetPageObjects(objects)[0]);
+        SVGImage image = Parse("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>");
+        image.SetLocation(0f, 0f);
+        image.DrawOn(page);
+        page.Complete(objects);
+        string dict = string.Join(" ", pdf.GetPageObjects(objects)[0].dict);
+        Assert.Contains("/ExtGState << /SM", dict);
+        Assert.Contains("/Shading << /Sh1 << /ShadingType 2", dict);
+    }
 }
 }
