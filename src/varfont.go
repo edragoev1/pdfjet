@@ -35,8 +35,8 @@ import (
 // the metrics of the MVAR table are those of the instance; the PostScript
 // name names it, as IBMPlexSansRoman_350wght, so two instances of one font
 // are two fonts in the PDF. Hinting is left out, as viewers draw a PDF's
-// text at any size. Making an instance takes a few milliseconds, 3 for IBM
-// Plex Sans: a program that uses one many times keeps the bytes. A variable font with CFF2 outlines, a variable
+// text at any size. Making an instance takes a millisecond or two, 1.5 for
+// IBM Plex Sans: a program that uses one many times keeps the bytes. A variable font with CFF2 outlines, a variable
 // .otf, is refused, as is an avar table of version 2.
 func InstanceFont(fontFile []byte, axes map[string]float32) (instance []byte, err error) {
 	defer func() {
@@ -170,6 +170,8 @@ type fontInstancer struct {
 	// resolved, and the points of the outlines, nil for a glyph not yet
 	// done; and how many points the composites have had
 	bounds           [][4]int
+	outlined         []bool
+	boundsDone       []bool
 	pointsX, pointsY [][]float64
 	compositePoints  int
 }
@@ -368,6 +370,7 @@ func (in *fontInstancer) readGlyphs() {
 	if numMetrics == 0 {
 		badVarFont("no horizontal metrics")
 	}
+	var arena glyphArena
 	for gid := 0; gid < numGlyphs; gid++ {
 		if gid < numMetrics {
 			in.advance[gid] = hmtx.u16(4 * gid)
@@ -385,12 +388,41 @@ func (in *fontInstancer) readGlyphs() {
 		if start == end {
 			continue
 		}
-		in.glyphs[gid] = readVarGlyph(glyf.slice(start, end))
+		in.glyphs[gid] = arena.readVarGlyph(glyf.slice(start, end))
 	}
 }
 
+// glyphArena gives the glyphs their contours, points and flags from blocks
+// shared by many glyphs, a few allocations for a font rather than five for
+// each glyph.
+type glyphArena struct {
+	ints  []int
+	bools []bool
+	flags []byte // The flags of the glyph being read
+}
+
+const glyphArenaBlock = 1 << 14
+
+func (a *glyphArena) takeInts(n int) []int {
+	if len(a.ints) < n {
+		a.ints = make([]int, max(n, glyphArenaBlock))
+	}
+	s := a.ints[:n:n]
+	a.ints = a.ints[n:]
+	return s
+}
+
+func (a *glyphArena) takeBools(n int) []bool {
+	if len(a.bools) < n {
+		a.bools = make([]bool, max(n, glyphArenaBlock))
+	}
+	s := a.bools[:n:n]
+	a.bools = a.bools[n:]
+	return s
+}
+
 // readVarGlyph reads the outline of a glyph.
-func readVarGlyph(g sfntData) varGlyph {
+func (a *glyphArena) readVarGlyph(g sfntData) varGlyph {
 	glyph := varGlyph{contours: g.i16(0), xMin: g.i16(2), yMin: g.i16(4), xMax: g.i16(6), yMax: g.i16(8)}
 	if glyph.contours < 0 {
 		glyph.contours = -1
@@ -435,7 +467,7 @@ func readVarGlyph(g sfntData) varGlyph {
 		return glyph
 	}
 	n := 0
-	glyph.endPts = make([]int, glyph.contours)
+	glyph.endPts = a.takeInts(glyph.contours)
 	for i := range glyph.endPts {
 		glyph.endPts[i] = g.u16(10 + 2*i)
 		if i > 0 && glyph.endPts[i] <= glyph.endPts[i-1] {
@@ -445,7 +477,8 @@ func readVarGlyph(g sfntData) varGlyph {
 	}
 	at := 12 + 2*glyph.contours
 	at += g.u16(at - 2) // The instructions, left out
-	flags := make([]byte, 0, n)
+	flags := a.flags[:0]
+	defer func() { a.flags = flags }()
 	for len(flags) < n {
 		f := byte(g.u8(at))
 		at++
@@ -458,9 +491,9 @@ func readVarGlyph(g sfntData) varGlyph {
 			}
 		}
 	}
-	glyph.onCurve = make([]bool, n)
-	glyph.x = make([]int, n)
-	glyph.y = make([]int, n)
+	glyph.onCurve = a.takeBools(n)
+	glyph.x = a.takeInts(n)
+	glyph.y = a.takeInts(n)
 	v := 0
 	for i, f := range flags {
 		glyph.onCurve[i] = f&0x01 != 0
@@ -534,10 +567,12 @@ func (in *fontInstancer) moveGlyphs() {
 		glyph.pp2x = otRound(float64(pp2x) + dx[n+1])
 	}
 	in.bounds = make([][4]int, len(in.glyphs))
+	in.outlined = make([]bool, len(in.glyphs))
+	in.boundsDone = make([]bool, len(in.glyphs))
 	in.pointsX = make([][]float64, len(in.glyphs))
 	in.pointsY = make([][]float64, len(in.glyphs))
 	for gid := range in.glyphs {
-		in.glyphBounds(gid)
+		in.glyphBounds(gid, 0)
 	}
 	for gid := range in.glyphs {
 		glyph := &in.glyphs[gid]
@@ -560,19 +595,70 @@ const maxComponentDepth = 16
 // composites of composites would have billions.
 const maxCompositePoints = 1 << 21
 
-// glyphBounds sets the bounds of the glyph in the instance.
-func (in *fontInstancer) glyphBounds(gid int) {
-	xs, ys := in.glyphPoints(gid, 0)
-	b := [4]int{}
-	if len(xs) > 0 {
-		xMin, yMin, xMax, yMax := xs[0], ys[0], xs[0], ys[0]
-		for i := range xs {
-			xMin, xMax = min(xMin, xs[i]), max(xMax, xs[i])
-			yMin, yMax = min(yMin, ys[i]), max(yMax, ys[i])
-		}
-		b = [4]int{otRound(xMin), otRound(yMin), otRound(xMax), otRound(yMax)}
+// glyphBounds sets the bounds of the glyph in the instance, and returns
+// false for a glyph of no outline, whose bounds are 0. Those of a simple
+// glyph are those of its points; those of a composite whose components are
+// moved and not transformed, nearly all of them, are those of its components
+// moved; the points of any other composite are placed, then measured.
+func (in *fontInstancer) glyphBounds(gid, depth int) ([4]int, bool) {
+	if in.boundsDone[gid] {
+		return in.bounds[gid], in.outlined[gid]
 	}
-	in.bounds[gid] = b
+	if depth > maxComponentDepth {
+		badVarFont("composite glyphs nested too deep, or in a loop")
+	}
+	glyph := &in.glyphs[gid]
+	var b [4]int
+	outlined := false
+	switch {
+	case glyph.contours > 0:
+		b = [4]int{glyph.x[0], glyph.y[0], glyph.x[0], glyph.y[0]}
+		for i := range glyph.x {
+			b[0], b[2] = min(b[0], glyph.x[i]), max(b[2], glyph.x[i])
+			b[1], b[3] = min(b[1], glyph.y[i]), max(b[3], glyph.y[i])
+		}
+		outlined = true
+	case glyph.contours < 0 && movedOnly(glyph):
+		for _, c := range glyph.components {
+			if c.gid >= len(in.glyphs) {
+				badVarFont("a component that is not a glyph of the font")
+			}
+			cb, ok := in.glyphBounds(c.gid, depth+1)
+			if !ok {
+				continue
+			}
+			cb = [4]int{cb[0] + c.arg1, cb[1] + c.arg2, cb[2] + c.arg1, cb[3] + c.arg2}
+			if !outlined {
+				b, outlined = cb, true
+				continue
+			}
+			b = [4]int{min(b[0], cb[0]), min(b[1], cb[1]), max(b[2], cb[2]), max(b[3], cb[3])}
+		}
+	case glyph.contours < 0:
+		xs, ys := in.glyphPoints(gid, depth)
+		if len(xs) > 0 {
+			xMin, yMin, xMax, yMax := xs[0], ys[0], xs[0], ys[0]
+			for i := range xs {
+				xMin, xMax = min(xMin, xs[i]), max(xMax, xs[i])
+				yMin, yMax = min(yMin, ys[i]), max(yMax, ys[i])
+			}
+			b = [4]int{otRound(xMin), otRound(yMin), otRound(xMax), otRound(yMax)}
+			outlined = true
+		}
+	}
+	in.bounds[gid], in.outlined[gid], in.boundsDone[gid] = b, outlined, true
+	return b, outlined
+}
+
+// movedOnly returns true for a composite glyph whose components are all
+// moved by an offset, not scaled nor matched by their points.
+func movedOnly(glyph *varGlyph) bool {
+	for _, c := range glyph.components {
+		if c.flags&argsAreXYValues == 0 || c.flags&(weHaveAScale|weHaveAnXAndYScale|weHaveATwoByTwo) != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // glyphPoints returns the points of the glyph's outline in the instance,
@@ -647,6 +733,21 @@ type gvarReader struct {
 	dataStart    int
 	// The work left: each tuple applied costs the points of its glyph
 	work int
+	// Buffers, used again for each glyph and each tuple
+	dx, dy, tx, ty         []float64
+	touched                []bool
+	xs, ys, shared, points []int
+	peak, start, end       []float64
+}
+
+// floats returns the buffer, n zeros long.
+func floats(buf *[]float64, n int) []float64 {
+	if cap(*buf) < n {
+		*buf = make([]float64, n)
+	}
+	*buf = (*buf)[:n]
+	clear(*buf)
+	return *buf
 }
 
 func newGvarReader(t sfntData, axisCount, numGlyphs int) *gvarReader {
@@ -664,6 +765,9 @@ func newGvarReader(t sfntData, axisCount, numGlyphs int) *gvarReader {
 	if g.glyphCount != numGlyphs {
 		badVarFont("a gvar table not of the glyphs of the font")
 	}
+	g.peak = make([]float64, g.axisCount)
+	g.start = make([]float64, g.axisCount)
+	g.end = make([]float64, g.axisCount)
 	return g
 }
 
@@ -682,7 +786,8 @@ func (g *gvarReader) glyphData(gid int) sfntData {
 }
 
 // deltas returns the deltas of the n points of the glyph, its phantom points
-// last, at the coordinates; nil for a glyph that does not vary.
+// last, at the coordinates; nil for a glyph that does not vary. They are in
+// buffers of the reader, which the next glyph uses again.
 func (g *gvarReader) deltas(gid int, coords []float64, glyph *varGlyph, n int) (dx, dy []float64) {
 	data := g.glyphData(gid)
 	if len(data) == 0 {
@@ -695,13 +800,12 @@ func (g *gvarReader) deltas(gid int, coords []float64, glyph *varGlyph, n int) (
 	var sharedPoints []int
 	sharedAll := false
 	if sharedPointNumbers {
-		sharedPoints, sharedAll, at = readPackedPoints(data, at)
+		sharedPoints, sharedAll, at = readPackedPoints(data, at, g.shared[:0])
+		g.shared = sharedPoints
 	}
-	dx, dy = make([]float64, n), make([]float64, n)
+	dx, dy = floats(&g.dx, n), floats(&g.dy, n)
 	header := 4
-	peak := make([]float64, g.axisCount)
-	start := make([]float64, g.axisCount)
-	end := make([]float64, g.axisCount)
+	peak, start, end := g.peak, g.start, g.end
 	for i := 0; i < count; i++ {
 		size := data.u16(header)
 		index := data.u16(header + 2)
@@ -741,14 +845,16 @@ func (g *gvarReader) deltas(gid int, coords []float64, glyph *varGlyph, n int) (
 		points, all := sharedPoints, sharedAll
 		p := 0
 		if index&0x2000 != 0 {
-			points, all, p = readPackedPoints(tuple, p)
+			points, all, p = readPackedPoints(tuple, p, g.points[:0])
+			g.points = points
 		}
 		deltaCount := len(points)
 		if all {
 			deltaCount = n
 		}
-		xs, p := readPackedDeltas(tuple, p, deltaCount)
-		ys, _ := readPackedDeltas(tuple, p, deltaCount)
+		xs, p := readPackedDeltas(tuple, p, deltaCount, g.xs[:0])
+		ys, _ := readPackedDeltas(tuple, p, deltaCount, g.ys[:0])
+		g.xs, g.ys = xs, ys
 		if all {
 			for j := 0; j < n; j++ {
 				dx[j] += float64(scalar * float64(xs[j]))
@@ -756,8 +862,12 @@ func (g *gvarReader) deltas(gid int, coords []float64, glyph *varGlyph, n int) (
 			}
 			continue
 		}
-		tx, ty := make([]float64, n), make([]float64, n)
-		touched := make([]bool, n)
+		tx, ty := floats(&g.tx, n), floats(&g.ty, n)
+		if cap(g.touched) < n {
+			g.touched = make([]bool, n)
+		}
+		touched := g.touched[:n]
+		clear(touched)
 		for j, point := range points {
 			if point < n {
 				tx[point], ty[point] = float64(xs[j]), float64(ys[j])
@@ -804,9 +914,9 @@ func tupleScalar(coords, peak, start, end []float64, intermediate bool) float64 
 	return scalar
 }
 
-// readPackedPoints reads packed point numbers at the offset; all is true for
-// the count 0, all the points of the glyph.
-func readPackedPoints(b sfntData, at int) (points []int, all bool, next int) {
+// readPackedPoints reads packed point numbers at the offset, appended to
+// points; all is true for the count 0, all the points of the glyph.
+func readPackedPoints(b sfntData, at int, points []int) (_ []int, all bool, next int) {
 	count := b.u8(at)
 	at++
 	if count == 0 {
@@ -816,13 +926,13 @@ func readPackedPoints(b sfntData, at int) (points []int, all bool, next int) {
 		count = (count&0x7F)<<8 | b.u8(at)
 		at++
 	}
-	points = make([]int, 0, count)
 	point := 0
-	for len(points) < count {
+	start := len(points)
+	for len(points)-start < count {
 		control := b.u8(at)
 		at++
 		run := control&0x7F + 1
-		for j := 0; j < run && len(points) < count; j++ {
+		for j := 0; j < run && len(points)-start < count; j++ {
 			if control&0x80 != 0 {
 				point += b.u16(at)
 				at += 2
@@ -836,9 +946,10 @@ func readPackedPoints(b sfntData, at int) (points []int, all bool, next int) {
 	return points, false, at
 }
 
-// readPackedDeltas reads count packed deltas at the offset.
-func readPackedDeltas(b sfntData, at, count int) (deltas []int, next int) {
-	deltas = make([]int, 0, count)
+// readPackedDeltas reads count packed deltas at the offset into deltas,
+// which it empties first.
+func readPackedDeltas(b sfntData, at, count int, deltas []int) (_ []int, next int) {
+	deltas = deltas[:0]
 	for len(deltas) < count {
 		control := b.u8(at)
 		at++
@@ -922,6 +1033,8 @@ func inferDelta(v, v1, v2 int, d1, d2 float64) float64 {
 // instance's contours may overlap.
 func (in *fontInstancer) writeGlyphs() (glyf, loca []byte) {
 	loca = make([]byte, 0, 4*(len(in.glyphs)+1))
+	glyf = make([]byte, 0, len(in.tables["glyf"]))
+	var buffers glyphBuffers
 	for gid := range in.glyphs {
 		loca = appendU32(loca, len(glyf))
 		glyph := &in.glyphs[gid]
@@ -957,7 +1070,7 @@ func (in *fontInstancer) writeGlyphs() (glyf, loca []byte) {
 				glyf = append(glyf, c.transform...)
 			}
 		} else {
-			glyf = appendSimpleGlyph(glyf, glyph)
+			glyf = buffers.appendSimpleGlyph(glyf, glyph)
 		}
 		for len(glyf)%4 != 0 {
 			glyf = append(glyf, 0)
@@ -969,14 +1082,24 @@ func (in *fontInstancer) writeGlyphs() (glyf, loca []byte) {
 
 // appendSimpleGlyph appends the contours, the flags and the coordinates of a
 // simple glyph, after its header.
-func appendSimpleGlyph(glyf []byte, glyph *varGlyph) []byte {
+// glyphBuffers are the flags and the coordinates of a simple glyph, used
+// again for each.
+type glyphBuffers struct {
+	flags, xs, ys []byte
+}
+
+func (buffers *glyphBuffers) appendSimpleGlyph(glyf []byte, glyph *varGlyph) []byte {
 	for _, end := range glyph.endPts {
 		glyf = appendU16(glyf, end)
 	}
 	glyf = appendU16(glyf, 0) // No instructions
 	n := len(glyph.x)
-	flags := make([]byte, n)
-	var xs, ys []byte
+	if cap(buffers.flags) < n {
+		buffers.flags = make([]byte, n)
+	}
+	flags := buffers.flags[:n]
+	xs, ys := buffers.xs[:0], buffers.ys[:0]
+	defer func() { buffers.xs, buffers.ys = xs, ys }()
 	lastX, lastY := 0, 0
 	for i := 0; i < n; i++ {
 		var f byte
@@ -1226,6 +1349,9 @@ type itemVarStore struct {
 	t       sfntData
 	data    []int // The offsets of the item variation data
 	scalars []float64
+	// The delta of each item read, by its outer and inner index, NaN for
+	// one not yet read: kerning classes use one item for many pairs
+	deltas [][]float64
 }
 
 func newItemVarStore(t sfntData, at int, coords []float64) *itemVarStore {
@@ -1263,6 +1389,28 @@ func (s *itemVarStore) delta(outer, inner int) float64 {
 	if outer >= len(s.data) {
 		return 0
 	}
+	if s.deltas == nil {
+		s.deltas = make([][]float64, len(s.data))
+	}
+	if s.deltas[outer] == nil {
+		s.deltas[outer] = make([]float64, s.t.u16(s.data[outer]))
+		for i := range s.deltas[outer] {
+			s.deltas[outer][i] = math.NaN()
+		}
+	}
+	if inner >= len(s.deltas[outer]) {
+		return 0
+	}
+	if d := s.deltas[outer][inner]; !math.IsNaN(d) {
+		return d
+	}
+	d := s.readDelta(outer, inner)
+	s.deltas[outer][inner] = d
+	return d
+}
+
+// readDelta reads the delta of an item at the coordinates.
+func (s *itemVarStore) readDelta(outer, inner int) float64 {
 	t, d := s.t, s.data[outer]
 	itemCount := t.u16(d)
 	wordCount := t.u16(d + 2)
@@ -1360,12 +1508,16 @@ func (p *gposPatcher) subtable(lookupType, at int) {
 		}
 	case 1:
 		format, valueFormat := t.u16(at), t.u16(at+4)
+		layout := newValueLayout(valueFormat)
+		if layout.count == 0 {
+			return
+		}
 		if format == 1 {
-			p.value(at+6, valueFormat, at)
+			p.value(at+6, &layout, at)
 		} else if format == 2 {
 			size := valueRecordSize(valueFormat)
 			for i := 0; i < t.u16(at+6); i++ {
-				p.value(at+8+i*size, valueFormat, at)
+				p.value(at+8+i*size, &layout, at)
 			}
 		}
 	case 2:
@@ -1410,6 +1562,10 @@ func (p *gposPatcher) pairs(at int) {
 	t := p.t
 	format, format1, format2 := t.u16(at), t.u16(at+4), t.u16(at+6)
 	size1, size2 := valueRecordSize(format1), valueRecordSize(format2)
+	layout1, layout2 := newValueLayout(format1), newValueLayout(format2)
+	if layout1.count == 0 && layout2.count == 0 {
+		return
+	}
 	if format == 1 {
 		for i := 0; i < t.u16(at+8); i++ {
 			set := at + t.u16(at+10+2*i)
@@ -1418,16 +1574,16 @@ func (p *gposPatcher) pairs(at int) {
 			}
 			for j := 0; j < t.u16(set); j++ {
 				record := set + 2 + j*(2+size1+size2)
-				p.value(record+2, format1, set)
-				p.value(record+2+size1, format2, set)
+				p.value(record+2, &layout1, set)
+				p.value(record+2+size1, &layout2, set)
 			}
 		}
 	} else if format == 2 {
 		records := t.u16(at+12) * t.u16(at+14)
 		for i := 0; i < records; i++ {
 			record := at + 16 + i*(size1+size2)
-			p.value(record, format1, at)
-			p.value(record+size1, format2, at)
+			p.value(record, &layout1, at)
+			p.value(record+size1, &layout2, at)
 		}
 	}
 }
@@ -1466,27 +1622,42 @@ func valueRecordSize(format int) int {
 	return size
 }
 
-// value sets the values of a value record that vary: a placement or an
-// advance with a device offset, from the table at base. A device offset
-// without its value, which no font compiler writes, is left.
-func (p *gposPatcher) value(at, format, base int) {
-	if format&0xF0 == 0 {
-		return
-	}
+// valueLayout is where, in a value record of a format, each value that a
+// device offset can vary is, and its device offset: a placement or an
+// advance with its device. A device offset without its value, which no font
+// compiler writes, is left.
+type valueLayout struct {
+	count   int
+	value   [4]int
+	devices [4]int
+}
+
+func newValueLayout(format int) valueLayout {
 	var fields [8]int
-	offset := at
+	offset := 0
 	for bit := 0; bit < 8; bit++ {
 		if format&(1<<bit) != 0 {
 			fields[bit] = offset
 			offset += 2
 		}
 	}
+	var layout valueLayout
 	for bit := 4; bit < 8; bit++ {
-		if format&(1<<bit) == 0 || format&(1<<(bit-4)) == 0 {
-			continue
+		if format&(1<<bit) != 0 && format&(1<<(bit-4)) != 0 {
+			layout.value[layout.count] = fields[bit-4]
+			layout.devices[layout.count] = fields[bit]
+			layout.count++
 		}
-		if device := p.t.u16(fields[bit]); device != 0 {
-			p.patch(fields[bit-4], fields[bit], base+device)
+	}
+	return layout
+}
+
+// value sets the values of the value record at the offset that vary, its
+// device offsets from the table at base.
+func (p *gposPatcher) value(at int, layout *valueLayout, base int) {
+	for i := 0; i < layout.count; i++ {
+		if device := p.t.u16(at + layout.devices[i]); device != 0 {
+			p.patch(at+layout.value[i], at+layout.devices[i], base+device)
 		}
 	}
 }
@@ -1494,12 +1665,18 @@ func (p *gposPatcher) value(at, format, base int) {
 // patch sets the value at the offset to its value at the coordinates, when
 // the device table is a variation index, and its device offset to 0.
 func (p *gposPatcher) patch(value, deviceOffset, device int) {
-	if p.t.u16(device+4) != 0x8000 {
+	t := p.t
+	if device < 0 || device > len(t)-6 || value > len(t)-2 || deviceOffset > len(t)-2 {
+		badVarFont("a device table outside the GPOS table")
+	}
+	if t[device+4] != 0x80 || t[device+5] != 0 {
 		return // A device table of the hinting
 	}
-	delta := p.store.delta(p.t.u16(device), p.t.u16(device+2))
-	putU16(p.t, value, clampInt16(otRound(float64(p.t.i16(value))+delta)))
-	putU16(p.t, deviceOffset, 0)
+	outer := int(t[device])<<8 | int(t[device+1])
+	inner := int(t[device+2])<<8 | int(t[device+3])
+	v := int(int16(uint16(t[value])<<8 | uint16(t[value+1])))
+	putU16(t, value, clampInt16(otRound(float64(v)+p.store.delta(outer, inner))))
+	putU16(t, deviceOffset, 0)
 }
 
 // writeName returns the name table of the instance: that of the font, its
@@ -1668,20 +1845,31 @@ func writeSfnt(tables map[string][]byte) []byte {
 		entrySelector++
 	}
 	searchRange := 16 << entrySelector
-	font := appendU32(nil, 0x00010000)
+	size := 12 + 16*n
+	for _, table := range tables {
+		size += (len(table) + 3) &^ 3
+	}
+	font := make([]byte, 0, size)
+	font = appendU32(font, 0x00010000)
 	font = appendU16(font, n)
 	font = appendU16(font, searchRange)
 	font = appendU16(font, entrySelector)
 	font = appendU16(font, 16*n-searchRange)
 	offset := 12 + 16*n
+	// The checksum of the font is that of its directory and those of its
+	// tables, which start on 4 bytes and are padded with zeros
+	var fontSum uint32
 	for _, tag := range tags {
 		table := tables[tag]
+		sum := sfntChecksum(table)
+		fontSum += sum
 		font = append(font, tag...)
-		font = appendU32(font, int(sfntChecksum(table)))
+		font = appendU32(font, int(sum))
 		font = appendU32(font, offset)
 		font = appendU32(font, len(table))
 		offset += (len(table) + 3) &^ 3
 	}
+	fontSum += sfntChecksum(font)
 	headAt := 0
 	for _, tag := range tags {
 		if tag == "head" {
@@ -1693,7 +1881,7 @@ func writeSfnt(tables map[string][]byte) []byte {
 		}
 	}
 	if _, ok := tables["head"]; ok {
-		adjustment := 0xB1B0AFBA - sfntChecksum(font)
+		adjustment := 0xB1B0AFBA - fontSum
 		font[headAt+8] = byte(adjustment >> 24)
 		font[headAt+9] = byte(adjustment >> 16)
 		font[headAt+10] = byte(adjustment >> 8)
@@ -1706,10 +1894,11 @@ func writeSfnt(tables map[string][]byte) []byte {
 // padded with zeros.
 func sfntChecksum(b []byte) uint32 {
 	var sum uint32
-	for i := 0; i < len(b); i += 4 {
-		var word [4]byte
-		copy(word[:], b[i:])
-		sum += uint32(word[0])<<24 | uint32(word[1])<<16 | uint32(word[2])<<8 | uint32(word[3])
+	words := len(b) &^ 3
+	for i := 0; i < words; i += 4 {
+		sum += uint32(b[i])<<24 | uint32(b[i+1])<<16 | uint32(b[i+2])<<8 | uint32(b[i+3])
 	}
-	return sum
+	var last [4]byte
+	copy(last[:], b[words:])
+	return sum + (uint32(last[0])<<24 | uint32(last[1])<<16 | uint32(last[2])<<8 | uint32(last[3]))
 }
