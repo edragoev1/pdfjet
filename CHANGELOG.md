@@ -7,6 +7,50 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
+## Not released yet
+
+- **Variable fonts, at any weight between their named ones.** Google Fonts
+  serves most families as one variable TrueType font, a .ttf with fvar and
+  gvar tables, where a PDF can only hold static fonts. PDFjet now makes the
+  static font itself, the instance, at the values of the axes given, such
+  as a weight of 350, between Light and Regular, or 550 at a width of 87.5:
+
+      Go:     font, _ := pdfjet.NewVariableFont(file)
+              light, _ := font.NewFont(pdf, map[string]float32{"wght": 350})
+      Java:   VariableFont font = new VariableFont(file);
+              Font light = font.newFont(pdf, Collections.singletonMap("wght", 350f));
+      C#:     VariableFont font = new VariableFont(file);
+              Font light = font.NewFont(pdf, new Dictionary<string, float> { ["wght"] = 350 });
+      Swift:  let font = try VariableFont(file)
+              let light = try font.newFont(pdf, axes: ["wght": 350])
+
+  The instance has the outlines, the advance widths, the kerning and mark
+  positions of the GPOS table and the metrics of the MVAR table at those
+  values, and a PostScript name of its own, as IBMPlexSansRoman_350wght, so
+  that two weights of one font are two fonts in the PDF. A VariableFont
+  reads the font once and keeps its instances, up to 4 MB of them (a dozen
+  of IBM Plex Sans); making one takes 1.4 to 2.3 ms, and one kept takes
+  under a microsecond. `instanceFont` (`InstanceFont` in Go and C#) makes a
+  single instance, the bytes of a static .ttf, with no VariableFont; with
+  a VariableFont, `instance` (`Instance` in Go and C#) gives one as bytes,
+  and `getAxes` (`Axes` in Go, `GetAxes` in C#, `axes()` in Swift) the
+  font's axes and their ranges. An axis not
+  given keeps its default, and a value outside an axis's range is taken as
+  its nearest end, as in CSS. Hinting is left out, as a PDF's text is drawn
+  at any size.
+
+  The four ports make the same bytes, checked on 12 instances of 10 fonts;
+  the outlines and widths are those of fontTools' instancer, but for the
+  bounding boxes of a few composite glyphs, a unit apart. Refused, each with
+  the reason: a variable font with CFF2 outlines, a variable .otf (most come
+  as a .ttf too), and an avar table of version 2. Glyphs that a family
+  changes at some weights, through the feature variations of its GSUB
+  table, keep their default form.
+
+  In @pdfjet/core a font's face may be a variable font at the values of its
+  axes, `{ variable: bytes, axes: { wght: 350 } }`; the instances are kept
+  in JavaScript's memory, not the module's.
+
 ## v9.2.4 — customer builds, not released
 
 The faults found after 9.2.3, given to the customers who need them before
