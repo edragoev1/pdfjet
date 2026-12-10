@@ -156,8 +156,9 @@ var svgTemplates = map[string]bool{
 // linearGradient or radialGradient fill is drawn as a gradient of the PDF, a
 // shading, with its stops, gradientUnits, gradientTransform, spreadMethod and
 // the attributes and stops it takes by href; stops of different opacities
-// draw it at their mean opacity, and a gradient stroke or text is drawn in
-// the mean color of its stops. The width, height, viewBox and
+// fade it, through a soft mask (opaque in PDF/A-1, which has no
+// transparency), and a gradient stroke or text is drawn in the mean color of
+// its stops. The width, height, viewBox and
 // preserveAspectRatio of the <svg> element give the size of the image, and
 // what is drawn outside it is cut off, as a browser does, and so is what a
 // <symbol>, a <marker> or a nested <svg> draws outside its viewport, unless its
@@ -2100,21 +2101,50 @@ func (image *SVGImage) drawPath(path *svgPath, page *Page) {
 // matrix takes to the image's and cm to the page's.
 func (image *SVGImage) fillGradient(path *svgPath, page *Page) {
 	m := path.gradient.matrix
+	values := []float32{
+		float32(m[0]), float32(-m[1]), float32(m[2]), float32(-m[3]),
+		float32(m[4] + float64(image.x)), float32(float64(page.height) - float64(image.y) - m[5]),
+	}
+	cm := make([]byte, 0, 96)
+	for i, v := range values {
+		if !fastfloat.IsWritable(v) {
+			page.pdf.fail(notWritable)
+			return
+		}
+		if i < 4 {
+			cm = fastfloat.AppendPrecise(cm, v)
+		} else {
+			cm = fastfloat.Append(cm, v)
+		}
+		if i < 5 {
+			cm = append(cm, ' ')
+		}
+	}
+	cm = append(cm, " cm\n"...)
 	page.SaveGraphicsState()
+	// A fade: the shading of the opacities of the stops, painted the same,
+	// is the soft mask of the fill. PDF/A-1 has no transparency, so there the
+	// fill is drawn opaque, as the other paths are.
+	if path.gradient.mask != "" && !page.pdf.isPDFA1() {
+		x0, y0, x1, y1, ok := svgBounds(path.operations)
+		if ok {
+			box := [4]float32{
+				float32(math.Floor(x0 + float64(image.x))),
+				float32(math.Floor(float64(page.height) - float64(image.y) - y1)),
+				float32(math.Ceil(x1 + float64(image.x))),
+				float32(math.Ceil(float64(page.height) - float64(image.y) - y0)),
+			}
+			page.appendString(page.softMaskName(path.gradient.mask, string(cm)+"/Sh1 sh\n", box))
+			page.appendString(" gs\n")
+		}
+	}
 	image.appendPath(page, path.operations, false)
 	if path.evenOdd {
 		page.appendString("W*\nn\n")
 	} else {
 		page.ClipPath()
 	}
-	for _, v := range []float64{m[0], -m[1], m[2], -m[3]} {
-		page.appendPrecise(float32(v))
-		page.appendByte(' ')
-	}
-	page.appendFloat32(float32(m[4] + float64(image.x)))
-	page.appendByte(' ')
-	page.appendFloat32(float32(float64(page.height) - float64(image.y) - m[5]))
-	page.appendString(" cm\n")
+	page.appendString(string(cm))
 	page.appendString(page.shadingName(path.gradient.shading))
 	page.appendString(" sh\n")
 	page.RestoreGraphicsState()

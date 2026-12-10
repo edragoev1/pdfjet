@@ -158,3 +158,71 @@ func TestSVGGradientTheBoundingBoxOfACurveIsItsReachNotItsControlPoints(t *testi
 		t.Errorf("box %v %v %v %v", x0, y0, x1, y1)
 	}
 }
+
+const testFade = `<stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff" stop-opacity="0"/>`
+
+func TestSVGGradientStopsOfDifferentOpacitiesFadeTheFillThroughASoftMask(t *testing.T) {
+	content, pdf := testGradientPDF(t, `<svg width="200" height="100"><linearGradient id="g">`+testFade+
+		`</linearGradient><rect x="20" y="10" width="100" height="50" fill="url(#g)"/></svg>`, compliance.PDF_1_7)
+	if !strings.HasPrefix(content, "q\n/SM") || !strings.Contains(content, " gs\n20 782 m\n") ||
+		!strings.Contains(content, "W\nn\n100 0 0 -50 20 782 cm\n/Sh1 sh\nQ\n") || strings.Contains(pdf, "/ca") {
+		t.Errorf("content %q", content)
+	}
+	for _, want := range []string{
+		"/BBox [20 732 120 782]\n/Group << /S /Transparency /CS /DeviceGray >>\n" +
+			"/Resources << /Shading << /Sh1 << /ShadingType 2 /ColorSpace /DeviceGray /Coords [ 0 0 1 0 ] ",
+		"/C0 [ 1 ] /C1 [ 0 ] /N 1 >> ] /Bounds [ ] /Encode [ 0 1 ] >> /Extend [ true true ] >> >> >>\n" +
+			"/Length 30\n>>\nstream\n100 0 0 -50 20 782 cm\n/Sh1 sh\n\nendstream\n",
+		"<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G ",
+		"/C0 [ 1 0 0 ] /C1 [ 0 0 1 ] /N 1",
+	} {
+		if !strings.Contains(pdf, want) {
+			t.Errorf("no %q", want)
+		}
+	}
+}
+
+func TestSVGGradientOneColorOfDifferentOpacitiesIsAFade(t *testing.T) {
+	content, pdf := testGradientPDF(t, `<svg width="100" height="100"><linearGradient id="g">`+
+		`<stop offset="0" stop-color="#fff" stop-opacity="0.8"/><stop offset="0.6" stop-color="#fff" stop-opacity="0"/>`+
+		`</linearGradient><rect width="10" height="10" fill="url(#g)"/></svg>`, compliance.PDF_1_7)
+	if !strings.Contains(content, "/Sh1 sh\n") || !strings.Contains(pdf, "/C0 [ 0.8 ] /C1 [ 0 ]") {
+		t.Errorf("content %q", content)
+	}
+}
+
+func TestSVGGradientOneSoftMaskIsWrittenForTheShapesItFadesAlike(t *testing.T) {
+	content, pdf := testGradientPDF(t, `<svg width="100" height="100"><linearGradient id="g">`+testFade+
+		`</linearGradient><rect width="10" height="10" fill="url(#g)"/><rect width="10" height="10" fill="url(#g)"/>`+
+		`<rect x="50" width="30" height="20" fill="url(#g)"/></svg>`, compliance.PDF_1_7)
+	if strings.Count(content, "/SM") != 3 || strings.Count(pdf, "/Subtype /Form") != 2 ||
+		strings.Count(pdf, "/SMask") != 2 {
+		t.Errorf("content %q", content)
+	}
+}
+
+func TestSVGGradientAFadeIsOpaqueInPDFA1(t *testing.T) {
+	content, pdf := testGradientPDF(t, `<svg width="100" height="100"><linearGradient id="g">`+testFade+
+		`</linearGradient><rect width="10" height="10" fill="url(#g)"/></svg>`, compliance.PDF_A_1B)
+	if strings.Contains(content, " gs\n") || strings.Contains(pdf, "/SMask") || !strings.Contains(pdf, "/ShadingType 2") {
+		t.Errorf("content %q", content)
+	}
+}
+
+func TestSVGGradientAPageThatWasReadGetsTheSoftMaskInItsOwnResources(t *testing.T) {
+	objects := testRead(t, testPDFWithObjects(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"))
+	doc := testNewDoc()
+	page := NewPageFromObject(doc.pdf, doc.pdf.GetPageObjects(objects)[0])
+	image := testNewSVG(t, `<svg width="100" height="100"><linearGradient id="g">`+testFade+
+		`</linearGradient><rect width="10" height="10" fill="url(#g)"/></svg>`)
+	image.SetLocation(0, 0)
+	image.DrawOn(page)
+	page.Complete(&objects)
+	dict := strings.Join(doc.pdf.GetPageObjects(objects)[0].dict, " ")
+	if !strings.Contains(dict, "/ExtGState << /SM") || !strings.Contains(dict, "/Shading << /Sh1 << /ShadingType 2") {
+		t.Errorf("page %s", dict)
+	}
+}

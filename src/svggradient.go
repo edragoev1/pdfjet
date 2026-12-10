@@ -68,9 +68,12 @@ type svgGradient struct {
 // as the entries of its dictionary, and the matrix from the space of its
 // coordinates to that of the svg element; or, for a gradient that draws one
 // color, solid, that color. alpha is the opacity the fill is drawn with, the
-// stops' one opacity, or their mean when they differ.
+// stops' one opacity, or their mean when they differ and the fill is one
+// color. When the opacities of the stops of a shading differ, mask is the
+// shading of them, in gray, that fades the fill as a soft mask, and alpha 1.
 type svgGradientFill struct {
 	shading string
+	mask    string
 	matrix  [6]float64
 	solid   bool
 	color   int32
@@ -231,14 +234,14 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp) (*svgGradie
 	if !same {
 		f.alpha = sum / float64(len(g.stops))
 	}
-	// A gradient of one color, of one stop or of stops of the same color, is
-	// that color
+	// A gradient of one color and one opacity, of one stop or of stops of the
+	// same color and opacity, is that color
 	last := g.stops[len(g.stops)-1]
 	oneColor := true
 	for _, stop := range g.stops {
 		oneColor = oneColor && stop.color == last.color
 	}
-	if oneColor {
+	if oneColor && same {
 		f.solid, f.color = true, last.color
 		return f, true
 	}
@@ -340,7 +343,11 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp) (*svgGradie
 	if t1-t0 > svgMaxGradientCopies || float64((t1-t0)*float64(len(g.stops)+1)) > svgMaxShadingPieces {
 		return g.paddedFill(state, operations)
 	}
-	f.shading = g.shadingDictionary(coords, t0, t1)
+	f.shading = g.shadingDictionary(coords, t0, t1, false)
+	if !same {
+		f.mask = g.shadingDictionary(coords, t0, t1, true)
+		f.alpha = 1.0
+	}
 	f.matrix = m
 	return f, true
 }
@@ -356,12 +363,13 @@ func (g *svgGradient) paddedFill(state *svgState, operations []*svgPathOp) (*svg
 // shadingDictionary writes the entries of the shading of the gradient, of the
 // coordinates and the values t0 to t1 of its function: the stops from 0 to 1,
 // and, past them, their copies for a gradient that reflects or repeats, each
-// copy a value of t long. Its tokens are separated by spaces, as the
+// copy a value of t long. The shading is of the stops' colors, or, opacity,
+// of their opacities, in gray. Its tokens are separated by spaces, as the
 // resources of a page that was read are read.
-func (g *svgGradient) shadingDictionary(coords []float64, t0, t1 float64) string {
+func (g *svgGradient) shadingDictionary(coords []float64, t0, t1 float64, opacity bool) string {
 	type piece struct {
 		from, to float64
-		c0, c1   int32
+		s0, s1   svgStop
 	}
 	pieces := make([]piece, 0)
 	for k := t0; k < t1; k++ {
@@ -370,11 +378,11 @@ func (g *svgGradient) shadingDictionary(coords []float64, t0, t1 float64) string
 		// last one after the last
 		stops := make([]svgStop, 0, len(g.stops)+2)
 		if g.stops[0].offset > 0.0 {
-			stops = append(stops, svgStop{offset: 0.0, color: g.stops[0].color})
+			stops = append(stops, svgStop{offset: 0.0, color: g.stops[0].color, opacity: g.stops[0].opacity})
 		}
 		stops = append(stops, g.stops...)
 		if last := g.stops[len(g.stops)-1]; last.offset < 1.0 {
-			stops = append(stops, svgStop{offset: 1.0, color: last.color})
+			stops = append(stops, svgStop{offset: 1.0, color: last.color, opacity: last.opacity})
 		}
 		for i := 0; i+1 < len(stops); i++ {
 			a, b := stops[i], stops[i+1]
@@ -382,9 +390,9 @@ func (g *svgGradient) shadingDictionary(coords []float64, t0, t1 float64) string
 				continue // A hard edge: the next piece starts in the next color
 			}
 			if reflected {
-				pieces = append(pieces, piece{k + 1.0 - b.offset, k + 1.0 - a.offset, b.color, a.color})
+				pieces = append(pieces, piece{k + 1.0 - b.offset, k + 1.0 - a.offset, b, a})
 			} else {
-				pieces = append(pieces, piece{k + a.offset, k + b.offset, a.color, b.color})
+				pieces = append(pieces, piece{k + a.offset, k + b.offset, a, b})
 			}
 		}
 	}
@@ -403,17 +411,27 @@ func (g *svgGradient) shadingDictionary(coords []float64, t0, t1 float64) string
 		buf = fastfloat.AppendPrecise(buf, float32(v))
 		buf = append(buf, ' ')
 	}
-	rgb := func(c int32) {
+	value := func(stop svgStop) {
 		buf = append(buf, "[ "...)
-		number(float64((c>>16)&0xFF) / 255.0)
-		number(float64((c>>8)&0xFF) / 255.0)
-		number(float64(c&0xFF) / 255.0)
+		if opacity {
+			number(stop.opacity)
+		} else {
+			c := stop.color
+			number(float64((c>>16)&0xFF) / 255.0)
+			number(float64((c>>8)&0xFF) / 255.0)
+			number(float64(c&0xFF) / 255.0)
+		}
 		buf = append(buf, "] "...)
 	}
 	if len(coords) == 4 {
-		buf = append(buf, "/ShadingType 2 /ColorSpace /DeviceRGB /Coords [ "...)
+		buf = append(buf, "/ShadingType 2 "...)
 	} else {
-		buf = append(buf, "/ShadingType 3 /ColorSpace /DeviceRGB /Coords [ "...)
+		buf = append(buf, "/ShadingType 3 "...)
+	}
+	if opacity {
+		buf = append(buf, "/ColorSpace /DeviceGray /Coords [ "...)
+	} else {
+		buf = append(buf, "/ColorSpace /DeviceRGB /Coords [ "...)
 	}
 	for _, v := range coords {
 		number(v)
@@ -427,9 +445,9 @@ func (g *svgGradient) shadingDictionary(coords []float64, t0, t1 float64) string
 	buf = append(buf, "] /Functions [ "...)
 	for _, p := range pieces {
 		buf = append(buf, "<< /FunctionType 2 /Domain [ 0 1 ] /C0 "...)
-		rgb(p.c0)
+		value(p.s0)
 		buf = append(buf, "/C1 "...)
-		rgb(p.c1)
+		value(p.s1)
 		buf = append(buf, "/N 1 >> "...)
 	}
 	buf = append(buf, "] /Bounds [ "...)

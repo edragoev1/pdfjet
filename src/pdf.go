@@ -49,6 +49,7 @@ type PDF struct {
 	groups                []*OptionalContentGroup
 	states                map[string]int
 	shadings              map[string]int // The shadings of the gradients of SVG images, by their entries
+	softMasks             map[string]int // The graphics states of the fades of SVG images, by their masks
 	stamps                []*Stamp
 	bundledFonts          map[string]*Font // The fonts PDFjet carries that the document draws in, by their files
 	metadataObjNumber     int
@@ -173,6 +174,7 @@ func NewPDF(w *bufio.Writer) *PDF {
 
 	pdf.states = make(map[string]int)
 	pdf.shadings = make(map[string]int)
+	pdf.softMasks = make(map[string]int)
 	pdf.stamps = make([]*Stamp, 0)
 
 	pdf.appendString("%PDF-1.7\n")
@@ -278,6 +280,7 @@ func NewPDFReader() *PDF {
 	pdf.destinations = make(map[string]*Destination)
 	pdf.states = make(map[string]int)
 	pdf.shadings = make(map[string]int)
+	pdf.softMasks = make(map[string]int)
 	pdf.stamps = make([]*Stamp, 0)
 	return pdf
 }
@@ -676,7 +679,7 @@ func (pdf *PDF) addResourcesObject() int {
 	pdf.checkPDFA1Size(len(pdf.fonts)+len(pdf.importedFontNames), maxPDFA1DictEntries, "the /Font resources")
 	pdf.checkPDFA1Size(len(pdf.images)+len(pdf.stamps)+len(pdf.importedXObjectNames), maxPDFA1DictEntries,
 		"the /XObject resources")
-	pdf.checkPDFA1Size(len(pdf.states)+len(pdf.importedExtGStateNames), maxPDFA1DictEntries,
+	pdf.checkPDFA1Size(len(pdf.states)+len(pdf.softMasks)+len(pdf.importedExtGStateNames), maxPDFA1DictEntries,
 		"the /ExtGState resources")
 	pdf.checkPDFA1Size(len(pdf.shadings), maxPDFA1DictEntries, "the /Shading resources")
 	if len(pdf.fonts) > 0 || len(pdf.importedFonts) > 0 {
@@ -729,7 +732,7 @@ func (pdf *PDF) addResourcesObject() int {
 	}
 	// The graphics states of a PDF that was read and those of the pages go in
 	// the same dictionary.
-	if len(pdf.states) > 0 || len(pdf.importedExtGStates) > 0 {
+	if len(pdf.states) > 0 || len(pdf.softMasks) > 0 || len(pdf.importedExtGStates) > 0 {
 		pdf.appendString("/ExtGState <<\n")
 		pdf.appendImportedEntries(pdf.importedExtGStates)
 		keys := make([]string, 0, len(pdf.states))
@@ -745,6 +748,19 @@ func (pdf *PDF) addResourcesObject() int {
 			pdf.appendString(" <<")
 			pdf.appendString(key)
 			pdf.appendByteArray(token.EndDictionary)
+		}
+		// The fades, each an object of its own, as its mask refers to an object
+		masks := make([]int, 0, len(pdf.softMasks))
+		for _, number := range pdf.softMasks {
+			masks = append(masks, number)
+		}
+		sort.Ints(masks)
+		for _, number := range masks {
+			pdf.appendString("/SM")
+			pdf.appendInteger(number)
+			pdf.appendString(" ")
+			pdf.appendInteger(number)
+			pdf.appendString(" 0 R\n")
 		}
 		pdf.appendByteArray(token.EndDictionary)
 	}

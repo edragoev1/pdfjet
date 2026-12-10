@@ -59,10 +59,14 @@ This is the first entry in this file; earlier releases were not tracked here.
   gradients that take their stops or settings from another by href. The
   four ports write the same bytes; Example_87 draws one such image.
 
-  Behavior change: a gradient fill used to be drawn in the mean color of its
-  stops, and is now drawn as the gradient. A gradient on a stroke or on text
-  is still drawn in the mean color, and stops of different opacities are
-  drawn at their mean opacity, without a fade.
+  Stops of different opacities fade the fill, as a logo's glow fades out:
+  the shading of their opacities, in gray, is the soft mask the gradient is
+  painted through. PDF/A-1 has no transparency, so there it is opaque.
+
+  Behavior change: a gradient fill used to be drawn in the mean color and
+  the mean opacity of its stops, and is now drawn as the gradient, faded
+  where its stops fade. A gradient on a stroke or on text is still drawn in
+  the mean color.
 
 ## v9.2.4 — customer builds, not released
 

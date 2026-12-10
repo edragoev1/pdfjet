@@ -30,6 +30,7 @@ import (
 	"github.com/edragoev1/pdfjet/v9/src/capstyle"
 	"github.com/edragoev1/pdfjet/v9/src/color"
 	"github.com/edragoev1/pdfjet/v9/src/corefont"
+	"github.com/edragoev1/pdfjet/v9/src/internal/compressor"
 	"github.com/edragoev1/pdfjet/v9/src/internal/fastfloat"
 	"github.com/edragoev1/pdfjet/v9/src/internal/single"
 	"github.com/edragoev1/pdfjet/v9/src/internal/token"
@@ -1471,6 +1472,60 @@ func (page *Page) shadingName(shading string) string {
 	}
 	value := slices.Concat([]string{"<<"}, strings.Split(shading, " "), []string{">>"})
 	return page.resourceName("/Shading", "/Sh", n, value, 0)
+}
+
+// softMaskName returns the name in the resources of the graphics state whose
+// soft mask is the luminosity of the shading of the entries, painted with the
+// content in the box: the fade of a gradient of an SVG image, whose opacity
+// changes from stop to stop. The mask is a transparency group, a form XObject
+// of its own, and the graphics state another object, which refers to it; one
+// of each for each mask however often it is drawn, /SM and the number of the
+// graphics state.
+func (page *Page) softMaskName(shading, content string, box [4]float32) string {
+	buf := make([]byte, 0, 64)
+	for i, v := range box {
+		if i > 0 {
+			buf = append(buf, ' ')
+		}
+		buf = fastfloat.Append(buf, v)
+	}
+	bbox := string(buf)
+	key := bbox + "\n" + content + "\n" + shading
+	n, ok := page.pdf.softMasks[key]
+	if !ok {
+		pdf := page.pdf
+		stream := []byte(content)
+		if pdf.contentStreamsCompression {
+			stream = compressor.Deflate(stream)
+		}
+		if pdf.encryption != nil {
+			stream = pdf.encryption.encrypt(stream)
+		}
+		pdf.newObj()
+		pdf.appendString("<<\n/Type /XObject\n/Subtype /Form\n/BBox [")
+		pdf.appendString(bbox)
+		pdf.appendString("]\n/Group << /S /Transparency /CS /DeviceGray >>\n/Resources << /Shading << /Sh1 << ")
+		pdf.appendString(shading)
+		pdf.appendString(" >> >> >>\n")
+		if pdf.contentStreamsCompression {
+			pdf.appendString("/Filter /FlateDecode\n")
+		}
+		pdf.appendString("/Length ")
+		pdf.appendInteger(len(stream))
+		pdf.appendString("\n>>\nstream\n")
+		pdf.appendByteArray(stream)
+		pdf.appendString("\nendstream\n")
+		pdf.endObj()
+		group := pdf.getObjNumber()
+		pdf.newObj()
+		pdf.appendString("<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G ")
+		pdf.appendInteger(group)
+		pdf.appendString(" 0 R >> >>\n")
+		pdf.endObj()
+		n = pdf.getObjNumber()
+		pdf.softMasks[key] = n
+	}
+	return page.resourceName("/ExtGState", "/SM", n, nil, n)
 }
 
 // RestoreGraphicsState restores the last saved graphics state. Please see Example_30.
