@@ -249,4 +249,16 @@ import Testing
         #expect(count(content, "/Sh1 sh\n") == 255 && count(content, " re\n") + count(content, "f\n") != 0,
                 "\(count(content, "/Sh1 sh\n")) shadings drawn")
     }
+
+    @Test func aGradientOfPiecesThatAreNotANumberIsPadded() throws {
+        // The inverse of the transform reaches -infinity, and the t of the corners is NaN
+        let (content, pdf) = try gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\""
+                + " gradientUnits=\"userSpaceOnUse\" x2=\"0\" y2=\"1\" gradientTransform=\"matrix(1e-300 0 0 1 1e9 0)\""
+                + " spreadMethod=\"reflect\">" + SVGGradientTests.stops
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7)
+        #expect(content.contains("0 0 0 -1 1000000000 792 cm\n/Sh1 sh\n"), "\(content)")
+        #expect(pdf.contains("/Coords [ 0 0 0 1 ] /Domain [ 0 1 ]"), "not padded")
+        #expect(pdf.contains("/C0 [ 1 0 0 ] /C1 [ 0 0 1 ]"), "not padded")
+    }
 }

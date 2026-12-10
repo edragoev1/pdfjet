@@ -388,7 +388,7 @@ class SVGGradient {
             coords = new double[] {x1 + t0*dx, y1 + t0*dy, x1 + t1*dx, y1 + t1*dy};
         }
         double pieces = (t1 - t0)*((double) (stops.size() + 1));
-        if (t1 - t0 > MAX_GRADIENT_COPIES || pieces > MAX_SHADING_PIECES) {
+        if (t1 - t0 > MAX_GRADIENT_COPIES || !(pieces <= MAX_SHADING_PIECES)) {
             return paddedFill(state, operations, spent);
         }
         if (!same) {

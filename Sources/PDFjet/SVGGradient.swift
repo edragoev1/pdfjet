@@ -209,7 +209,7 @@ struct SVGGradient {
             coords = [x1 + t0*dx, y1 + t0*dy, x1 + t1*dx, y1 + t1*dy]
         }
         var pieces = (t1 - t0)*Double(stops.count + 1)
-        if t1 - t0 > Double(SVGGradient.MAX_GRADIENT_COPIES) || pieces > Double(SVGGradient.MAX_SHADING_PIECES) {
+        if t1 - t0 > Double(SVGGradient.MAX_GRADIENT_COPIES) || !(pieces <= Double(SVGGradient.MAX_SHADING_PIECES)) {
             return paddedFill(state, operations, &spent)
         }
         if !same {

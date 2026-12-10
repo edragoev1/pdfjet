@@ -292,5 +292,18 @@ public class SVGGradientTest {
         Assert.Equal(255, Count(content, "/Sh1 sh\n"));
         Assert.True(Count(content, " re\n") + Count(content, "f\n") > 0);
     }
+
+    [Fact]
+    public void AGradientOfPiecesThatAreNotANumberIsPadded() {
+        // The inverse of the transform reaches -Infinity, and the t of the corners is NaN
+        string[] drawn = GradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\""
+                + " gradientUnits=\"userSpaceOnUse\" x2=\"0\" y2=\"1\" gradientTransform=\"matrix(1e-300 0 0 1 1e9 0)\""
+                + " spreadMethod=\"reflect\">" + STOPS
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7);
+        Assert.Contains("0 0 0 -1 1000000000 792 cm\n/Sh1 sh\n", drawn[0]);
+        Assert.Contains("/Coords [ 0 0 0 1 ] /Domain [ 0 1 ]", drawn[1]);
+        Assert.Contains("/C0 [ 1 0 0 ] /C1 [ 0 0 1 ]", drawn[1]);
+    }
 }
 }

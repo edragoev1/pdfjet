@@ -354,7 +354,7 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, spent *int)
 		coords = []float64{x1 + float64(t0*dx), y1 + float64(t0*dy), x1 + float64(t1*dx), y1 + float64(t1*dy)}
 	}
 	pieces := float64((t1 - t0) * float64(len(g.stops)+1))
-	if t1-t0 > svgMaxGradientCopies || pieces > svgMaxShadingPieces {
+	if t1-t0 > svgMaxGradientCopies || !(pieces <= svgMaxShadingPieces) {
 		return g.paddedFill(state, operations, spent)
 	}
 	if !same {

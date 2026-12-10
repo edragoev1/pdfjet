@@ -268,3 +268,16 @@ func TestSVGGradientAFillPastTheBudgetOfTheImageIsTheMeanColorOfItsStops(t *test
 		t.Errorf("%d shadings drawn", strings.Count(content, "/Sh1 sh\n"))
 	}
 }
+
+func TestSVGGradientAGradientOfPiecesThatAreNotANumberIsPadded(t *testing.T) {
+	// The inverse of the transform reaches -Inf, and the t of the corners is NaN
+	content, pdf := testGradientPDF(t, `<svg width="100" height="100"><linearGradient id="g"`+
+		` gradientUnits="userSpaceOnUse" x2="0" y2="1" gradientTransform="matrix(1e-300 0 0 1 1e9 0)"`+
+		` spreadMethod="reflect">`+testStops+`</linearGradient><rect width="10" height="10" fill="url(#g)"/></svg>`,
+		compliance.PDF_1_7)
+	if !strings.Contains(content, "0 0 0 -1 1000000000 792 cm\n/Sh1 sh\n") ||
+		!strings.Contains(pdf, "/Coords [ 0 0 0 1 ] /Domain [ 0 1 ]") ||
+		!strings.Contains(pdf, "/C0 [ 1 0 0 ] /C1 [ 0 0 1 ]") {
+		t.Errorf("content %q", content)
+	}
+}
