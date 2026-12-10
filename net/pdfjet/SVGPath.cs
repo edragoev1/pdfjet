@@ -48,6 +48,8 @@ internal class SVGPath {
     internal List<SVGPath> parts = null;
     /// <summary>Of such a clip path: what is written for its texts, as operations.</summary>
     internal int glyphs = 0;
+    /// <summary>The gradient the fill is, or null for its color.</summary>
+    internal SVGGradientFill gradient = null;
 
     /// <summary>True when it is in the children chosen of the switches it is in.</summary>
     internal bool IsChosen() {

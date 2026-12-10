@@ -1,0 +1,509 @@
+/*
+ * SVGGradient.cs
+ *
+ * Copyright (c) 2026 PDFjet Software
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace PDFjet.NET {
+// The gradients of an SVG file, drawn as the shadings of a PDF: a
+// linearGradient as an axial shading (ShadingType 2) and a radialGradient as a
+// radial one (ShadingType 3), of their stops joined by a stitching function
+// (FunctionType 3) of exponential ones (FunctionType 2), as the SVG 1.1
+// specification, chapter 13, and the PDF specification, ISO 32000-1, 8.7.4.5
+// and 7.10, describe them. The fill of a shape is the shading painted with sh
+// inside the shape as a clip, so that it is drawn the same in a page, a
+// stamp or a page that was read.
+
+/// <summary>
+/// A stop of a gradient: where it is, from 0 to 1, its color and its opacity,
+/// its stop-opacity times the alpha of its stop-color.
+/// </summary>
+internal class SVGStop {
+    internal double offset = 0.0;
+    internal int color = Color.black;
+    internal double opacity = 1.0;
+}
+
+/// <summary>
+/// What a shape is filled with by a gradient: the shading, as the entries of
+/// its dictionary, and the matrix from the space of its coordinates to that of
+/// the svg element; or, for a gradient that draws one color, solid, that color.
+/// alpha is the opacity the fill is drawn with, the stops' one opacity, or
+/// their mean when they differ.
+/// </summary>
+internal class SVGGradientFill {
+    internal String shading = null;
+    internal double[] matrix = SVGState.IDENTITY;
+    internal bool solid = false;
+    internal int color = 0;
+    internal double alpha = 1.0;
+}
+
+/// <summary>
+/// A gradient as its element and the gradients its href names give it: its
+/// geometry, in the attributes it names, its units, transform, spread and
+/// stops.
+/// </summary>
+internal class SVGGradient {
+    // The spreadMethod of a gradient: what is drawn past its ends.
+    internal const int SPREAD_PAD = 0;
+    internal const int SPREAD_REFLECT = 1;
+    internal const int SPREAD_REPEAT = 2;
+
+    // The most stops of a gradient that are read, and the most pieces of the
+    // function of a shading: a gradient that repeats more is drawn padded.
+    internal const int MAX_STOPS = 256;
+    internal const int MAX_SHADING_PIECES = 4096;
+    internal const int MAX_GRADIENT_COPIES = 512;
+
+    internal bool radial = false;
+    internal bool userSpace = false;    // gradientUnits="userSpaceOnUse"
+    // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
+    internal Dictionary<String, String> geometry = new Dictionary<String, String>();
+    internal double[] transform = SVGState.IDENTITY;
+    internal int spread = SPREAD_PAD;
+    internal List<SVGStop> stops = null;
+
+    // Reads a number or a percentage, 50% as 0.5; empty or not a number is
+    // the given one.
+    internal static double Fraction(String value, double given) {
+        value = SVGState.Trim(value);
+        bool percent = value.EndsWith("%", StringComparison.Ordinal);
+        if (percent) {
+            value = value.Substring(0, value.Length - 1);
+        }
+        if (value.Length == 0) {
+            return given;
+        }
+        double v;
+        if (!SVGState.ParseNumber(value, false, out v) || double.IsNaN(v) || double.IsInfinity(v)) {
+            return given;
+        }
+        if (percent) {
+            return v / 100.0;
+        }
+        return v;
+    }
+
+    // Returns how the shape of the operations, in the user space of the state,
+    // is filled with the gradient, or null when it is not drawn with it: a
+    // shape of no width or height for a gradient of objectBoundingBox, or a
+    // transform that flattens it.
+    internal SVGGradientFill Fill(SVGState state, List<PathOp> operations) {
+        SVGGradientFill f = new SVGGradientFill();
+        f.alpha = stops[0].opacity;
+        double sum = 0.0;
+        bool same = true;
+        foreach (SVGStop stop in stops) {
+            sum += stop.opacity;
+            if (Math.Abs(stop.opacity - stops[0].opacity) > 1.0/512.0) {
+                same = false;
+            }
+        }
+        if (!same) {
+            f.alpha = sum / (double) stops.Count;
+        }
+        // A gradient of one color, of one stop or of stops of the same color, is
+        // that color
+        SVGStop last = stops[stops.Count - 1];
+        bool oneColor = true;
+        foreach (SVGStop stop in stops) {
+            oneColor = oneColor && stop.color == last.color;
+        }
+        if (oneColor) {
+            f.solid = true;
+            f.color = last.color;
+            return f;
+        }
+        // The space of the gradient's coordinates: the bounding box of the shape,
+        // or the user space, and the gradientTransform in it
+        double[] m = state.matrix;
+        double w = state.viewport[0];
+        double h = state.viewport[1];
+        if (!userSpace) {
+            double bx0;
+            double by0;
+            double bx1;
+            double by1;
+            if (!Bounds(operations, out bx0, out by0, out bx1, out by1) || bx1 - bx0 <= 0.0 || by1 - by0 <= 0.0) {
+                return null;
+            }
+            m = SVGState.Multiply(m, new double[] {bx1 - bx0, 0.0, 0.0, by1 - by0, bx0, by0});
+            w = 1.0;
+            h = 1.0;
+        }
+        m = SVGState.Multiply(m, transform);
+        if (m[0]*m[3] - m[1]*m[2] == 0.0) {
+            return null;
+        }
+        double diagonal = Math.Sqrt(w*w + h*h) / SQRT2;
+        // The shape's points in the space of the gradient, for how far a reflected
+        // or repeated gradient has to go
+        double[] inverse = Inverse(m);
+        List<double[]> points = null;
+        if (spread != SPREAD_PAD) {
+            points = Corners(operations, SVGState.Multiply(inverse, state.matrix));
+        }
+        double[] coords;
+        double t0 = 0.0;
+        double t1 = 1.0;
+        if (radial) {
+            double cx = Value("cx", "50%", w);
+            double cy = Value("cy", "50%", h);
+            double r = Value("r", "50%", diagonal);
+            double fx = cx;
+            double fy = cy;
+            if (geometry.ContainsKey("fx")) {
+                fx = Value("fx", "50%", w);
+            }
+            if (geometry.ContainsKey("fy")) {
+                fy = Value("fy", "50%", h);
+            }
+            double fr = Value("fr", "0%", diagonal);
+            if (r <= 0.0) {
+                f.solid = true;
+                f.color = last.color;
+                return f;
+            }
+            fr = Math.Max(0.0, Math.Min(fr, r));
+            // A repeat to the farthest point, when the focal circle is inside the
+            // last one, so that the circles grow faster than they move
+            double moved = Hypot(cx - fx, cy - fy);
+            double grows = r - fr;
+            if (points != null && grows > moved) {
+                double far = 0.0;
+                foreach (double[] p in points) {
+                    far = Math.Max(far, Hypot(p[0] - fx, p[1] - fy));
+                }
+                t1 = Math.Max(1.0, Math.Ceiling((far + fr)/(grows - moved)));
+            }
+            coords = new double[] {
+                fx + t0*(cx - fx), fy + t0*(cy - fy), fr + t0*(r - fr),
+                fx + t1*(cx - fx), fy + t1*(cy - fy), fr + t1*(r - fr)};
+        } else {
+            double x1 = Value("x1", "0%", w);
+            double y1 = Value("y1", "0%", h);
+            double x2 = Value("x2", "100%", w);
+            double y2 = Value("y2", "0%", h);
+            double dx = x2 - x1;
+            double dy = y2 - y1;
+            double length = dx*dx + dy*dy;
+            if (length == 0.0) {
+                f.solid = true;
+                f.color = last.color;
+                return f;
+            }
+            if (points != null) {
+                double lo = double.PositiveInfinity;
+                double hi = double.NegativeInfinity;
+                foreach (double[] p in points) {
+                    double t = ((p[0] - x1)*dx + (p[1] - y1)*dy) / length;
+                    lo = Math.Min(lo, t);
+                    hi = Math.Max(hi, t);
+                }
+                t0 = Math.Min(0.0, Math.Floor(lo));
+                t1 = Math.Max(1.0, Math.Ceiling(hi));
+            }
+            coords = new double[] {x1 + t0*dx, y1 + t0*dy, x1 + t1*dx, y1 + t1*dy};
+        }
+        if (t1 - t0 > MAX_GRADIENT_COPIES || (t1 - t0)*(double) (stops.Count + 1) > MAX_SHADING_PIECES) {
+            return PaddedFill(state, operations);
+        }
+        f.shading = ShadingDictionary(coords, t0, t1);
+        f.matrix = m;
+        return f;
+    }
+
+    // The square root of 2, as Go's math.Sqrt2 is.
+    private const double SQRT2 = 1.4142135623730951;
+
+    // Returns a coordinate of the geometry: a fraction of the bounding box for
+    // objectBoundingBox, and for userSpaceOnUse a length, or a percentage of
+    // the whole, the width, the height or the diagonal of the viewport.
+    private double Value(String name, String given, double whole) {
+        String text;
+        if (!geometry.TryGetValue(name, out text)) {
+            text = given;
+        }
+        text = SVGState.Trim(text);
+        if (!userSpace) {
+            return Fraction(text, Fraction(given, 0.0));
+        }
+        if (text.EndsWith("%", StringComparison.Ordinal)) {
+            return Fraction(text, 0.0) * whole;
+        }
+        float length;
+        if (!SVGState.ParseLength(text, out length)) {
+            return Fraction(given, 0.0) * whole;
+        }
+        return (double) length;
+    }
+
+    // Fill for a gradient whose reflections or repeats would be too many to
+    // draw: it is drawn padded instead.
+    private SVGGradientFill PaddedFill(SVGState state, List<PathOp> operations) {
+        SVGGradient padded = (SVGGradient) MemberwiseClone();
+        padded.spread = SPREAD_PAD;
+        return padded.Fill(state, operations);
+    }
+
+    // A piece of the function of a shading: from where to where, and the
+    // colors at its ends.
+    private class Piece {
+        internal double from;
+        internal double to;
+        internal int c0;
+        internal int c1;
+
+        internal Piece(double from, double to, int c0, int c1) {
+            this.from = from;
+            this.to = to;
+            this.c0 = c0;
+            this.c1 = c1;
+        }
+    }
+
+    // Writes the entries of the shading of the gradient, of the coordinates
+    // and the values t0 to t1 of its function: the stops from 0 to 1, and,
+    // past them, their copies for a gradient that reflects or repeats, each
+    // copy a value of t long. Its tokens are separated by spaces, as the
+    // resources of a page that was read are read.
+    internal String ShadingDictionary(double[] coords, double t0, double t1) {
+        List<Piece> pieces = new List<Piece>();
+        for (double k = t0; k < t1; k++) {
+            bool reflected = spread == SPREAD_REFLECT && ((long) Math.Abs(k)) % 2 == 1;
+            // The stops, from 0 to 1, the first color before the first stop and the
+            // last one after the last
+            List<SVGStop> all = new List<SVGStop>(stops.Count + 2);
+            if (stops[0].offset > 0.0) {
+                SVGStop first = new SVGStop();
+                first.offset = 0.0;
+                first.color = stops[0].color;
+                all.Add(first);
+            }
+            all.AddRange(stops);
+            SVGStop last = stops[stops.Count - 1];
+            if (last.offset < 1.0) {
+                SVGStop end = new SVGStop();
+                end.offset = 1.0;
+                end.color = last.color;
+                all.Add(end);
+            }
+            for (int i = 0; i + 1 < all.Count; i++) {
+                SVGStop a = all[i];
+                SVGStop b = all[i + 1];
+                if (b.offset <= a.offset) {
+                    continue;   // A hard edge: the next piece starts in the next color
+                }
+                if (reflected) {
+                    pieces.Add(new Piece(k + 1.0 - b.offset, k + 1.0 - a.offset, b.color, a.color));
+                } else {
+                    pieces.Add(new Piece(k + a.offset, k + b.offset, a.color, b.color));
+                }
+            }
+        }
+        if (spread == SPREAD_REFLECT) {
+            // The pieces of a reflected copy run backwards: in order of where they start
+            for (int i = 0, j = 0; i < pieces.Count; i = j) {
+                for (j = i + 1; j < pieces.Count && pieces[j].from < pieces[j - 1].from; j++) {
+                }
+                for (int a = i, b = j - 1; a < b; a++, b--) {
+                    Piece piece = pieces[a];
+                    pieces[a] = pieces[b];
+                    pieces[b] = piece;
+                }
+            }
+        }
+        StringBuilder buf = new StringBuilder(256 + pieces.Count*96);
+        if (coords.Length == 4) {
+            buf.Append("/ShadingType 2 /ColorSpace /DeviceRGB /Coords [ ");
+        } else {
+            buf.Append("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [ ");
+        }
+        foreach (double v in coords) {
+            Number(buf, v);
+        }
+        buf.Append("] /Domain [ ");
+        Number(buf, t0);
+        Number(buf, t1);
+        buf.Append("] /Function << /FunctionType 3 /Domain [ ");
+        Number(buf, t0);
+        Number(buf, t1);
+        buf.Append("] /Functions [ ");
+        foreach (Piece p in pieces) {
+            buf.Append("<< /FunctionType 2 /Domain [ 0 1 ] /C0 ");
+            RGB(buf, p.c0);
+            buf.Append("/C1 ");
+            RGB(buf, p.c1);
+            buf.Append("/N 1 >> ");
+        }
+        buf.Append("] /Bounds [ ");
+        for (int i = 1; i < pieces.Count; i++) {
+            Number(buf, pieces[i].from);
+        }
+        buf.Append("] /Encode [ ");
+        for (int i = 0; i < pieces.Count; i++) {
+            buf.Append("0 1 ");
+        }
+        buf.Append("] >> /Extend [ true true ]");
+        return buf.ToString();
+    }
+
+    // Appends a number of the shading, with five decimals, and a space.
+    private static void Number(StringBuilder buf, double v) {
+        buf.Append(Encoding.ASCII.GetString(FastFloat.ToPreciseByteArray((float) v)));
+        buf.Append(' ');
+    }
+
+    // Appends a color of the shading, as an array of its red, green and blue.
+    private static void RGB(StringBuilder buf, int c) {
+        buf.Append("[ ");
+        Number(buf, (double) ((c >> 16) & 0xFF) / 255.0);
+        Number(buf, (double) ((c >> 8) & 0xFF) / 255.0);
+        Number(buf, (double) (c & 0xFF) / 255.0);
+        buf.Append("] ");
+    }
+
+    // Returns the bounding box of the shape of the operations: of its points
+    // and of the farthest reach of its curves, not of their control points.
+    // Returns false for a shape without points.
+    internal static bool Bounds(List<PathOp> operations,
+            out double x0, out double y0, out double x1, out double y1) {
+        x0 = double.PositiveInfinity;
+        y0 = double.PositiveInfinity;
+        x1 = double.NegativeInfinity;
+        y1 = double.NegativeInfinity;
+        double px = 0.0;
+        double py = 0.0;
+        foreach (PathOp op in operations) {
+            if (op.cmd == 'M' || op.cmd == 'L') {
+                x0 = Math.Min(x0, (double) op.x);
+                y0 = Math.Min(y0, (double) op.y);
+                x1 = Math.Max(x1, (double) op.x);
+                y1 = Math.Max(y1, (double) op.y);
+            } else if (op.cmd == 'C') {
+                double ax;
+                double bx;
+                double ay;
+                double by;
+                CubicReach(px, (double) op.x1, (double) op.x2, (double) op.x, out ax, out bx);
+                CubicReach(py, (double) op.y1, (double) op.y2, (double) op.y, out ay, out by);
+                x0 = Math.Min(x0, ax);
+                y0 = Math.Min(y0, ay);
+                x1 = Math.Max(x1, ax);
+                y1 = Math.Max(y1, ay);
+                x0 = Math.Min(x0, bx);
+                y0 = Math.Min(y0, by);
+                x1 = Math.Max(x1, bx);
+                y1 = Math.Max(y1, by);
+            } else {
+                continue;
+            }
+            px = (double) op.x;
+            py = (double) op.y;
+        }
+        return x0 <= x1 && y0 <= y1;
+    }
+
+    // Returns the least and the greatest value of a cubic Bézier of the four
+    // values, at its ends and where its derivative is zero.
+    internal static void CubicReach(double p0, double p1, double p2, double p3, out double lo, out double hi) {
+        lo = Math.Min(p0, p3);
+        hi = Math.Max(p0, p3);
+        // The derivative over 3: a t² + b t + c
+        double a = -p0 + 3.0*p1 - 3.0*p2 + p3;
+        double b = 2.0*p0 - 4.0*p1 + 2.0*p2;
+        double c = p1 - p0;
+        if (Math.Abs(a) < 1e-12) {
+            if (b != 0.0) {
+                double t = -c / b;
+                if (t > 0.0 && t < 1.0) {
+                    At(t, p0, p1, p2, p3, ref lo, ref hi);
+                }
+            }
+            return;
+        }
+        double d = b*b - (4.0*a)*c;
+        if (d < 0.0) {
+            return;
+        }
+        double s = Math.Sqrt(d);
+        foreach (double t in new double[] {(-b + s) / (2.0*a), (-b - s) / (2.0*a)}) {
+            if (t > 0.0 && t < 1.0) {
+                At(t, p0, p1, p2, p3, ref lo, ref hi);
+            }
+        }
+    }
+
+    // Widens lo and hi to the value of the cubic Bézier at t.
+    private static void At(double t, double p0, double p1, double p2, double p3, ref double lo, ref double hi) {
+        double u = 1.0 - t;
+        double v = (u*u)*(u*p0) + (3.0*u)*(u*(t*p1)) + (3.0*u)*(t*(t*p2)) + (t*t)*(t*p3);
+        lo = Math.Min(lo, v);
+        hi = Math.Max(hi, v);
+    }
+
+    // Returns the points of the operations, their control points too, moved by
+    // the matrix: a hull of the shape, for how far a gradient goes.
+    internal static List<double[]> Corners(List<PathOp> operations, double[] m) {
+        List<double[]> points = new List<double[]>(operations.Count*3);
+        foreach (PathOp op in operations) {
+            if (op.cmd == 'C') {
+                points.Add(Moved(m, op.x1, op.y1));
+                points.Add(Moved(m, op.x2, op.y2));
+                points.Add(Moved(m, op.x, op.y));
+            } else if (op.cmd == 'M' || op.cmd == 'L') {
+                points.Add(Moved(m, op.x, op.y));
+            }
+        }
+        return points;
+    }
+
+    // Returns the point moved by the matrix.
+    private static double[] Moved(double[] m, float x, float y) {
+        return new double[] {
+            m[0]*(double) x + m[2]*(double) y + m[4],
+            m[1]*(double) x + m[3]*(double) y + m[5]};
+    }
+
+    // Returns the inverse of a matrix, or the identity for one that flattens.
+    internal static double[] Inverse(double[] m) {
+        double det = m[0]*m[3] - m[1]*m[2];
+        if (det == 0.0) {
+            return SVGState.IDENTITY;
+        }
+        double a = m[3]/det;
+        double b = -m[1]/det;
+        double c = -m[2]/det;
+        double d = m[0]/det;
+        return new double[] {a, b, c, d, -(a*m[4] + c*m[5]), -(b*m[4] + d*m[5])};
+    }
+
+    // The length of the vector p, q, as Go's math.Hypot computes it: the
+    // larger times the square root of 1 and the square of their ratio.
+    internal static double Hypot(double p, double q) {
+        p = Math.Abs(p);
+        q = Math.Abs(q);
+        if (double.IsInfinity(p) || double.IsInfinity(q)) {
+            return double.PositiveInfinity;
+        }
+        if (double.IsNaN(p) || double.IsNaN(q)) {
+            return double.NaN;
+        }
+        if (p < q) {
+            double swap = p;
+            p = q;
+            q = swap;
+        }
+        if (p == 0.0) {
+            return 0.0;
+        }
+        q = q / p;
+        return p * Math.Sqrt(1.0 + q*q);
+    }
+}
+}

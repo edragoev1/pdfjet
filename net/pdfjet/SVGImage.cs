@@ -31,8 +31,12 @@ namespace PDFjet.NET {
 /// Sans for sans-serif, Helvetica, Arial and the like, IBM Plex Serif for
 /// serif, Times and the like, Cascadia Mono for monospace, Courier and the
 /// like, regular, semibold or bold, upright or italic, as the font-family,
-/// font-weight and font-style of the text ask. A gradient is drawn in the
-/// mean color of its stops. The width,
+/// font-weight and font-style of the text ask. A linearGradient or
+/// radialGradient fill is drawn as a gradient of the PDF, a shading, with its
+/// stops, gradientUnits, gradientTransform, spreadMethod and the attributes
+/// and stops it takes by href; stops of different opacities draw it at their
+/// mean opacity, and a gradient stroke or text is drawn in the mean color of
+/// its stops. The width,
 /// height, viewBox and preserveAspectRatio of the svg element give the size of
 /// the image, and what is drawn outside it is cut off, as a browser does, and so
 /// is what a symbol, a marker or a nested svg draws outside its viewport, unless
@@ -195,6 +199,7 @@ public class SVGImage : IDrawable {
         }
         SVGState svg = new SVGState();
         svg.paints = GradientColors();
+        svg.gradients = ReadGradients();
         List<SVGState> stack = new List<SVGState>();
         stack.Add(svg);
         bool root = true;
@@ -280,6 +285,128 @@ public class SVGImage : IDrawable {
             stops.found = true;
         }
         stops.next = ElementOf(Href(gradient));
+        return stops;
+    }
+
+    // Reads the gradients of the file, by their ids: each with the attributes
+    // and the stops it inherits by href from the gradients it names, up to ten
+    // of them, which may go round in a circle. A gradient without stops is
+    // none, and is left out, as GradientColors leaves it out.
+    private Dictionary<String, SVGGradient> ReadGradients() {
+        Dictionary<String, SVGGradient> gradients = new Dictionary<String, SVGGradient>();
+        Dictionary<XMLNode, List<SVGStop>> stopsOf = new Dictionary<XMLNode, List<SVGStop>>();
+        foreach (KeyValuePair<String, XMLNode> entry in ids) {
+            XMLNode node = entry.Value;
+            if (!IsGradient(node)) {
+                continue;
+            }
+            SVGGradient g = new SVGGradient();
+            g.radial = node.GetLocalName().Equals("radialGradient");
+            String[] names = g.radial
+                    ? new String[] {"cx", "cy", "r", "fx", "fy", "fr"} : new String[] {"x1", "y1", "x2", "y2"};
+            String units = "";
+            String transform = "";
+            String spread = "";
+            bool haveUnits = false;
+            bool haveTransform = false;
+            bool haveSpread = false;
+            bool haveStops = false;
+            XMLNode chain = node;
+            for (int i = 0; i < 10 && chain != null && IsGradient(chain); i++) {
+                foreach (String name in names) {
+                    String value = chain.GetAttribute(name);
+                    if (!g.geometry.ContainsKey(name) && value != null) {
+                        g.geometry[name] = value;
+                    }
+                }
+                String attribute = chain.GetAttribute("gradientUnits");
+                if (attribute != null && !haveUnits) {
+                    units = attribute;
+                    haveUnits = true;
+                }
+                attribute = chain.GetAttribute("gradientTransform");
+                if (attribute != null && !haveTransform) {
+                    transform = attribute;
+                    haveTransform = true;
+                }
+                attribute = chain.GetAttribute("spreadMethod");
+                if (attribute != null && !haveSpread) {
+                    spread = attribute;
+                    haveSpread = true;
+                }
+                if (!haveStops) {
+                    List<SVGStop> stops;
+                    if (!stopsOf.TryGetValue(chain, out stops)) {
+                        stops = ReadStops(chain);
+                        stopsOf[chain] = stops;
+                    }
+                    if (stops.Count > 0) {
+                        g.stops = stops;
+                        haveStops = true;
+                    }
+                }
+                chain = ElementOf(Href(chain));
+            }
+            if (!haveStops) {
+                continue;
+            }
+            g.userSpace = SVGState.Trim(units).Equals("userSpaceOnUse");
+            g.transform = SVGState.IDENTITY;
+            double[] m = SVGState.ParseTransform(transform);
+            if (m != null) {
+                g.transform = m;
+            }
+            String method = SVGState.Trim(spread);
+            if (method.Equals("reflect")) {
+                g.spread = SVGGradient.SPREAD_REFLECT;
+            } else if (method.Equals("repeat")) {
+                g.spread = SVGGradient.SPREAD_REPEAT;
+            }
+            gradients[entry.Key] = g;
+        }
+        return gradients;
+    }
+
+    // Reads the stops of a gradient element itself, at most
+    // SVGGradient.MAX_STOPS: an offset is a number or a percentage, kept from 0
+    // to 1 and never before the offset of the stop before it; a stop-color is
+    // black and a stop-opacity 1 unless given, as attributes or in its style.
+    private static List<SVGStop> ReadStops(XMLNode gradient) {
+        List<SVGStop> stops = new List<SVGStop>();
+        double previous = 0.0;
+        foreach (XMLNode node in gradient.GetChildren()) {
+            if (!node.GetLocalName().Equals("stop") || stops.Count == SVGGradient.MAX_STOPS) {
+                continue;
+            }
+            String offset = Attribute(node, "offset");
+            String stopColor = Attribute(node, "stop-color");
+            String stopOpacity = Attribute(node, "stop-opacity");
+            foreach (String[] declaration in SVGRule.ParseDeclarations(Attribute(node, "style"))) {
+                if (declaration[0].Equals("stop-color")) {
+                    stopColor = declaration[1];
+                } else if (declaration[0].Equals("stop-opacity")) {
+                    stopOpacity = declaration[1];
+                }
+            }
+            SVGStop stop = new SVGStop();
+            stop.offset = Math.Max(previous, Math.Min(1.0, Math.Max(0.0, SVGGradient.Fraction(offset, 0.0))));
+            previous = stop.offset;
+            if (stopColor.Length > 0) {
+                int c;
+                float alpha;
+                bool ok = SVGState.ParseColor("stop-color", SVGState.Trim(stopColor), out c, out alpha);
+                if (ok && c != Color.transparent) {
+                    stop.color = c;
+                    stop.opacity = (double) alpha;
+                } else if (ok) {
+                    stop.opacity = 0.0;
+                }
+            }
+            if (stopOpacity.Length > 0) {
+                stop.opacity = stop.opacity * Math.Min(1.0, Math.Max(0.0, SVGGradient.Fraction(stopOpacity, 1.0)));
+            }
+            stops.Add(stop);
+        }
         return stops;
     }
 
@@ -881,6 +1008,19 @@ public class SVGImage : IDrawable {
         path.stroke = state.strokeCurrent ? state.color : state.stroke;
         path.fillAlpha = state.DrawnFillAlpha();
         path.strokeAlpha = state.DrawnStrokeAlpha();
+        // A fill of a gradient: its shading, or its one color, at the opacity of
+        // its stops, in the space of the shape as it is before it is moved
+        if (state.fillGradient != null && !state.fillCurrent && path.fill != Color.transparent) {
+            SVGGradientFill f = state.fillGradient.Fill(state, operations);
+            if (f != null) {
+                if (f.solid) {
+                    path.fill = f.color;
+                } else {
+                    path.gradient = f;
+                }
+                path.fillAlpha = (float) (((double) path.fillAlpha) * f.alpha);
+            }
+        }
         if (path.fillAlpha == 0f) {
             path.fill = Color.transparent;
         }
@@ -1415,6 +1555,7 @@ public class SVGImage : IDrawable {
         // The marker inherits from the svg element, not from the path.
         SVGState svg = new SVGState();
         svg.paints = state.paints;
+        svg.gradients = state.gradients;
         svg.clips = state.clips;
         svg.choices = state.choices;
         svg.matrix = m;
@@ -1703,6 +1844,15 @@ public class SVGImage : IDrawable {
                 path.text.matrix = new double[] {
                     m[0]*ax, m[1]*ay, m[2]*ax, m[3]*ay, (m[4] - box[0])*ax + ox, (m[5] - box[1])*ay + oy};
             }
+            if (path.gradient != null) {
+                double[] v = {(double) (w/box[2]), 0.0, 0.0, (double) (h/box[3]),
+                        -(double) (box[0]*(w/box[2])), -(double) (box[1]*(h/box[3]))};
+                if (uniform) {
+                    v = new double[] {(double) sx, 0.0, 0.0, (double) sy,
+                            (double) (-box[0]*sx) + (double) tx, (double) (-box[1]*sy) + (double) ty};
+                }
+                path.gradient.matrix = SVGState.Multiply(v, path.gradient.matrix);
+            }
             foreach (PathOp op in path.operations) {
                 if (uniform) {
                     op.x = (op.x - box[0])*sx + tx;
@@ -1762,6 +1912,10 @@ public class SVGImage : IDrawable {
                 double[] m = path.text.matrix;
                 path.text.matrix = new double[] {
                     m[0]*factor, m[1]*factor, m[2]*factor, m[3]*factor, m[4]*factor, m[5]*factor};
+            }
+            if (path.gradient != null) {
+                double f = (double) factor;
+                path.gradient.matrix = SVGState.Multiply(new double[] {f, 0.0, 0.0, f, 0.0, 0.0}, path.gradient.matrix);
             }
             foreach (PathOp op in path.operations) {
                 op.x1 *= factor;
@@ -2031,7 +2185,9 @@ public class SVGImage : IDrawable {
 
         for (int pass = 0; pass < 2; pass++) {
             bool strokePass = (pass == 0) == path.strokeFirst;
-            if (!strokePass && fill) {
+            if (!strokePass && fill && path.gradient != null) {
+                FillGradient(path, page);
+            } else if (!strokePass && fill) {
                 page.SetBrushColor(path.fill);
                 foreach (PathOp op in path.operations) {
                     if (op.cmd == 'M') {
@@ -2078,6 +2234,42 @@ public class SVGImage : IDrawable {
         if (state) {
             page.RestoreGraphicsState();
         }
+    }
+
+    // Fills the path with its gradient: the shading painted inside the path as
+    // a clip, in the space of the gradient's coordinates, which the matrix
+    // takes to the image's and cm to the page's.
+    private void FillGradient(SVGPath path, Page page) {
+        double[] m = path.gradient.matrix;
+        page.SaveGraphicsState();
+        foreach (PathOp op in path.operations) {
+            if (op.cmd == 'M') {
+                page.MoveTo(op.x + x, op.y + y);
+            } else if (op.cmd == 'L') {
+                page.LineTo(op.x + x, op.y + y);
+            } else if (op.cmd == 'C') {
+                page.CurveTo(
+                    op.x1 + x, op.y1 + y,
+                    op.x2 + x, op.y2 + y,
+                    op.x + x, op.y + y);
+            }
+        }
+        if (path.evenOdd) {
+            page.Append("W*\nn\n");
+        } else {
+            page.ClipPath();
+        }
+        foreach (double v in new double[] {m[0], -m[1], m[2], -m[3]}) {
+            page.AppendPrecise((float) v);
+            page.Append(' ');
+        }
+        page.Append((float) (m[4] + (double) x));
+        page.Append(' ');
+        page.Append((float) ((double) page.height - (double) y - m[5]));
+        page.Append(" cm\n");
+        page.Append(page.ShadingName(path.gradient.shading));
+        page.Append(" sh\n");
+        page.RestoreGraphicsState();
     }
 
     // Clips what is drawn next to the clip paths of the path, each in turn.

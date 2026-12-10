@@ -63,6 +63,9 @@ internal class SVGState {
     // The children of the switches it is in, and its tests of systemLanguage; never changed in place
     internal List<SVGImage.Choice> choices = null;
     internal Dictionary<String, int> paints = null;     // The colors of the gradients, by id, shared by every state
+    // The gradients, by id, shared by every state, and the one the fill is, or null
+    internal Dictionary<String, SVGGradient> gradients = null;
+    internal SVGGradient fillGradient = null;
 
     // The state of the svg element before its attributes: an SVG fills black,
     // strokes nothing, and a stroke is one unit wide.
@@ -122,6 +125,13 @@ internal class SVGState {
                     fill = paint;
                     fillAlpha = paintAlpha;
                     fillCurrent = current;
+                    fillGradient = null;
+                    if (value.StartsWith("url(", StringComparison.Ordinal)) {
+                        String id = UrlId(value);
+                        if (id != null && gradients != null) {
+                            gradients.TryGetValue(id, out fillGradient);
+                        }
+                    }
                 } else {
                     stroke = paint;
                     strokeAlpha = paintAlpha;
@@ -528,7 +538,7 @@ internal class SVGState {
     // Reads a color: #rgb, #rrggbb, rgb() of three numbers or percentages, or
     // a name. Returns false for a color it does not know, and throws for one
     // that starts with # but is not hexadecimal.
-    private static bool ParseColor(String name, String value, out int color, out float alpha) {
+    internal static bool ParseColor(String name, String value, out int color, out float alpha) {
         color = 0;
         alpha = 1f;
         if (value.StartsWith("#", StringComparison.Ordinal)) {

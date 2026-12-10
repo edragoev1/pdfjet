@@ -2749,6 +2749,21 @@ public class Page {
         return this;
     }
 
+    // Returns the name of the shading of the entries in the resources, /Sh1
+    // and on, one name for each shading however often it is drawn: the
+    // gradients of SVG images.
+    internal String ShadingName(String shading) {
+        Int32 n;
+        if (!pdf.shadings.TryGetValue(shading, out n)) {
+            n = pdf.shadings.Count + 1;
+            pdf.shadings[shading] = n;
+        }
+        List<String> value = new List<String>(shading.Split(' '));
+        value.Insert(0, "<<");
+        value.Add(">>");
+        return ResourceName("/Shading", "/Sh", n, value, 0);
+    }
+
     /// <summary>
     /// Restores the graphics state. Please see Example_30.
     /// </summary>

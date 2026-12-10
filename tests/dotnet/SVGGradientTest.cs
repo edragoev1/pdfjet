@@ -1,0 +1,181 @@
+/*
+ * SVGGradientTest.cs
+ *
+ * Copyright (c) 2026 PDFjet Software
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Xunit;
+
+namespace PDFjet.NET {
+public class SVGGradientTest {
+    private static SVGImage Parse(string svg) {
+        return new SVGImage(new MemoryStream(Encoding.UTF8.GetBytes(svg)));
+    }
+
+    // Draws the SVG at 0, 0 on a Letter page and returns the page's content
+    // and the PDF, uncompressed.
+    private static string[] GradientPDF(string svg, Compliance compliance) {
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream);
+        pdf.SetCompression(false);
+        pdf.SetCompliance(compliance);
+        pdf.SetTitle("Gradients");
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        SVGImage image = Parse(svg);
+        image.SetAltDescription("A gradient");
+        image.SetLocation(0f, 0f);
+        image.DrawOn(page);
+        string content = TestSupport.Content(page);
+        pdf.Complete();
+        return new string[] {content, TestSupport.Latin1(stream.ToArray())};
+    }
+
+    private const string STOPS =
+            "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/>";
+
+    private static int Count(string text, string part) {
+        int count = 0;
+        for (int i = text.IndexOf(part, StringComparison.Ordinal); i >= 0;
+                i = text.IndexOf(part, i + part.Length, StringComparison.Ordinal)) {
+            count++;
+        }
+        return count;
+    }
+
+    [Fact]
+    public void ALinearGradientIsAnAxialShadingInTheBoundingBox() {
+        string[] drawn = GradientPDF("<svg width=\"200\" height=\"100\"><linearGradient id=\"g\">" + STOPS
+                + "</linearGradient><rect x=\"20\" y=\"10\" width=\"100\" height=\"50\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7);
+        Assert.Contains("W\nn\n100 0 0 -50 20 782 cm\n/Sh1 sh\nQ\n", drawn[0]);
+        string want = "/Shading <<\n/Sh1 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [ 0 0 1 0 ] /Domain [ 0 1 ] "
+                + "/Function << /FunctionType 3 /Domain [ 0 1 ] /Functions [ << /FunctionType 2 /Domain [ 0 1 ] "
+                + "/C0 [ 1 0 0 ] /C1 [ 0 0 1 ] /N 1 >> ] /Bounds [ ] /Encode [ 0 1 ] >> /Extend [ true true ] >>\n>>";
+        Assert.Contains(want, drawn[1]);
+    }
+
+    [Fact]
+    public void ARadialGradientIsARadialShadingFromItsFocalPoint() {
+        string[] drawn = GradientPDF("<svg width=\"200\" height=\"200\"><radialGradient id=\"g\" fx=\"0.25\">" + STOPS
+                + "</radialGradient><circle cx=\"100\" cy=\"100\" r=\"80\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7);
+        Assert.Contains("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [ 0.25 0.5 0 0.5 0.5 0.5 ]", drawn[1]);
+    }
+
+    [Fact]
+    public void StopsOfOneOffsetMakeAHardEdgeAndOffsetsDoNotGoBack() {
+        string[] drawn = GradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"20%\" stop-color=\"#ff0000\"/><stop offset=\"0.5\" stop-color=\"#00ff00\"/>"
+                + "<stop offset=\"0.3\" stop-color=\"#0000ff\"/><stop offset=\"1\" stop-color=\"#000000\"/>"
+                + "</linearGradient><rect width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        // Red to 0.2, red to green, then blue from 0.5 (its 0.3 is the 0.5 before
+        // it) to black: four stops, a fifth at 0, and the empty piece left out
+        Assert.Contains("/Bounds [ 0.2 0.5 ] /Encode [ 0 1 0 1 0 1 ]", drawn[1]);
+        Assert.Contains("/C0 [ 0 0 1 ] /C1 [ 0 0 0 ]", drawn[1]);
+    }
+
+    [Fact]
+    public void UserSpaceUnitsAndTheGradientTransformArePlaced() {
+        string[] drawn = GradientPDF("<svg width=\"200\" height=\"200\"><linearGradient id=\"g\""
+                + " gradientUnits=\"userSpaceOnUse\" x1=\"50\" x2=\"150\" gradientTransform=\"translate(0 10)\">"
+                + STOPS + "</linearGradient><g transform=\"scale(2)\">"
+                + "<rect width=\"50\" height=\"50\" fill=\"url(#g)\"/></g></svg>",
+                Compliance.PDF_1_7);
+        Assert.Contains("2 0 0 -2 0 772 cm\n", drawn[0]);
+        Assert.Contains("/Coords [ 50 0 150 0 ]", drawn[1]);
+    }
+
+    [Fact]
+    public void AReflectedGradientRunsBackAndForthOverTheShape() {
+        string[] drawn = GradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\" x1=\"0\" x2=\"0.5\""
+                + " spreadMethod=\"reflect\">" + STOPS
+                + "</linearGradient><rect width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        // Two copies over the shape, the second backwards: blue to red
+        Assert.Contains("/Coords [ 0 0 1 0 ] /Domain [ 0 2 ]", drawn[1]);
+        Assert.Contains("/C0 [ 1 0 0 ] /C1 [ 0 0 1 ] /N 1 >> << /FunctionType 2 /Domain [ 0 1 ] "
+                + "/C0 [ 0 0 1 ] /C1 [ 1 0 0 ]", drawn[1]);
+        Assert.Contains("/Bounds [ 1 ]", drawn[1]);
+    }
+
+    [Fact]
+    public void AGradientThatWouldRepeatTooOftenIsPadded() {
+        string[] drawn = GradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\" x2=\"0.0001\""
+                + " spreadMethod=\"repeat\">" + STOPS
+                + "</linearGradient><rect width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        Assert.Contains("/Domain [ 0 1 ] /Function", drawn[1]);
+    }
+
+    [Fact]
+    public void AGradientOfOneColorIsAFillOfThatColor() {
+        string[] drawn = GradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"0\" stop-color=\"#00ff00\"/><stop offset=\"1\" stop-color=\"lime\"/>"
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        Assert.DoesNotContain(" sh\n", drawn[0]);
+        Assert.StartsWith("0 1 0 rg\n", drawn[0]);
+    }
+
+    [Fact]
+    public void StopsOfOneOpacityDrawTheFillAtIt() {
+        string[] drawn = GradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"0\" stop-color=\"red\" stop-opacity=\"0.5\"/>"
+                + "<stop offset=\"1\" stop-color=\"rgba(0,0,255,0.5)\"/>"
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        Assert.Contains(" gs\n", drawn[0]);
+        Assert.Contains("/ca 0.5", drawn[1]);
+    }
+
+    [Fact]
+    public void OneShadingIsWrittenForTheShapesItFillsAlike() {
+        string[] drawn = GradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + STOPS
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect x=\"50\" width=\"30\" height=\"20\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        Assert.Equal(2, Count(drawn[0], "/Sh1 sh\n"));
+        Assert.Equal(1, Count(drawn[1], "/ShadingType"));
+    }
+
+    [Fact]
+    public void TheShadingIsTheSameInPDFA1() {
+        string[] drawn = GradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + STOPS
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_A_1B);
+        Assert.Contains("/ShadingType 2", drawn[1]);
+    }
+
+    [Fact]
+    public void APageThatWasReadGetsTheShadingInItsOwnResources() {
+        List<PDFobj> objects = TestSupport.Read(PDFTest.PdfWithObjects(new string[] {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+        }));
+        PDF pdf = TestSupport.NewPDF();
+        Page page = new Page(pdf, pdf.GetPageObjects(objects)[0]);
+        SVGImage image = Parse("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + STOPS
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>");
+        image.SetLocation(0f, 0f);
+        image.DrawOn(page);
+        page.Complete(objects);
+        string dict = string.Join(" ", pdf.GetPageObjects(objects)[0].dict);
+        Assert.Contains("/Shading << /Sh1 << /ShadingType 2", dict);
+    }
+
+    [Fact]
+    public void TheBoundingBoxOfACurveIsItsReachNotItsControlPoints() {
+        PathOp move = new PathOp('M', 0f, 0f);
+        PathOp curve = new PathOp('C', 100f, 0f);
+        curve.x1 = 0f;
+        curve.y1 = 100f;
+        curve.x2 = 100f;
+        curve.y2 = 100f;
+        double x0;
+        double y0;
+        double x1;
+        double y1;
+        bool ok = SVGGradient.Bounds(new List<PathOp> {move, curve}, out x0, out y0, out x1, out y1);
+        Assert.True(ok && x0 == 0.0 && y0 == 0.0 && x1 == 100.0 && y1 == 75.0, x0 + " " + y0 + " " + x1 + " " + y1);
+    }
+}
+}

@@ -19,6 +19,8 @@ public sealed class PDF {
     internal List<Image> images = new List<Image>();
     internal List<OptionalContentGroup> groups = new List<OptionalContentGroup>();
     internal Dictionary<String, Int32> states = new Dictionary<String, Int32>();
+    // The shadings of the gradients of SVG images, by their entries
+    internal Dictionary<String, Int32> shadings = new Dictionary<String, Int32>();
     // The fonts PDFjet carries that the document draws in, by their files
     internal readonly Dictionary<String, Font> bundledFonts = new Dictionary<String, Font>();
     internal List<Stamp> stamps = new List<Stamp>();
@@ -708,6 +710,7 @@ public sealed class PDF {
                 "the /XObject resources");
         CheckPDFA1Size(states.Count + importedExtGStateNames.Count, MAX_PDFA1_DICT_ENTRIES,
                 "the /ExtGState resources");
+        CheckPDFA1Size(shadings.Count, MAX_PDFA1_DICT_ENTRIES, "the /Shading resources");
         if (fonts.Count > 0 || importedFonts.Count > 0) {
             Append("/Font\n");
             Append(Token.BeginDictionary);
@@ -776,6 +779,23 @@ public sealed class PDF {
                 Append(" <<");
                 Append(entry.Key);
                 Append(Token.EndDictionary);
+            }
+            Append(Token.EndDictionary);
+        }
+        if (shadings.Count > 0) {
+            Append("/Shading <<\n");
+            List<KeyValuePair<String, Int32>> entries =
+                    new List<KeyValuePair<String, Int32>>(shadings);
+            entries.Sort(delegate(KeyValuePair<String, Int32> e1,
+                    KeyValuePair<String, Int32> e2) {
+                return e1.Value.CompareTo(e2.Value);
+            });
+            foreach (KeyValuePair<String, Int32> entry in entries) {
+                Append("/Sh");
+                Append(entry.Value);
+                Append(" << ");
+                Append(entry.Key);
+                Append(" >>\n");
             }
             Append(Token.EndDictionary);
         }
