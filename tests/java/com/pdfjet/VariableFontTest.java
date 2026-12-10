@@ -141,6 +141,20 @@ class VariableFontTest {
     }
 
     @Test
+    void aFontOfTheKeptInstanceLeavesItAsItWas() throws Exception {
+        // newFont gives Font the kept bytes themselves: a PDF drawn with it
+        // must not change them for the next
+        VariableFont vf = new VariableFont(variableFont());
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        PDF pdf = new PDF(bos);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        Font light = vf.newFont(pdf, axes("wght", 350));
+        new TextLine(light, "Weight 350, Hamburg").setLocation(50f, 50f).drawOn(page);
+        pdf.complete();
+        assertArrayEquals(instance("wght", 350), vf.instance(axes("wght", 350)));
+    }
+
+    @Test
     void twoInstancesDrawTextInAPDF() throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos);
