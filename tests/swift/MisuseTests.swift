@@ -485,5 +485,24 @@ import Testing
             #expect(pdf.error == notWritable)
         }
     }
-}
 
+    // An annotation drawn on a page read from a PDF was lost without a word,
+    // as the page keeps its own /Annots (9.2.4).
+    @Test func anAnnotationOnAPageReadFromAPDFIsRefused() throws {
+        let objects = try TestSupport.read(TestSupport.pdfWithObjects([
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"]))
+        let pdf = TestSupport.newPDF()
+        let page = Page(pdf, pdf.getPageObjects(from: objects)[0])
+        let note = TextAnnotation()
+        _ = note.setLocation(70, 70)
+        _ = note.setSize(24, 24)
+        _ = note.setContents("A note")
+        _ = note.drawOn(page)
+        let message = "A page read from a PDF cannot take annotations, links or attached files: "
+                + "PDFjet draws on such a page, and keeps the annotations it has."
+        #expect(pdf.error == message)
+        #expect(completeMessage(pdf) == earlier + message)
+    }
+}

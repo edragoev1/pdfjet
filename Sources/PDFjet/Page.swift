@@ -3472,6 +3472,13 @@ public class Page {
     }
 
     func addAnnotation(_ annotation: Annotation) {
+        // A page read from a PDF keeps its own /Annots, which the annotations
+        // drawn on it never reached: they were lost without a word (9.2.4).
+        if pageObj != nil {
+            pdf.fail("A page read from a PDF cannot take annotations, links or attached files: "
+                    + "PDFjet draws on such a page, and keeps the annotations it has.")
+            return
+        }
         // The element of an annotation of a tagged document is written with
         // its page, and a page that was written has no place for it.
         if pdf.isTagged() && written {

@@ -615,5 +615,26 @@ class MisuseTest {
             });
         }
     }
-}
 
+    // An annotation drawn on a page read from a PDF was lost without a word,
+    // as the page keeps its own /Annots (9.2.4).
+    @Test
+    void anAnnotationOnAPageReadFromAPDFIsRefused() throws Exception {
+        java.util.List<PDFobj> objects = TestSupport.read(PDFTest.pdfWithObjects(new String[] {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"}));
+        final PDF pdf = TestSupport.newPDF();
+        final Page page = new Page(pdf, pdf.getPageObjects(objects).get(0));
+        final TextAnnotation note = new TextAnnotation();
+        note.setLocation(70f, 70f);
+        note.setSize(24f, 24f);
+        note.setContents("A note");
+        String message = fails(IllegalStateException.class, new Executable() {
+            public void execute() throws Throwable { note.drawOn(page); }
+        });
+        assertEquals("A page read from a PDF cannot take annotations, links or attached files: "
+                + "PDFjet draws on such a page, and keeps the annotations it has.", message);
+        assertRefused(pdf, message);
+    }
+}

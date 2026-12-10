@@ -3827,6 +3827,12 @@ public class Page {
     }
 
     internal void AddAnnotation(Annotation annotation) {
+        // A page read from a PDF keeps its own /Annots, which the annotations
+        // drawn on it never reached: they were lost without a word (9.2.4).
+        if (pageObj != null) {
+            pdf.Fail(new InvalidOperationException("A page read from a PDF cannot take annotations, "
+                    + "links or attached files: PDFjet draws on such a page, and keeps the annotations it has."));
+        }
         // The element of an annotation of a tagged document is written with
         // its page, and a page that was written has no place for it.
         if (pdf.IsTagged() && buf is WrittenContent) {

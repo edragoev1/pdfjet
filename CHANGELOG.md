@@ -7,6 +7,20 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
+## v9.2.4 — customer builds, not released
+
+The faults found after 9.2.3, given to the customers who need them before
+9.2.5 (TODO.md, "The numbers").
+
+- **An annotation on a page read from a PDF is refused, where it was lost.**
+  A note, a shape, a link or an attached file drawn on a page of an
+  existing PDF (`new Page(pdf, pageObj)`) was left out of the PDF without
+  a word, as the page keeps its own annotations. It now fails, as any
+  misuse does: "A page read from a PDF cannot take annotations, links or
+  attached files: PDFjet draws on such a page, and keeps the annotations
+  it has." Text, images, stamps and shapes are drawn on such a page as
+  before. In the four ports, with a test in each.
+
 ## v9.2.3 — 2026-12-08
 
 The faults found after 9.2.1, smaller tagged tables, and the examples, the
