@@ -1,0 +1,540 @@
+// svggradient.go
+//
+// Copyright (c) 2026 PDFjet Software
+// Licensed under the MIT License. See LICENSE file in the project root.
+
+package pdfjet
+
+// The gradients of an SVG file, drawn as the shadings of a PDF: a
+// linearGradient as an axial shading (ShadingType 2) and a radialGradient as a
+// radial one (ShadingType 3), of their stops joined by a stitching function
+// (FunctionType 3) of exponential ones (FunctionType 2), as the SVG 1.1
+// specification, chapter 13, and the PDF specification, ISO 32000-1, 8.7.4.5
+// and 7.10, describe them. The fill of a shape is the shading painted with sh
+// inside the shape as a clip, so that it is drawn the same in a page, a
+// stamp or a page that was read.
+//
+// Floating point: every float multiplication in this file is wrapped in
+// float64(...) on purpose, so that Go's arm64 compiler does not fuse it with
+// an addition and round otherwise than amd64 and the other ports. Keep the
+// wrapping; see "Floating point on ARM" in README.md. check-no-fma.sh fails if
+// one is removed.
+
+import (
+	"math"
+	"strings"
+
+	"github.com/edragoev1/pdfjet/v9/src/color"
+	"github.com/edragoev1/pdfjet/v9/src/internal/fastfloat"
+	"github.com/edragoev1/pdfjet/v9/src/xmlparser"
+)
+
+// The spreadMethod of a gradient: what is drawn past its ends.
+const (
+	svgSpreadPad = iota
+	svgSpreadReflect
+	svgSpreadRepeat
+)
+
+// The most stops of a gradient that are read, and the most pieces of the
+// function of a shading: a gradient that repeats more is drawn padded.
+const (
+	svgMaxStops          = 256
+	svgMaxShadingPieces  = 4096
+	svgMaxGradientCopies = 512
+)
+
+// svgStop is a stop of a gradient: where it is, from 0 to 1, its color and its
+// opacity, its stop-opacity times the alpha of its stop-color.
+type svgStop struct {
+	offset  float64
+	color   int32
+	opacity float64
+}
+
+// svgGradient is a gradient as its element and the gradients its href names
+// give it: its geometry, in the attributes it names, its units, transform,
+// spread and stops.
+type svgGradient struct {
+	radial    bool
+	userSpace bool              // gradientUnits="userSpaceOnUse"
+	geometry  map[string]string // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
+	transform [6]float64
+	spread    int
+	stops     []svgStop
+}
+
+// svgGradientFill is what a shape is filled with by a gradient: the shading,
+// as the entries of its dictionary, and the matrix from the space of its
+// coordinates to that of the svg element; or, for a gradient that draws one
+// color, solid, that color. alpha is the opacity the fill is drawn with, the
+// stops' one opacity, or their mean when they differ.
+type svgGradientFill struct {
+	shading string
+	matrix  [6]float64
+	solid   bool
+	color   int32
+	alpha   float64
+}
+
+// readGradients reads the gradients of the file, by their ids: each with the
+// attributes and the stops it inherits by href from the gradients it names,
+// up to ten of them, which may go round in a circle. A gradient without stops
+// is none, and is left out, as gradientColors leaves it out.
+func (r *svgReader) readGradients() (map[string]*svgGradient, error) {
+	gradients := make(map[string]*svgGradient)
+	stopsOf := make(map[*xmlparser.XMLNode][]svgStop)
+	for id, node := range r.ids {
+		if !isSVGGradient(node) {
+			continue
+		}
+		g := &svgGradient{radial: node.LocalName() == "radialGradient", geometry: make(map[string]string)}
+		names := []string{"x1", "y1", "x2", "y2"}
+		if g.radial {
+			names = []string{"cx", "cy", "r", "fx", "fy", "fr"}
+		}
+		var units, transform, spread string
+		haveUnits, haveTransform, haveSpread, haveStops := false, false, false, false
+		chain := node
+		for i := 0; i < 10 && chain != nil && isSVGGradient(chain); i++ {
+			for _, name := range names {
+				if _, found := g.geometry[name]; !found {
+					if value, ok := chain.Attribute(name); ok {
+						g.geometry[name] = value
+					}
+				}
+			}
+			if value, ok := chain.Attribute("gradientUnits"); ok && !haveUnits {
+				units, haveUnits = value, true
+			}
+			if value, ok := chain.Attribute("gradientTransform"); ok && !haveTransform {
+				transform, haveTransform = value, true
+			}
+			if value, ok := chain.Attribute("spreadMethod"); ok && !haveSpread {
+				spread, haveSpread = value, true
+			}
+			if !haveStops {
+				stops, read := stopsOf[chain]
+				if !read {
+					var err error
+					stops, err = r.readStops(chain)
+					if err != nil {
+						return nil, err
+					}
+					stopsOf[chain] = stops
+				}
+				if len(stops) > 0 {
+					g.stops = stops
+					haveStops = true
+				}
+			}
+			chain = r.ids[svgHref(chain)]
+		}
+		if !haveStops {
+			continue
+		}
+		g.userSpace = strings.TrimSpace(units) == "userSpaceOnUse"
+		g.transform = svgIdentity
+		if m, ok := parseSVGTransform(transform); ok {
+			g.transform = m
+		}
+		switch strings.TrimSpace(spread) {
+		case "reflect":
+			g.spread = svgSpreadReflect
+		case "repeat":
+			g.spread = svgSpreadRepeat
+		}
+		gradients[id] = g
+	}
+	return gradients, nil
+}
+
+// readStops reads the stops of a gradient element itself, at most svgMaxStops:
+// an offset is a number or a percentage, kept from 0 to 1 and never before the
+// offset of the stop before it; a stop-color is black and a stop-opacity 1
+// unless given, as attributes or in its style.
+func (r *svgReader) readStops(gradient *xmlparser.XMLNode) ([]svgStop, error) {
+	stops := make([]svgStop, 0)
+	previous := 0.0
+	for _, node := range gradient.Children() {
+		if node.LocalName() != "stop" || len(stops) == svgMaxStops {
+			continue
+		}
+		offset, _ := node.Attribute("offset")
+		stopColor, _ := node.Attribute("stop-color")
+		stopOpacity, _ := node.Attribute("stop-opacity")
+		style, _ := node.Attribute("style")
+		for _, declaration := range parseSVGDeclarations(style) {
+			switch declaration[0] {
+			case "stop-color":
+				stopColor = declaration[1]
+			case "stop-opacity":
+				stopOpacity = declaration[1]
+			}
+		}
+		stop := svgStop{color: color.Black, opacity: 1.0}
+		stop.offset = math.Max(previous, math.Min(1.0, math.Max(0.0, svgFraction(offset, 0.0))))
+		previous = stop.offset
+		if stopColor != "" {
+			c, alpha, ok, err := parseSVGColor(r.colorMap, strings.TrimSpace(stopColor))
+			if err != nil {
+				return nil, err
+			}
+			if ok && c != color.Transparent {
+				stop.color = c
+				stop.opacity = float64(alpha)
+			} else if ok {
+				stop.opacity = 0.0
+			}
+		}
+		if stopOpacity != "" {
+			stop.opacity = float64(stop.opacity * math.Min(1.0, math.Max(0.0, svgFraction(stopOpacity, 1.0))))
+		}
+		stops = append(stops, stop)
+	}
+	return stops, nil
+}
+
+// svgFraction reads a number or a percentage, 50% as 0.5; empty or not a
+// number is the given one.
+func svgFraction(value string, given float64) float64 {
+	value = strings.TrimSpace(value)
+	percent := strings.HasSuffix(value, "%")
+	value = strings.TrimSuffix(value, "%")
+	if value == "" {
+		return given
+	}
+	v, err := parseSVGFloat(value, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return given
+	}
+	if percent {
+		return v / 100.0
+	}
+	return v
+}
+
+// fill returns how the shape of the operations, in the user space of the state,
+// is filled with the gradient, or false when it is not drawn with it: a shape of
+// no width or height for a gradient of objectBoundingBox, or a transform that
+// flattens it.
+func (g *svgGradient) fill(state *svgState, operations []*svgPathOp) (*svgGradientFill, bool) {
+	f := &svgGradientFill{alpha: g.stops[0].opacity}
+	sum := 0.0
+	same := true
+	for _, stop := range g.stops {
+		sum += stop.opacity
+		if math.Abs(stop.opacity-g.stops[0].opacity) > 1.0/512.0 {
+			same = false
+		}
+	}
+	if !same {
+		f.alpha = sum / float64(len(g.stops))
+	}
+	// A gradient of one color, of one stop or of stops of the same color, is
+	// that color
+	last := g.stops[len(g.stops)-1]
+	oneColor := true
+	for _, stop := range g.stops {
+		oneColor = oneColor && stop.color == last.color
+	}
+	if oneColor {
+		f.solid, f.color = true, last.color
+		return f, true
+	}
+	// The space of the gradient's coordinates: the bounding box of the shape,
+	// or the user space, and the gradientTransform in it
+	m := state.matrix
+	w, h := state.viewport[0], state.viewport[1]
+	if !g.userSpace {
+		x0, y0, x1, y1, ok := svgBounds(operations)
+		if !ok || x1-x0 <= 0.0 || y1-y0 <= 0.0 {
+			return nil, false
+		}
+		m = svgMultiply(m, [6]float64{x1 - x0, 0, 0, y1 - y0, x0, y0})
+		w, h = 1.0, 1.0
+	}
+	m = svgMultiply(m, g.transform)
+	if float64(m[0]*m[3])-float64(m[1]*m[2]) == 0.0 {
+		return nil, false
+	}
+	value := func(name, given string, whole float64) float64 {
+		text, ok := g.geometry[name]
+		if !ok {
+			text = given
+		}
+		text = strings.TrimSpace(text)
+		if !g.userSpace {
+			return svgFraction(text, svgFraction(given, 0.0))
+		}
+		if strings.HasSuffix(text, "%") {
+			return float64(svgFraction(text, 0.0) * whole)
+		}
+		length, err := parseSVGLength(text)
+		if err != nil {
+			return float64(svgFraction(given, 0.0) * whole)
+		}
+		return float64(length)
+	}
+	diagonal := math.Sqrt(float64(w*w)+float64(h*h)) / math.Sqrt2
+	// The shape's points in the space of the gradient, for how far a reflected
+	// or repeated gradient has to go
+	inverse, _ := svgInverse(m)
+	var points [][2]float64
+	if g.spread != svgSpreadPad {
+		points = svgCorners(operations, svgMultiply(inverse, state.matrix))
+	}
+	var coords []float64
+	t0, t1 := 0.0, 1.0
+	if g.radial {
+		cx := value("cx", "50%", w)
+		cy := value("cy", "50%", h)
+		r := value("r", "50%", diagonal)
+		fx, fy := cx, cy
+		if _, ok := g.geometry["fx"]; ok {
+			fx = value("fx", "50%", w)
+		}
+		if _, ok := g.geometry["fy"]; ok {
+			fy = value("fy", "50%", h)
+		}
+		fr := value("fr", "0%", diagonal)
+		if r <= 0.0 {
+			f.solid, f.color = true, last.color
+			return f, true
+		}
+		fr = math.Max(0.0, math.Min(fr, r))
+		// A repeat to the farthest point, when the focal circle is inside the
+		// last one, so that the circles grow faster than they move
+		if moved, grows := math.Hypot(cx-fx, cy-fy), r-fr; points != nil && grows > moved {
+			far := 0.0
+			for _, p := range points {
+				far = math.Max(far, math.Hypot(p[0]-fx, p[1]-fy))
+			}
+			t1 = math.Max(1.0, math.Ceil((far+fr)/(grows-moved)))
+		}
+		circle := func(t float64) []float64 {
+			return []float64{fx + float64(t*(cx-fx)), fy + float64(t*(cy-fy)), fr + float64(t*(r-fr))}
+		}
+		coords = append(circle(t0), circle(t1)...)
+	} else {
+		x1 := value("x1", "0%", w)
+		y1 := value("y1", "0%", h)
+		x2 := value("x2", "100%", w)
+		y2 := value("y2", "0%", h)
+		dx, dy := x2-x1, y2-y1
+		length := float64(dx*dx) + float64(dy*dy)
+		if length == 0.0 {
+			f.solid, f.color = true, last.color
+			return f, true
+		}
+		if points != nil {
+			lo, hi := math.Inf(1), math.Inf(-1)
+			for _, p := range points {
+				t := (float64((p[0]-x1)*dx) + float64((p[1]-y1)*dy)) / length
+				lo, hi = math.Min(lo, t), math.Max(hi, t)
+			}
+			t0, t1 = math.Min(0.0, math.Floor(lo)), math.Max(1.0, math.Ceil(hi))
+		}
+		coords = []float64{x1 + float64(t0*dx), y1 + float64(t0*dy), x1 + float64(t1*dx), y1 + float64(t1*dy)}
+	}
+	if t1-t0 > svgMaxGradientCopies || float64((t1-t0)*float64(len(g.stops)+1)) > svgMaxShadingPieces {
+		return g.paddedFill(state, operations)
+	}
+	f.shading = g.shadingDictionary(coords, t0, t1)
+	f.matrix = m
+	return f, true
+}
+
+// paddedFill is fill for a gradient whose reflections or repeats would be too
+// many to draw: it is drawn padded instead.
+func (g *svgGradient) paddedFill(state *svgState, operations []*svgPathOp) (*svgGradientFill, bool) {
+	padded := *g
+	padded.spread = svgSpreadPad
+	return padded.fill(state, operations)
+}
+
+// shadingDictionary writes the entries of the shading of the gradient, of the
+// coordinates and the values t0 to t1 of its function: the stops from 0 to 1,
+// and, past them, their copies for a gradient that reflects or repeats, each
+// copy a value of t long. Its tokens are separated by spaces, as the
+// resources of a page that was read are read.
+func (g *svgGradient) shadingDictionary(coords []float64, t0, t1 float64) string {
+	type piece struct {
+		from, to float64
+		c0, c1   int32
+	}
+	pieces := make([]piece, 0)
+	for k := t0; k < t1; k++ {
+		reflected := g.spread == svgSpreadReflect && int64(math.Abs(k))%2 == 1
+		// The stops, from 0 to 1, the first color before the first stop and the
+		// last one after the last
+		stops := make([]svgStop, 0, len(g.stops)+2)
+		if g.stops[0].offset > 0.0 {
+			stops = append(stops, svgStop{offset: 0.0, color: g.stops[0].color})
+		}
+		stops = append(stops, g.stops...)
+		if last := g.stops[len(g.stops)-1]; last.offset < 1.0 {
+			stops = append(stops, svgStop{offset: 1.0, color: last.color})
+		}
+		for i := 0; i+1 < len(stops); i++ {
+			a, b := stops[i], stops[i+1]
+			if b.offset <= a.offset {
+				continue // A hard edge: the next piece starts in the next color
+			}
+			if reflected {
+				pieces = append(pieces, piece{k + 1.0 - b.offset, k + 1.0 - a.offset, b.color, a.color})
+			} else {
+				pieces = append(pieces, piece{k + a.offset, k + b.offset, a.color, b.color})
+			}
+		}
+	}
+	if g.spread == svgSpreadReflect {
+		// The pieces of a reflected copy run backwards: in order of where they start
+		for i, j := 0, 0; i < len(pieces); i = j {
+			for j = i + 1; j < len(pieces) && pieces[j].from < pieces[j-1].from; j++ {
+			}
+			for a, b := i, j-1; a < b; a, b = a+1, b-1 {
+				pieces[a], pieces[b] = pieces[b], pieces[a]
+			}
+		}
+	}
+	buf := make([]byte, 0, 256+len(pieces)*96)
+	number := func(v float64) {
+		buf = fastfloat.AppendPrecise(buf, float32(v))
+		buf = append(buf, ' ')
+	}
+	rgb := func(c int32) {
+		buf = append(buf, "[ "...)
+		number(float64((c>>16)&0xFF) / 255.0)
+		number(float64((c>>8)&0xFF) / 255.0)
+		number(float64(c&0xFF) / 255.0)
+		buf = append(buf, "] "...)
+	}
+	if len(coords) == 4 {
+		buf = append(buf, "/ShadingType 2 /ColorSpace /DeviceRGB /Coords [ "...)
+	} else {
+		buf = append(buf, "/ShadingType 3 /ColorSpace /DeviceRGB /Coords [ "...)
+	}
+	for _, v := range coords {
+		number(v)
+	}
+	buf = append(buf, "] /Domain [ "...)
+	number(t0)
+	number(t1)
+	buf = append(buf, "] /Function << /FunctionType 3 /Domain [ "...)
+	number(t0)
+	number(t1)
+	buf = append(buf, "] /Functions [ "...)
+	for _, p := range pieces {
+		buf = append(buf, "<< /FunctionType 2 /Domain [ 0 1 ] /C0 "...)
+		rgb(p.c0)
+		buf = append(buf, "/C1 "...)
+		rgb(p.c1)
+		buf = append(buf, "/N 1 >> "...)
+	}
+	buf = append(buf, "] /Bounds [ "...)
+	for i := 1; i < len(pieces); i++ {
+		number(pieces[i].from)
+	}
+	buf = append(buf, "] /Encode [ "...)
+	for range pieces {
+		buf = append(buf, "0 1 "...)
+	}
+	buf = append(buf, "] >> /Extend [ true true ]"...)
+	return string(buf)
+}
+
+// svgBounds returns the bounding box of the shape of the operations: of its
+// points and of the farthest reach of its curves, not of their control points.
+func svgBounds(operations []*svgPathOp) (x0, y0, x1, y1 float64, ok bool) {
+	x0, y0 = math.Inf(1), math.Inf(1)
+	x1, y1 = math.Inf(-1), math.Inf(-1)
+	add := func(x, y float64) {
+		x0, y0 = math.Min(x0, x), math.Min(y0, y)
+		x1, y1 = math.Max(x1, x), math.Max(y1, y)
+	}
+	var px, py float64
+	for _, op := range operations {
+		switch op.cmd {
+		case 'M', 'L':
+			add(float64(op.x), float64(op.y))
+		case 'C':
+			ax, bx := svgCubicReach(px, float64(op.x1), float64(op.x2), float64(op.x))
+			ay, by := svgCubicReach(py, float64(op.y1), float64(op.y2), float64(op.y))
+			add(ax, ay)
+			add(bx, by)
+		default:
+			continue
+		}
+		px, py = float64(op.x), float64(op.y)
+	}
+	return x0, y0, x1, y1, x0 <= x1 && y0 <= y1
+}
+
+// svgCubicReach returns the least and the greatest value of a cubic Bézier of
+// the four values, at its ends and where its derivative is zero.
+func svgCubicReach(p0, p1, p2, p3 float64) (float64, float64) {
+	lo, hi := math.Min(p0, p3), math.Max(p0, p3)
+	at := func(t float64) {
+		u := 1.0 - t
+		v := float64(float64(u*u)*float64(u*p0)) + float64(float64(3.0*u)*float64(u*float64(t*p1))) +
+			float64(float64(3.0*u)*float64(t*float64(t*p2))) + float64(float64(t*t)*float64(t*p3))
+		lo, hi = math.Min(lo, v), math.Max(hi, v)
+	}
+	// The derivative over 3: a t² + b t + c
+	a := -p0 + float64(3.0*p1) - float64(3.0*p2) + p3
+	b := float64(2.0*p0) - float64(4.0*p1) + float64(2.0*p2)
+	c := p1 - p0
+	if math.Abs(a) < 1e-12 {
+		if b != 0.0 {
+			if t := -c / b; t > 0.0 && t < 1.0 {
+				at(t)
+			}
+		}
+		return lo, hi
+	}
+	d := float64(b*b) - float64(float64(4.0*a)*c)
+	if d < 0.0 {
+		return lo, hi
+	}
+	s := math.Sqrt(d)
+	for _, t := range []float64{(-b + s) / float64(2.0*a), (-b - s) / float64(2.0*a)} {
+		if t > 0.0 && t < 1.0 {
+			at(t)
+		}
+	}
+	return lo, hi
+}
+
+// svgCorners returns the points of the operations, their control points too,
+// moved by the matrix: a hull of the shape, for how far a gradient goes.
+func svgCorners(operations []*svgPathOp, m [6]float64) [][2]float64 {
+	points := make([][2]float64, 0, len(operations)*3)
+	add := func(x, y float32) {
+		points = append(points, [2]float64{
+			float64(m[0]*float64(x)) + float64(m[2]*float64(y)) + m[4],
+			float64(m[1]*float64(x)) + float64(m[3]*float64(y)) + m[5]})
+	}
+	for _, op := range operations {
+		switch op.cmd {
+		case 'C':
+			add(op.x1, op.y1)
+			add(op.x2, op.y2)
+			add(op.x, op.y)
+		case 'M', 'L':
+			add(op.x, op.y)
+		}
+	}
+	return points
+}
+
+// svgInverse returns the inverse of a matrix, or false for one that flattens.
+func svgInverse(m [6]float64) ([6]float64, bool) {
+	det := float64(m[0]*m[3]) - float64(m[1]*m[2])
+	if det == 0.0 {
+		return svgIdentity, false
+	}
+	a, b, c, d := m[3]/det, -m[1]/det, -m[2]/det, m[0]/det
+	return [6]float64{a, b, c, d,
+		-(float64(a*m[4]) + float64(c*m[5])), -(float64(b*m[4]) + float64(d*m[5]))}, true
+}

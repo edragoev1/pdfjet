@@ -25,12 +25,13 @@ type svgPath struct {
 	strokeAlpha float32
 	dashArray   []float32 // The dashes and the gaps, in the space of the svg element; nil is solid
 	dashOffset  float32
-	strokeFirst bool        // paint-order: the stroke drawn before the fill
-	clips       []*svgPath  // The clip paths it is drawn inside, all of them
-	choices     []svgChoice // The children of the switches it is in
-	text        *svgText    // A text, drawn instead of the operations
-	parts       []*svgPath  // Of a clip path that clips with texts: one for each, with its text
-	glyphs      int         // Of such a clip path: what is written for its texts, as operations
+	strokeFirst bool             // paint-order: the stroke drawn before the fill
+	clips       []*svgPath       // The clip paths it is drawn inside, all of them
+	choices     []svgChoice      // The children of the switches it is in
+	text        *svgText         // A text, drawn instead of the operations
+	parts       []*svgPath       // Of a clip path that clips with texts: one for each, with its text
+	glyphs      int              // Of such a clip path: what is written for its texts, as operations
+	gradient    *svgGradientFill // The gradient the fill is, or nil for its color
 }
 
 // isChosen reports whether it is in the children chosen of the switches it is in.

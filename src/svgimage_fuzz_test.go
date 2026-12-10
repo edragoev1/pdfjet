@@ -56,6 +56,17 @@ func FuzzSVGImage(f *testing.F) {
 		`<line x1="0" y1="40" x2="90" y2="45" stroke-linejoin="bevel"/>` +
 		`<polyline points="0,50 10,60 20,50"/><polygon points="30 50 40 60 50 50"/></g>` +
 		`<defs><path d="M0 0 L5 5"/></defs><g display="none"><rect width="5" height="5"/></g></svg>`)
+	// Gradients: linear and radial, their units, transforms, spreads, stops
+	// and hrefs, and a fill that inherits one.
+	f.Add(`<svg width="100" height="100" viewBox="0 0 50 50"><defs>` +
+		`<linearGradient id="a" x1="0.2" x2="0.4" y2="0.3" spreadMethod="reflect">` +
+		`<stop offset="0" stop-color="red"/><stop offset="50%" stop-color="#0f0" stop-opacity="0.5"/>` +
+		`<stop offset="0.5" stop-color="blue"/><stop offset="1" style="stop-color:navy"/></linearGradient>` +
+		`<radialGradient id="b" href="#a" cx="20" cy="20" r="15" fx="10" fr="2" gradientUnits="userSpaceOnUse"` +
+		` gradientTransform="rotate(20) scale(1 0.5)" spreadMethod="repeat"/></defs>` +
+		`<rect x="5" y="5" width="20" height="10" fill="url(#a)"/>` +
+		`<g fill="url(#b)" transform="skewX(15)"><circle cx="30" cy="30" r="12"/>` +
+		`<path d="M0 40 C10 50 20 30 30 45 Z" fill-rule="evenodd"/></g></svg>`)
 	f.Fuzz(func(t *testing.T, svg string) {
 		fuzzRun(t, len(svg), func() {
 			fuzzDrawSVGDocument(t, svg, false)

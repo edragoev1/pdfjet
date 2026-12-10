@@ -1460,6 +1460,19 @@ func (page *Page) SetGraphicsState(gs *GraphicsState) *Page {
 	return page
 }
 
+// shadingName returns the name of the shading of the entries in the
+// resources, /Sh1 and on, one name for each shading however often it is
+// drawn: the gradients of SVG images.
+func (page *Page) shadingName(shading string) string {
+	n, ok := page.pdf.shadings[shading]
+	if !ok {
+		n = len(page.pdf.shadings) + 1
+		page.pdf.shadings[shading] = n
+	}
+	value := slices.Concat([]string{"<<"}, strings.Split(shading, " "), []string{">>"})
+	return page.resourceName("/Shading", "/Sh", n, value, 0)
+}
+
 // RestoreGraphicsState restores the last saved graphics state. Please see Example_30.
 func (page *Page) RestoreGraphicsState() {
 	if len(page.savedStates) == 0 {

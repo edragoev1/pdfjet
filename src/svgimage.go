@@ -152,8 +152,12 @@ var svgTemplates = map[string]bool{
 // for sans-serif, Helvetica, Arial and the like, IBM Plex Serif for serif,
 // Times and the like, Cascadia Mono for monospace, Courier and the like, in
 // the face of the weight CSS matches to the font-weight, upright or italic, as
-// the font-family, font-weight and font-style of the text ask. A gradient is
-// drawn in the mean color of its stops. The width, height, viewBox and
+// the font-family, font-weight and font-style of the text ask. A
+// linearGradient or radialGradient fill is drawn as a gradient of the PDF, a
+// shading, with its stops, gradientUnits, gradientTransform, spreadMethod and
+// the attributes and stops it takes by href; stops of different opacities
+// draw it at their mean opacity, and a gradient stroke or text is drawn in
+// the mean color of its stops. The width, height, viewBox and
 // preserveAspectRatio of the <svg> element give the size of the image, and
 // what is drawn outside it is cut off, as a browser does, and so is what a
 // <symbol>, a <marker> or a nested <svg> draws outside its viewport, unless its
@@ -213,6 +217,10 @@ func NewSVGImage(reader io.Reader) (*SVGImage, error) {
 	}
 	svg := newSVGState()
 	svg.paints, err = r.gradientColors()
+	if err != nil {
+		return nil, err
+	}
+	svg.gradients, err = r.readGradients()
 	if err != nil {
 		return nil, err
 	}
@@ -926,6 +934,18 @@ func (image *SVGImage) addPath(state *svgState, operations []*svgPathOp) {
 	}
 	path.fillAlpha = state.drawnFillAlpha()
 	path.strokeAlpha = state.drawnStrokeAlpha()
+	// A fill of a gradient: its shading, or its one color, at the opacity of
+	// its stops, in the space of the shape as it is before it is moved
+	if state.fillGradient != nil && !state.fillCurrent && path.fill != color.Transparent {
+		if f, ok := state.fillGradient.fill(state, operations); ok {
+			if f.solid {
+				path.fill = f.color
+			} else {
+				path.gradient = f
+			}
+			path.fillAlpha = float32(float64(path.fillAlpha) * f.alpha)
+		}
+	}
 	if path.fillAlpha == 0.0 {
 		path.fill = color.Transparent
 	}
@@ -1459,6 +1479,7 @@ func (r *svgReader) drawMarker(id string, state *svgState, vertex [3]float64, st
 	// The marker inherits from the svg element, not from the path.
 	base := newSVGState()
 	base.paints = state.paints
+	base.gradients = state.gradients
 	base.clips = state.clips
 	base.choices = state.choices
 	base.matrix = m
@@ -1818,6 +1839,15 @@ func (image *SVGImage) processPaths(paths []*svgPath) error {
 				float64(m[0] * ax), float64(m[1] * ay), float64(m[2] * ax), float64(m[3] * ay),
 				float64((m[4]-float64(box[0]))*ax) + ox, float64((m[5]-float64(box[1]))*ay) + oy}
 		}
+		if path.gradient != nil {
+			v := [6]float64{float64(image.w / box[2]), 0, 0, float64(image.h / box[3]),
+				-float64(box[0] * (image.w / box[2])), -float64(box[1] * (image.h / box[3]))}
+			if uniform {
+				v = [6]float64{float64(sx), 0, 0, float64(sy),
+					float64(-box[0]*sx) + float64(tx), float64(-box[1]*sy) + float64(ty)}
+			}
+			path.gradient.matrix = svgMultiply(v, path.gradient.matrix)
+		}
 		for _, op := range path.operations {
 			if uniform {
 				op.x = float32((op.x-box[0])*sx) + tx
@@ -1869,6 +1899,10 @@ func (image *SVGImage) ScaleBy(factor float32) *SVGImage {
 			path.text.matrix = [6]float64{
 				float64(m[0] * f), float64(m[1] * f), float64(m[2] * f),
 				float64(m[3] * f), float64(m[4] * f), float64(m[5] * f)}
+		}
+		if path.gradient != nil {
+			f := float64(factor)
+			path.gradient.matrix = svgMultiply([6]float64{f, 0, 0, f, 0, 0}, path.gradient.matrix)
 		}
 		for _, op := range path.operations {
 			op.x1 = float32(op.x1 * factor)
@@ -2034,7 +2068,9 @@ func (image *SVGImage) drawPath(path *svgPath, page *Page) {
 
 	for pass := 0; pass < 2; pass++ {
 		strokePass := (pass == 0) == path.strokeFirst
-		if !strokePass && fill {
+		if !strokePass && fill && path.gradient != nil {
+			image.fillGradient(path, page)
+		} else if !strokePass && fill {
 			page.SetBrushColor(path.fill)
 			image.appendPath(page, path.operations, false)
 			if path.evenOdd {
@@ -2057,6 +2093,31 @@ func (image *SVGImage) drawPath(path *svgPath, page *Page) {
 	if state {
 		page.RestoreGraphicsState()
 	}
+}
+
+// fillGradient fills the path with its gradient: the shading painted inside
+// the path as a clip, in the space of the gradient's coordinates, which the
+// matrix takes to the image's and cm to the page's.
+func (image *SVGImage) fillGradient(path *svgPath, page *Page) {
+	m := path.gradient.matrix
+	page.SaveGraphicsState()
+	image.appendPath(page, path.operations, false)
+	if path.evenOdd {
+		page.appendString("W*\nn\n")
+	} else {
+		page.ClipPath()
+	}
+	for _, v := range []float64{m[0], -m[1], m[2], -m[3]} {
+		page.appendPrecise(float32(v))
+		page.appendByte(' ')
+	}
+	page.appendFloat32(float32(m[4] + float64(image.x)))
+	page.appendByte(' ')
+	page.appendFloat32(float32(float64(page.height) - float64(image.y) - m[5]))
+	page.appendString(" cm\n")
+	page.appendString(page.shadingName(path.gradient.shading))
+	page.appendString(" sh\n")
+	page.RestoreGraphicsState()
 }
 
 // appendPath appends the path operations, moved to where the image is, to the

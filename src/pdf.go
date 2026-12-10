@@ -48,6 +48,7 @@ type PDF struct {
 	uriActions            map[string]int // The object of the action of each URI a link goes to
 	groups                []*OptionalContentGroup
 	states                map[string]int
+	shadings              map[string]int // The shadings of the gradients of SVG images, by their entries
 	stamps                []*Stamp
 	bundledFonts          map[string]*Font // The fonts PDFjet carries that the document draws in, by their files
 	metadataObjNumber     int
@@ -171,6 +172,7 @@ func NewPDF(w *bufio.Writer) *PDF {
 	pdf.createDate = time.Now().UTC().Format("2006-01-02T15:04:05") + "Z"
 
 	pdf.states = make(map[string]int)
+	pdf.shadings = make(map[string]int)
 	pdf.stamps = make([]*Stamp, 0)
 
 	pdf.appendString("%PDF-1.7\n")
@@ -275,6 +277,7 @@ func NewPDFReader() *PDF {
 	pdf := new(PDF)
 	pdf.destinations = make(map[string]*Destination)
 	pdf.states = make(map[string]int)
+	pdf.shadings = make(map[string]int)
 	pdf.stamps = make([]*Stamp, 0)
 	return pdf
 }
@@ -675,6 +678,7 @@ func (pdf *PDF) addResourcesObject() int {
 		"the /XObject resources")
 	pdf.checkPDFA1Size(len(pdf.states)+len(pdf.importedExtGStateNames), maxPDFA1DictEntries,
 		"the /ExtGState resources")
+	pdf.checkPDFA1Size(len(pdf.shadings), maxPDFA1DictEntries, "the /Shading resources")
 	if len(pdf.fonts) > 0 || len(pdf.importedFonts) > 0 {
 		pdf.appendString("/Font\n")
 		pdf.appendByteArray(token.BeginDictionary)
@@ -741,6 +745,24 @@ func (pdf *PDF) addResourcesObject() int {
 			pdf.appendString(" <<")
 			pdf.appendString(key)
 			pdf.appendByteArray(token.EndDictionary)
+		}
+		pdf.appendByteArray(token.EndDictionary)
+	}
+	if len(pdf.shadings) > 0 {
+		pdf.appendString("/Shading <<\n")
+		keys := make([]string, 0, len(pdf.shadings))
+		for key := range pdf.shadings {
+			keys = append(keys, key)
+		}
+		sort.Slice(keys, func(i, j int) bool {
+			return pdf.shadings[keys[i]] < pdf.shadings[keys[j]]
+		})
+		for _, key := range keys {
+			pdf.appendString("/Sh")
+			pdf.appendInteger(pdf.shadings[key])
+			pdf.appendString(" << ")
+			pdf.appendString(key)
+			pdf.appendString(" >>\n")
 		}
 		pdf.appendByteArray(token.EndDictionary)
 	}

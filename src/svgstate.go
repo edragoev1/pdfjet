@@ -75,6 +75,9 @@ type svgState struct {
 	// The children of the switches it is in, and its tests of systemLanguage; never changed in place
 	choices []svgChoice
 	paints  map[string]int32 // The colors of the gradients, by id, shared by every state
+	// The gradients, by id, shared by every state, and the one the fill is, or nil
+	gradients    map[string]*svgGradient
+	fillGradient *svgGradient
 }
 
 // svgMiterLimit is the stroke-miterlimit of SVG unless given; that of a PDF
@@ -281,6 +284,10 @@ func (state *svgState) setProperty(colorMap map[string]int32, name, value string
 			state.fill = paint
 			state.fillAlpha = alpha
 			state.fillCurrent = current
+			state.fillGradient = nil
+			if strings.HasPrefix(value, "url(") {
+				state.fillGradient = state.gradients[svgURLId(value)]
+			}
 		} else {
 			state.stroke = paint
 			state.strokeAlpha = alpha
