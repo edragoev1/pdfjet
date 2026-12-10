@@ -280,4 +280,13 @@ import Testing
         #expect(TextBlock(font, "a\n\u{0301}b").getTextLines().count == 2)
         #expect(try Util.split("\"a\"\"\u{0301}b\",c", ",") == ["a\"\u{0301}b", "c"])
     }
+
+    // Korean written with U+3000 between its words splits there as at its
+    // spaces; Japanese keeps U+3000 in its words, as in a name.
+    @Test func koreanSplitsAtIdeographicSpaces() {
+        let korean = "모든 국민은 인간으로서의 존엄과 가치를 가지며, 행복을 추구할 권리를 가진다."
+        let wide = korean.replacingOccurrences(of: " ", with: "\u{3000}")
+        #expect(wide.splitOnWhitespace() == korean.splitOnWhitespace())
+        #expect("山田\u{3000}太郎".splitOnWhitespace() == ["山田\u{3000}太郎"])
+    }
 }

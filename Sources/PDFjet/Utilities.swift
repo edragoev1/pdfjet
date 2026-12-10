@@ -24,13 +24,17 @@ extension String {
     }
 
     /// Splits this string on the ASCII whitespace that Java's \s matches: space,
-    /// tab, line feed, vertical tab, form feed and carriage return. Empty tokens
-    /// are dropped, and a no-break space does not split.
+    /// tab, line feed, vertical tab, form feed and carriage return; and, in text
+    /// that is not Chinese or Japanese, on U+3000 IDEOGRAPHIC SPACE too, which
+    /// some Korean input methods type between words. Chinese and Japanese keep it
+    /// in their words, as wide as a character, as in a name. Empty tokens are
+    /// dropped, and a no-break space does not split.
     func splitOnWhitespace() -> [String] {
         var tokens = [String]()
         var token = String.UnicodeScalarView()
+        let ideographic = self.unicodeScalars.contains("\u{3000}") && !self.isCJK()
         for scalar in self.unicodeScalars {
-            if String.isASCIIWhitespace(scalar) {
+            if String.isASCIIWhitespace(scalar) || (ideographic && scalar.value == 0x3000) {
                 if !token.isEmpty {
                     tokens.append(String(token))
                     token = String.UnicodeScalarView()

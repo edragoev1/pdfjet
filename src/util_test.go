@@ -270,3 +270,17 @@ func TestUtilALatinWordInALineOfChineseIsNotCut(t *testing.T) {
 		}
 	}
 }
+
+// Korean written with U+3000 between its words splits there as at its spaces;
+// Japanese keeps U+3000 in its words, as in a name.
+func TestKoreanSplitsAtIdeographicSpaces(t *testing.T) {
+	korean := "모든 국민은 인간으로서의 존엄과 가치를 가지며, 행복을 추구할 권리를 가진다."
+	wide := strings.ReplaceAll(korean, " ", "\u3000")
+	if got, want := splitOnWhitespace(wide), splitOnWhitespace(korean); !reflect.DeepEqual(got, want) {
+		t.Errorf("splitOnWhitespace(%q) = %q, want %q", wide, got, want)
+	}
+	name := "山田\u3000太郎"
+	if got := splitOnWhitespace(name); !reflect.DeepEqual(got, []string{name}) {
+		t.Errorf("splitOnWhitespace(%q) = %q", name, got)
+	}
+}

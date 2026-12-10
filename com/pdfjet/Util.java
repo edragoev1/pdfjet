@@ -353,7 +353,10 @@ class Util {
 
     /**
      * Splits the text on runs of ASCII whitespace: space, tab, line feed,
-     * vertical tab, form feed and carriage return. Empty tokens are dropped,
+     * vertical tab, form feed and carriage return; and, in text that is not
+     * Chinese or Japanese, on U+3000 IDEOGRAPHIC SPACE too, which some Korean
+     * input methods type between words. Chinese and Japanese keep it in their
+     * words, as wide as a character, as in a name. Empty tokens are dropped,
      * so leading and trailing whitespace yield no tokens.
      *
      * @param text the text.
@@ -363,13 +366,14 @@ class Util {
         // The scan is what split("\\s+") does, without compiling a Pattern for
         // every call; the other three ports have never used a regex here.
         List<String> tokens = new ArrayList<String>();
+        boolean ideographic = text.indexOf(IDEOGRAPHIC_SPACE) >= 0 && !isCJK(text);
         int i = 0;
         while (i < text.length()) {
-            while (i < text.length() && isASCIIWhitespace(text.charAt(i))) {
+            while (i < text.length() && isWordSpace(text.charAt(i), ideographic)) {
                 i++;
             }
             int start = i;
-            while (i < text.length() && !isASCIIWhitespace(text.charAt(i))) {
+            while (i < text.length() && !isWordSpace(text.charAt(i), ideographic)) {
                 i++;
             }
             if (i > start) {
@@ -377,6 +381,12 @@ class Util {
             }
         }
         return tokens.toArray(new String[] {});
+    }
+
+    private static final char IDEOGRAPHIC_SPACE = '\u3000';
+
+    private static boolean isWordSpace(char ch, boolean ideographic) {
+        return isASCIIWhitespace(ch) || (ideographic && ch == IDEOGRAPHIC_SPACE);
     }
 
     // The six characters that Java's \s matches: space, tab, line feed,

@@ -270,4 +270,13 @@ class UtilTest {
         assertEquals("ab", reader.readLine());
         assertEquals(null, reader.readLine());
     }
+
+    // Korean written with U+3000 between its words splits there as at its
+    // spaces; Japanese keeps U+3000 in its words, as in a name.
+    @Test
+    void koreanSplitsAtIdeographicSpaces() {
+        String korean = "모든 국민은 인간으로서의 존엄과 가치를 가지며, 행복을 추구할 권리를 가진다.";
+        assertArrayEquals(Util.splitOnWhitespace(korean), Util.splitOnWhitespace(korean.replace(' ', '\u3000')));
+        assertArrayEquals(new String[] {"山田\u3000太郎"}, Util.splitOnWhitespace("山田\u3000太郎"));
+    }
 }

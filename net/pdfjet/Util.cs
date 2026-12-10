@@ -235,12 +235,18 @@ internal class Util {
     // The ASCII whitespace that Java's \s matches; a no-break space does not break a line.
     private static readonly char[] WHITESPACE = {' ', '\t', '\n', '\x0B', '\f', '\r'};
 
+    // And U+3000 IDEOGRAPHIC SPACE, a space between words in text that is not Chinese or Japanese.
+    private static readonly char[] WHITESPACE_AND_IDEOGRAPHIC = {' ', '\t', '\n', '\x0B', '\f', '\r', '\u3000'};
+
     /// <summary>
     /// Splits the text on runs of ASCII whitespace, like Java's split("\\s+"),
-    /// except that no empty tokens are returned.
+    /// except that no empty tokens are returned; and, in text that is not Chinese
+    /// or Japanese, on U+3000 IDEOGRAPHIC SPACE too, which some Korean input methods
+    /// type between words. Chinese and Japanese keep it in their words, as in a name.
     /// </summary>
     internal static String[] SplitOnWhitespace(String text) {
-        return text.Split(WHITESPACE, StringSplitOptions.RemoveEmptyEntries);
+        bool ideographic = text.IndexOf('\u3000') >= 0 && !IsCJK(text);
+        return text.Split(ideographic ? WHITESPACE_AND_IDEOGRAPHIC : WHITESPACE, StringSplitOptions.RemoveEmptyEntries);
     }
 
     // The six characters that Java's \s matches: space, tab, line feed,

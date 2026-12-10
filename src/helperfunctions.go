@@ -105,10 +105,18 @@ func isASCIIWhitespace(r rune) bool {
 }
 
 // splitOnWhitespace splits the string into the words between its runs of
-// ASCII whitespace, like split("\\s+") in Java, with no empty words.
+// ASCII whitespace, like split("\\s+") in Java, with no empty words; and, in
+// text that is not Chinese or Japanese, at U+3000 IDEOGRAPHIC SPACE too, which
+// some Korean input methods type between words. Chinese and Japanese keep it
+// in their words, as wide as a character, as in a name.
 func splitOnWhitespace(s string) []string {
+	if strings.ContainsRune(s, ideographicSpace) && !isCJK(s) {
+		return strings.FieldsFunc(s, func(r rune) bool { return isASCIIWhitespace(r) || r == ideographicSpace })
+	}
 	return strings.FieldsFunc(s, isASCIIWhitespace)
 }
+
+const ideographicSpace = '\u3000'
 
 // saturatingInt returns the whole part of the value as Java casts a float to
 // an int: NaN is 0, and a value past the range of a 32-bit int is the end of

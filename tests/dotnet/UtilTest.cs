@@ -214,5 +214,14 @@ public sealed class UtilTest : IDisposable {
         }
         return bytes;
     }
+
+    // Korean written with U+3000 between its words splits there as at its
+    // spaces; Japanese keeps U+3000 in its words, as in a name.
+    [Fact]
+    public void KoreanSplitsAtIdeographicSpaces() {
+        String korean = "모든 국민은 인간으로서의 존엄과 가치를 가지며, 행복을 추구할 권리를 가진다.";
+        Assert.Equal(Util.SplitOnWhitespace(korean), Util.SplitOnWhitespace(korean.Replace(' ', '\u3000')));
+        Assert.Equal(new String[] {"山田\u3000太郎"}, Util.SplitOnWhitespace("山田\u3000太郎"));
+    }
 }
 }

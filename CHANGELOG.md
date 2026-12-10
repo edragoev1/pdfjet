@@ -12,6 +12,14 @@ This is the first entry in this file; earlier releases were not tracked here.
 The faults found after 9.2.3, given to the customers who need them before
 9.2.5 (TODO.md, "The numbers").
 
+- **Korean wraps at U+3000 IDEOGRAPHIC SPACE.** Some Korean input methods
+  type U+3000 between words. A paragraph or a table cell written so was one
+  long word, broken between its characters: words cut in the middle, a line
+  starting with the wide space. In text that is not Chinese or Japanese,
+  U+3000 now ends a word as a space does, and is drawn as one; Chinese and
+  Japanese keep it in their words, as in a name. In the four ports, with a
+  test in each, as in @pdfjet/core.
+
 - **Notes, shapes and links on a page of an existing PDF.** A note, a
   square, a circle, a polygon or a link drawn on a page read from a PDF
   (`new Page(pdf, pageObj)`) joins the annotations the page already has,
