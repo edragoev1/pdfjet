@@ -38,8 +38,12 @@ import java.util.Set;
  * Sans for sans-serif, Helvetica, Arial and the like, IBM Plex Serif for
  * serif, Times and the like, Cascadia Mono for monospace, Courier and the
  * like, regular, semibold or bold, upright or italic, as the font-family,
- * font-weight and font-style of the text ask. A gradient is drawn in the
- * mean color of its stops. The width,
+ * font-weight and font-style of the text ask. A linearGradient or
+ * radialGradient fill is drawn as a gradient of the PDF, a shading, with its
+ * stops, gradientUnits, gradientTransform, spreadMethod and the attributes and
+ * stops it takes by href; stops of different opacities draw it at their mean
+ * opacity, and a gradient stroke or text is drawn in the mean color of its
+ * stops. The width,
  * height, viewBox and preserveAspectRatio of the svg element give the size of
  * the image, and what is drawn outside it is cut off, as a browser does, and so
  * is what a symbol, a marker or a nested svg draws outside its viewport, unless
@@ -202,6 +206,7 @@ public class SVGImage implements Drawable {
         }
         SVGState svg = new SVGState();
         svg.paints = gradientColors(ColorMap.SVG_COLORS);
+        svg.gradients = SVGGradient.readGradients(ids, ColorMap.SVG_COLORS);
         List<SVGState> stack = new ArrayList<SVGState>();
         stack.add(svg);
         boolean[] root = {true};
@@ -284,7 +289,7 @@ public class SVGImage implements Drawable {
         return stops;
     }
 
-    private static boolean isGradient(XMLNode node) {
+    static boolean isGradient(XMLNode node) {
         String name = node.getLocalName();
         return name.equals("linearGradient") || name.equals("radialGradient");
     }
@@ -297,7 +302,7 @@ public class SVGImage implements Drawable {
 
     // Returns the id that the href of an element names, #id, with or without
     // the xlink prefix, or null.
-    private static String href(XMLNode node) {
+    static String href(XMLNode node) {
         String href = null;
         for (Map.Entry<String, String> attribute : node.getAttributes().entrySet()) {
             String name = attribute.getKey();
@@ -879,6 +884,19 @@ public class SVGImage implements Drawable {
         path.stroke = state.strokeCurrent ? state.color : state.stroke;
         path.fillAlpha = state.drawnFillAlpha();
         path.strokeAlpha = state.drawnStrokeAlpha();
+        // A fill of a gradient: its shading, or its one color, at the opacity of
+        // its stops, in the space of the shape as it is before it is moved
+        if (state.fillGradient != null && !state.fillCurrent && path.fill != Color.transparent) {
+            SVGGradient.Fill f = state.fillGradient.fill(state, operations);
+            if (f != null) {
+                if (f.solid) {
+                    path.fill = f.color;
+                } else {
+                    path.gradient = f;
+                }
+                path.fillAlpha = (float) (((double) path.fillAlpha)*f.alpha);
+            }
+        }
         if (path.fillAlpha == 0f) {
             path.fill = Color.transparent;
         }
@@ -1400,6 +1418,7 @@ public class SVGImage implements Drawable {
         // The marker inherits from the svg element, not from the path.
         SVGState base = new SVGState();
         base.paints = state.paints;
+        base.gradients = state.gradients;
         base.clips = state.clips;
         base.choices = state.choices;
         base.matrix = m;
@@ -1702,6 +1721,15 @@ public class SVGImage implements Drawable {
                 path.text.matrix = new double[] {
                         m[0]*ax, m[1]*ay, m[2]*ax, m[3]*ay, (m[4] - box[0])*ax + ox, (m[5] - box[1])*ay + oy};
             }
+            if (path.gradient != null) {
+                double[] v = {(double) (w/box[2]), 0, 0, (double) (h/box[3]),
+                        -((double) (box[0]*(w/box[2]))), -((double) (box[1]*(h/box[3])))};
+                if (uniform) {
+                    v = new double[] {(double) sx, 0, 0, (double) sy,
+                            ((double) (-box[0]*sx)) + ((double) tx), ((double) (-box[1]*sy)) + ((double) ty)};
+                }
+                path.gradient.matrix = SVGState.multiply(v, path.gradient.matrix);
+            }
             for (PathOp op : path.operations) {
                 if (uniform) {
                     op.x = (op.x - box[0])*sx + tx;
@@ -1767,6 +1795,10 @@ public class SVGImage implements Drawable {
                 double[] m = path.text.matrix;
                 path.text.matrix = new double[] {
                         m[0]*factor, m[1]*factor, m[2]*factor, m[3]*factor, m[4]*factor, m[5]*factor};
+            }
+            if (path.gradient != null) {
+                double f = (double) factor;
+                path.gradient.matrix = SVGState.multiply(new double[] {f, 0, 0, f, 0, 0}, path.gradient.matrix);
             }
             for (PathOp op : path.operations) {
                 op.x1 *= factor;
@@ -2070,7 +2102,9 @@ public class SVGImage implements Drawable {
 
         for (int pass = 0; pass < 2; pass++) {
             boolean strokePass = (pass == 0) == path.strokeFirst;
-            if (!strokePass && fill) {
+            if (!strokePass && fill && path.gradient != null) {
+                fillGradient(path, page);
+            } else if (!strokePass && fill) {
                 page.setBrushColor(path.fill);
                 appendPath(page, path.operations, false);
                 if (path.evenOdd) {
@@ -2093,6 +2127,31 @@ public class SVGImage implements Drawable {
         if (state) {
             page.restoreGraphicsState();
         }
+    }
+
+    // Fills the path with its gradient: the shading painted inside the path as
+    // a clip, in the space of the gradient's coordinates, which the matrix
+    // takes to the image's and cm to the page's.
+    private void fillGradient(SVGPath path, Page page) {
+        double[] m = path.gradient.matrix;
+        page.saveGraphicsState();
+        appendPath(page, path.operations, false);
+        if (path.evenOdd) {
+            page.append("W*\nn\n");
+        } else {
+            page.clipPath();
+        }
+        for (double v : new double[] {m[0], -m[1], m[2], -m[3]}) {
+            page.appendPrecise((float) v);
+            page.append(' ');
+        }
+        page.append((float) (m[4] + (double) x));
+        page.append(' ');
+        page.append((float) ((double) page.height - (double) y - m[5]));
+        page.append(" cm\n");
+        page.append(page.shadingName(path.gradient.shading));
+        page.append(" sh\n");
+        page.restoreGraphicsState();
     }
 
     // Writes the moves, lines and curves of the path, moved to x, y; and its

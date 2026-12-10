@@ -100,6 +100,8 @@ final public class PDF {
     List<Image> images = new ArrayList<Image>();
     List<OptionalContentGroup> groups = new ArrayList<OptionalContentGroup>();
     Map<String, Integer> states = new LinkedHashMap<String, Integer>();
+    // The shadings of the gradients of SVG images, by their entries
+    Map<String, Integer> shadings = new LinkedHashMap<String, Integer>();
     // The fonts PDFjet carries that the document draws in, by their files
     final Map<String, Font> bundledFonts = new HashMap<String, Font>();
     List<Stamp> stamps = new ArrayList<Stamp>();
@@ -755,6 +757,7 @@ final public class PDF {
                 "the /XObject resources");
         checkPDFA1Size(states.size() + importedExtGStateNames.size(), MAX_PDFA1_DICT_ENTRIES,
                 "the /ExtGState resources");
+        checkPDFA1Size(shadings.size(), MAX_PDFA1_DICT_ENTRIES, "the /Shading resources");
         if (fonts.size() > 0 || importedFonts.size() > 0) {
             append("/Font\n");
             append(Token.BEGIN_DICTIONARY);
@@ -815,6 +818,18 @@ final public class PDF {
                 append(" <<");
                 append(entry.getKey());
                 append(Token.END_DICTIONARY);
+            }
+            append(Token.END_DICTIONARY);
+        }
+        // In the order of their numbers, as they were added
+        if (shadings.size() > 0) {
+            append("/Shading <<\n");
+            for (Map.Entry<String, Integer> entry : shadings.entrySet()) {
+                append("/Sh");
+                append(entry.getValue());
+                append(" << ");
+                append(entry.getKey());
+                append(" >>\n");
             }
             append(Token.END_DICTIONARY);
         }

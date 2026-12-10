@@ -136,13 +136,17 @@ class SVGImageTest {
     }
 
     @Test
-    void aGradientIsDrawnInTheMeanColorOfItsStops() throws Exception {
+    void aGradientFillIsAShadingAndAGradientStrokeTheMeanColorOfItsStops() throws Exception {
         String stops = "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" style=\"stop-color: blue\"/>";
         String content = draw("<svg width=\"100\" height=\"50\"><defs><linearGradient id=\"g\">" + stops
                 + "</linearGradient><radialGradient id=\"h\" href=\"#g\"/></defs>"
-                + "<path d=\"M10 10 L90 40 L10 40 Z\" fill=\"url(#g)\"/><path d=\"M10 10 L90 40\" stroke=\"url('#h')\"/></svg>");
-        // 255/2 rounds half up; the second gradient takes the stops of the first.
-        assertTrue(content.startsWith("0.5 0 0.5 rg\n"), content);
+                + "<path d=\"M10 10 L90 40 L10 40 Z\" fill=\"url(#g)\"/>"
+                + "<path d=\"M10 10 L90 40\" fill=\"none\" stroke=\"url('#h')\"/></svg>");
+        // The fill: the shading inside the triangle, its bounding box the space of
+        // the gradient. The stroke: 255/2 rounds half up; the second gradient takes
+        // the stops of the first.
+        String fill = "q\n10 782 m\n90 752 l\n10 752 l\nW\nn\n80 0 0 -30 10 782 cm\n/Sh1 sh\nQ\n";
+        assertTrue(content.startsWith(fill), content);
         assertTrue(content.contains("0.5 0 0.5 RG\n"), content);
     }
     // The numbers of path data are written as SVG 1.1 section 8.3.9 gives them:
@@ -604,6 +608,29 @@ class SVGImageTest {
         // The slice draws past the size of the image, which cuts it off.
         assertTrue(content.startsWith("q\n0 792 m\n100 792 l\n100 742 l\n0 742 l\nW\nn\n"
                 + "q\n/GS1 gs\n0.1 0.08 0.12 rg\n8.4 788.21 m\n17.93 782.71 l\n"), content);
+    }
+
+    @Test
+    void drawsTheSeedOfTheFuzzTestOfGradients() throws Exception {
+        // The seed of the Go port's fuzz test for gradients: linear and radial,
+        // their units, transforms, spreads, stops and hrefs, and a fill that
+        // inherits one.
+        String content = draw("<svg width=\"100\" height=\"100\" viewBox=\"0 0 50 50\"><defs>"
+                + "<linearGradient id=\"a\" x1=\"0.2\" x2=\"0.4\" y2=\"0.3\" spreadMethod=\"reflect\">"
+                + "<stop offset=\"0\" stop-color=\"red\"/>"
+                + "<stop offset=\"50%\" stop-color=\"#0f0\" stop-opacity=\"0.5\"/>"
+                + "<stop offset=\"0.5\" stop-color=\"blue\"/><stop offset=\"1\" style=\"stop-color:navy\"/>"
+                + "</linearGradient>"
+                + "<radialGradient id=\"b\" href=\"#a\" cx=\"20\" cy=\"20\" r=\"15\" fx=\"10\" fr=\"2\""
+                + " gradientUnits=\"userSpaceOnUse\""
+                + " gradientTransform=\"rotate(20) scale(1 0.5)\" spreadMethod=\"repeat\"/></defs>"
+                + "<rect x=\"5\" y=\"5\" width=\"20\" height=\"10\" fill=\"url(#a)\"/>"
+                + "<g fill=\"url(#b)\" transform=\"skewX(15)\"><circle cx=\"30\" cy=\"30\" r=\"12\"/>"
+                + "<path d=\"M0 40 C10 50 20 30 30 45 Z\" fill-rule=\"evenodd\"/></g></svg>");
+        // The rect, the circle and the path, each a shading of its own
+        assertTrue(content.contains("/Sh1 sh\n") && content.contains("/Sh2 sh\n") && content.contains("/Sh3 sh\n"),
+                content);
+        assertTrue(content.contains("W*\nn\n"), content);
     }
 
     @Test

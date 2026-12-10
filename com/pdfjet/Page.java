@@ -2754,6 +2754,23 @@ final public class Page {
         return this;
     }
 
+    // Returns the name of the shading of the entries in the resources, /Sh1
+    // and on, one name for each shading however often it is drawn: the
+    // gradients of SVG images.
+    String shadingName(String shading) {
+        Integer n;
+        if (pdf.shadings.containsKey(shading)) {
+            n = pdf.shadings.get(shading);
+        } else {
+            n = pdf.shadings.size() + 1;
+            pdf.shadings.put(shading, n);
+        }
+        List<String> value = new ArrayList<String>(Arrays.asList(shading.split(" ")));
+        value.add(0, "<<");
+        value.add(">>");
+        return resourceName("/Shading", "/Sh", n, value, 0);
+    }
+
     /**
      * Restores the graphics state. Please see Example_30.
      */

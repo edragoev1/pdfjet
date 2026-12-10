@@ -67,6 +67,9 @@ class SVGState {
     // The children of the switches it is in, and its tests of systemLanguage; never changed in place
     List<SVGImage.Choice> choices = null;
     Map<String, Integer> paints = null; // The colors of the gradients, by id, shared by every state
+    // The gradients, by id, shared by every state, and the one the fill is, or null
+    Map<String, SVGGradient> gradients = null;
+    SVGGradient fillGradient = null;
 
     /**
      * The state of the svg element before its attributes: an SVG fills black,
@@ -115,6 +118,8 @@ class SVGState {
         this.choices = parent.choices;
         this.overflow = parent.overflow;    // For a use element, as the parent of what it draws
         this.paints = parent.paints;
+        this.gradients = parent.gradients;
+        this.fillGradient = parent.fillGradient;
     }
 
     /**
@@ -611,12 +616,14 @@ class SVGState {
     }
 
     // Sets the fill or the stroke: none, currentColor, a color, or a url of a
-    // gradient, which PDFjet draws in the mean color of its stops. A url of
+    // gradient, which PDFjet draws in the mean color of its stops, and a fill
+    // as the gradient itself where it can (fillGradient). A url of
     // anything else, a pattern or an element that is not there, is the color
     // after it, which SVG draws when it cannot draw the url, or none, as a
     // browser draws it. A value it cannot read leaves the paint as it is
     // inherited. none and currentColor are keywords of CSS, in any case.
     private void setPaint(ColorMap colorMap, String name, String value) {
+        String given = value;
         Integer gradient = null;
         if (value.startsWith("url(")) {
             int end = value.indexOf(')');
@@ -651,6 +658,11 @@ class SVGState {
             this.fill = paint;
             this.fillAlpha = alpha[0];
             this.fillCurrent = current;
+            this.fillGradient = null;
+            if (given.startsWith("url(")) {
+                String id = urlId(given);
+                this.fillGradient = (id == null || gradients == null) ? null : gradients.get(id);
+            }
         } else {
             this.stroke = paint;
             this.strokeAlpha = alpha[0];

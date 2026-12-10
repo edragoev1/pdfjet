@@ -1,0 +1,186 @@
+/*
+ * SVGGradientTest.java
+ *
+ * Copyright (c) 2026 PDFjet Software
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+package com.pdfjet;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class SVGGradientTest {
+    // Draws the SVG at 0, 0 on a Letter page and returns the page's content
+    // and the PDF, uncompressed.
+    private static String[] gradientPDF(String svg, Compliance compliance) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        PDF pdf = new PDF(bos);
+        pdf.setCompression(false);
+        pdf.setCompliance(compliance);
+        pdf.setTitle("Gradients");
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        SVGImage image = newSVG(svg);
+        image.setAltDescription("A gradient");
+        image.setLocation(0f, 0f);
+        image.drawOn(page);
+        String content = TestSupport.content(page);
+        pdf.complete();
+        return new String[] {content, TestSupport.latin1(bos.toByteArray())};
+    }
+
+    private static SVGImage newSVG(String svg) throws Exception {
+        return new SVGImage(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    // Returns how many times the part is in the text.
+    private static int count(String text, String part) {
+        int n = 0;
+        for (int i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + part.length())) {
+            n++;
+        }
+        return n;
+    }
+
+    private static final String STOPS =
+            "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/>";
+
+    @Test
+    void aLinearGradientIsAnAxialShadingInTheBoundingBox() throws Exception {
+        String[] result = gradientPDF("<svg width=\"200\" height=\"100\"><linearGradient id=\"g\">" + STOPS
+                + "</linearGradient><rect x=\"20\" y=\"10\" width=\"100\" height=\"50\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7);
+        assertTrue(result[0].contains("W\nn\n100 0 0 -50 20 782 cm\n/Sh1 sh\nQ\n"), result[0]);
+        String want = "/Shading <<\n/Sh1 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [ 0 0 1 0 ] /Domain [ 0 1 ] "
+                + "/Function << /FunctionType 3 /Domain [ 0 1 ] /Functions [ << /FunctionType 2 /Domain [ 0 1 ] "
+                + "/C0 [ 1 0 0 ] /C1 [ 0 0 1 ] /N 1 >> ] /Bounds [ ] /Encode [ 0 1 ] >> /Extend [ true true ] >>\n>>";
+        assertTrue(result[1].contains(want), "no shading " + want);
+    }
+
+    @Test
+    void aRadialGradientIsARadialShadingFromItsFocalPoint() throws Exception {
+        String[] result = gradientPDF("<svg width=\"200\" height=\"200\"><radialGradient id=\"g\" fx=\"0.25\">"
+                + STOPS + "</radialGradient><circle cx=\"100\" cy=\"100\" r=\"80\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7);
+        assertTrue(result[1].contains("/ShadingType 3 /ColorSpace /DeviceRGB /Coords [ 0.25 0.5 0 0.5 0.5 0.5 ]"),
+                "no radial shading");
+    }
+
+    @Test
+    void stopsOfOneOffsetMakeAHardEdgeAndOffsetsDoNotGoBack() throws Exception {
+        String[] result = gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"20%\" stop-color=\"#ff0000\"/><stop offset=\"0.5\" stop-color=\"#00ff00\"/>"
+                + "<stop offset=\"0.3\" stop-color=\"#0000ff\"/><stop offset=\"1\" stop-color=\"#000000\"/>"
+                + "</linearGradient><rect width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7);
+        // Red to 0.2, red to green, then blue from 0.5 (its 0.3 is the 0.5 before
+        // it) to black: four stops, a fifth at 0, and the empty piece left out
+        String want = "/Bounds [ 0.2 0.5 ] /Encode [ 0 1 0 1 0 1 ]";
+        assertTrue(result[1].contains(want) && result[1].contains("/C0 [ 0 0 1 ] /C1 [ 0 0 0 ]"), "no " + want);
+    }
+
+    @Test
+    void userSpaceUnitsAndTheGradientTransformArePlaced() throws Exception {
+        String[] result = gradientPDF("<svg width=\"200\" height=\"200\"><linearGradient id=\"g\""
+                + " gradientUnits=\"userSpaceOnUse\" x1=\"50\" x2=\"150\" gradientTransform=\"translate(0 10)\">"
+                + STOPS + "</linearGradient><g transform=\"scale(2)\"><rect width=\"50\" height=\"50\""
+                + " fill=\"url(#g)\"/></g></svg>", Compliance.PDF_1_7);
+        assertTrue(result[0].contains("2 0 0 -2 0 772 cm\n"), result[0]);
+        assertTrue(result[1].contains("/Coords [ 50 0 150 0 ]"), result[0]);
+    }
+
+    @Test
+    void aReflectedGradientRunsBackAndForthOverTheShape() throws Exception {
+        String[] result = gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\" x1=\"0\" x2=\"0.5\""
+                + " spreadMethod=\"reflect\">" + STOPS
+                + "</linearGradient><rect width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7);
+        // Two copies over the shape, the second backwards: blue to red
+        assertTrue(result[1].contains("/Coords [ 0 0 1 0 ] /Domain [ 0 2 ]")
+                && result[1].contains("/C0 [ 1 0 0 ] /C1 [ 0 0 1 ] /N 1 >> << /FunctionType 2 /Domain [ 0 1 ] "
+                        + "/C0 [ 0 0 1 ] /C1 [ 1 0 0 ]")
+                && result[1].contains("/Bounds [ 1 ]"), "no reflected shading");
+    }
+
+    @Test
+    void aGradientThatWouldRepeatTooOftenIsPadded() throws Exception {
+        String[] result = gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\" x2=\"0.0001\""
+                + " spreadMethod=\"repeat\">" + STOPS
+                + "</linearGradient><rect width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>",
+                Compliance.PDF_1_7);
+        assertTrue(result[1].contains("/Domain [ 0 1 ] /Function"), "not padded");
+    }
+
+    @Test
+    void aGradientOfOneColorIsAFillOfThatColor() throws Exception {
+        String[] result = gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"0\" stop-color=\"#00ff00\"/><stop offset=\"1\" stop-color=\"lime\"/>"
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        assertFalse(result[0].contains(" sh\n"), result[0]);
+        assertTrue(result[0].startsWith("0 1 0 rg\n"), result[0]);
+    }
+
+    @Test
+    void stopsOfOneOpacityDrawTheFillAtIt() throws Exception {
+        String[] result = gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + "<stop offset=\"0\" stop-color=\"red\" stop-opacity=\"0.5\"/>"
+                + "<stop offset=\"1\" stop-color=\"rgba(0,0,255,0.5)\"/>"
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        assertTrue(result[0].contains(" gs\n"), result[0]);
+        assertTrue(result[1].contains("/ca 0.5"), result[0]);
+    }
+
+    @Test
+    void oneShadingIsWrittenForTheShapesItFillsAlike() throws Exception {
+        String[] result = gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + STOPS
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect x=\"50\" width=\"30\" height=\"20\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7);
+        assertEquals(2, count(result[0], "/Sh1 sh\n"), result[0]);
+        assertEquals(1, count(result[1], "/ShadingType"), result[0]);
+    }
+
+    @Test
+    void theShadingIsTheSameInPDFA1() throws Exception {
+        String[] result = gradientPDF("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + STOPS
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>", Compliance.PDF_A_1B);
+        assertTrue(result[1].contains("/ShadingType 2"), "no shading");
+    }
+
+    @Test
+    void aPageThatWasReadGetsTheShadingInItsOwnResources() throws Exception {
+        List<PDFobj> objects = TestSupport.read(PDFTest.pdfWithObjects(new String[] {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"}));
+        PDF pdf = TestSupport.newPDF();
+        Page page = new Page(pdf, pdf.getPageObjects(objects).get(0));
+        SVGImage image = newSVG("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + STOPS
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>");
+        image.setLocation(0f, 0f);
+        image.drawOn(page);
+        page.complete(objects);
+        String dict = String.join(" ", pdf.getPageObjects(objects).get(0).getDict());
+        assertTrue(dict.contains("/Shading << /Sh1 << /ShadingType 2"), "page " + dict);
+    }
+
+    @Test
+    void theBoundingBoxOfACurveIsItsReachNotItsControlPoints() {
+        List<PathOp> operations = new ArrayList<PathOp>();
+        operations.add(new PathOp('M', 0f, 0f));
+        PathOp curve = new PathOp('C');
+        curve.setCubicPoints(0f, 100f, 100f, 100f, 100f, 0f);
+        operations.add(curve);
+        double[] box = SVGGradient.bounds(operations);
+        assertNotNull(box);
+        assertTrue(box[0] == 0 && box[1] == 0 && box[2] == 100 && box[3] == 75,
+                "box " + box[0] + " " + box[1] + " " + box[2] + " " + box[3]);
+    }
+}
