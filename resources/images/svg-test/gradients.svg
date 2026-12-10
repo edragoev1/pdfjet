@@ -19,11 +19,16 @@
       <stop offset="0" stop-color="#16a34a"/>
       <stop offset="1" stop-color="#14532d"/>
     </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
   </defs>
   <rect x="8" y="8" width="240" height="140" rx="12" fill="url(#sky)"/>
   <circle cx="384" cy="78" r="70" fill="url(#sphere)"/>
   <rect x="8" y="160" width="240" height="132" rx="12" fill="url(#stripes)"/>
   <rect x="284" y="200" width="200" height="70" rx="35" fill="url(#button)" stroke="#052e16" stroke-width="2"/>
+  <rect x="304" y="204" width="160" height="18" rx="9" fill="url(#sheen)"/>
   <text x="384" y="243" font-family="sans-serif" font-size="22" font-weight="bold" fill="#ffffff"
       text-anchor="middle">Download</text>
 </svg>

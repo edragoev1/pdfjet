@@ -35,8 +35,9 @@ public class Example_87 {
                 "The image below is an SVG file of four shapes filled with gradients: a linear "
                 + "one from top to bottom, a radial one lit from above and to the left of its "
                 + "center, a linear one reflected back and forth across the shape, and one in the "
-                + "units of the image itself. PDFjet draws each as a gradient of the PDF, so it "
-                + "stays smooth at any zoom and in print, and the text on the button stays text.")
+                + "units of the image itself, its top lit by a white sheen that fades out. PDFjet "
+                + "draws each as a gradient of the PDF, so it stays smooth at any zoom and in "
+                + "print, and the text on the button stays text.")
         textBlock.setFontSize(11.0)
         textBlock.setLineSpacing(1.5)
         textBlock.setLocation(50.0, 95.0)
@@ -49,7 +50,8 @@ public class Example_87 {
         image.setFont(f2)
         image.setAltDescription("Four shapes filled with gradients: a rounded rectangle from deep blue "
                 + "through purple to orange, a light blue sphere lit from the upper left, a rectangle "
-                + "of diagonal yellow and brown stripes, and a dark green button that reads Download.")
+                + "of diagonal yellow and brown stripes, and a dark green button with a fading "
+                + "white sheen on top that reads Download.")
         image.setLocation(50.0, xy[1] + 20.0)
         image.drawOn(page)
 
