@@ -212,4 +212,41 @@ import Testing
         #expect(dict.contains("/ExtGState << /SM") && dict.contains("/Shading << /Sh1 << /ShadingType 2"),
                 "page \(dict)")
     }
+
+    @Test func anImageOfManyCopiesDrawsTheGradientsPastItsBudgetPadded() throws {
+        // 7 stops reflected 511 times, 4088 pieces a rect: 8 rects spend 32704
+        var svg = "<svg width=\"200\" height=\"100\"><linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\""
+                + " x2=\"0.2\" spreadMethod=\"reflect\">"
+        for i in 0..<7 {
+            svg += "<stop offset=\"\(i)e-1\" stop-color=\"#\(100000 + i*11111)\"/>"
+        }
+        svg += "</linearGradient>"
+        for i in 0..<10 {
+            svg += "<rect y=\"\(i)\" width=\"102.2\" height=\"1\" fill=\"url(#g)\"/>"
+        }
+        svg += "</svg>"
+        let (_, pdf) = try gradientPDF(svg, Compliance.PDF_1_7)
+        #expect(count(pdf, "/Domain [ 0 511 ]") == 2 && count(pdf, "/ShadingType 2") == 2,
+                "\(count(pdf, "/Domain [ 0 511 ]")) reflected, \(count(pdf, "/ShadingType")) shadings")
+    }
+
+    @Test func aFillPastTheBudgetOfTheImageIsTheMeanColorOfItsStops() throws {
+        // 256 stops, 257 pieces a fill: 255 fills spend 65535, and the rest are a color
+        var svg = "<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+        for i in 0..<256 {
+            if i%2 == 0 {
+                svg += "<stop offset=\"\(i)e-3\" stop-color=\"#ffffff\"/>"
+            } else {
+                svg += "<stop offset=\"\(i)e-3\" stop-color=\"#000000\"/>"
+            }
+        }
+        svg += "</linearGradient>"
+        for _ in 0..<260 {
+            svg += "<rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+        }
+        svg += "</svg>"
+        let (content, _) = try gradientPDF(svg, Compliance.PDF_1_7)
+        #expect(count(content, "/Sh1 sh\n") == 255 && count(content, " re\n") + count(content, "f\n") != 0,
+                "\(count(content, "/Sh1 sh\n")) shadings drawn")
+    }
 }

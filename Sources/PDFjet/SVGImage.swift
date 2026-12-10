@@ -50,6 +50,7 @@ public class SVGImage : Drawable {
     private var switchOf = [ObjectIdentifier: Switch]()
     private var testOf = [ObjectIdentifier: Switch]()
     private var switches = [Switch]()
+    private var shadingPieces = 0   // The pieces of the shadings of its gradients, MAX_IMAGE_PIECES at most
     private var rules = SVGStyleSheet()
     private var stack = [SVGState]()
     private var root = true
@@ -800,7 +801,7 @@ public class SVGImage : Drawable {
         // A fill of a gradient: its shading, or its one color, at the opacity of
         // its stops, in the space of the shape as it is before it is moved
         if let gradient = state.fillGradient, !state.fillCurrent, path.fill != Color.transparent {
-            if let f = gradient.fill(state, operations) {
+            if let f = gradient.fill(state, operations, &shadingPieces) {
                 if f.solid {
                     path.fill = f.color
                 } else {

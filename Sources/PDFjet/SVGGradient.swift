@@ -38,6 +38,15 @@ struct SVGGradient {
     static let MAX_SHADING_PIECES = 4096
     static let MAX_GRADIENT_COPIES = 512
 
+    // The most pieces of the shadings of an SVG image, those of its fades
+    // counted too, and the most it has drawn before its gradients that reflect
+    // or repeat are drawn padded: a small file of many shapes, each filled
+    // with a gradient of many copies, would make a PDF of hundreds of
+    // megabytes. A fill past the most is drawn in the mean color of its stops,
+    // as when it has no shading.
+    static let MAX_IMAGE_PIECES = 65536
+    static let MAX_IMAGE_COPYING = 32768
+
     var radial = false
     var userSpace = false                   // gradientUnits="userSpaceOnUse"
     var geometry = [String: String]()       // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
@@ -69,7 +78,10 @@ struct SVGGradient {
     /// state, is filled with the gradient, or nil when it is not drawn with
     /// it: a shape of no width or height for a gradient of objectBoundingBox,
     /// or a transform that flattens it.
-    func fill(_ state: SVGState, _ operations: [PathOp]) -> SVGGradientFill? {
+    ///
+    /// spent is the number of pieces of the shadings of the image so far,
+    /// which the fill adds its own to.
+    func fill(_ state: SVGState, _ operations: [PathOp], _ spent: inout Int) -> SVGGradientFill? {
         let f = SVGGradientFill()
         f.alpha = stops[0].opacity
         var sum = 0.0
@@ -196,10 +208,20 @@ struct SVGGradient {
             }
             coords = [x1 + t0*dx, y1 + t0*dy, x1 + t1*dx, y1 + t1*dy]
         }
-        if t1 - t0 > Double(SVGGradient.MAX_GRADIENT_COPIES)
-                || (t1 - t0)*Double(stops.count + 1) > Double(SVGGradient.MAX_SHADING_PIECES) {
-            return paddedFill(state, operations)
+        var pieces = (t1 - t0)*Double(stops.count + 1)
+        if t1 - t0 > Double(SVGGradient.MAX_GRADIENT_COPIES) || pieces > Double(SVGGradient.MAX_SHADING_PIECES) {
+            return paddedFill(state, operations, &spent)
         }
+        if !same {
+            pieces = pieces*2.0    // The mask, as many pieces again
+        }
+        if spread != SVGGradient.SPREAD_PAD && Double(spent) + pieces > Double(SVGGradient.MAX_IMAGE_COPYING) {
+            return paddedFill(state, operations, &spent)
+        }
+        if Double(spent) + pieces > Double(SVGGradient.MAX_IMAGE_PIECES) {
+            return nil
+        }
+        spent += Int(pieces)
         f.shading = shadingDictionary(coords, t0, t1, false)
         if !same {
             f.mask = shadingDictionary(coords, t0, t1, true)
@@ -211,10 +233,10 @@ struct SVGGradient {
 
     // fill for a gradient whose reflections or repeats would be too many to
     // draw: it is drawn padded instead.
-    private func paddedFill(_ state: SVGState, _ operations: [PathOp]) -> SVGGradientFill? {
+    private func paddedFill(_ state: SVGState, _ operations: [PathOp], _ spent: inout Int) -> SVGGradientFill? {
         var padded = self
         padded.spread = SVGGradient.SPREAD_PAD
-        return padded.fill(state, operations)
+        return padded.fill(state, operations, &spent)
     }
 
     // A piece of the function of a shading: from where to where, and its stops.
