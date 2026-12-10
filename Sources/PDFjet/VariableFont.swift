@@ -7,12 +7,11 @@
 import Foundation
 
 ///
-/// A variable TrueType font, a .ttf with an fvar and a gvar table, read once, and the static fonts made of it at
-/// the values of its axes: its instances. An instance is made the first time it is asked for and kept, up to 4 MB
-/// of them, the one used least recently let go first; one larger than 4 MB alone is made and not kept. An instance
-/// is kept by the values of the axes in their ranges, so that one kept is the same, byte for byte, as
-/// `VariableFont.instanceFont` makes. A VariableFont can be used by many threads: its instances are behind a lock,
-/// and one is made outside it.
+/// A variable font, a .ttf or a .otf, read once, and the static fonts made of it at the values of its axes: its
+/// instances. An instance is made the first time it is asked for and kept, up to 4 MB of them, the one used least
+/// recently let go first; one larger than 4 MB alone is made and not kept. An instance is kept by the values of the
+/// axes in their ranges, so that one kept is the same, byte for byte, as `VariableFont.instanceFont` makes. A
+/// VariableFont can be used by many threads: its instances are behind a lock, and one is made outside it.
 ///
 ///     let plex = try VariableFont(Array(try Data(contentsOf: URL(fileURLWithPath: "IBMPlexSans[wdth,wght].ttf"))))
 ///     let light = try plex.newFont(pdf, axes: ["wght": 350])
@@ -32,8 +31,9 @@ public final class VariableFont: @unchecked Sendable {
     ///
     /// Reads the variable font.
     ///
-    /// - Parameter fontFile: the bytes of the font, a .ttf with an fvar and a gvar table.
-    /// - Throws: an error if the font is not a variable TrueType font, or not valid.
+    /// - Parameter fontFile: the bytes of the font, a .ttf with an fvar and a gvar table or a .otf with an fvar and
+    ///   a CFF2 table.
+    /// - Throws: an error if the font is not a variable font, or not valid.
     ///
     public init(_ fontFile: [UInt8]) throws {
         let (shape, points) = try VFShape.parse(fontFile)
@@ -79,16 +79,18 @@ public final class VariableFont: @unchecked Sendable {
     }
 
     ///
-    /// Returns a static TrueType font made from the variable TrueType font at the values of its axes, by their
-    /// tags, such as ["wght": 350] for a weight between Light and Regular, or ["wght": 350, "wdth": 87.5]: an
-    /// ordinary .ttf for `Font(pdf, fontFile)`. An axis not given keeps its default value, and a value outside an
-    /// axis's range is taken as the nearest end of it, as in CSS.
+    /// Returns a static font made from a variable font at the values of its axes, by their tags, such as
+    /// ["wght": 350] for a weight between Light and Regular, or ["wght": 350, "wdth": 87.5]: a static .ttf from a
+    /// variable TrueType font, a .ttf with an fvar and a gvar table, and a static .otf from a variable font of CFF2
+    /// outlines, a variable .otf, such as Source Serif 4. An axis not given keeps its default value, and a value
+    /// outside an axis's range is taken as the nearest end of it, as in CSS. The result is an ordinary font file
+    /// for `Font(pdf, fontFile)`.
     ///
     /// The outlines, the advance widths, the GPOS kerning and mark positions and the metrics of the MVAR table
     /// are those of the instance; the PostScript name names it, as IBMPlexSansRoman_350wght, so that two
     /// instances of one font are two fonts in the PDF. Hinting is left out. Making an instance takes a
-    /// millisecond or two: a program that uses one many times keeps it, or uses a VariableFont. A variable
-    /// font with CFF2 outlines, a variable .otf, is refused, as is an avar table of version 2.
+    /// millisecond or two: a program that uses one many times keeps it, or uses a VariableFont. An avar table of
+    /// version 2 is refused.
     ///
     public static func instanceFont(_ fontFile: [UInt8], axes: [String: Float]) throws -> [UInt8] {
         let (shape, points) = try VFShape.parse(fontFile)
@@ -311,12 +313,13 @@ struct VFPoints {
 }
 
 // What the instances of a font share: its tables, and the contours of its
-// glyphs and their flags, which no instance changes
+// glyphs and their flags, which no instance changes; or its CFF2 table
 struct VFShape {
     var tables: [UInt32: (Int, Int)] = [:]
     var glyphs: [VFGlyph] = []
     var endPts: [Int] = []
     var onCurve: [Bool] = []
+    var cff2: CFF2Font? = nil // The CFF2 table of a variable .otf, nil for a .ttf
 
     func table(_ font: [UInt8], _ tag: String) -> VFData? {
         guard let (start, end) = tables[vfTag(tag)] else {
@@ -337,8 +340,15 @@ struct VFShape {
         var shape = VFShape()
         shape.tables = try readTables(font)
         if shape.tables[vfTag("CFF2")] != nil {
-            throw PDFjetError(message: "PDFjet makes instances of TrueType variable fonts, .ttf files: this font " +
-                "has CFF2 outlines. Most variable fonts come as a .ttf too.")
+            if shape.tables[vfTag("fvar")] == nil {
+                throw PDFjetError(message: "The font is not a variable font: it has no fvar table.")
+            }
+            for tag in ["head", "hhea", "hmtx", "maxp"] {
+                _ = try shape.needed(font, tag)
+            }
+            _ = try readAxes(font, shape, [:]) // Checks the axes
+            let points = try shape.readCFF2Metrics(font)
+            return (shape, points)
         }
         if shape.tables[vfTag("fvar")] == nil || shape.tables[vfTag("gvar")] == nil {
             throw PDFjetError(message: "The font is not a variable TrueType font: it has no fvar or no gvar table.")
@@ -619,7 +629,7 @@ struct VFInstancer {
     }
 
     let font: [UInt8]
-    let shape: VFShape
+    var shape: VFShape // Its glyphs those of the outlines of the instance, for a font of CFF2 outlines
     let axes: [VFAxis]
     let coords: [Double]
     var p: VFPoints
@@ -695,6 +705,9 @@ struct VFInstancer {
     }
 
     mutating func instance() throws -> [UInt8] {
+        if let cff2 = shape.cff2 {
+            return try cff2Instance(cff2)
+        }
         try moveGlyphs()
         var tables: [UInt32: ArraySlice<UInt8>] = [:]
         for (tag, (start, end)) in shape.tables where !vfDropFromInstance.contains(tag) {
@@ -1953,7 +1966,8 @@ func writeSfnt(_ tables: [UInt32: ArraySlice<UInt8>]) -> [UInt8] {
     }
     var font: [UInt8] = []
     font.reserveCapacity(size)
-    vfPut32(&font, 0x00010000)
+    // 'OTTO' for CFF outlines
+    vfPut32(&font, tables[vfTag("CFF ")] != nil ? 0x4F54544F : 0x00010000)
     vfPut16(&font, Int64(n))
     vfPut16(&font, Int64(searchRange))
     vfPut16(&font, Int64(entrySelector))

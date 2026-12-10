@@ -403,7 +403,7 @@ struct SVGGradient {
 
     // Returns the least and the greatest value of a cubic Bézier of the four
     // values, at its ends and where its derivative is zero.
-    private static func cubicReach(_ p0: Double, _ p1: Double, _ p2: Double, _ p3: Double) -> (Double, Double) {
+    static func cubicReach(_ p0: Double, _ p1: Double, _ p2: Double, _ p3: Double) -> (Double, Double) {
         var lo = SVGState.goMin(p0, p3)
         var hi = SVGState.goMax(p0, p3)
         func at(_ t: Double) {
