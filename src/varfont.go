@@ -44,7 +44,11 @@ func InstanceFont(fontFile []byte, axes map[string]float32) (instance []byte, er
 			instance, err = nil, panicError(r)
 		}
 	}()
-	return newFontInstancer(fontFile, axes).instance(), nil
+	font := parseVariableFont(fontFile)
+	in := font.at(axes)
+	// Used once: the instance moves the font's own glyphs
+	in.glyphs, in.advance, in.lsb = font.glyphs, font.advance, font.lsb
+	return in.instance(), nil
 }
 
 // varFontError is the error of a variable font that cannot be read.
@@ -176,7 +180,9 @@ type fontInstancer struct {
 	compositePoints  int
 }
 
-func newFontInstancer(fontFile []byte, axes map[string]float32) *fontInstancer {
+// parseVariableFont reads the tables and the glyphs of a variable font, which
+// the instances at its coordinates (at) share.
+func parseVariableFont(fontFile []byte) *fontInstancer {
 	in := &fontInstancer{font: sfntData(fontFile)}
 	in.readTables()
 	if in.tables["CFF2"] != nil {
@@ -191,13 +197,56 @@ func newFontInstancer(fontFile []byte, axes map[string]float32) *fontInstancer {
 			badVarFont("no " + tag + " table")
 		}
 	}
-	in.readAxes(axes)
+	in.readAxes(nil) // Checks the axes
+	in.axes = nil
+	in.readGlyphs()
+	return in
+}
+
+// at returns the instancer of the font at the axis values, with the font's
+// tables and no glyphs: they are given it, its own copy (copyGlyphs) or the
+// font's, which it moves.
+func (font *fontInstancer) at(values map[string]float32) *fontInstancer {
+	in := &fontInstancer{font: font.font, tables: font.tables}
+	in.readAxes(values)
 	in.applyAvar()
 	in.coords = make([]float64, len(in.axes))
 	for i := range in.axes {
 		in.coords[i] = in.axes[i].normalized
 	}
 	return in
+}
+
+// copyGlyphs gives the instancer a copy of the font's glyphs and metrics,
+// which the instance moves: their points and components in blocks of their
+// own; the contours and the flags, which it does not change, shared.
+func (in *fontInstancer) copyGlyphs(font *fontInstancer) {
+	points, components := 0, 0
+	for i := range font.glyphs {
+		points += len(font.glyphs[i].x)
+		components += len(font.glyphs[i].components)
+	}
+	ints := make([]int, 0, 2*points)
+	parts := make([]varComponent, 0, components)
+	in.glyphs = make([]varGlyph, len(font.glyphs))
+	for i := range font.glyphs {
+		g := font.glyphs[i]
+		if len(g.x) > 0 {
+			start := len(ints)
+			ints = append(ints, g.x...)
+			g.x = ints[start:len(ints):len(ints)]
+			ints = append(ints, g.y...)
+			g.y = ints[start+len(g.x) : len(ints) : len(ints)]
+		}
+		if len(g.components) > 0 {
+			start := len(parts)
+			parts = append(parts, g.components...)
+			g.components = parts[start:len(parts):len(parts)]
+		}
+		in.glyphs[i] = g
+	}
+	in.advance = append([]int(nil), font.advance...)
+	in.lsb = append([]int(nil), font.lsb...)
 }
 
 // readTables reads the table directory.
@@ -323,7 +372,6 @@ func (in *fontInstancer) applyAvar() {
 
 // instance returns the font of the instance.
 func (in *fontInstancer) instance() []byte {
-	in.readGlyphs()
 	in.moveGlyphs()
 	tables := make(map[string][]byte)
 	for tag, table := range in.tables {
