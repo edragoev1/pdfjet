@@ -115,6 +115,20 @@ public class VariableFontTest {
     }
 
     [Fact]
+    public void AFontOfTheKeptInstanceLeavesItAsItWas() {
+        // NewFont gives Font the kept bytes themselves: a PDF drawn with it
+        // must not change them for the next
+        VariableFont vf = new VariableFont(Font());
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        Font light = vf.NewFont(pdf, Axes("wght", 350));
+        new TextLine(light, "Weight 350, Hamburg").SetLocation(50f, 50f).DrawOn(page);
+        pdf.Complete();
+        Assert.Equal(Instance(Axes("wght", 350)), vf.Instance(Axes("wght", 350)));
+    }
+
+    [Fact]
     public void TwoInstancesDrawTextInAPDF() {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream);
