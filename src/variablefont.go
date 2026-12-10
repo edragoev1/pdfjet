@@ -16,9 +16,9 @@ import (
 // The one used least recently goes first.
 const variableFontCacheBytes = 4 << 20
 
-// VariableFont is a variable TrueType font read once, whose instances are
-// made for the axis values asked and kept, up to 4 MB of them, so that a
-// program that makes many documents makes each weight once:
+// VariableFont is a variable font, a .ttf or a .otf, read once, whose
+// instances are made for the axis values asked and kept, up to 4 MB of them,
+// so that a program that makes many documents makes each weight once:
 //
 //	file, _ := os.ReadFile("IBMPlexSans[wdth,wght].ttf")
 //	plex, err := pdfjet.NewVariableFont(file)
@@ -51,8 +51,9 @@ type FontAxis struct {
 	Min, Default, Max float32
 }
 
-// NewVariableFont reads a variable TrueType font, a .ttf with an fvar and a
-// gvar table, from the bytes of its file, which it copies. It returns an
+// NewVariableFont reads a variable font, a .ttf with an fvar and a gvar
+// table or a .otf with an fvar and a CFF2 table, from the bytes of its file,
+// which it copies. It returns an
 // error for a font that is not one, or not valid, as InstanceFont does.
 func NewVariableFont(fontFile []byte) (vf *VariableFont, err error) {
 	defer func() {

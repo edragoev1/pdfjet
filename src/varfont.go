@@ -20,12 +20,14 @@ import (
 	"unicode/utf16"
 )
 
-// InstanceFont returns a static TrueType font made from a variable TrueType
-// font, a .ttf with an fvar and a gvar table, at the axis values given by
-// their tags, such as {"wght": 350} for a weight between Light and Regular,
-// or {"wght": 350, "wdth": 87.5}. An axis not given keeps its default value,
-// and a value outside an axis's range is taken as the nearest end of it, as
-// in CSS. The result is an ordinary .ttf for NewFontFromBytes:
+// InstanceFont returns a static font made from a variable font at the axis
+// values given by their tags, such as {"wght": 350} for a weight between
+// Light and Regular, or {"wght": 350, "wdth": 87.5}: a static .ttf from a
+// variable TrueType font, a .ttf with an fvar and a gvar table, and a static
+// .otf from a variable font of CFF2 outlines, a variable .otf, such as
+// Source Serif 4. An axis not given keeps its default value, and a value
+// outside an axis's range is taken as the nearest end of it, as in CSS. The
+// result is an ordinary font file for NewFontFromBytes:
 //
 //	file, _ := os.ReadFile("IBMPlexSans[wdth,wght].ttf")
 //	instance, err := pdfjet.InstanceFont(file, map[string]float32{"wght": 350})
@@ -36,8 +38,8 @@ import (
 // name names it, as IBMPlexSansRoman_350wght, so two instances of one font
 // are two fonts in the PDF. Hinting is left out, as viewers draw a PDF's
 // text at any size. Making an instance takes a millisecond or two, 1.5 for
-// IBM Plex Sans: a program that uses one many times keeps the bytes. A variable font with CFF2 outlines, a variable
-// .otf, is refused, as is an avar table of version 2.
+// IBM Plex Sans: a program that uses one many times keeps the bytes. An
+// avar table of version 2 is refused.
 func InstanceFont(fontFile []byte, axes map[string]float32) (instance []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -161,7 +163,7 @@ const (
 	scaledComponentOffset = 0x0800
 )
 
-// fontInstancer makes the static instance of a variable TrueType font.
+// fontInstancer makes the static instance of a variable font.
 type fontInstancer struct {
 	font    sfntData
 	tables  map[string]sfntData
@@ -178,6 +180,7 @@ type fontInstancer struct {
 	boundsDone       []bool
 	pointsX, pointsY [][]float64
 	compositePoints  int
+	cff2             *cff2Font // The CFF2 table of a variable .otf, nil for a .ttf
 }
 
 // parseVariableFont reads the tables and the glyphs of a variable font, which
@@ -186,8 +189,18 @@ func parseVariableFont(fontFile []byte) *fontInstancer {
 	in := &fontInstancer{font: sfntData(fontFile)}
 	in.readTables()
 	if in.tables["CFF2"] != nil {
-		panic(varFontError("PDFjet makes instances of TrueType variable fonts, .ttf files: this font has " +
-			"CFF2 outlines. Most variable fonts come as a .ttf too."))
+		if in.tables["fvar"] == nil {
+			panic(varFontError("The font is not a variable font: it has no fvar table."))
+		}
+		for _, tag := range []string{"head", "hhea", "hmtx", "maxp"} {
+			if in.tables[tag] == nil {
+				badVarFont("no " + tag + " table")
+			}
+		}
+		in.readAxes(nil) // Checks the axes
+		in.axes = nil
+		in.readCFF2Metrics()
+		return in
 	}
 	if in.tables["fvar"] == nil || in.tables["gvar"] == nil {
 		panic(varFontError("The font is not a variable TrueType font: it has no fvar or no gvar table."))
@@ -207,7 +220,7 @@ func parseVariableFont(fontFile []byte) *fontInstancer {
 // tables and no glyphs: they are given it, its own copy (copyGlyphs) or the
 // font's, which it moves.
 func (font *fontInstancer) at(values map[string]float32) *fontInstancer {
-	in := &fontInstancer{font: font.font, tables: font.tables}
+	in := &fontInstancer{font: font.font, tables: font.tables, cff2: font.cff2}
 	in.readAxes(values)
 	in.applyAvar()
 	in.coords = make([]float64, len(in.axes))
@@ -372,6 +385,9 @@ func (in *fontInstancer) applyAvar() {
 
 // instance returns the font of the instance.
 func (in *fontInstancer) instance() []byte {
+	if in.cff2 != nil {
+		return in.cff2Instance()
+	}
 	in.moveGlyphs()
 	tables := make(map[string][]byte)
 	for tag, table := range in.tables {

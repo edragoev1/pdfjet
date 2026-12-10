@@ -48,5 +48,9 @@ For the instances of variable fonts (`InstanceFont`):
   the axes `wght` 100 to 700 and `wdth` 75 to 100, with the `avar`, `MVAR`
   and `GPOS` variations. SIL Open Font License 1.1, the same as in
   `IBMPlexSans-license.txt`.
+- Source Sans 3 Italic (`SourceSans3VF-Italic.otf`), Adobe's variable
+  `.otf` of release 3.052R, of CFF2 outlines, of the axis `wght` 200 to
+  900, with the `avar`, `HVAR`, `MVAR` and `GPOS` variations. SIL Open Font
+  License 1.1, in `SourceSans3-OFL.txt`.
 
 They are test data only.
