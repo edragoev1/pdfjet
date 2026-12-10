@@ -113,7 +113,7 @@ final public class PDF {
     private final Map<String, Integer> uriActions = new HashMap<String, Integer>();
     private OutputStream os = null;
     private final List<Long> objOffset = new ArrayList<Long>();
-    private static final String producer = "PDFjet 9.2.3";
+    private static final String producer = "PDFjet 9.2.4";
     // The version of the library, such as 9.1.7, of the producer string
     static final String VERSION = producer.substring("PDFjet ".length());
     private String title;

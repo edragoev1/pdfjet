@@ -520,7 +520,7 @@ class ReviewWriterTest {
         PDF pdf = new PDF(bos);
         new Page(pdf, Letter.PORTRAIT);
         pdf.complete();
-        assertTrue(TestSupport.latin1(bos.toByteArray()).contains("/Producer " + textString("PDFjet 9.2.3")));
+        assertTrue(TestSupport.latin1(bos.toByteArray()).contains("/Producer " + textString("PDFjet 9.2.4")));
     }
 
     @Test
