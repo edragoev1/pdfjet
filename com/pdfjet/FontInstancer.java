@@ -20,8 +20,9 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * The instances of variable TrueType fonts, as Go's varfont.go makes them:
- * the same bytes, for the same font and values. See VariableFont.
+ * The instances of variable fonts, as Go's varfont.go makes them: the same
+ * bytes, for the same font and values. See VariableFont; those of fonts of
+ * CFF2 outlines are FontInstancerCFF2's.
  *
  * Each offset read is checked, and reckoned in longs, so that none
  * overflows: a font cut short or made up is refused with an IOException of
@@ -174,6 +175,7 @@ final class FontInstancer {
         double[] b = new double[0];
         double[] c = new double[0];
         double[] d = new double[0];
+        FontInstancerCFF2.CFF2Font cff2; // The CFF2 table of a variable .otf, null for a .ttf
 
         Sfnt table(String tag) {
             int[] r = tables.get(tag);
@@ -234,8 +236,15 @@ final class FontInstancer {
         shape.file = file;
         readTables(shape);
         if (shape.tables.containsKey("CFF2")) {
-            throw new IOException("PDFjet makes instances of TrueType variable fonts, .ttf files: "
-                    + "this font has CFF2 outlines. Most variable fonts come as a .ttf too.");
+            if (!shape.tables.containsKey("fvar")) {
+                throw new IOException("The font is not a variable font: it has no fvar table.");
+            }
+            for (String tag : new String[] {"head", "hhea", "hmtx", "maxp"}) {
+                shape.needed(tag);
+            }
+            readAxes(shape, null); // Checks the axes
+            points[0] = FontInstancerCFF2.readCFF2Metrics(shape);
+            return shape;
         }
         if (!shape.tables.containsKey("fvar") || !shape.tables.containsKey("gvar")) {
             throw new IOException("The font is not a variable TrueType font: it has no fvar or no gvar table.");
@@ -610,12 +619,14 @@ final class FontInstancer {
             "fvar", "gvar", "avar", "HVAR", "VVAR", "MVAR", "STAT", "cvar", "fpgm", "prep", "cvt ", "gasp",
             "hdmx", "LTSH", "VDMX", "vhea", "vmtx", "VORG", "DSIG"));
 
-    // An instance being made: the font's shape, and its points moved
+    // An instance being made: the font's shape, and its points moved, or of
+    // a font of CFF2 outlines its charstrings run (FontInstancerCFF2)
     static final class Instancer {
         final Shape shape;
         final Axis[] axes;
         final double[] coords;
         Points p;
+        Glyph[] glyphs;         // The font's, or the instance's of a font of CFF2 outlines
         long[] pp1x;
         long[] pp2x;
         long[] bounds;          // Four for each glyph
@@ -627,6 +638,7 @@ final class FontInstancer {
         Instancer(Shape shape, Map<String, Float> values) throws IOException {
             this.shape = shape;
             this.axes = readAxes(shape, values);
+            this.glyphs = shape.glyphs;
             applyAvar(shape, axes);
             coords = new double[axes.length];
             for (int i = 0; i < axes.length; i++) {
@@ -635,6 +647,9 @@ final class FontInstancer {
         }
 
         byte[] instance() throws IOException {
+            if (shape.cff2 != null) {
+                return FontInstancerCFF2.instance(this);
+            }
             moveGlyphs();
             TreeMap<String, byte[]> tables = new TreeMap<>();
             for (Map.Entry<String, int[]> e : shape.tables.entrySet()) {
@@ -937,7 +952,7 @@ final class FontInstancer {
             return new byte[][] {glyf.toArray(), loca.toArray()};
         }
 
-        private byte[] writeHmtx() {
+        byte[] writeHmtx() {
             Bytes hmtx = new Bytes(4*p.advance.length);
             for (int gid = 0; gid < p.advance.length; gid++) {
                 hmtx.u16(Math.min(p.advance[gid], 0xFFFF));
@@ -946,15 +961,15 @@ final class FontInstancer {
             return hmtx.toArray();
         }
 
-        private byte[] writeHead() throws IOException {
+        byte[] writeHead() throws IOException {
             byte[] head = shape.needed("head").bytes();
             if (head.length < 54) {
                 throw bad("a head table too short");
             }
             boolean first = true;
             long[] b = new long[4];
-            for (int gid = 0; gid < shape.glyphs.length; gid++) {
-                if (shape.glyphs[gid].contours == 0) {
+            for (int gid = 0; gid < glyphs.length; gid++) {
+                if (glyphs[gid].contours == 0) {
                     continue;
                 }
                 if (first) {
@@ -975,7 +990,7 @@ final class FontInstancer {
             return head;
         }
 
-        private byte[] writeHhea() throws IOException {
+        byte[] writeHhea() throws IOException {
             byte[] hhea = shape.needed("hhea").bytes();
             if (hhea.length < 36) {
                 throw bad("an hhea table too short");
@@ -984,9 +999,9 @@ final class FontInstancer {
             long minLsb = Long.MAX_VALUE;
             long minRsb = Long.MAX_VALUE;
             long maxExtent = Long.MIN_VALUE;
-            for (int gid = 0; gid < shape.glyphs.length; gid++) {
+            for (int gid = 0; gid < glyphs.length; gid++) {
                 advanceMax = Math.max(advanceMax, p.advance[gid]);
-                if (shape.glyphs[gid].contours == 0) {
+                if (glyphs[gid].contours == 0) {
                     continue;
                 }
                 long width = bounds[4*gid + 2] - bounds[4*gid];
@@ -1003,7 +1018,7 @@ final class FontInstancer {
             putU16(hhea, 12, clampInt16(minLsb));
             putU16(hhea, 14, clampInt16(minRsb));
             putU16(hhea, 16, clampInt16(maxExtent));
-            putU16(hhea, 34, shape.glyphs.length);
+            putU16(hhea, 34, glyphs.length);
             return hhea;
         }
 
@@ -1017,7 +1032,7 @@ final class FontInstancer {
 
         // The metrics of the MVAR table, the weight and width classes of OS/2
         // and the italic angle of post, of the instance
-        private void patchMetrics(Map<String, byte[]> tables) throws IOException {
+        void patchMetrics(Map<String, byte[]> tables) throws IOException {
             Sfnt mvar = shape.table("MVAR");
             if (mvar != null && mvar.len() >= 12) {
                 long recordSize = mvar.u16(6);
@@ -1070,7 +1085,7 @@ final class FontInstancer {
 
         // The GPOS table with each value and anchor of a VariationIndex device
         // table moved by its delta, and the device let go
-        private byte[] patchGpos(Sfnt gpos) throws IOException {
+        byte[] patchGpos(Sfnt gpos) throws IOException {
             Sfnt gdef = shape.table("GDEF");
             if (gdef == null || gdef.len() < 18 || gdef.u16(0) != 1 || gdef.u16(2) < 3 || gdef.u32(14) == 0) {
                 return gpos.bytes();
@@ -1092,7 +1107,7 @@ final class FontInstancer {
 
         // The name table with the PostScript name of the instance, and without
         // the names of languages given by a language tag
-        private byte[] writeName(Sfnt name) throws IOException {
+        byte[] writeName(Sfnt name) throws IOException {
             String psName = postScriptName(name);
             List<long[]> keys = new ArrayList<>();
             List<byte[]> texts = new ArrayList<>();
@@ -1151,7 +1166,7 @@ final class FontInstancer {
         // The PostScript name of the instance, as Adobe's Technical Note #5902
         // makes it: a named instance's own, else the font's prefix (name 25)
         // and the value and tag of each axis not at its default
-        private String postScriptName(Sfnt name) throws IOException {
+        String postScriptName(Sfnt name) throws IOException {
             Sfnt fvar = shape.needed("fvar");
             long axisCount = axes.length;
             long instances = fvar.u16(12);

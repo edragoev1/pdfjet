@@ -13,9 +13,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A variable TrueType font read once, whose instances are made for the axis
- * values asked and kept, up to 4 MB of them, so that a program that makes
- * many documents makes each weight once:
+ * A variable font, a .ttf or a .otf, read once, whose instances are made for
+ * the axis values asked and kept, up to 4 MB of them, so that a program that
+ * makes many documents makes each weight once:
  *
  * <pre>
  * VariableFont plex = new VariableFont(Files.readAllBytes(Paths.get("IBMPlexSans[wdth,wght].ttf")));
@@ -54,12 +54,13 @@ public final class VariableFont {
     }
 
     /**
-     * Reads a variable TrueType font, a .ttf with an fvar and a gvar table,
-     * from the bytes of its file, which it copies.
+     * Reads a variable font, a .ttf with an fvar and a gvar table or a .otf
+     * with an fvar and a CFF2 table, from the bytes of its file, which it
+     * copies.
      *
      * @param fontFile the bytes of the font file.
-     * @throws IOException if the font is not a variable TrueType font, or not
-     *     valid, as instanceFont says.
+     * @throws IOException if the font is not a variable font, or not valid,
+     *     as instanceFont says.
      */
     public VariableFont(byte[] fontFile) throws IOException {
         FontInstancer.Points[] read = new FontInstancer.Points[1];
@@ -68,12 +69,14 @@ public final class VariableFont {
     }
 
     /**
-     * Returns a static TrueType font made from a variable TrueType font, a
-     * .ttf with an fvar and a gvar table, at the axis values given by their
-     * tags, such as wght 350 for a weight between Light and Regular, or wght
-     * 350 and wdth 87.5. An axis not given keeps its default value, and a
-     * value outside an axis's range is taken as the nearest end of it, as in
-     * CSS. The result is an ordinary .ttf for the Font constructor:
+     * Returns a static font made from a variable font at the axis values
+     * given by their tags, such as wght 350 for a weight between Light and
+     * Regular, or wght 350 and wdth 87.5: a static .ttf from a variable
+     * TrueType font, a .ttf with an fvar and a gvar table, and a static .otf
+     * from a variable font of CFF2 outlines, a variable .otf, such as Source
+     * Serif 4. An axis not given keeps its default value, and a value outside
+     * an axis's range is taken as the nearest end of it, as in CSS. The
+     * result is an ordinary font file for the Font constructor:
      *
      * <pre>
      * byte[] file = Files.readAllBytes(Paths.get("IBMPlexSans[wdth,wght].ttf"));
@@ -88,15 +91,13 @@ public final class VariableFont {
      * of one font are two fonts in the PDF. Hinting is left out, as viewers
      * draw a PDF's text at any size. Making an instance takes a millisecond
      * or two: a program that uses one many times keeps the bytes, or uses a
-     * VariableFont. A variable font with CFF2 outlines, a variable .otf, is
-     * refused, as is an avar table of version 2.
+     * VariableFont. An avar table of version 2 is refused.
      *
      * @param fontFile the bytes of the variable font's file.
      * @param axes the values of the axes, by their tags; null or empty for
      *     the default instance.
-     * @return the bytes of the instance, a static TrueType font.
-     * @throws IOException if the font is not a variable TrueType font, or
-     *     not valid.
+     * @return the bytes of the instance, a static font.
+     * @throws IOException if the font is not a variable font, or not valid.
      * @throws IllegalArgumentException if the font has no axis of a tag
      *     given, or a value is not a number.
      */
@@ -128,7 +129,7 @@ public final class VariableFont {
     }
 
     /**
-     * Returns the static TrueType font of the instance at the axis values, as
+     * Returns the static font of the instance at the axis values, as
      * instanceFont makes it: a copy of the one kept, for the caller to change
      * if it wants, or one made and kept.
      *
