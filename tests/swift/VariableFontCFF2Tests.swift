@@ -146,7 +146,13 @@ import Testing
     // A charstring run as the glyph of a CFF2 table of no subroutines, with no blends
     private func outline(_ cs: [UInt8]) throws -> CFF2Glyph {
         let font = CFF2Font(t: VFData(cs), charStrings: [(0, Int64(cs.count))], fds: [CFF2FD()], fdOf: [0])
-        return try CFF2Runner(font).outline(0)
+        return try runOutline(font, 1 << 20)
+    }
+
+    // The outline of the glyph 0 of the font, run with the work given
+    private func runOutline(_ font: CFF2Font, _ work: Int64) throws -> CFF2Glyph {
+        var runner = CFF2Runner(font, work: work)
+        return try runner.outline(0)
     }
 
     // The operands of a charstring
@@ -211,19 +217,22 @@ import Testing
         let g = CFF2Glyph(ops: Array("MLLCM".utf8), points: [10, 20, 15, 20, 15, 25, 16, 26, 17, 27, 18, 28, 0, 0])
         let want = ints(500, 10, 20) + [21] + ints(5, 0, 0, 5) + [5] + ints(1, 1, 1, 1, 1, 1) + [8] +
             ints(-18, -28) + [21, 14]
-        #expect(g.charString(500) == want)
+        var got: [UInt8] = []
+        g.appendCharString(&got, 500)
+        #expect(got == want)
         var long = CFF2Glyph(ops: Array("M".utf8), points: [0, 0])
         for i in 0..<30 {
             long.ops.append(UInt8(ascii: "L"))
             long.points += [Int64(i + 1), 0]
         }
-        let cs = long.charString(0)
+        var cs: [UInt8] = []
+        long.appendCharString(&cs, 0)
         #expect(cs.filter { $0 == 5 }.count == 2, "30 lines in two rlinetos, of 24 and 6")
     }
 
     @Test
     func theBlend() throws {
-        let runner = CFF2Runner(CFF2Font(t: VFData([])))
+        var runner = CFF2Runner(CFF2Font(t: VFData([])), work: 1 << 20)
         runner.scalars = [0.5, 0.25]
         // Two values, 100 and 200, the deltas of 100 (10, 40) and of 200 (-20, 8)
         runner.stack = [7, 100, 200, 10, 40, -20, 8, 2]
@@ -239,20 +248,39 @@ import Testing
         let data = cs + subr
         var font = CFF2Font(t: VFData(data), charStrings: [(0, Int64(cs.count))],
                             globalSubrs: [(Int64(cs.count), Int64(data.count))], fds: [CFF2FD()], fdOf: [0])
-        let g = try CFF2Runner(font).outline(0)
+        let g = try runOutline(font, 1 << 20)
         #expect(String(decoding: g.ops, as: UTF8.self) == "M" && g.points == [10, 20], "a global subroutine")
         // A subroutine that calls itself
         let loop = ints(-107) + [29]
         font = CFF2Font(t: VFData(loop), charStrings: [(0, Int64(loop.count))],
                         globalSubrs: [(0, Int64(loop.count))], fds: [CFF2FD()], fdOf: [0])
         do {
-            _ = try CFF2Runner(font).outline(0)
+            _ = try runOutline(font, 1 << 20)
             Issue.record("a subroutine in a loop made an outline")
         } catch {
             #expect(message(error).contains("too deep"), "\(error)")
         }
         for (count, bias) in [(0, 107), (1239, 107), (1240, 1131), (33899, 1131), (33900, 32768)] {
             #expect(cff2SubrBias(count) == bias, "the bias of \(count) subroutines")
+        }
+    }
+
+    // The work of a whole font is limited, not only that of each glyph: a glyph of a moveto and 30 lines, 31
+    // operators and 31 points, needs 62 units
+    @Test
+    func theWorkOfTheFont() throws {
+        var cs = ints(0, 0) + [21]
+        for _ in 0..<30 {
+            cs += ints(1, 1) + [5]
+        }
+        let font = CFF2Font(t: VFData(cs), charStrings: [(0, Int64(cs.count))], fds: [CFF2FD()], fdOf: [0])
+        let g = try runOutline(font, 63)
+        #expect(g.ops.count == 31, "63 units of work: \(g.ops.count) operators, want 31")
+        do {
+            _ = try runOutline(font, 50)
+            Issue.record("50 units of work made an outline")
+        } catch {
+            #expect(message(error).contains("more work than its size"), "\(error)")
         }
     }
 

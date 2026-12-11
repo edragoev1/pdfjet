@@ -45,6 +45,14 @@ let cff2MaxDepth = 10
 // would run billions
 let cff2MaxOps = 1 << 16
 
+// How much work the charstrings of a CFF2 table may do in all, an operator
+// run or a point made each costing 1, for each byte of the table, and for
+// each of 65,536 more: the fonts tried, Source Sans 3 the most, do 1.23 for
+// each byte. The limit of a glyph alone would let an invalid font of 65,535
+// glyphs, each calling one long subroutine, make billions of points. Int64:
+// a table near 128 MB, times 16, is past an Int of 32 bits
+let cff2WorkPerByte: Int64 = 16
+
 // A Font DICT of a CFF2 table: the local subroutines of its Private DICT and
 // the vsindex its charstrings start with
 struct CFF2FD {
@@ -447,12 +455,10 @@ struct CFF2Glyph {
     var bounds: [Double] = [0, 0, 0, 0]
     var empty = false
 
-    // The Type 2 charstring of the outline and the advance width: the width,
-    // then each contour's moveto and its lines and curves, at most 48
+    // Appends the Type 2 charstring of the outline and the advance width: the
+    // width, then each contour's moveto and its lines and curves, at most 48
     // operands to an operator, and endchar
-    func charString(_ advance: Int64) -> [UInt8] {
-        var cs: [UInt8] = []
-        cs.reserveCapacity(8 + 3 * points.count)
+    func appendCharString(_ cs: inout [UInt8], _ advance: Int64) {
         cffAppendInt(&cs, advance)
         let p = points
         var x: Int64 = 0
@@ -487,7 +493,6 @@ struct CFF2Glyph {
             cs.append(pending)
         }
         cs.append(14)
-        return cs
     }
 }
 
@@ -523,8 +528,10 @@ func cff2SubrBias(_ count: Int) -> Int {
     return 32768
 }
 
-// Runs the charstrings of a glyph at the coordinates of an instance
-final class CFF2Runner {
+// Runs the charstrings of a glyph at the coordinates of an instance: a
+// struct: Swift checks the properties of a class for exclusive access at run
+// time, and those checks took half the time of an instance
+struct CFF2Runner {
     let font: CFF2Font
     var store: VFItemVarStore? = nil
     var fd = 0
@@ -532,18 +539,23 @@ final class CFF2Runner {
     var scalars: [Double]? = nil // Those of the regions of the current vsindex
     var vsindex = 0
     var ops = 0
+    var work: Int64 // The work left in the whole font: each operator and each point costs 1
+    var scalarsOfIndex: [Int: [Double]] = [:] // The scalars of the regions of each vsindex, worked out once
     var stems = 0
     var x = 0.0
     var y = 0.0
-    var glyph = CFF2Glyph()
+    var glyph = CFF2Glyph() // The outline run, its buffers used again for each glyph
 
-    init(_ font: CFF2Font) {
+    init(_ font: CFF2Font, work: Int64) {
         self.font = font
+        self.work = work
     }
 
-    // Runs the charstring of the glyph and returns its outline
-    func outline(_ gid: Int) throws -> CFF2Glyph {
-        glyph = CFF2Glyph()
+    // Runs the charstring of the glyph and returns its outline, whose buffers
+    // the runner uses again for the next outline once the caller lets it go
+    mutating func outline(_ gid: Int) throws -> CFF2Glyph {
+        glyph.ops.removeAll(keepingCapacity: true)
+        glyph.points.removeAll(keepingCapacity: true)
         fd = font.fdOf[gid]
         stack.removeAll(keepingCapacity: true)
         vsindex = Int(font.fds[fd].vsindex) // -1 to 2^31-1, an Int of 32 bits too
@@ -553,27 +565,30 @@ final class CFF2Runner {
         let cs = font.charStrings[gid]
         try run(try font.t.slice(cs.0, cs.1), 0)
         glyph.empty = glyph.ops.isEmpty
-        if !glyph.empty {
-            glyph.bounds = cff2Bounds(glyph)
-        }
+        glyph.bounds = glyph.empty ? [0, 0, 0, 0] : cff2Bounds(glyph)
         return glyph
     }
 
     // The scalars of the regions of the current vsindex
-    func scalarsOf() throws -> [Double] {
+    mutating func scalarsOf() throws -> [Double] {
         if let scalars = scalars {
             return scalars
         }
         guard let store = store else {
             throw badVarFont("a blend in a CFF2 table of no item variation store")
         }
+        if let regionScalars = scalarsOfIndex[vsindex] {
+            scalars = regionScalars
+            return regionScalars
+        }
         let regionScalars = try store.regionScalars(vsindex)
+        scalarsOfIndex[vsindex] = regionScalars
         scalars = regionScalars
         return regionScalars
     }
 
     // Runs a charstring, or a subroutine at the depth
-    func run(_ cs: VFData, _ depth: Int) throws {
+    mutating func run(_ cs: VFData, _ depth: Int) throws {
         if depth > cff2MaxDepth {
             throw badVarFont("subroutines that call each other too deep")
         }
@@ -611,6 +626,7 @@ final class CFF2Runner {
                 at += 1
             }
             ops += 1
+            try spend()
             if ops > cff2MaxOps {
                 throw badVarFont("a charstring that runs too long")
             }
@@ -642,7 +658,7 @@ final class CFF2Runner {
     }
 
     // Pops the operand of a call or a vsindex
-    func pop1() throws -> Int {
+    mutating func pop1() throws -> Int {
         guard let v = stack.popLast() else {
             throw badVarFont("an operator of no operand")
         }
@@ -656,7 +672,7 @@ final class CFF2Runner {
 
     // Replaces its operands with the values they blend: n default values,
     // then the deltas of each, one for each region of the vsindex, then n
-    func blend() throws {
+    mutating func blend() throws {
         let n = try pop1()
         let scalars = try scalarsOf()
         let k = scalars.count
@@ -676,7 +692,7 @@ final class CFF2Runner {
     }
 
     // Runs an operator of the path, with the operands on the stack
-    func draw(_ op: Int) throws {
+    mutating func draw(_ op: Int) throws {
         let s = stack
         func line(_ dx: Double, _ dy: Double) throws {
             (x, y) = (x + dx, y + dy)
@@ -803,14 +819,14 @@ final class CFF2Runner {
     }
 
     // Starts a contour at the point moved to
-    func move(_ dx: Double, _ dy: Double) throws {
+    mutating func move(_ dx: Double, _ dy: Double) throws {
         (x, y) = (x + dx, y + dy)
         try point(UInt8(ascii: "M"), x, y)
     }
 
     // Adds a point of the outline, rounded, under its operator, or 0 for the
     // second and third points of a curve
-    func point(_ op: UInt8, _ x: Double, _ y: Double) throws {
+    mutating func point(_ op: UInt8, _ x: Double, _ y: Double) throws {
         if (op == UInt8(ascii: "L") || op == UInt8(ascii: "C")) && glyph.ops.isEmpty {
             // A path that does not start with a moveto starts at 0, 0
             glyph.ops.append(UInt8(ascii: "M"))
@@ -825,16 +841,26 @@ final class CFF2Runner {
         }
         glyph.points.append(otRound(x))
         glyph.points.append(otRound(y))
+        try spend()
+    }
+
+    // Spends a unit of the work left in the font
+    mutating func spend() throws {
+        work -= 1
+        if work < 0 {
+            throw badVarFont("a CFF2 table of more work than its size can hold")
+        }
     }
 }
 
 // The bounds of the outline: those of its points and of the farthest reach of
 // its curves, not of their control points
 func cff2Bounds(_ g: CFF2Glyph) -> [Double] {
-    var b = [Double.infinity, Double.infinity, -Double.infinity, -Double.infinity]
+    var (left, bottom) = (Double.infinity, Double.infinity)
+    var (right, top) = (-Double.infinity, -Double.infinity)
     func add(_ x0: Double, _ x1: Double, _ y0: Double, _ y1: Double) {
-        b = [SVGState.goMin(b[0], x0), SVGState.goMin(b[1], y0), SVGState.goMax(b[2], x1),
-             SVGState.goMax(b[3], y1)]
+        (left, bottom) = (SVGState.goMin(left, x0), SVGState.goMin(bottom, y0))
+        (right, top) = (SVGState.goMax(right, x1), SVGState.goMax(top, y1))
     }
     let p = g.points
     var at = 0
@@ -851,7 +877,7 @@ func cff2Bounds(_ g: CFF2Glyph) -> [Double] {
             at += 2
         }
     }
-    return b
+    return [left, bottom, right, top]
 }
 
 // Appends an integer operand of a charstring or a DICT, in the fewest bytes,
@@ -880,10 +906,53 @@ func cffAppendInt(_ b: inout [UInt8], _ value: Int64) {
     b.append(UInt8(truncatingIfNeeded: v))
 }
 
+// The size of the offsets of an INDEX of objects of the size in all, as
+// CFFSubset.appendIndex writes it
+func cffOffSize(_ size: Int) -> Int {
+    var offSize = 1
+    while offSize < 4 && size + 1 >= 1 << (8 * offSize) {
+        offSize += 1
+    }
+    return offSize
+}
+
+// The size of the INDEX of the count of objects of the size in all, as
+// CFFSubset.appendIndex writes it
+func cffIndexSize(_ count: Int, _ size: Int) -> Int {
+    if count == 0 {
+        return 2
+    }
+    return 3 + (count + 1) * cffOffSize(size) + size
+}
+
+// Appends the INDEX of the objects written one after another in the buffer,
+// each ending where ends has it, as CFFSubset.appendIndex writes it
+func cffAppendIndex(_ out: inout [UInt8], _ buffer: [UInt8], _ ends: [Int]) {
+    out.append(UInt8(truncatingIfNeeded: ends.count >> 8))
+    out.append(UInt8(truncatingIfNeeded: ends.count))
+    if ends.isEmpty {
+        return
+    }
+    let offSize = cffOffSize(buffer.count)
+    out.append(UInt8(offSize))
+    func appendOffset(_ offset: Int) {
+        for j in stride(from: offSize - 1, through: 0, by: -1) {
+            out.append(UInt8(truncatingIfNeeded: offset >> (8 * j)))
+        }
+    }
+    appendOffset(1)
+    for end in ends {
+        appendOffset(1 + end)
+    }
+    out.append(contentsOf: buffer)
+}
+
 // The CFF table of the instance, a CIDFont of the name, of the charstrings,
-// and of the bounds of all its glyphs
-func cff2WriteCFF(_ name: String, _ charStrings: [[UInt8]], _ bbox: [Int64], _ fontMatrix: [Double]?) -> [UInt8] {
-    let numGlyphs = charStrings.count
+// written one after another in a buffer, each ending where ends has it, and
+// of the bounds of all its glyphs
+func cff2WriteCFF(_ name: String, _ charStrings: [UInt8], _ ends: [Int], _ bbox: [Int64],
+                  _ fontMatrix: [Double]?) -> [UInt8] {
+    let numGlyphs = ends.count
     // The strings of the ROS, Adobe and Identity, are the first two SIDs past
     // the standard strings
     let strings: [[UInt8]] = [Array("Adobe".utf8), Array("Identity".utf8)]
@@ -949,8 +1018,7 @@ func cff2WriteCFF(_ name: String, _ charStrings: [[UInt8]], _ bbox: [Int64], _ f
     let charsetAt = header.count + names.count + topSize + stringIndex.count + globalSubrs.count
     let fdSelectAt = charsetAt + charset.count
     let charStringsAt = fdSelectAt + fdSelect.count
-    let charStringIndex = CFFSubset.index(charStrings)
-    let fdArrayAt = charStringsAt + charStringIndex.count
+    let fdArrayAt = charStringsAt + cffIndexSize(numGlyphs, charStrings.count)
     let fdArraySize = CFFSubset.index([fdDict(0)]).count
     let privateAt = fdArrayAt + fdArraySize
     var cff: [UInt8] = []
@@ -962,7 +1030,7 @@ func cff2WriteCFF(_ name: String, _ charStrings: [[UInt8]], _ bbox: [Int64], _ f
     cff += globalSubrs
     cff += charset
     cff += fdSelect
-    cff += charStringIndex
+    cffAppendIndex(&cff, charStrings, ends)
     CFFSubset.appendIndex(&cff, [fdDict(privateAt)])
     cff += privateDict
     return cff
@@ -1157,15 +1225,18 @@ extension VFInstancer {
     // its metrics of its outlines and of the HVAR table
     mutating func cff2Instance(_ cff2: CFF2Font) throws -> [UInt8] {
         try applyHVAR()
-        let runner = CFF2Runner(cff2)
+        var runner = CFF2Runner(cff2, work: cff2WorkPerByte * cff2.t.len + cff2WorkPerByte << 16)
         if cff2.vstore >= 0 {
             runner.store = try VFItemVarStore(cff2.t, cff2.vstore + 2, coords)
         }
         let numGlyphs = cff2.charStrings.count
         shape.glyphs = [VFGlyph](repeating: VFGlyph(), count: numGlyphs)
         bounds = [[Int64]](repeating: [0, 0, 0, 0], count: numGlyphs)
-        var charStrings: [[UInt8]] = []
-        charStrings.reserveCapacity(numGlyphs)
+        // The charstrings written one after another in one buffer, each
+        // ending where ends has it
+        var charStrings: [UInt8] = []
+        charStrings.reserveCapacity(cff2.t.count)
+        var ends = [Int](repeating: 0, count: numGlyphs)
         var bbox: [Int64]? = nil
         for gid in 0..<numGlyphs {
             let glyph = try runner.outline(gid)
@@ -1184,7 +1255,8 @@ extension VFInstancer {
                     bbox = g
                 }
             }
-            charStrings.append(glyph.charString(p.advance[gid]))
+            glyph.appendCharString(&charStrings, p.advance[gid])
+            ends[gid] = charStrings.count
         }
         var tables: [UInt32: ArraySlice<UInt8>] = [:]
         for (tag, (start, end)) in shape.tables where !vfDropFromInstance.contains(tag) &&
@@ -1196,7 +1268,8 @@ extension VFInstancer {
             psName = try postScriptName(name)
             tables[vfTag("name")] = try writeName(name)[...]
         }
-        tables[vfTag("CFF ")] = cff2WriteCFF(psName, charStrings, bbox ?? [0, 0, 0, 0], cff2.fontMatrix)[...]
+        tables[vfTag("CFF ")] = cff2WriteCFF(psName, charStrings, ends, bbox ?? [0, 0, 0, 0],
+                                              cff2.fontMatrix)[...]
         tables[vfTag("hmtx")] = writeHmtx()[...]
         var head = try writeHead()
         vfSet16(&head, 50, 0) // indexToLocFormat, of no loca table
