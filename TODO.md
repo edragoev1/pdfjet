@@ -163,6 +163,18 @@ their tests.
   files, to show beside it, both on the tag of the release, the machine
   otherwise idle.
 
+- **After 9.2.5: the masks and filters of logos made in Illustrator (the
+  owner, 11 December 2026).** So that Forms embeds such logos as SVG, not
+  as a PNG of 0.8 MB (the Thunderbird logo: 13 KB as SVG): a filter that
+  changes nothing, as Illustrator's Adobe_OpacityMaskFilter, a single
+  feColorMatrix of the identity matrix, is ignored; a mask whose content
+  is a single shape filled with a gradient is drawn as a soft mask of that
+  gradient, as the fades of gradient stops are. Any other mask or filter
+  is drawn as now, and Forms keeps sending such a file to PNG (the VS Code
+  icon's drop shadows). In the five ports, then Forms (src/SVGImage.ts,
+  src/pdf/SVG.ts, the editor's preview, svgWarnings.ts), with the sizes
+  before and after.
+
 - **Later, maybe: SVG masks.** SVGImage draws gradients as shadings and
   fades their stops through a soft mask (December 2026), but a mask
   element is not drawn: the shapes it masks are drawn whole. A mask would
