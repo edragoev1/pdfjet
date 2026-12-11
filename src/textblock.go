@@ -836,6 +836,11 @@ func (textBlock *TextBlock) measuresByRuns(line string) bool {
 	if font.ligates() && strings.ContainsRune(line, '\u200B') {
 		return false
 	}
+	// A line that needs shaping, a mark or a joiner anywhere in it, is drawn
+	// with no ligatures, though a word of it alone would have them
+	if font.ligates() && needsShaping(font, []rune(line)) {
+		return false
+	}
 	if fallback == nil || fallback.isCJK || fallback == font {
 		return true
 	}

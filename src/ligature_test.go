@@ -267,7 +267,8 @@ func TestLigaturesPastTheCharacterMap(t *testing.T) {
 // and not, at widths where a word decides by a hair.
 func TestLigaturesMeasuredByRunsAsWhole(t *testing.T) {
 	pieces := []string{"office", "ff", "fi", "fl", "ffi", "ffl", "ft", "fj", "AV", "To", "Wa", "y.", "f", "i",
-		"word", "Ünïcödé", "Ж", "€12.50", "a", "W", "—", "\u00ADfi", "f\u00ADf", "supercalifragilistic", ""}
+		"word", "Ünïcödé", "Ж", "€12.50", "a", "W", "—", "\u00ADfi", "f\u00ADf", "supercalifragilistic", "",
+		"e\u0301", "f\u200Ci", "f\u200Bi"}
 	rng := rand.New(rand.NewSource(925))
 	for _, file := range []string{testSerifFont, testPlexFont} {
 		for _, kern := range []bool{true, false} {

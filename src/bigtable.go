@@ -1213,7 +1213,9 @@ func (bt *BigTable) wrapFields(fields []string, header bool) ([][]string, int) {
 // width broken between its characters, at least one on a line. An empty text,
 // or one of spaces, is one empty line.
 func bigTableWrap(text string, m bigTableMeasure, width float32) []string {
-	if m.byRuns() {
+	// A field that needs shaping, a mark or a joiner anywhere in it, is drawn
+	// with no ligatures, though a word of it alone would have them
+	if m.byRuns() && !(m.font.ligates() && needsShaping(m.font, []rune(text))) {
 		return bigTableWrapByRuns(text, m, width)
 	}
 	lines := make([]string, 0, 1)
