@@ -1,0 +1,156 @@
+/*
+ * LigatureTest.cs
+ *
+ * Copyright (c) 2026 PDFjet Software
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+using System;
+using System.Collections.Generic;
+using Xunit;
+
+namespace PDFjet.NET {
+/// <summary>
+/// The ligatures of TrueType and OpenType fonts, as in the Go
+/// ligature_test.go: the liga feature of the GSUB table, drawn as HarfBuzz
+/// draws it, measured as it is drawn and copied as its letters.
+/// </summary>
+public class LigatureTest {
+    private const string SerifFont = "tests/fonts/SourceSerif4-Regular.ttf";
+    private const string PlexFont = "tests/fonts/IBMPlexSans-Regular.otf";
+
+    private static Font OpenFont(PDF pdf, string path) {
+        return new Font(pdf, TestSupport.RepoPath(path));
+    }
+
+    // Returns the glyphs the text is drawn with, its ligatures drawn, or the
+    // glyphs of its characters when it has none.
+    private static int[] LigatedGIDs(Font font, string text) {
+        List<int> gids = new List<int>();
+        if (font.LigatedText(text, out LigatedGlyph[] glyphs)) {
+            foreach (LigatedGlyph g in glyphs) {
+                gids.Add(g.gid);
+            }
+            return gids.ToArray();
+        }
+        for (int i = 0; i < text.Length; i += Util.CharCount(text, i)) {
+            if (font.DrawnGlyph(Util.CodePointAt(text, i), out int gid)) {
+                gids.Add(gid);
+            }
+        }
+        return gids.ToArray();
+    }
+
+    // The glyphs of hb-shape --features=-kern,-calt,-clig,-ccmp,-locl,-mark,
+    // -mkmk,-rlig,-dlig,-rclt: HarfBuzz with the liga feature alone
+    [Fact]
+    public void LigaturesAsHarfBuzzDrawsThem() {
+        PDF pdf = TestSupport.NewPDF();
+        Font serif = OpenFont(pdf, SerifFont).SetLigatures(true);
+        Font plex = OpenFont(pdf, PlexFont).SetLigatures(true);
+        (Font font, string text, int[] want)[] cases = {
+            (serif, "office affluent fjord",
+                    new int[] {42, 422, 30, 32, 1, 28, 424, 48, 32, 41, 47, 1, 418, 42, 45, 31}),
+            (serif, "fifty-fifth flight", new int[] {417, 420, 52, 502, 417, 420, 35, 1, 419, 36, 34, 35, 47}),
+            (serif, "Afterward", new int[] {2, 420, 32, 45, 50, 28, 45, 31}),
+            (serif, "ffl ffi ff fi fl ft fj", new int[] {424, 1, 422, 1, 421, 1, 417, 1, 419, 1, 420, 1, 418}),
+            (plex, "office fifty", new int[] {18, 7, 194, 4, 6, 993, 194, 7, 23, 28}),
+        };
+        foreach (var c in cases) {
+            Assert.Equal(c.want, LigatedGIDs(c.font, c.text));
+        }
+    }
+
+    // Off unless turned on, and off again: the text drawn with the glyphs of
+    // its characters
+    [Fact]
+    public void LigaturesOffByDefault() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = OpenFont(pdf, SerifFont);
+        Assert.False(font.LigatedText("office", out _), "ligatures drawn without SetLigatures(true)");
+        font.SetLigatures(true);
+        Assert.True(font.LigatedText("office", out _), "no ligature with SetLigatures(true)");
+        font.SetLigatures(false);
+        Assert.False(font.LigatedText("office", out _), "ligatures drawn after SetLigatures(false)");
+    }
+
+    // A character not drawn, as a soft hyphen, ends the run of a ligature, and
+    // so do the letters of other scripts; marks are drawn as shaping places
+    // them
+    [Fact]
+    public void LigaturesWhereTheyAreNot() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = OpenFont(pdf, SerifFont).SetLigatures(true);
+        foreach (string text in new string[] {"of­fice", "f‌i", "fí", "abc", ""}) {
+            if (font.LigatedText(text, out LigatedGlyph[] glyphs)) {
+                foreach (LigatedGlyph g in glyphs) {
+                    string run = text.Substring(g.start, g.end - g.start);
+                    Assert.False(g.ligature && run.IndexOfAny(new char[] {'­', '‌', '́'}) >= 0,
+                            text + ": a ligature over " + run);
+                }
+            }
+        }
+        // The soft hyphen: f, then fi
+        Assert.Equal(new int[] {42, 33, 417, 30, 32}, LigatedGIDs(font, "of­fice"));
+    }
+
+    // StringWidth and GetFitChars measure the text as it is drawn: the
+    // ligature's advance, not its letters'
+    [Fact]
+    public void LigaturesMeasured() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = OpenFont(pdf, SerifFont);
+        font.SetSize(10f);
+        float without = font.StringWidth(10f, "office");
+        font.SetLigatures(true);
+        float with = font.StringWidth(10f, "office");
+        Assert.True(font.LigatedText("office", out LigatedGlyph[] glyphs));
+        int units = 0;
+        foreach (LigatedGlyph g in glyphs) {
+            units += font.GlyphAdvance(g.gid);
+        }
+        Assert.Equal((float) units*10f/font.unitsPerEm, with);
+        Assert.NotEqual(without, with);
+        // "office" fits whole in its width; in the room of "o" and part of
+        // the ffi, only "o"
+        Assert.Equal(6, font.GetFitChars("office", with));
+        float o = font.StringWidth(10f, "o");
+        Assert.Equal(1, font.GetFitChars("office", o + 0.5f));
+        float ffi = font.StringWidth(10f, "offi");
+        Assert.Equal(4, font.GetFitChars("office", ffi));
+    }
+
+    // Kerned with the letters around it as the font kerns its glyph
+    [Fact]
+    public void LigaturesKerned() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = OpenFont(pdf, SerifFont).SetLigatures(true).SetKernPairs(true);
+        font.SetSize(10f);
+        Assert.True(font.LigatedText("Toffi", out LigatedGlyph[] glyphs));
+        float want = (float) font.LigatedAdvance(glyphs)*10f/font.unitsPerEm;
+        Assert.Equal(want, font.StringWidth(10f, "Toffi"));
+        Kerning k = font.kernTables.Read(font);
+        Assert.Equal(k.Pair(glyphs[0].gid, glyphs[1].gid), font.GlyphKerning(glyphs[0].gid, glyphs[1].gid));
+    }
+
+    // The glyph of a ligature is copied as its letters, through the ToUnicode
+    // map, and one drawn for other text than its first is in a span of its
+    // own text
+    [Fact]
+    public void LigaturesCopiedAsTheirLetters() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = OpenFont(pdf, SerifFont).SetLigatures(true);
+        font.SetSize(12f);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        TextLine line = new TextLine(font, "office affluent ﬁ fifty");
+        line.SetLocation(50f, 50f);
+        line.DrawOn(page);
+        string map = FontWriter.ToUnicodeCMap(font, null).ToLowerInvariant();
+        foreach (string want in new string[] {"<01a6> <006600660069>", "<01a8> <00660066006c>", "<01a1> <fb01>"}) {
+            Assert.Contains(want, map);
+        }
+        // U+FB01 was drawn first with the glyph of fi, which is copied as it:
+        // the fi of fifty is in a span of its own text
+        Assert.Contains("/actualtext <feff00660069>", TestSupport.Content(page).ToLowerInvariant());
+    }
+}
+}   // End of namespace PDFjet.NET

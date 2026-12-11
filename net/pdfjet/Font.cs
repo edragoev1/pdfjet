@@ -80,6 +80,10 @@ public class Font {
     // The pairs the font kerns, from its GPOS table, read when the kerning is
     // turned on, or null for a font without one.
     internal Kerning kernTables;
+    // The standard ligatures of the font, from its GSUB table, read when the
+    // ligatures are turned on, or null for a font without one.
+    internal Ligatures ligatureTables;
+    internal bool ligaturesOn;
     internal bool cff;
     internal int[][] metrics;           // Only used for core fonts.
     // Tells the font program this font was read from apart from every other,
@@ -480,6 +484,36 @@ public class Font {
         return this;
     }
 
+    /// <summary>
+    /// Turns the standard ligatures of the font on or off: fi, fl, ffi and the
+    /// others of the liga feature of its GSUB table, drawn as one glyph each
+    /// where the font has one. Off by default, as text that does not ask for
+    /// them is as fast as it was. A font with ligatures measures its text as it
+    /// draws it: StringWidth, GetFitChars, the wrapping and the alignment of
+    /// TextLine, TextBlock and the table cells count the ligatures' advances.
+    /// Text copied or searched in the PDF is its letters, as a ligature's glyph
+    /// maps to them. Latin, Greek and Cyrillic text is drawn with ligatures;
+    /// the text of other scripts, and of marks the font places, is drawn as it
+    /// was.
+    /// </summary>
+    /// <param name="ligatures">true to draw the ligatures of the font.</param>
+    /// <returns>this Font object.</returns>
+    public Font SetLigatures(bool ligatures) {
+        // The ligatures are read now, so that measuring text does not change the font
+        if (ligatures && ligatureTables != null) {
+            ligatureTables.Read();
+        }
+        this.ligaturesOn = ligatures;
+        return this;
+    }
+
+    // Returns true if the font is an embedded font whose ligatures are on and
+    // that has ligatures, from its GSUB table.
+    internal bool Ligates() {
+        return ligaturesOn && ligatureTables != null && !isCoreFont && !isCJK &&
+                ligatureTables.Read().lookups.Count > 0;
+    }
+
     // Returns true if the font is an embedded font whose kerning is on and
     // that has pairs to kern with, from its GPOS table.
     internal bool Kerns() {
@@ -491,7 +525,136 @@ public class Font {
     // right to left letter, which shaping places, and for a glyph of no
     // character, as .notdef.
     internal int GlyphKerning(int first, int second) {
-        return kernTables.Read(this).GlyphPair(first, second);
+        Kerning k = kernTables.Read(this);
+        if (ligatureTables != null && ligaturesOn) {
+            // A ligature's glyph has no character of its own, and is kerned as
+            // the letters it is drawn for are
+            Ligatures l = ligatureTables.Read();
+            if (l.IsLigature(first) || l.IsLigature(second)) {
+                if ((k.IsKernable(first) || l.IsLigature(first)) && (k.IsKernable(second) || l.IsLigature(second))) {
+                    return k.Pair(first, second);
+                }
+                return 0;
+            }
+        }
+        return k.GlyphPair(first, second);
+    }
+
+    // Returns true if a ligature can be drawn for the character: a Latin,
+    // Greek or Cyrillic letter, a digit or a sign of left to right text, below
+    // the Armenian block or among the Latin and Greek ones after it. The
+    // letters of the other scripts are drawn as shaping places them, and a
+    // mark is placed by the GPOS table, so neither is drawn in a ligature.
+    internal static bool IsLigatable(int c) {
+        return c < 0x0590 || (c >= 0x1E00 && c <= 0x1FFF);
+    }
+
+    // Returns true, with the glyphs the text is drawn with, its ligatures
+    // drawn; or false when no ligature is drawn in it. A character that is not
+    // drawn, as a soft hyphen, and one that is not IsLigatable, ends the run
+    // of glyphs a ligature is drawn of. The glyphs' characters are counted in
+    // the UTF-16 chars of the text.
+    internal bool Ligated(String str, out LigatedGlyph[] result) {
+        result = null;
+        Ligatures l = ligatureTables.Read();
+        bool found = false;
+        for (int i = 0; i < str.Length; ) {
+            int c = Util.CodePointAt(str, i);
+            i += Util.CharCount(str, i);
+            if (DrawnGlyph(c, out int gid) && IsLigatable(c) && l.Begins(gid)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return false;
+        }
+        List<LigatedGlyph> glyphs = new List<LigatedGlyph>(str.Length);
+        // A glyph that ends the run of glyphs a ligature is drawn of before
+        // it: one after a character not drawn, and one of a character, or
+        // after one, that is not IsLigatable
+        List<bool> breaks = new List<bool>(str.Length);
+        List<int> chars = new List<int>(str.Length);    // The character of each glyph
+        bool broken = false;
+        for (int i = 0; i < str.Length; ) {
+            int c = Util.CodePointAt(str, i);
+            int next = i + Util.CharCount(str, i);
+            if (!DrawnGlyph(c, out int gid)) {
+                broken = true;
+                i = next;
+                continue;
+            }
+            glyphs.Add(new LigatedGlyph { gid = gid, start = i, end = next });
+            chars.Add(c);
+            breaks.Add(broken || !IsLigatable(c));
+            broken = !IsLigatable(c);
+            i = next;
+        }
+        bool ligated = false;
+        foreach (Dictionary<int, Ligatures.Ligature[]> lookup in l.lookups) {
+            for (int i = 0; i < glyphs.Count; i++) {
+                if (!IsLigatable(chars[i])) {
+                    continue;
+                }
+                if (!lookup.TryGetValue(glyphs[i].gid, out Ligatures.Ligature[] set)) {
+                    continue;
+                }
+                foreach (Ligatures.Ligature lig in set) {
+                    int n = lig.components.Length;
+                    if (i + n >= glyphs.Count) {
+                        continue;
+                    }
+                    bool match = true;
+                    for (int k = 0; k < n; k++) {
+                        if (breaks[i + 1 + k] || glyphs[i + 1 + k].gid != lig.components[k]) {
+                            match = false;
+                            break;
+                        }
+                    }
+                    if (!match) {
+                        continue;
+                    }
+                    glyphs[i] = new LigatedGlyph {
+                        gid = lig.glyph, start = glyphs[i].start, end = glyphs[i + n].end, ligature = true
+                    };
+                    glyphs.RemoveRange(i + 1, n);
+                    breaks.RemoveRange(i + 1, n);
+                    chars.RemoveRange(i + 1, n);
+                    ligated = true;
+                    break;
+                }
+            }
+        }
+        if (!ligated) {
+            return false;
+        }
+        result = glyphs.ToArray();
+        return true;
+    }
+
+    // Ligated of the text drawn by Page with the font, when the font's
+    // ligatures are on and the text needs no shaping, which places its glyphs
+    // as they are.
+    internal bool LigatedText(String str, out LigatedGlyph[] glyphs) {
+        glyphs = null;
+        if (!Ligates() || Page.NeedsShaping(this, str)) {
+            return false;
+        }
+        return Ligated(str, out glyphs);
+    }
+
+    // Returns the advance of the glyphs, with their kerning, in font units, as
+    // StringWidth measures text drawn with ligatures.
+    internal int LigatedAdvance(LigatedGlyph[] glyphs) {
+        int advance = 0;
+        bool kerns = Kerns();
+        for (int i = 0; i < glyphs.Length; i++) {
+            advance += GlyphAdvance(glyphs[i].gid);
+            if (kerns && i > 0) {
+                advance += GlyphKerning(glyphs[i - 1].gid, glyphs[i].gid);
+            }
+        }
+        return advance;
     }
 
     // Returns true if the character is drawn, with the glyph it gives: an
@@ -527,9 +690,10 @@ public class Font {
     }
 
     // Returns true if StringWidth of this font sums whole font units, so that
-    // a width can be made of runs: a font read from a .ttf or an .otf.
+    // a width can be made of runs: a font read from a .ttf or an .otf, with no
+    // ligatures, which a run joined to another could make.
     internal bool MeasuresByRuns() {
-        return !isCoreFont && !isCJK;
+        return !isCoreFont && !isCJK && !Ligates();
     }
 
     // Returns the run of the text, what StringWidth sums of it.
@@ -737,6 +901,8 @@ public class Font {
                     width += Kerning(c1, CoreFontCode(Util.CodePointAt(str, i)));
                 }
             }
+        } else if (LigatedText(str, out LigatedGlyph[] glyphs)) {
+            width = LigatedAdvance(glyphs);
         } else {
             for (int i = 0; i < str.Length; ) {
                 int codePoint = Util.CodePointAt(str, i);
@@ -967,6 +1133,21 @@ public class Font {
         }
         if (isCoreFont) {
             return GetCoreFontFitChars(str, w);
+        }
+        if (LigatedText(str, out LigatedGlyph[] glyphs)) {
+            // A ligature fits whole or not at all, with the characters not
+            // drawn after it
+            for (int g = 0; g < glyphs.Length; g++) {
+                int advance = GlyphAdvance(glyphs[g].gid);
+                if (g > 0 && Kerns()) {
+                    advance += GlyphKerning(glyphs[g - 1].gid, glyphs[g].gid);
+                }
+                w -= advance;
+                if (w < 0) {
+                    return glyphs[g].start;
+                }
+            }
+            return str.Length;
         }
         bool kerned = Kerns();
         int previous = -1;

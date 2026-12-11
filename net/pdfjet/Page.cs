@@ -926,6 +926,8 @@ public class Page {
                 }
                 i += Util.CharCount(str, i);
             }
+        } else if (font.LigatedText(str, out LigatedGlyph[] glyphs)) {
+            AppendLigatedGlyphs(font, str, glyphs);
         } else if (NeedsShaping(font, str) || !AppendPlainGlyphs(font, str)) {
             // The marks are moved to where the GPOS table of the font puts
             // them, the characters Bidi mirrored, each after an RLM, are given
@@ -1196,6 +1198,37 @@ public class Page {
         return font.Lacks(codePoints[k]) || font.DrawnAsAnother(codePoints[k]);
     }
 
+    // Draws the glyphs of text that needs no shaping, with its ligatures. A
+    // glyph copied as another text, a ligature's or a character's, is drawn in
+    // a span with its own text as its actual text.
+    private void AppendLigatedGlyphs(Font font, string str, LigatedGlyph[] glyphs) {
+        foreach (LigatedGlyph g in glyphs) {
+            bool another = false;
+            String text = null;
+            if (!g.ligature) {
+                int c = Util.CodePointAt(str, g.start);
+                another = font.UseCharDrawnAsAnother(c, g.gid);
+                if (another) {
+                    text = TextOf(c);
+                }
+            } else {
+                text = str.Substring(g.start, g.end - g.start);
+                if (font.program != null) {
+                    another = font.program.UseLigature(g.gid, text);
+                }
+            }
+            if (!another) {
+                AppendGlyph(font, g.gid);
+                continue;
+            }
+            Append("> Tj\n/Span <</ActualText <");
+            Append(ToUTF16Hex(text));
+            Append(">>> BDC\n<");
+            AppendGlyph(font, g.gid);
+            Append("> Tj\nEMC\n<");
+        }
+    }
+
     // Draws the glyphs of text that needs no shaping, and returns true. It
     // draws nothing and returns false when a glyph is drawn for another
     // character too, which is drawn in a span of its own.
@@ -1392,7 +1425,7 @@ public class Page {
     // text before U+0300, where there are no joiners or marks, and Greek and
     // Cyrillic text; from there each character is one bit of a table, so that
     // CJK text costs a load and a test for each.
-    private static bool NeedsShaping(Font font, string str) {
+    internal static bool NeedsShaping(Font font, string str) {
         if (HasNotdef(font, str)) {
             return true;
         }

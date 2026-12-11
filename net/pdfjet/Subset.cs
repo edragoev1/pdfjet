@@ -43,6 +43,35 @@ class Subset {
         // outline, as the space.
         internal GlyphOutline outline;
         internal System.Collections.Generic.Dictionary<int, Stamp> glyphStamps;
+        // The text first drawn with each ligature's glyph, for the ToUnicode
+        // map: "fi" of the glyph of the fi ligature
+        internal Dictionary<int, String> ligatureTexts;
+
+        // Records the text as the one drawn with the ligature's glyph, unless
+        // one was, and returns true if the glyph is copied as another text:
+        // one drawn with it first, or a character, as U+FB01 of the glyph of
+        // fi, which the glyph is then copied as.
+        internal bool UseLigature(int gid, String text) {
+            if (ligatureTexts != null && ligatureTexts.TryGetValue(gid, out String first)) {
+                return first != text;
+            }
+            if (FirstChar(gid) >= 0) {
+                return true;
+            }
+            if (ligatureTexts == null) {
+                ligatureTexts = new Dictionary<int, String>();
+            }
+            ligatureTexts[gid] = text;
+            return false;
+        }
+
+        // Returns the text first drawn with the ligature's glyph, or null.
+        internal String LigatureText(int gid) {
+            if (ligatureTexts != null && ligatureTexts.TryGetValue(gid, out String text)) {
+                return text;
+            }
+            return null;
+        }
 
         // Returns the character first drawn with the glyph, or -1.
         internal int FirstChar(int gid) {

@@ -140,6 +140,12 @@ internal class Kerning {
         }
     }
 
+    // Returns true if the glyph is kerned: not a mark, a right to left letter
+    // or a glyph of no character.
+    internal bool IsKernable(int gid) {
+        return gid > 0 && HasBit(kernable, gid);
+    }
+
     // Returns how far the second glyph moves after the first, in font units:
     // 0 unless both are kerned, from the ASCII pairs when both are printable
     // ASCII characters.
@@ -206,7 +212,7 @@ internal class Kerning {
         int lookupList = g.start + g.GetUInt16(g.start + 8);
         int featureCount = g.GetUInt16(featureList);
         int lookupCount = g.GetUInt16(lookupList);
-        bool[] defaults = DefaultFeatures(featureCount);
+        bool[] defaults = DefaultFeatures(g, featureCount);
         bool[] kern = new bool[lookupCount];
         for (int i = 0; i < featureCount && g.gposWork > 0; i++) {
             g.gposWork--;
@@ -270,9 +276,8 @@ internal class Kerning {
     }
 
     // Returns the features of the default languages of the scripts of the
-    // GPOS table, by their index in the feature list.
-    private bool[] DefaultFeatures(int featureCount) {
-        GPOS g = gpos;
+    // GPOS or GSUB table, by their index in the feature list.
+    internal static bool[] DefaultFeatures(GPOS g, int featureCount) {
         bool[] features = new bool[featureCount];
         int scriptList = g.start + g.GetUInt16(g.start + 4);
         int scriptCount = g.GetUInt16(scriptList);
@@ -346,14 +351,14 @@ internal class Kerning {
                 break;
             }
             int first = firstGlyphs[i];
-            if (!IsGlyph(first)) {
+            if (!gpos.IsGlyph(first)) {
                 continue;
             }
             if (!Cover(s, first)) {
                 break;
             }
             if (first >= pairSetsLength) {
-                if (!Grow(pairSetsLength, first + 1, 2)) {
+                if (!gpos.Grow(pairSetsLength, first + 1, 2)) {
                     break;
                 }
                 pairSetsLength = first + 1;
@@ -408,7 +413,7 @@ internal class Kerning {
         PairSubtable s = new PairSubtable();
         s.secondCount = secondClasses;
         foreach (int first in firstGlyphs) {
-            if (IsGlyph(first) && !Cover(s, first)) {
+            if (gpos.IsGlyph(first) && !Cover(s, first)) {
                 break;
             }
         }
@@ -447,7 +452,7 @@ internal class Kerning {
             g.gposWork -= count;
             for (int i = 0; i < count && start + i < limit && g.gposWork > 0; i++) {
                 int glyphClass = g.GetUInt16(offset + 6 + 2*i);
-                if (glyphClass != 0 && (start + i < length || Grow(length, start + i + 1, 4))) {
+                if (glyphClass != 0 && (start + i < length || gpos.Grow(length, start + i + 1, 4))) {
                     length = Math.Max(length, start + i + 1);
                     classes = WithClass(classes, start + i, glyphClass);
                 }
@@ -462,7 +467,7 @@ internal class Kerning {
                 int glyphClass = g.GetUInt16(record + 4);
                 for (int glyph = start; glyph <= end && g.gposWork > 0; glyph++) {
                     g.gposWork--;
-                    if (glyphClass != 0 && (glyph < length || Grow(length, glyph + 1, 4))) {
+                    if (glyphClass != 0 && (glyph < length || gpos.Grow(length, glyph + 1, 4))) {
                         length = Math.Max(length, glyph + 1);
                         classes = WithClass(classes, glyph, glyphClass);
                     }
@@ -485,38 +490,13 @@ internal class Kerning {
     // there is not the work left for the words it adds to the bits.
     private bool Cover(PairSubtable s, int gid) {
         if ((gid >> 6) >= s.covered.Length) {
-            if (!Grow(s.covered.Length, (gid >> 6) + 1, 1)) {
+            if (!gpos.Grow(s.covered.Length, (gid >> 6) + 1, 1)) {
                 return false;
             }
             Array.Resize(ref s.covered, (gid >> 6) + 1);
         }
         s.covered[gid >> 6] |= 1UL << (gid & 63);
         return true;
-    }
-
-    // Takes the work of an array grown from its length to the new one, with
-    // so many of its elements to a word of 64 bits, a word each, and returns
-    // true, or, when there is not that much work left, stops the reading, with
-    // no work left, and returns false. The arrays of the kerning, by glyph
-    // number, grow as far as the glyphs its subtables name, and the room they
-    // make is work: a table of a few kilobytes whose subtables all named glyph
-    // 65535 made gigabytes of them (the review of 28 October 2026). Of the 261
-    // fonts PDFjet ships the kerning of IBM Plex Sans SC takes the most work,
-    // 192,235.
-    private bool Grow(int length, int grown, int perWord) {
-        int work = (grown + perWord - 1)/perWord - (length + perWord - 1)/perWord;
-        if (work > gpos.gposWork) {
-            gpos.gposWork = 0;
-            return false;
-        }
-        gpos.gposWork -= work;
-        return true;
-    }
-
-    // Returns true if the glyph is one of the font's, or the font does not say
-    // how many glyphs it has.
-    private bool IsGlyph(int gid) {
-        return gpos.numGlyphs <= 0 || gid < gpos.numGlyphs;
     }
 
     // Returns the room the arrays of the subtables take, in words of 64 bits,

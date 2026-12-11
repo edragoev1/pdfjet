@@ -218,6 +218,10 @@ class FontWriter {
                 int drawn = font.program.FirstChar(gid);
                 if (drawn >= 0) {
                     c = drawn;
+                } else if (font.program.LigatureText(gid) != null) {
+                    // The glyph of a ligature, drawn for its letters: with no
+                    // character of its own, or one not drawn, as U+FB01 of fi
+                    c = Util.CodePointAt(font.program.LigatureText(gid), 0);
                 }
             }
             if (c >= 0) {
@@ -234,7 +238,17 @@ class FontWriter {
             buf.Append("> <");
             // A presentation form that the Bidi class puts in maps to the letters it stands for.
             String letters = Bidi.LettersOf(cid);
-            if (letters == null) {
+            String ligature = null;
+            if (font.program != null && font.program.FirstChar(gid) < 0) {
+                ligature = font.program.LigatureText(gid);
+            }
+            if (ligature != null) {
+                for (int i = 0; i < ligature.Length; ) {
+                    int letter = Util.CodePointAt(ligature, i);
+                    buf.Append(UnicodeHex(letter));
+                    i += Util.CharCount(ligature, i);
+                }
+            } else if (letters == null) {
                 buf.Append(UnicodeHex(cid));
             } else {
                 foreach (char ch in letters) {

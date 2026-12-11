@@ -90,6 +90,7 @@ class OpenTypeFont {
             font.gpos = GPOS.Of(otf.buf, otf.gpos.offset, otf.gpos.length, otf.numGlyphs, otf.cff);
         }
         font.kernTables = Kerning.Of(font.gpos);
+        font.ligatureTables = Ligatures.Of(otf.buf, otf.gsub, otf.numGlyphs, otf.cff);
         font.fontAscent = otf.ascent;
         font.fontDescent = otf.descent;
         font.fontLineGap = otf.lineGap;
