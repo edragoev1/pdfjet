@@ -222,7 +222,8 @@ import Testing
     // ligatures, kerned and not, at widths where a word decides by a hair.
     @Test func ligaturesMeasuredByRunsAsWhole() throws {
         let pieces = ["office", "ff", "fi", "fl", "ffi", "ffl", "ft", "fj", "AV", "To", "Wa", "y.", "f", "i",
-                "word", "Ünïcödé", "Ж", "€12.50", "a", "W", "—", "\u{AD}fi", "f\u{AD}f", "supercalifragilistic", ""]
+                "word", "Ünïcödé", "Ж", "€12.50", "a", "W", "—", "\u{AD}fi", "f\u{AD}f", "supercalifragilistic", "",
+                "e\u{301}", "f\u{200C}i", "f\u{200B}i"]
         var numbers = Numbers(state: 925)
         for file in [serifFont, plexFont] {
             for kern in [true, false] {

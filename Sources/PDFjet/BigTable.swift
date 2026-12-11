@@ -1140,7 +1140,9 @@ public class BigTable {
     // spaces, is one empty line. The text is split at the space character and
     // broken between code points, as in the other ports.
     static func wrapText(_ text: String, _ m: TextMeasure, _ width: Float) -> [String] {
-        if m.byRuns() {
+        // A field that needs shaping, a mark or a joiner anywhere in it, is
+        // drawn with no ligatures, though a word of it alone would have them
+        if m.byRuns() && !(m.font.ligates() && Page.needsShaping(m.font, Array(text.unicodeScalars))) {
             return wrapTextByRuns(text, m, width)
         }
         var lines = [String]()
