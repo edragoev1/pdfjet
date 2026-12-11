@@ -85,6 +85,11 @@ class OpenTypeFont {
             font.gpos = GPOS.of(otf.buf, table.offset ?? 0, table.length ?? -1, otf.numGlyphs, otf.cff)
         }
         font.kernTables = Kerning.of(font.gpos)
+        if let table = otf.gsub {
+            // Copied as the GPOS table is
+            font.ligatureTables = Ligatures.of(
+                    GPOS.of(otf.buf, table.offset ?? 0, table.length ?? -1, otf.numGlyphs, otf.cff))
+        }
         font.fontAscent = otf.ascent!
         font.fontDescent = otf.descent!
         font.fontLineGap = otf.lineGap

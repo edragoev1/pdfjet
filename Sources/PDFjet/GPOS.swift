@@ -268,6 +268,63 @@ final class GPOS {
             return glyphs
         }
 
+        // Returns the features of the default languages of the scripts of
+        // the GPOS or GSUB table, by their index in the feature list.
+        mutating func defaultFeatures(_ featureCount: Int) -> [Bool] {
+            var features = [Bool](repeating: false, count: featureCount)
+            let scriptList = start + uint16(at: start + 4)
+            let scriptCount = uint16(at: scriptList)
+            var i = 0
+            while i < scriptCount && gposWork > 0 {
+                gposWork -= 1
+                let script = scriptList + uint16(at: scriptList + 2 + 6*i + 4)
+                i += 1
+                let defaultLangSys = uint16(at: script)
+                if defaultLangSys == 0 {
+                    continue
+                }
+                let langSys = script + defaultLangSys
+                let required = uint16(at: langSys + 2)
+                if required < featureCount {
+                    features[required] = true
+                }
+                let indexCount = min(uint16(at: langSys + 4), gposWork)
+                gposWork -= indexCount
+                for j in 0..<indexCount {
+                    let index = uint16(at: langSys + 6 + 2*j)
+                    if index < featureCount {
+                        features[index] = true
+                    }
+                }
+            }
+            return features
+        }
+
+        // Takes the work of an array grown from its length to the new one,
+        // with so many of its elements to a word of 64 bits, a word each, and
+        // returns true, or, when there is not that much work left, stops the
+        // reading, with no work left, and returns false. The arrays of the
+        // kerning and the ligatures, by glyph number, grow as far as the glyphs its subtables
+        // name, and the room they make is work: a table of a few kilobytes
+        // whose subtables all named glyph 65535 made gigabytes of them (the
+        // review of 28 October 2026). Of the 261 fonts PDFjet ships the
+        // kerning of IBM Plex Sans SC takes the most work, 192,235.
+        mutating func grow(_ length: Int, _ grown: Int, _ perWord: Int) -> Bool {
+            let work = (grown + perWord - 1)/perWord - (length + perWord - 1)/perWord
+            if work > gposWork {
+                gposWork = 0
+                return false
+            }
+            gposWork -= work
+            return true
+        }
+
+        // Returns true if the glyph is one of the font's, or the font does
+        // not say how many glyphs it has.
+        func isGlyph(_ gid: Int) -> Bool {
+            return numGlyphs <= 0 || gid < numGlyphs
+        }
+
         // Returns the 16 bits at the offset, or 0 outside the table.
         func uint16(at offset: Int) -> Int {
             if offset < start || offset > end - 2 {

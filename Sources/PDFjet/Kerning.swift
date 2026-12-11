@@ -153,6 +153,12 @@ final class Kerning {
         self.asciiKern = asciiKern
     }
 
+    // Returns true if the glyph is kerned: not a mark, a right to left letter
+    // or a glyph of no character.
+    func isKernable(_ gid: Int) -> Bool {
+        return gid > 0 && Kerning.hasBit(kernable, gid)
+    }
+
     // Returns how far the second glyph moves after the first, in font units:
     // 0 unless both are kerned, from the ASCII pairs when both are printable
     // ASCII characters. The table was read when the kerning was turned on, so
@@ -223,7 +229,7 @@ final class Kerning {
             let lookupList = gpos.start + gpos.uint16(at: gpos.start + 8)
             let featureCount = gpos.uint16(at: featureList)
             let lookupCount = gpos.uint16(at: lookupList)
-            let defaults = defaultFeatures(featureCount)
+            let defaults = gpos.defaultFeatures(featureCount)
             var kern = [Bool](repeating: false, count: lookupCount)
             var i = 0
             while i < featureCount && gpos.gposWork > 0 {
@@ -295,38 +301,6 @@ final class Kerning {
             }
         }
 
-        // Returns the features of the default languages of the scripts of
-        // the GPOS table, by their index in the feature list.
-        mutating func defaultFeatures(_ featureCount: Int) -> [Bool] {
-            var features = [Bool](repeating: false, count: featureCount)
-            let scriptList = gpos.start + gpos.uint16(at: gpos.start + 4)
-            let scriptCount = gpos.uint16(at: scriptList)
-            var i = 0
-            while i < scriptCount && gpos.gposWork > 0 {
-                gpos.gposWork -= 1
-                let script = scriptList + gpos.uint16(at: scriptList + 2 + 6*i + 4)
-                i += 1
-                let defaultLangSys = gpos.uint16(at: script)
-                if defaultLangSys == 0 {
-                    continue
-                }
-                let langSys = script + defaultLangSys
-                let required = gpos.uint16(at: langSys + 2)
-                if required < featureCount {
-                    features[required] = true
-                }
-                let indexCount = min(gpos.uint16(at: langSys + 4), gpos.gposWork)
-                gpos.gposWork -= indexCount
-                for j in 0..<indexCount {
-                    let index = gpos.uint16(at: langSys + 6 + 2*j)
-                    if index < featureCount {
-                        features[index] = true
-                    }
-                }
-            }
-            return features
-        }
-
         // Returns the size of a value record of the format, in bytes, and the
         // offset of its XAdvance in it, or -1 when it has none.
         static func valueSize(_ format: Int) -> (size: Int, xAdvance: Int) {
@@ -358,14 +332,14 @@ final class Kerning {
                 if i >= pairSetCount || gpos.gposWork == 0 {
                     break
                 }
-                if !isGlyph(first) {
+                if !gpos.isGlyph(first) {
                     continue
                 }
                 if !cover(&s, first) {
                     break
                 }
                 if first >= pairSets.count {
-                    if !grow(pairSets.count, first + 1, 2) {
+                    if !gpos.grow(pairSets.count, first + 1, 2) {
                         break
                     }
                     pairSets += [Int32](repeating: 0, count: first + 1 - pairSets.count)
@@ -417,7 +391,7 @@ final class Kerning {
             let secondClasses = gpos.uint16(at: subTable + 14)
             var s = PairSubtable()
             s.secondCount = secondClasses
-            for first in firstGlyphs where isGlyph(first) {
+            for first in firstGlyphs where gpos.isGlyph(first) {
                 if !cover(&s, first) {
                     break
                 }
@@ -447,7 +421,7 @@ final class Kerning {
             var classes = [UInt16]()
             func set(_ glyph: Int, _ glyphClass: Int) {
                 if glyph >= classes.count {
-                    if !grow(classes.count, glyph + 1, 4) {
+                    if !gpos.grow(classes.count, glyph + 1, 4) {
                         return
                     }
                     classes += [UInt16](repeating: 0, count: glyph + 1 - classes.count)
@@ -495,38 +469,13 @@ final class Kerning {
         // when there is not the work left for the words it adds to the bits.
         mutating func cover(_ s: inout PairSubtable, _ gid: Int) -> Bool {
             if gid >> 6 >= s.covered.count {
-                if !grow(s.covered.count, (gid >> 6) + 1, 1) {
+                if !gpos.grow(s.covered.count, (gid >> 6) + 1, 1) {
                     return false
                 }
                 s.covered += [UInt64](repeating: 0, count: (gid >> 6) + 1 - s.covered.count)
             }
             s.covered[gid >> 6] |= 1 << UInt64(gid & 63)
             return true
-        }
-
-        // Takes the work of an array grown from its length to the new one,
-        // with so many of its elements to a word of 64 bits, a word each, and
-        // returns true, or, when there is not that much work left, stops the
-        // reading, with no work left, and returns false. The arrays of the
-        // kerning, by glyph number, grow as far as the glyphs its subtables
-        // name, and the room they make is work: a table of a few kilobytes
-        // whose subtables all named glyph 65535 made gigabytes of them (the
-        // review of 28 October 2026). Of the 261 fonts PDFjet ships the
-        // kerning of IBM Plex Sans SC takes the most work, 192,235.
-        mutating func grow(_ length: Int, _ grown: Int, _ perWord: Int) -> Bool {
-            let work = (grown + perWord - 1)/perWord - (length + perWord - 1)/perWord
-            if work > gpos.gposWork {
-                gpos.gposWork = 0
-                return false
-            }
-            gpos.gposWork -= work
-            return true
-        }
-
-        // Returns true if the glyph is one of the font's, or the font does
-        // not say how many glyphs it has.
-        func isGlyph(_ gid: Int) -> Bool {
-            return gpos.numGlyphs <= 0 || gid < gpos.numGlyphs
         }
     }
 

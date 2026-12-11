@@ -76,14 +76,31 @@ public class Font {
     // Every character went through useChars and drawsAnyAsAnother, which made
     // a 500-page Greek and Cyrillic text in Swift 30% slower, 113 ms where it
     // took 87 (review #8 of 11 October; found 20 October 2026). Made when a
-    // character other than printable ASCII is first drawn.
-    lazy var sharedGlyph: [Bool] = unicodeToGID.sharedGlyphs()
+    // character other than printable ASCII is first drawn. A glyph a ligature
+    // of the font's GSUB table is drawn with is one of them too, drawn for its
+    // character and for the ligature's letters: the ligature is drawn in a span
+    // of its own text when the character was drawn with the glyph first, as
+    // U+FB01 with the glyph of fi, as in the other ports, which record every
+    // character drawn.
+    lazy var sharedGlyph: [Bool] = {
+        var shared = unicodeToGID.sharedGlyphs()
+        if let ligatures = ligatureTables?.readTables() {
+            for gid in 0..<shared.count where ligatures.isLigature(gid) {
+                shared[gid] = true
+            }
+        }
+        return shared
+    }()
     // Where the marks go, from the GPOS table of the font, read when a mark
     // is first drawn, or nil for a font without one.
     var gpos: GPOS?
     // How far apart pairs of glyphs go, from the GPOS table of the font, read
     // when the kerning is turned on, or nil for a font without one.
     var kernTables: Kerning?
+    // The standard ligatures, from the GSUB table of the font, read when the
+    // ligatures are turned on, or nil for a font without one.
+    var ligatureTables: Ligatures?
+    var ligaturesOn = false
     var cff: Bool = false
     var metrics: [[Int16]]?
     // Tells the font program this font was read from apart from every other,
@@ -508,6 +525,37 @@ public class Font {
         return self
     }
 
+    ///
+    /// Turns the standard ligatures of the font on or off: fi, fl, ffi and the
+    /// others of the liga feature of its GSUB table, drawn as one glyph each
+    /// where the font has one. Off by default, as text that does not ask for
+    /// them is as fast as it was. A font with ligatures measures its text as
+    /// it draws it: stringWidth, getFitChars, the wrapping and the alignment of
+    /// TextLine, TextBlock and the table cells count the ligatures' advances.
+    /// Text copied or searched in the PDF is its letters, as a ligature's
+    /// glyph maps to them. Latin, Greek and Cyrillic text is drawn with
+    /// ligatures; the text of other scripts, and of marks the font places, is
+    /// drawn as it was.
+    ///
+    /// - Parameter ligatures: if 'true' the ligatures of this font are drawn.
+    ///
+    @discardableResult
+    public func setLigatures(_ ligatures: Bool) -> Font {
+        // The ligatures are read now, so that measuring text does not change the font
+        if ligatures {
+            ligatureTables?.readTables()
+        }
+        self.ligaturesOn = ligatures
+        return self
+    }
+
+    // Returns true if the font is an embedded font whose ligatures are on and
+    // that has ligatures, from its GSUB table.
+    func ligates() -> Bool {
+        return ligaturesOn && ligatureTables != nil && !isCoreFont && !isCJK &&
+                !ligatureTables!.readTables().lookups.isEmpty
+    }
+
     // Returns true if the font is an embedded font whose kerning is on and
     // that has pairs to kern with, from its GPOS table.
     func kerns() -> Bool {
@@ -519,7 +567,18 @@ public class Font {
     // right to left letter, which shaping places, and for a glyph of no
     // character, as .notdef.
     func glyphKerning(_ first: Int, _ second: Int) -> Int {
-        return kernTables!.glyphPair(first, second)
+        let k = kernTables!
+        if ligaturesOn, let l = ligatureTables {
+            // A ligature's glyph has no character of its own, and is kerned as
+            // the letters it is drawn for are
+            if l.isLigature(first) || l.isLigature(second) {
+                if (k.isKernable(first) || l.isLigature(first)) && (k.isKernable(second) || l.isLigature(second)) {
+                    return k.pair(first, second)
+                }
+                return 0
+            }
+        }
+        return k.glyphPair(first, second)
     }
 
     // Returns the glyph the character is drawn with, or -1 when it is not
@@ -552,9 +611,10 @@ public class Font {
     }
 
     // Returns true if stringWidth of this font sums whole font units, so that
-    // a width can be made of runs: a font read from a .ttf or an .otf.
+    // a width can be made of runs: a font read from a .ttf or an .otf, with no
+    // ligatures, which a run joined to another could make.
     func measuresByRuns() -> Bool {
-        return !isCoreFont && !isCJK
+        return !isCoreFont && !isCJK && !ligates()
     }
 
     // Returns the run of the text, what stringWidth sums of it.
@@ -769,6 +829,8 @@ public class Font {
                 }
                 previous = c1
             }
+        } else if let glyphs = ligatedText(str!) {
+            width = ligatedAdvance(glyphs)
         } else {
             // The font's tables read once, not for each character, the
             // widths those advanceWidthOf gives
@@ -1038,6 +1100,28 @@ public class Font {
         }
         if isCoreFont {
             return getCoreFontFitChars(str, w)
+        }
+        if ligates() {
+            let scalars = Array(str.unicodeScalars)
+            if let glyphs = ligatedScalars(scalars) {
+                // A ligature fits whole or not at all, with the characters not
+                // drawn after it; in no room, nothing fits, as without ligatures
+                if w < 0 {
+                    return 0
+                }
+                let kerned = kerns()
+                for (i, g) in glyphs.enumerated() {
+                    var advance = glyphAdvance(g.gid)
+                    if i > 0 && kerned {
+                        advance += glyphKerning(glyphs[i - 1].gid, g.gid)
+                    }
+                    w -= Float(advance)
+                    if w < 0 {
+                        return g.start
+                    }
+                }
+                return scalars.count
+            }
         }
         if kerns() {
             return getKernedFitChars(str, w)

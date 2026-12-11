@@ -110,29 +110,48 @@ class FontWriter {
         // it walked them
         let unicodeOf = font.unicodeOf
         let chars = font.program?.chars
-        var entries = [(c: Int, gid: Int)]()
-        if unicodeOf.count > 1 {
-            for gid in 1..<unicodeOf.count {
+        let ligatureTexts = font.program?.ligatureTexts ?? [:]
+        // The text of a ligature's glyph, or ""
+        var entries = [(c: Int, gid: Int, text: String)]()
+        // The glyphs of characters, and those of ligatures, which a font often
+        // puts after all of them
+        var glyphs = unicodeOf.count
+        for gid in ligatureTexts.keys {
+            glyphs = max(glyphs, gid + 1)
+        }
+        if glyphs > 1 {
+            for gid in 1..<glyphs {
                 if let kept = kept, gid >= kept.count || !kept[gid] {
                     continue
                 }
-                var c = Int(unicodeOf[gid])
+                var c = gid < unicodeOf.count ? Int(unicodeOf[gid]) : -1
                 if let drawn = chars?.first(gid), drawn >= 0 {
                     c = drawn
+                } else if let text = ligatureTexts[gid] {
+                    // The glyph of a ligature, drawn for its letters: with no
+                    // character of its own, or one not drawn, as U+FB01 of fi
+                    entries.append((Int(text.unicodeScalars.first!.value), gid, text))
+                    continue
                 }
                 if c >= 0 {
-                    entries.append((c, gid))
+                    entries.append((c, gid, ""))
                 }
             }
         }
-        entries.sort { $0.c < $1.c }
+        // A ligature's glyph has the character of its first letter, which the
+        // letter's own glyph has too: the two in the order of their glyphs
+        entries.sort { $0.c != $1.c ? $0.c < $1.c : $0.gid < $1.gid }
         var buf = String()
         for entry in entries {
             buf.append("<")
             buf.append(toHexString(Int32(entry.gid)))
             buf.append("> <")
             // A presentation form that the Bidi class puts in maps to the letters it stands for.
-            if let letters = Bidi.lettersOf(UInt32(entry.c)) {
+            if !entry.text.isEmpty {
+                for letter in entry.text.unicodeScalars {
+                    buf.append(unicodeHex(Int(letter.value)))
+                }
+            } else if let letters = Bidi.lettersOf(UInt32(entry.c)) {
                 for letter in letters {
                     buf.append(unicodeHex(Int(letter)))
                 }

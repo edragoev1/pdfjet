@@ -785,7 +785,9 @@ public class Page {
                     }
                 }
             }
-        } else if needsShaping(font, scalars) || !appendPlainGlyphs(font, scalars) {
+        } else if let glyphs = font.ligatedScalars(scalars) {
+            appendLigatedGlyphs(font, scalars, glyphs)
+        } else if Page.needsShaping(font, scalars) || !appendPlainGlyphs(font, scalars) {
             // The marks are moved to where the GPOS table of the font puts
             // them, the characters Bidi mirrored, each after an RLM, are given
             // the characters they stand for as actual text, and a zero width
@@ -1058,6 +1060,45 @@ public class Page {
         return font.unicodeToGID[codePoint]
     }
 
+    // Draws the glyphs of text that needs no shaping, with its ligatures. A
+    // glyph copied as another text, a ligature's or a character's, is drawn in
+    // a span with its own text as its actual text.
+    private func appendLigatedGlyphs(_ font: Font, _ scalars: [Unicode.Scalar], _ glyphs: [LigatedGlyph]) {
+        let owns = ownsFont(font)
+        for g in glyphs {
+            var another = false
+            var text = ""
+            if g.end - g.start == 1 {
+                let c = Int(scalars[g.start].value)
+                if owns {
+                    font.useChar(c, g.gid)
+                }
+                another = font.drawnAsAnother(c)
+                if another {
+                    text = Page.textOf(font, c)
+                }
+            } else {
+                text.unicodeScalars.append(contentsOf: scalars[g.start..<g.end])
+                if let program = font.program {
+                    if owns {
+                        another = program.useLigature(g.gid, text)
+                    } else {
+                        another = program.ligatureDrawnAsAnother(g.gid, text)
+                    }
+                }
+            }
+            if !another {
+                appendGlyph(font, g.gid)
+                continue
+            }
+            append("> Tj\n/Span <</ActualText <")
+            append(Page.toUTF16Hex(text))
+            append(">>> BDC\n<")
+            appendGlyph(font, g.gid)
+            append("> Tj\nEMC\n<")
+        }
+    }
+
     // Draws the glyphs of text that needs no shaping, and returns true. It
     // draws nothing and returns false when a glyph is drawn for another
     // character too, which is drawn in a span of its own.
@@ -1298,7 +1339,7 @@ public class Page {
     // the character as its actual text. Marks start at U+0300, so
     // most text is looked at once, with no more than two comparisons and the
     // lookup of its glyph for each character.
-    private func needsShaping(_ font: Font, _ scalars: [Unicode.Scalar]) -> Bool {
+    static func needsShaping(_ font: Font, _ scalars: [Unicode.Scalar]) -> Bool {
         // The font's tables read once, not for each character; a character
         // the font lacks is one Font's lacks says it lacks
         let hasMarks = font.gpos != nil

@@ -71,6 +71,35 @@ class Subset {
         // outline, as the space.
         var outline: GlyphOutline?
         var glyphStamps = [Int: Stamp?]()
+        // The text first drawn with each ligature's glyph, for the ToUnicode
+        // map: "fi" of the glyph of the fi ligature. Texts are compared by
+        // their characters, not as Swift compares strings, which takes the
+        // composed and decomposed forms of a letter for the same text.
+        var ligatureTexts = [Int: String]()
+
+        // Records the text as the one drawn with the ligature's glyph, unless
+        // one was, and returns true if the glyph is copied as another text:
+        // one drawn with it first, or a character, as U+FB01 of the glyph of
+        // fi, which the glyph is then copied as.
+        func useLigature(_ gid: Int, _ text: String) -> Bool {
+            if let first = ligatureTexts[gid] {
+                return !first.unicodeScalars.elementsEqual(text.unicodeScalars)
+            }
+            if chars.first(gid) >= 0 {
+                return true
+            }
+            ligatureTexts[gid] = text
+            return false
+        }
+
+        // Returns true if the ligature's glyph is copied as another text than
+        // this one, as useLigature, with nothing recorded.
+        func ligatureDrawnAsAnother(_ gid: Int, _ text: String) -> Bool {
+            if let first = ligatureTexts[gid] {
+                return !first.unicodeScalars.elementsEqual(text.unicodeScalars)
+            }
+            return chars.first(gid) >= 0
+        }
 
         // The program of a font of the number of glyphs given, the count of
         // its maxp table, or 0 when it has none.
