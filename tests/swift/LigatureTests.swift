@@ -200,4 +200,86 @@ import Testing
         #expect(streams.lowercased().contains("<01a6> <006600660069>"),
                 "the ffi past the character map not in the ToUnicode map")
     }
+
+    // A generator of the same numbers on every run, SplitMix64
+    private struct Numbers {
+        var state: UInt64
+
+        mutating func next(_ below: Int) -> Int {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            z ^= z >> 31
+            return Int(z % UInt64(below))
+        }
+    }
+
+    // With ligatures on, TextBlock and BigTable measure a line a word at a
+    // time, by runs, when no ligature takes in the space: the same lines, to
+    // the bit, as the line measured whole again for each word, which the space
+    // taken in makes them do. Random paragraphs of words with and without
+    // ligatures, kerned and not, at widths where a word decides by a hair.
+    @Test func ligaturesMeasuredByRunsAsWhole() throws {
+        let pieces = ["office", "ff", "fi", "fl", "ffi", "ffl", "ft", "fj", "AV", "To", "Wa", "y.", "f", "i",
+                "word", "Ünïcödé", "Ж", "€12.50", "a", "W", "—", "\u{AD}fi", "f\u{AD}f", "supercalifragilistic", ""]
+        var numbers = Numbers(state: 925)
+        for file in [serifFont, plexFont] {
+            for kern in [true, false] {
+                let pdf = TestSupport.newPDF()
+                let font = try Font(pdf, TestSupport.open(file)).setKernPairs(kern).setLigatures(true)
+                font.setSize(9.5)
+                try #require(font.measuresByRuns(), "\(file): not measured by runs with ligatures")
+                var samples = [(text: String, width: Float)]()
+                for _ in 0..<1500 {
+                    var words = [String]()
+                    for _ in 0..<(1 + numbers.next(30)) {
+                        words.append(pieces[numbers.next(pieces.count)] + pieces[numbers.next(pieces.count)])
+                    }
+                    let text = words.joined(separator: " ")
+                    var width: Float = 0
+                    let scalars = Array(text.unicodeScalars)
+                    if !scalars.isEmpty {
+                        var start = String.UnicodeScalarView()
+                        start.append(contentsOf: scalars[..<(1 + numbers.next(scalars.count))])
+                        width = font.stringWidth(9.5, String(start))
+                    }
+                    if numbers.next(3) == 0 {
+                        width = Float(20 + numbers.next(300))
+                    }
+                    samples.append((text, width))
+                }
+                let lines = { () -> [String] in
+                    var all = [String]()
+                    for s in samples {
+                        let block = TextBlock(font, s.text).setFontSize(9.5).setWidth(s.width)
+                        for line in block.getTextLines() {
+                            all.append(line.getText() ?? "")
+                        }
+                        let measure = BigTable.TextMeasure(font: font, fallback: nil)
+                        let wrapped = BigTable.wrapText(s.text, measure, s.width)
+                        all.append("|")
+                        all.append("\(wrapped)")
+                    }
+                    return all
+                }
+                let byRuns = lines()
+                // The space taken in by a ligature, though none is drawn of it
+                let space = font.drawnGlyph(0x20)
+                let l = try #require(font.ligatureTables).readTables()
+                if space >> 6 >= l.parts.count {
+                    l.parts += [UInt64](repeating: 0, count: (space >> 6) + 1 - l.parts.count)
+                }
+                l.parts[space >> 6] |= 1 << UInt64(space & 63)
+                try #require(!font.measuresByRuns(), "measured by runs with the space taken in")
+                let whole = lines()
+                try #require(byRuns.count == whole.count,
+                        "\(file) kern \(kern): \(byRuns.count) lines by runs, \(whole.count) whole")
+                for i in 0..<whole.count where byRuns[i] != whole[i] {
+                    Issue.record("\(file) kern \(kern) line \(i):\n by runs \(byRuns[i])\n whole   \(whole[i])")
+                    return
+                }
+            }
+        }
+    }
 }

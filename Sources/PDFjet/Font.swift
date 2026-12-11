@@ -611,14 +611,26 @@ public class Font {
     }
 
     // Returns true if stringWidth of this font sums whole font units, so that
-    // a width can be made of runs: a font read from a .ttf or an .otf, with no
-    // ligatures, which a run joined to another could make.
+    // a width can be made of runs: a font read from a .ttf or an .otf, and,
+    // with its ligatures on, one whose space no ligature takes in, so that
+    // none is drawn across the space where two runs of words are joined.
+    // TextBlock measured the whole line again for each word with them, five
+    // times the time of a text block without (11 December 2026).
     func measuresByRuns() -> Bool {
-        return !isCoreFont && !isCJK && !ligates()
+        if isCoreFont || isCJK {
+            return false
+        }
+        if !ligates() {
+            return true
+        }
+        return !ligatureTables!.readTables().takesIn(drawnGlyph(0x20))
     }
 
     // Returns the run of the text, what stringWidth sums of it.
     func run(_ text: String) -> Run {
+        if let glyphs = ligatedText(text) {
+            return ligatedRun(glyphs)
+        }
         var r = Run()
         for scalar in text.unicodeScalars {
             let codePoint = Int(scalar.value)
@@ -640,6 +652,23 @@ public class Font {
                 r.kerning += glyphKerning(r.last, gid)
             }
             r.last = gid
+        }
+        return r
+    }
+
+    // Returns the run of the glyphs of a text with its ligatures, what
+    // ligatedAdvance sums of them.
+    func ligatedRun(_ glyphs: [LigatedGlyph]) -> Run {
+        var r = Run()
+        let kerned = kerns()
+        for g in glyphs {
+            r.advance += glyphAdvance(g.gid)
+            if r.first < 0 {
+                r.first = g.gid
+            } else if kerned {
+                r.kerning += glyphKerning(r.last, g.gid)
+            }
+            r.last = g.gid
         }
         return r
     }

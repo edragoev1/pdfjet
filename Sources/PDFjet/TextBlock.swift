@@ -776,6 +776,11 @@ public class TextBlock : Drawable {
         if !font.measuresByRuns() {
             return false
         }
+        // Words joined at a zero width space, with no space between them, may
+        // make a ligature of the end of one and the start of the next
+        if font.ligates() && line.unicodeScalars.contains("\u{200B}") {
+            return false
+        }
         guard let fallback = fallbackFont, !fallback.isCJK, fallback !== font else {
             return true
         }

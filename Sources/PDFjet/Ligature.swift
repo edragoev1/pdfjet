@@ -28,6 +28,10 @@ final class Ligatures {
     private var firsts = [UInt64]()
     // A bit for each glyph a ligature is drawn with
     private var glyphs = [UInt64]()
+    // A bit for each glyph after the first of a ligature, so that a text can
+    // be measured a word at a time when no ligature takes in the space; not
+    // private, so that a test can mark the space
+    var parts = [UInt64]()
 
     // A LigatureSubst lookup: by the first glyph of a ligature, the ligatures
     // it begins, in the order of the font, which puts the one to prefer
@@ -72,6 +76,7 @@ final class Ligatures {
             lookups = reader.lookups
             firsts = reader.firsts
             glyphs = reader.glyphs
+            parts = reader.parts
             read = true
         }
         return self
@@ -80,6 +85,12 @@ final class Ligatures {
     // Returns true if a ligature begins with the glyph.
     func begins(_ gid: Int) -> Bool {
         return Kerning.hasBit(firsts, gid)
+    }
+
+    // Returns true if a ligature is drawn of the glyph: it begins one, or is
+    // one of the glyphs after the first.
+    func takesIn(_ gid: Int) -> Bool {
+        return begins(gid) || Kerning.hasBit(parts, gid)
     }
 
     // Returns true if the glyph is drawn for a ligature.
@@ -94,6 +105,7 @@ final class Ligatures {
         var lookups = [Lookup]()
         var firsts = [UInt64]()
         var glyphs = [UInt64]()
+        var parts = [UInt64]()
 
         // Reads the lookups of the liga feature of every script's default
         // language, as the kerning reads those of kern.
@@ -203,7 +215,7 @@ final class Ligatures {
                     var valid = true
                     for k in 0..<components.count {
                         components[k] = gsub.uint16(at: at + 4 + 2*k)
-                        valid = valid && gsub.isGlyph(components[k])
+                        valid = valid && gsub.isGlyph(components[k]) && gsub.mark(&parts, components[k])
                     }
                     if !valid || !gsub.mark(&glyphs, glyph) {
                         continue
@@ -289,39 +301,61 @@ extension Font {
             broken = !Font.isLigatable(c)
         }
         var ligated = false
+        // Each lookup in one pass over the glyphs, a ligature written in place
+        // of the glyphs it is drawn of: the glyphs taken out of the array for
+        // each ligature made the text's time the square of its length, 79 s
+        // for 700,000 characters in Go (11 December 2026)
         for lookup in l.lookups {
+            var w = 0
             var i = 0
             while i < glyphs.count {
-                defer { i += 1 }
-                if !Font.isLigatable(Int(scalars[glyphs[i].start].value)) {
-                    continue
-                }
-                guard let ligatures = lookup[glyphs[i].gid] else {
-                    continue
-                }
-                for lig in ligatures {
+                let g = glyphs[i]
+                // Most glyphs begin no ligature: the bit of the glyph, before
+                // the lookup's dictionary is looked in
+                if l.begins(g.gid) && Font.isLigatable(Int(scalars[g.start].value)),
+                        let lig = Font.ligatureAt(lookup[g.gid], glyphs, breaks, i) {
                     let n = lig.components.count
-                    if i + n >= glyphs.count {
-                        continue
-                    }
-                    var match = true
-                    for (k, component) in lig.components.enumerated()
-                            where breaks[i + 1 + k] || glyphs[i + 1 + k].gid != component {
-                        match = false
-                        break
-                    }
-                    if !match {
-                        continue
-                    }
-                    glyphs[i] = LigatedGlyph(gid: lig.glyph, start: glyphs[i].start, end: glyphs[i + n].end)
-                    glyphs.removeSubrange((i + 1)...(i + n))
-                    breaks.removeSubrange((i + 1)...(i + n))
+                    glyphs[w] = LigatedGlyph(gid: lig.glyph, start: g.start, end: glyphs[i + n].end)
+                    breaks[w] = breaks[i]
+                    w += 1
+                    i += n + 1
                     ligated = true
-                    break
+                    continue
                 }
+                glyphs[w] = g
+                breaks[w] = breaks[i]
+                w += 1
+                i += 1
             }
+            glyphs.removeLast(glyphs.count - w)
+            breaks.removeLast(breaks.count - w)
         }
         return ligated ? glyphs : nil
+    }
+
+    // Returns the first of the ligatures that the glyphs from i are drawn of:
+    // its glyphs after the first, with no break before any of them.
+    static func ligatureAt(_ ligatures: [Ligatures.Ligature]?, _ glyphs: [LigatedGlyph], _ breaks: [Bool],
+            _ i: Int) -> Ligatures.Ligature? {
+        guard let ligatures = ligatures else {
+            return nil
+        }
+        for lig in ligatures {
+            let n = lig.components.count
+            if i + n >= glyphs.count {
+                continue
+            }
+            var match = true
+            for (k, component) in lig.components.enumerated()
+                    where breaks[i + 1 + k] || glyphs[i + 1 + k].gid != component {
+                match = false
+                break
+            }
+            if match {
+                return lig
+            }
+        }
+        return nil
     }
 
     // ligated of the text drawn by Page with the font, when the font's
