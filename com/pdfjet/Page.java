@@ -337,12 +337,18 @@ final public class Page {
      * @param objects the objects of the PDF the page is of.
      */
     public void complete(List<PDFobj> objects) {
+        // The stamps, groups of optional content and fades drawn on it are
+        // added to the objects, once for the pages of the same objects.
         restoreGraphicsState();
         checkBalanced();
         for (ReadResource resource : readResources) {
             List<String> value = resource.value;
-            if (resource.mask != null) {
-                value = addSoftMaskObjects(resource.mask, objects);
+            if (resource.source instanceof ReadSoftMask) {
+                value = addSoftMaskObjects((ReadSoftMask) resource.source, objects);
+            } else if (resource.source instanceof Stamp) {
+                value = ((Stamp) resource.source).addToObjects(objects);
+            } else if (resource.source instanceof OptionalContentGroup) {
+                value = ((OptionalContentGroup) resource.source).addToObjects(objects);
             } else if (resource.number != 0) {
                 PDFobj written = new PDFobj();
                 written.number = objects.size() + 1;
@@ -401,10 +407,27 @@ final public class Page {
         return readResourceName(category, prefix, n, value, number, null);
     }
 
+    // Returns the name, the prefix and the number, of what complete adds to
+    // the objects of this page that was read: a fade, a stamp or a group.
+    String readResourceName(String category, String prefix, int n, Object source) {
+        return readResourceName(category, prefix, n, null, 0, source);
+    }
+
+    // Returns true for an object that is among the objects.
+    static boolean inObjects(PDFobj obj, List<PDFobj> objects) {
+        return obj != null && obj.number <= objects.size() && objects.get(obj.number - 1) == obj;
+    }
+
+    // Returns the number as it is written, 0 for one that cannot be.
+    static String number(float value) {
+        return FastFloat.isWritable(value)
+                ? new String(FastFloat.toByteArray(value), StandardCharsets.US_ASCII) : "0";
+    }
+
     // Returns the name of the resource, the prefix and the number, and keeps
     // the resource under it on a page that was read.
     private String readResourceName(
-            String category, String prefix, int n, List<String> value, int number, ReadSoftMask mask) {
+            String category, String prefix, int n, List<String> value, int number, Object source) {
         if (pageObj == null) {
             return prefix + n;
         }
@@ -414,7 +437,7 @@ final public class Page {
                 return name;
             }
         }
-        readResources.add(new ReadResource(category, name, value, number, mask));
+        readResources.add(new ReadResource(category, name, value, number, source));
         return name;
     }
 
@@ -2851,7 +2874,7 @@ final public class Page {
                 mask = new ReadSoftMask(pdf.readSoftMasks.size() + 1, bbox, content, shading);
                 pdf.readSoftMasks.put(key, mask);
             }
-            return readResourceName("/ExtGState", "/SM", mask.n, null, 0, mask);
+            return readResourceName("/ExtGState", "/SM", mask.n, mask);
         }
         Integer n = pdf.softMasks.get(key);
         if (n == null) {
@@ -2898,7 +2921,7 @@ final public class Page {
     // a reference to the graphics state.
     private List<String> addSoftMaskObjects(ReadSoftMask mask, List<PDFobj> objects) {
         PDFobj state = mask.state;
-        if (state == null || state.number > objects.size() || objects.get(state.number - 1) != state) {
+        if (!inObjects(state, objects)) {
             byte[] stream = Util.utf8(mask.content);
             PDFobj group = new PDFobj();
             group.number = objects.size() + 1;
@@ -4577,14 +4600,15 @@ final public class Page {
         final String name;
         final List<String> value;
         final int number;
-        final ReadSoftMask mask; // A fade, whose objects complete adds to the objects
+        // A fade, a stamp or a group, whose objects complete adds to the objects
+        final Object source;
 
-        ReadResource(String category, String name, List<String> value, int number, ReadSoftMask mask) {
+        ReadResource(String category, String name, List<String> value, int number, Object source) {
             this.category = category;
             this.name = name;
             this.value = value;
             this.number = number;
-            this.mask = mask;
+            this.source = source;
         }
     }
 

@@ -517,8 +517,8 @@ class MergeTest {
 
     @Test
     void aStampAndOptionalContentOnAPageThatWasReadAreInItsResources() throws Exception {
-        // They are objects of the PDF being written, and the page has to refer
-        // to them by their numbers there (review of 30 October 2026, B2).
+        // The page has to name them past the names it holds (review of
+        // 30 October 2026, B2); they are added to its objects, numbered first.
         List<PDFobj> objects = TestSupport.read(
                 onePagePDF("/Resources << /XObject 5 0 R >>", "<< /Fm9 4 0 R >>"));
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -536,9 +536,227 @@ class MergeTest {
         pdf.merge(objects);
         pdf.complete();
         byte[] buf = bos.toByteArray();
-        assertTrue(resource(buf, "/XObject", "/Fm" + (9 + stamp.objNumber)).contains("/Form"));
+        assertTrue(resource(buf, "/XObject", "/Fm10").contains("/Form"));
         assertTrue(resource(buf, "/XObject", "/Fm9").contains("/Length"));
         assertTrue(resource(buf, "/Properties", "/OC10").contains("/OCG"));
+    }
+
+    // Returns a PDF of two pages with no content and no resources of their own.
+    private static byte[] twoPagePDF() {
+        return PDFTest.pdfWithObjects(new String[] {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"});
+    }
+
+    // Returns a completed stamp of a filled square.
+    private static Stamp squareStamp(PDF pdf) throws Exception {
+        Stamp stamp = new Stamp(pdf);
+        stamp.setSize(50f, 50f);
+        stamp.fillRect(0f, 0f, 50f, 50f);
+        stamp.complete();
+        stamp.setLocation(100f, 100f);
+        return stamp;
+    }
+
+    // Adds the objects to the PDF, merged or as they are, completes it, checks
+    // that every reference of what it wrote resolves, and returns what it wrote.
+    private static List<PDFobj> addRead(PDF pdf, ByteArrayOutputStream bos, List<PDFobj> objects, boolean merge)
+            throws Exception {
+        if (merge) {
+            pdf.merge(objects);
+        } else {
+            pdf.addObjects(objects);
+        }
+        pdf.complete();
+        List<PDFobj> written = TestSupport.read(bos.toByteArray());
+        for (PDFobj obj : written) {
+            for (int i = 0; i + 2 < obj.dict.size(); i++) {
+                if (PDF.isReference(obj.dict, i)) {
+                    int number = Integer.parseInt(obj.dict.get(i));
+                    assertTrue(number >= 1 && number <= written.size() && !written.get(number - 1).dict.isEmpty(),
+                            "object " + obj.number + " refers to the missing object " + number);
+                }
+            }
+        }
+        return written;
+    }
+
+    // Returns the object number that the name of the category of the resources
+    // of the page refers to, or 0.
+    private static int pageResource(PDFobj page, List<PDFobj> objects, String category, String name) {
+        List<String> dict = page.getResourcesObject(objects).dict;
+        int i = dict.indexOf(category);
+        if (i == -1) {
+            return 0;
+        }
+        if (PDF.isReference(dict, i + 1)) {
+            dict = objects.get(Integer.parseInt(dict.get(i + 1)) - 1).dict;
+        }
+        int j = dict.indexOf(name);
+        if (j == -1 || !PDF.isReference(dict, j + 1)) {
+            return 0;
+        }
+        return Integer.parseInt(dict.get(j + 1));
+    }
+
+    // Returns how many of the objects have the value for the key.
+    private static int countType(List<PDFobj> objects, String key, String value) {
+        int n = 0;
+        for (PDFobj obj : objects) {
+            if (value.equals(obj.getValue(key))) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    @Test
+    void aStampOnPagesThatWereReadIsWrittenOnceAfterTheirObjects() throws Exception {
+        // The stamp was written when it was completed, so the objects of the
+        // PDF that was read, which keep their numbers, could no longer be
+        // added: "object 1 is already taken".
+        for (boolean merge : new boolean[] {false, true}) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            PDF pdf = new PDF(bos);
+            Stamp stamp = squareStamp(pdf);
+            List<PDFobj> objects = TestSupport.read(twoPagePDF());
+            for (PDFobj pageObj : pdf.getPageObjects(objects)) {
+                Page page = new Page(pdf, pageObj);
+                stamp.drawOn(page);
+                String content = TestSupport.content(page);
+                assertTrue(content.contains("/Fm1 Do\n"), "merge " + merge + ": " + content);
+                page.complete(objects);
+            }
+            assertEquals(1, countType(objects, "/Subtype", "/Form"), "merge " + merge);
+            // The objects of a second read get a stamp of their own.
+            List<PDFobj> again = TestSupport.read(twoPagePDF());
+            Page page = new Page(pdf, pdf.getPageObjects(again).get(0));
+            stamp.drawOn(page);
+            page.complete(again);
+            assertEquals(1, countType(again, "/Subtype", "/Form"), "merge " + merge);
+            List<PDFobj> written = addRead(pdf, bos, objects, merge);
+            List<PDFobj> pages = TestSupport.newPDF().getPageObjects(written);
+            int first = pageResource(pages.get(0), written, "/XObject", "/Fm1");
+            assertTrue(first != 0 && first == pageResource(pages.get(1), written, "/XObject", "/Fm1")
+                    && "/Form".equals(written.get(first - 1).getValue("/Subtype")), "merge " + merge);
+            assertEquals(1, countType(written, "/Subtype", "/Form"), "merge " + merge);
+        }
+    }
+
+    @Test
+    void aStampOnANewPageAndAPageThatWasReadIsDrawnOnBoth() throws Exception {
+        // The objects of an existing PDF can be merged after pages of this
+        // document; addObjects takes no pages of its own.
+        for (boolean newFirst : new boolean[] {false, true}) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            PDF pdf = new PDF(bos);
+            Stamp stamp = squareStamp(pdf);
+            List<PDFobj> objects = TestSupport.read(onePagePDF("/Resources << >>"));
+            if (newFirst) {
+                stamp.drawOn(new Page(pdf, Letter.PORTRAIT));
+            }
+            Page page = new Page(pdf, pdf.getPageObjects(objects).get(0));
+            stamp.drawOn(page);
+            page.complete(objects);
+            if (!newFirst) {
+                stamp.drawOn(new Page(pdf, Letter.PORTRAIT));
+            }
+            List<PDFobj> written = addRead(pdf, bos, objects, true);
+            List<PDFobj> pages = TestSupport.newPDF().getPageObjects(written);
+            assertEquals(2, pages.size());
+            for (PDFobj pageObj : pages) {
+                StringBuilder content = new StringBuilder();
+                List<String> dict = pageObj.dict;
+                for (int j = dict.indexOf("/Contents") + 1; j < dict.size(); j += 3) {
+                    if (dict.get(j).equals("[")) {
+                        j -= 2;
+                        continue;
+                    }
+                    if (!PDF.isReference(dict, j)) {
+                        break;
+                    }
+                    content.append(TestSupport.latin1(written.get(Integer.parseInt(dict.get(j)) - 1).getData()));
+                }
+                java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("/Fm\\d+").matcher(content);
+                assertTrue(matcher.find(), "new first " + newFirst + ": " + content);
+                String name = matcher.group();
+                assertFalse(matcher.find(), "new first " + newFirst + ": " + content);
+                int number = pageResource(pageObj, written, "/XObject", name);
+                assertTrue(number != 0 && "/Form".equals(written.get(number - 1).getValue("/Subtype")),
+                        "new first " + newFirst + ": " + name + " is " + number);
+            }
+        }
+    }
+
+    // Returns the catalog of the objects, the last, its tokens joined: the one
+    // of the PDF that was read is among the objects addObjects writes.
+    private static String catalog(List<PDFobj> written) {
+        String catalog = "";
+        for (PDFobj obj : written) {
+            if ("/Catalog".equals(obj.getValue("/Type"))) {
+                catalog = String.join(" ", obj.dict);
+            }
+        }
+        return catalog;
+    }
+
+    @Test
+    void aLayerOnAPageThatWasReadIsInItsObjectsAndTheOCProperties() throws Exception {
+        // The group was written when it was first drawn, so the objects of the
+        // PDF that was read could no longer be added.
+        for (boolean merge : new boolean[] {false, true}) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            PDF pdf = new PDF(bos);
+            OptionalContentGroup group = new OptionalContentGroup(pdf, "Layer");
+            group.add(new Rect(300f, 300f, 100f, 100f));
+            List<PDFobj> objects = TestSupport.read(twoPagePDF());
+            for (PDFobj pageObj : pdf.getPageObjects(objects)) {
+                Page page = new Page(pdf, pageObj);
+                group.drawOn(page);
+                String content = TestSupport.content(page);
+                assertTrue(content.contains("/OC /OC1 BDC\n"), "merge " + merge + ": " + content);
+                page.complete(objects);
+            }
+            List<PDFobj> written = addRead(pdf, bos, objects, merge);
+            assertEquals(1, countType(written, "/Type", "/OCG"), "merge " + merge);
+            String catalog = catalog(written);
+            for (PDFobj pageObj : TestSupport.newPDF().getPageObjects(written)) {
+                int number = pageResource(pageObj, written, "/Properties", "/OC1");
+                String ref = " " + number + " 0 R";
+                assertTrue(number != 0 && "/OCG".equals(written.get(number - 1).getValue("/Type"))
+                        && catalog.contains("/OCGs [" + ref + " ]") && catalog.contains("/Order [" + ref),
+                        "merge " + merge + ": /OC1 is " + number + ", catalog " + catalog);
+            }
+        }
+    }
+
+    @Test
+    void aLayerOnANewPageAndAPageThatWasReadIsOneLayer() throws Exception {
+        for (boolean newFirst : new boolean[] {false, true}) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            PDF pdf = new PDF(bos);
+            OptionalContentGroup group = new OptionalContentGroup(pdf, "Layer");
+            group.add(new Rect(300f, 300f, 100f, 100f));
+            List<PDFobj> objects = TestSupport.read(onePagePDF("/Resources << >>"));
+            if (newFirst) {
+                group.drawOn(new Page(pdf, Letter.PORTRAIT));
+            }
+            Page page = new Page(pdf, pdf.getPageObjects(objects).get(0));
+            group.drawOn(page);
+            page.complete(objects);
+            if (!newFirst) {
+                group.drawOn(new Page(pdf, Letter.PORTRAIT));
+            }
+            List<PDFobj> written = addRead(pdf, bos, objects, true);
+            assertEquals(1, countType(written, "/Type", "/OCG"), "new first " + newFirst);
+            PDFobj merged = TestSupport.newPDF().getPageObjects(written).get(1);
+            int number = pageResource(merged, written, "/Properties", "/OC1");
+            String catalog = catalog(written);
+            assertTrue(number != 0 && catalog.contains("/OCGs [ " + number + " 0 R ]"),
+                    "new first " + newFirst + ": /OC1 is " + number + ", catalog " + catalog);
+        }
     }
 
     @Test

@@ -13,6 +13,9 @@ import java.util.*;
  * Content that is drawn once with the path and text methods of this class,
  * written to the document as a PDF form XObject by complete, and placed on
  * pages with drawOn, at a location, a rotation and a scale, as a Container is.
+ * On a page read from an existing PDF it is added to the objects of that PDF
+ * by Page.complete, once for the pages of the same objects, so that addObjects
+ * can still add them.
  * <p>
  * What a stamp is good at: the content is in the file once, and each
  * placement is the q, the transform and the Do that name it -- 83 bytes for a
@@ -63,6 +66,13 @@ public class Stamp implements Drawable {
     private String actualText = null;
     private String altDescription = null;
     private boolean completed = false;
+    // A glyph's stamp: its box and its content, compressed
+    private String glyphBBox = null;
+    private byte[] glyphContent = null;
+    // On pages that were read: the number of its name, past those a page
+    // holds, and its copy in the objects of the last of them it was added to
+    private int readNumber = 0;
+    private PDFobj readCopy = null;
 
     /**
      * Creates a stamp for the specified document.
@@ -494,8 +504,13 @@ public class Stamp implements Drawable {
     }
 
     /**
-     * Writes this stamp to the document as a form XObject.
-     * Call it once, after drawing the content and before drawOn.
+     * Writes this stamp to the document as a form XObject. Call it once, after
+     * drawing the content and before drawOn. A stamp completed before anything
+     * else is written to the document is written when it is first drawn on a
+     * page of the document, as the objects of an existing PDF can still be
+     * added then; on a page read from an existing PDF it is added to the
+     * objects of that PDF by Page.complete, once for the pages of the same
+     * objects.
      *
      * @throws Exception if an input or output exception occurred.
      */
@@ -504,6 +519,17 @@ public class Stamp implements Drawable {
             pdf.fail(new IllegalStateException("complete() was already called on the stamp."));
         }
         completed = true;
+        if (pdf.getObjNumber() > 0) {
+            write();
+        }
+    }
+
+    // Writes this stamp to the document as a form XObject.
+    private void write() throws IOException {
+        if (glyphContent != null) {
+            writeGlyph();
+            return;
+        }
         pdf.newObj();
         pdf.append(Token.BEGIN_DICTIONARY);
         pdf.append("/Type /XObject\n");
@@ -550,24 +576,28 @@ public class Stamp implements Drawable {
         stamp.completed = true;
         stamp.width = (float) (path.xMax - path.xMin);
         stamp.height = (float) (path.yMax - path.yMin);
-        byte[] content = Compressor.deflate(Util.utf8(path.operators + "f\n"));
+        stamp.glyphBBox = GlyphOutline.decimals(Math.floor(path.xMin), 0) + " "
+                + GlyphOutline.decimals(Math.floor(path.yMin), 0) + " "
+                + GlyphOutline.decimals(Math.ceil(path.xMax), 0) + " "
+                + GlyphOutline.decimals(Math.ceil(path.yMax), 0);
+        stamp.glyphContent = Compressor.deflate(Util.utf8(path.operators + "f\n"));
+        return stamp;
+    }
+
+    // Writes the stamp of a glyph to the document, when it is first placed on
+    // a page of the document.
+    private void writeGlyph() throws IOException {
+        byte[] content = glyphContent;
         if (pdf.encryption != null) {
             content = AES256.encrypt(content, pdf.encryption.getKey());
         }
         pdf.newObj();
         pdf.append("<<\n/Subtype /Form\n/BBox [");
-        pdf.append(GlyphOutline.decimals(Math.floor(path.xMin), 0));
-        pdf.append(' ');
-        pdf.append(GlyphOutline.decimals(Math.floor(path.yMin), 0));
-        pdf.append(' ');
-        pdf.append(GlyphOutline.decimals(Math.ceil(path.xMax), 0));
-        pdf.append(' ');
-        pdf.append(GlyphOutline.decimals(Math.ceil(path.yMax), 0));
+        pdf.append(glyphBBox);
         pdf.append("]\n/Filter /FlateDecode\n");
         pdf.appendStreamBody(content);
-        pdf.stamps.add(stamp);
-        stamp.objNumber = pdf.getObjNumber();
-        return stamp;
+        pdf.stamps.add(this);
+        objNumber = pdf.getObjNumber();
     }
 
     // Places the stamp of a glyph on the page, by the matrix of the
@@ -576,8 +606,74 @@ public class Stamp implements Drawable {
         page.append("q ");
         page.append(matrix);
         page.append(" cm ");
-        page.append(page.resourceName("/XObject", "/Fm", objNumber, null, objNumber));
+        page.append(nameOn(page));
         page.append(" Do Q\n");
+    }
+
+    // Returns the name of this stamp in the resources of the page: on a page
+    // of the document the stamp, written the first time, and on a page that
+    // was read its copy in the objects, which Page.complete adds.
+    private String nameOn(Page page) {
+        if (page.pageObj != null) {
+            if (readNumber == 0) {
+                readNumber = ++page.pdf.readStamps;
+            }
+            return page.readResourceName("/XObject", "/Fm", readNumber, this);
+        }
+        if (objNumber == 0) {
+            try {
+                write();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return page.resourceName("/XObject", "/Fm", objNumber, null, objNumber);
+    }
+
+    // Adds this stamp to the objects of a PDF that was read, once for all the
+    // pages of the same objects, and returns a reference to it. A font of the
+    // objects is named by its number there; a font of the document, which only
+    // merge can take, by a placeholder of its number.
+    List<String> addToObjects(List<PDFobj> objects) {
+        if (!Page.inObjects(readCopy, objects)) {
+            List<String> dict = new ArrayList<String>();
+            byte[] stream;
+            if (glyphContent != null) {
+                dict.addAll(Arrays.asList("<<", "/Subtype", "/Form", "/BBox", "["));
+                dict.addAll(Arrays.asList(glyphBBox.split(" ")));
+                dict.addAll(Arrays.asList("]", "/Filter", "/FlateDecode"));
+                stream = glyphContent;
+            } else {
+                dict.addAll(Arrays.asList("<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "[", "0", "0",
+                        Page.number(width), Page.number(height), "]", "/Resources", "<<"));
+                if (!fonts.isEmpty()) {
+                    dict.add("/Font");
+                    dict.add("<<");
+                    for (Font font : fonts) {
+                        int number = font.objNumber;
+                        if (font.pdf != null) {
+                            PDFobj written = new PDFobj();
+                            written.number = objects.size() + 1;
+                            written.writtenNumber = font.objNumber;
+                            objects.add(written);
+                            number = written.number;
+                        }
+                        dict.addAll(Arrays.asList("/F" + font.objNumber, String.valueOf(number), "0", "R"));
+                    }
+                    dict.add(">>");
+                }
+                dict.add(">>");
+                stream = buf.toByteArray();
+            }
+            dict.addAll(Arrays.asList("/Length", String.valueOf(stream.length), ">>"));
+            PDFobj obj = new PDFobj();
+            obj.number = objects.size() + 1;
+            obj.dict.addAll(dict);
+            obj.stream = stream;
+            objects.add(obj);
+            readCopy = obj;
+        }
+        return Arrays.asList(String.valueOf(readCopy.number), "0", "R");
     }
 
     /**
@@ -783,7 +879,7 @@ public class Stamp implements Drawable {
         page.append(" cm\n");
 
         // 1. DRAW: draw the object
-        page.append(page.resourceName("/XObject", "/Fm", objNumber, null, objNumber));
+        page.append(nameOn(page));
         page.append(" Do\n");
 
         page.restoreGraphicsState();

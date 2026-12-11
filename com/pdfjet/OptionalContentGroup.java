@@ -9,7 +9,9 @@
  */
 package com.pdfjet;
 
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -24,12 +26,16 @@ public class OptionalContentGroup {
     /** The name of this group. */
     protected String name;
 
-    private final PDF pdf;
+    final PDF pdf;
     private int ocgNumber = -1;
     boolean visible;
     private boolean printable;
     private boolean exportable;
     private final List<Drawable> components;
+    // On pages that were read: the number of its name, past those a page
+    // holds, and its copy in the objects of the last of them it was added to
+    private int readNumber = 0;
+    private PDFobj readCopy = null;
 
     /**
      * Creates OptionalContentGroup object
@@ -134,44 +140,13 @@ public class OptionalContentGroup {
                     + " cannot have optional content: PDF/A-1 has none; PDF/A-2 and PDF/A-3 have it."));
         }
         float[] xy = new float[] {0f, 0f};
-        if (this.ocgNumber == -1) {
-            pdf.newObj();
-            pdf.append("<<\n");
-            pdf.append("/Type /OCG\n");
-
-            pdf.append("/Name ");
-            pdf.appendTextString(name);
-            pdf.append("\n");
-
-            pdf.append("/Usage <<\n");
-            if (visible) {
-                pdf.append("/View << /ViewState /ON >>\n");
-            } else {
-                pdf.append("/View << /ViewState /OFF >>\n");
-            }
-            if (printable) {
-                pdf.append("/Print << /PrintState /ON >>\n");
-            } else {
-                pdf.append("/Print << /PrintState /OFF >>\n");
-            }
-            if (exportable) {
-                pdf.append("/Export << /ExportState /ON >>\n");
-            } else {
-                pdf.append("/Export << /ExportState /OFF >>\n");
-            }
-            pdf.append(">>\n");
-            pdf.append(">>\n");
-            pdf.endObj();
-
-            objNumber = pdf.getObjNumber();
-
-            pdf.groups.add(this);
-            this.ocgNumber = pdf.groups.size();
+        if (page.pageObj == null && this.ocgNumber == -1) {
+            write();
         }
 
         if (!components.isEmpty()) {
             page.append("/OC ");
-            page.append(page.resourceName("/Properties", "/OC", ocgNumber, null, objNumber));
+            page.append(nameOn(page));
             page.append(" BDC\n");
             for (Drawable component : components) {
                 float[] corner = component.drawOn(page);
@@ -181,5 +156,83 @@ public class OptionalContentGroup {
             page.append("\nEMC\n");
         }
         return xy;
+    }
+
+    // Writes this group to the document, which lists it in its /OCProperties.
+    void write() throws IOException {
+        pdf.newObj();
+        pdf.append("<<\n");
+        pdf.append("/Type /OCG\n");
+
+        pdf.append("/Name ");
+        pdf.appendTextString(name);
+        pdf.append("\n");
+
+        pdf.append("/Usage <<\n");
+        if (visible) {
+            pdf.append("/View << /ViewState /ON >>\n");
+        } else {
+            pdf.append("/View << /ViewState /OFF >>\n");
+        }
+        if (printable) {
+            pdf.append("/Print << /PrintState /ON >>\n");
+        } else {
+            pdf.append("/Print << /PrintState /OFF >>\n");
+        }
+        if (exportable) {
+            pdf.append("/Export << /ExportState /ON >>\n");
+        } else {
+            pdf.append("/Export << /ExportState /OFF >>\n");
+        }
+        pdf.append(">>\n");
+        pdf.append(">>\n");
+        pdf.endObj();
+
+        objNumber = pdf.getObjNumber();
+
+        pdf.groups.add(this);
+        this.ocgNumber = pdf.groups.size();
+    }
+
+    // Returns the name of this group in the resources of the page: on a page
+    // that was read that of its copy in the objects, which Page.complete adds,
+    // as the objects of an existing PDF are added before the document's.
+    private String nameOn(Page page) {
+        if (page.pageObj != null) {
+            if (readNumber == 0) {
+                readNumber = ++page.pdf.readGroupNames;
+            }
+            return page.readResourceName("/Properties", "/OC", readNumber, this);
+        }
+        return page.resourceName("/Properties", "/OC", ocgNumber, null, objNumber);
+    }
+
+    // Adds this group to the objects of a PDF that was read, once for all the
+    // pages of the same objects, and returns a reference to it. addObjects
+    // lists it in the /OCProperties of the document; merge takes the
+    // document's own group for it.
+    List<String> addToObjects(List<PDFobj> objects) {
+        if (!Page.inObjects(readCopy, objects)) {
+            StringBuilder hex = new StringBuilder("<feff");
+            for (char c : name.toCharArray()) {
+                String digits = Integer.toHexString(c);
+                hex.append("0000", digits.length(), 4).append(digits);
+            }
+            hex.append('>');
+            PDFobj obj = new PDFobj();
+            obj.number = objects.size() + 1;
+            obj.dict.addAll(Arrays.asList("<<", "/Type", "/OCG", "/Name", hex.toString(),
+                    "/Usage", "<<", "/View", "<<", "/ViewState", visible ? "/ON" : "/OFF", ">>",
+                    "/Print", "<<", "/PrintState", printable ? "/ON" : "/OFF", ">>",
+                    "/Export", "<<", "/ExportState", exportable ? "/ON" : "/OFF", ">>", ">>", ">>"));
+            obj.group = this;
+            objects.add(obj);
+            readCopy = obj;
+        }
+        return Arrays.asList(String.valueOf(readCopy.number), "0", "R");
+    }
+
+    boolean isWritten() {
+        return ocgNumber != -1;
     }
 }   // End of OptionalContentGroup.java

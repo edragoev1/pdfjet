@@ -99,6 +99,10 @@ final public class PDF {
     List<Font> fonts = new ArrayList<Font>();
     List<Image> images = new ArrayList<Image>();
     List<OptionalContentGroup> groups = new ArrayList<OptionalContentGroup>();
+    // The groups of pages that were read, in their objects
+    final List<OCG> readGroups = new ArrayList<OCG>();
+    int readGroupNames = 0; // The groups named on pages that were read
+    int readStamps = 0;     // The stamps named on pages that were read
     Map<String, Integer> states = new LinkedHashMap<String, Integer>();
     // The shadings of the gradients of SVG images, by their entries
     Map<String, Integer> shadings = new LinkedHashMap<String, Integer>();
@@ -1947,14 +1951,21 @@ final public class PDF {
     }
 
     private void addOCProperties() throws IOException {
+        // The groups of the document, and those of pages that were read in
+        // their objects, which addObjects added
+        List<OCG> groups = new ArrayList<OCG>();
+        for (OptionalContentGroup ocg : this.groups) {
+            groups.add(new OCG(ocg.objNumber, ocg.name, ocg.visible));
+        }
+        groups.addAll(readGroups);
         if (!groups.isEmpty()) {
             List<OCG> list = new ArrayList<OCG>();
             StringBuilder buf = new StringBuilder();
-            for (OptionalContentGroup ocg : this.groups) {
+            for (OCG ocg : groups) {
                 buf.append(' ');
                 buf.append(ocg.objNumber);
                 buf.append(" 0 R");
-                list.add(new OCG(ocg.objNumber, ocg.name));
+                list.add(ocg);
             }
             list.sort((x, y) -> x.name.compareTo(y.name));
 
@@ -1989,7 +2000,7 @@ final public class PDF {
             // The groups hidden by default, for the viewers that read the
             // configuration and not the usage of each group
             StringBuilder off = new StringBuilder();
-            for (OptionalContentGroup ocg : this.groups) {
+            for (OCG ocg : groups) {
                 if (!ocg.visible) {
                     off.append(' ');
                     off.append(ocg.objNumber);
@@ -2189,6 +2200,14 @@ final public class PDF {
                             numbers.put(number, annotation.readNumber);
                         } else if (written != null && written.writtenNumber != 0) {
                             numbers.put(number, written.writtenNumber);
+                        } else if (written != null && written.group != null && written.group.pdf == this) {
+                            // A group of this document drawn on pages that were read:
+                            // the group itself, written now if no page of the
+                            // document drew it
+                            if (!written.group.isWritten()) {
+                                written.group.write();
+                            }
+                            numbers.put(number, written.group.objNumber);
                         } else if (isMergedObject(number, objects, mergedPages)) {
                             numbers.put(number, reserveObjNumber());
                             queue.add(objects.get(number - 1));
@@ -2202,6 +2221,10 @@ final public class PDF {
         for (PDFobj obj : queue) {
             if (!mergedPages.contains(obj.number)) {
                 addMergedObject(obj, numbers.get(obj.number), renumbered(values.get(obj.number), numbers));
+            }
+            if (obj.group != null) {
+                // A group of another document, drawn on pages that were read
+                readGroups.add(new OCG(numbers.get(obj.number), obj.group.name, obj.group.visible));
             }
         }
         for (PDFobj page : pageObjects) {
@@ -4017,7 +4040,9 @@ final public class PDF {
     /**
      * Adds the specified objects to the PDF. The objects keep their numbers and
      * are written as they are, so they are added before any font, image or
-     * page of this document, and an encrypted PDF cannot take them. Their page
+     * page of this document, and an encrypted PDF cannot take them. A stamp, a
+     * group of optional content or the fade of an SVG gradient drawn on their
+     * pages is among them, added by Page.complete. Their page
      * tree is the page tree of this document, so it can have no pages of its
      * own, before or after them, and it cannot be a PDF/UA or PDF/A document,
      * as the pages were not made for its compliance.
@@ -4670,6 +4695,10 @@ final public class PDF {
      */
     private void addObjectsToPDF(List<PDFobj> objects) throws Exception {
         for (PDFobj obj : objects) {
+            if (obj.group != null) {
+                // A group drawn on pages that were read, listed in the /OCProperties
+                readGroups.add(new OCG(obj.number, obj.group.name, obj.group.visible));
+            }
             addReadDestinations(obj, obj.number);
             if (obj.annotation != null) {
                 // Its number stays taken for the annotation, written at complete.

@@ -10,10 +10,12 @@ class OCG {
     // Fields to hold object number and name
     int objNumber;
     String name;
+    boolean visible;
 
-    // Constructor to initialize the OCG object with objNumber and name
-    OCG(int objNumber, String name) {
+    // Constructor to initialize the OCG object with objNumber, name and visibility
+    OCG(int objNumber, String name, boolean visible) {
         this.objNumber = objNumber;
         this.name = name;
+        this.visible = visible;
     }
 }
