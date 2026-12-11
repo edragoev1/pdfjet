@@ -22,6 +22,9 @@ public final class PDF {
     // é and e with its accent, which are two URIs
     private var uriActions = [[UInt8]: Int]()
     var groups = [OptionalContentGroup]()
+    var readGroups = [OCG]()  // The groups of pages that were read, in their objects
+    var readGroupNames = 0    // The groups named on pages that were read
+    var readStamps = 0        // The stamps named on pages that were read
     var states = [String : Int]()
     var shadings = [String : Int]()   // The shadings of the gradients of SVG images, by their entries
     var softMasks = [String : Int]()  // The graphics states of the fades of SVG images, by their masks
@@ -204,6 +207,7 @@ public final class PDF {
     struct OCG {
         let objNumber: Int
         let name: String
+        let visible: Bool
     }
 
     ///
@@ -1245,7 +1249,7 @@ public final class PDF {
             append(Token.newline)
         }
 
-        if !groups.isEmpty {
+        if !groups.isEmpty || !readGroups.isEmpty {
             addOCProperties()
         }
 
@@ -1835,13 +1839,17 @@ public final class PDF {
     }
 
     private func addOCProperties() {
+        // The groups of the document, and those of pages that were read in
+        // their objects, which addObjects added
+        let groups = self.groups.map { OCG(objNumber: $0.objNumber, name: $0.name!, visible: $0.visible) }
+                + readGroups
         var list = [OCG]()
         var buf = String()
-        for ocg in self.groups {
+        for ocg in groups {
             buf.append(" ")
             buf.append(String(ocg.objNumber))
             buf.append(" 0 R")
-            list.append(OCG(objNumber: ocg.objNumber, name: ocg.name!))
+            list.append(ocg)
         }
         // The groups are in the order of their names, by the UTF-16 code
         // units as in every port, and those of the same name in the order
@@ -1885,7 +1893,7 @@ public final class PDF {
         // The groups hidden by default, for the viewers that read the
         // configuration and not the usage of each group
         var off = String()
-        for ocg in self.groups where !ocg.visible {
+        for ocg in groups where !ocg.visible {
             off.append(" ")
             off.append(String(ocg.objNumber))
             off.append(" 0 R")
@@ -3539,6 +3547,15 @@ public final class PDF {
                             numbers[number] = annotation.readNumber
                         } else if number >= 1 && number <= objects.count && objects[number - 1].writtenNumber != 0 {
                             numbers[number] = objects[number - 1].writtenNumber
+                        } else if number >= 1 && number <= objects.count, let group = objects[number - 1].group,
+                                group.owner === self {
+                            // A group of this document drawn on pages that were read:
+                            // the group itself, written now if no page of the
+                            // document drew it
+                            if !group.isWritten {
+                                group.write()
+                            }
+                            numbers[number] = group.objNumber
                         } else if isMergedObject(number, objects, mergedPages) {
                             numbers[number] = reserveObjNumber()
                             queue.append(objects[number - 1])
@@ -3551,8 +3568,14 @@ public final class PDF {
             i += 1
         }
 
-        for obj in queue where !mergedPages.contains(obj.number) {
-            addMergedObject(obj, numbers[obj.number]!, renumbered(values[obj.number]!, numbers))
+        for obj in queue {
+            if !mergedPages.contains(obj.number) {
+                addMergedObject(obj, numbers[obj.number]!, renumbered(values[obj.number]!, numbers))
+            }
+            if let group = obj.group {
+                // A group of another document, drawn on pages that were read
+                readGroups.append(OCG(objNumber: numbers[obj.number]!, name: group.name ?? "", visible: group.visible))
+            }
         }
         for page in pageObjects {
             addReadDestinations(page, numbers[page.number]!)
@@ -3887,7 +3910,9 @@ public final class PDF {
     /// Adds objects read from an existing PDF to this document. The objects
     /// keep their numbers and are written as they are, so they are added
     /// before any font, image or page of this document, and an encrypted PDF
-    /// cannot take them. Their page tree is the page tree of this document, so
+    /// cannot take them. A stamp, a group of optional content or the fade of an
+    /// SVG gradient drawn on their pages is among them, added by Page.complete.
+    /// Their page tree is the page tree of this document, so
     /// it can have no pages of its own, before or after them, and it cannot be
     /// a PDF/UA or PDF/A document, as the pages were not made for its
     /// compliance.
@@ -4498,6 +4523,10 @@ public final class PDF {
 
     private func addObjectsToPDF(_ objects: [PDFobj]) {
         for obj in objects {
+            if let group = obj.group {
+                // A group drawn on pages that were read, listed in the /OCProperties
+                readGroups.append(OCG(objNumber: obj.number, name: group.name ?? "", visible: group.visible))
+            }
             addReadDestinations(obj, obj.number)
             if let annotation = obj.annotation {
                 // Its number stays taken for the annotation, written at complete.

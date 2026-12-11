@@ -283,13 +283,19 @@ public class Page {
         // The content of the page is drawn first, in a q and a Q of its own,
         // so that what it leaves set, a scale or a text rendering mode, does
         // not change what is drawn after it; and a page with no content gets
-        // this one (review of 12 October 2026, F2).
+        // this one (review of 12 October 2026, F2). The stamps, groups of
+        // optional content and fades drawn on it are added to the objects,
+        // once for the pages of the same objects.
         restoreGraphicsState()
         checkBalanced()
         for resource in readResources {
             var value = resource.value
-            if let mask = resource.mask {
+            if let mask = resource.source as? ReadSoftMask {
                 value = addSoftMaskObjects(mask, &objects)
+            } else if let stamp = resource.source as? Stamp {
+                value = stamp.addToObjects(&objects)
+            } else if let group = resource.source as? OptionalContentGroup {
+                value = group.addToObjects(&objects)
             } else if resource.number != 0 {
                 let written = PDFobj()
                 written.setNumber(objects.count + 1)
@@ -342,17 +348,36 @@ public class Page {
         return readResourceName(category, prefix, n, value, number, nil)
     }
 
+    // Returns the name, the prefix and the number, of what complete adds to
+    // the objects of this page that was read: a fade, a stamp or a group.
+    final func readResourceName(_ category: String, _ prefix: String, _ n: Int, _ source: AnyObject) -> String {
+        return readResourceName(category, prefix, n, [], 0, source)
+    }
+
+    // Returns true for an object that is among the objects.
+    static func inObjects(_ obj: PDFobj?, _ objects: [PDFobj]) -> Bool {
+        guard let obj = obj else {
+            return false
+        }
+        return obj.number <= objects.count && objects[obj.number - 1] === obj
+    }
+
+    // Returns the number as it is written, 0 for one that cannot be.
+    static func number(_ value: Float) -> String {
+        return FastFloat.isWritable(value) ? String(decoding: FastFloat.toByteArray(value), as: UTF8.self) : "0"
+    }
+
     // Returns the name of the resource, the prefix and the number, and keeps
     // the resource under it on a page that was read.
     private func readResourceName(_ category: String, _ prefix: String, _ n: Int, _ value: [String],
-            _ number: Int, _ mask: ReadSoftMask?) -> String {
+            _ number: Int, _ source: AnyObject?) -> String {
         if pageObj == nil {
             return prefix + String(n)
         }
         let name = prefix + String(resourceBase + n)
         if !readResources.contains(where: { $0.name == name }) {
             readResources.append(
-                    ReadResource(category: category, name: name, value: value, number: number, mask: mask))
+                    ReadResource(category: category, name: name, value: value, number: number, source: source))
         }
         return name
     }
@@ -1616,7 +1641,7 @@ public class Page {
                 mask = ReadSoftMask(pdf.readSoftMasks.count + 1, bbox, content, shading)
                 pdf.readSoftMasks[key] = mask
             }
-            return readResourceName("/ExtGState", "/SM", mask!.n, [], 0, mask)
+            return readResourceName("/ExtGState", "/SM", mask!.n, mask!)
         }
         var n = pdf.softMasks[key]
         if n == nil {
@@ -1658,7 +1683,7 @@ public class Page {
     // objects, once for all the pages drawn on of the same objects, and returns
     // a reference to the graphics state.
     private func addSoftMaskObjects(_ mask: ReadSoftMask, _ objects: inout [PDFobj]) -> [String] {
-        if let state = mask.state, state.number <= objects.count, objects[state.number - 1] === state {
+        if let state = mask.state, Page.inObjects(state, objects) {
             return [String(state.number), "0", "R"]
         }
         var stream = Array(mask.content.utf8)
@@ -4425,7 +4450,7 @@ public class Page {
         let name: String
         let value: [String]
         let number: Int
-        let mask: ReadSoftMask?  // A fade, whose objects complete adds to the objects
+        let source: AnyObject?  // A fade, a stamp or a group, whose objects complete adds to the objects
     }
 
     // The fade of a gradient of an SVG image drawn on pages that were read. Its

@@ -35,6 +35,10 @@ public class OptionalContentGroup {
     private var printable = false
     private var exportable = false
     private var components = [Drawable]()
+    // On pages that were read: the number of its name, past those a page
+    // holds, and its copy in the objects of the last of them it was added to
+    private var readNumber = 0
+    private var readCopy: PDFobj?
 
     /// Creates an optional content group, also called a layer.
     public init(_ pdf: PDF, _ name: String) {
@@ -105,42 +109,13 @@ public class OptionalContentGroup {
             return [0.0, 0.0]
         }
         var xy: [Float] = [0.0, 0.0]
-        if ocgNumber == -1 {
-            pdf.newObj()
-            pdf.append(Token.beginDictionary)
-            pdf.append("/Type /OCG\n")
-            pdf.append("/Name <")
-            pdf.append(pdf.textString(name!))
-            pdf.append(">\n")
-            pdf.append("/Usage <<\n")
-            if visible {
-                pdf.append("/View << /ViewState /ON >>\n")
-            } else {
-                pdf.append("/View << /ViewState /OFF >>\n")
-            }
-            if printable {
-                pdf.append("/Print << /PrintState /ON >>\n")
-            } else {
-                pdf.append("/Print << /PrintState /OFF >>\n")
-            }
-            if exportable {
-                pdf.append("/Export << /ExportState /ON >>\n")
-            } else {
-                pdf.append("/Export << /ExportState /OFF >>\n")
-            }
-            pdf.append(">>\n")
-            pdf.append(Token.endDictionary)
-            pdf.endObj()
-
-            objNumber = pdf.getObjNumber()
-
-            pdf.groups.append(self)
-            ocgNumber = pdf.groups.count
+        if page.pageObj == nil && ocgNumber == -1 {
+            write()
         }
 
         if components.count > 0 {
             page.append("/OC ")
-            page.append(page.resourceName("/Properties", "/OC", ocgNumber, [], objNumber))
+            page.append(nameOn(page))
             page.append(" BDC\n")
             for component in components {
                 let corner = component.drawOn(page)
@@ -150,5 +125,88 @@ public class OptionalContentGroup {
             page.append("\nEMC\n")
         }
         return xy
+    }
+
+    // Writes this group to the document, which lists it in its /OCProperties.
+    func write() {
+        pdf.newObj()
+        pdf.append(Token.beginDictionary)
+        pdf.append("/Type /OCG\n")
+        pdf.append("/Name <")
+        pdf.append(pdf.textString(name!))
+        pdf.append(">\n")
+        pdf.append("/Usage <<\n")
+        if visible {
+            pdf.append("/View << /ViewState /ON >>\n")
+        } else {
+            pdf.append("/View << /ViewState /OFF >>\n")
+        }
+        if printable {
+            pdf.append("/Print << /PrintState /ON >>\n")
+        } else {
+            pdf.append("/Print << /PrintState /OFF >>\n")
+        }
+        if exportable {
+            pdf.append("/Export << /ExportState /ON >>\n")
+        } else {
+            pdf.append("/Export << /ExportState /OFF >>\n")
+        }
+        pdf.append(">>\n")
+        pdf.append(Token.endDictionary)
+        pdf.endObj()
+
+        objNumber = pdf.getObjNumber()
+
+        pdf.groups.append(self)
+        ocgNumber = pdf.groups.count
+    }
+
+    // Whether this group is written to the document.
+    var isWritten: Bool {
+        return ocgNumber != -1
+    }
+
+    // Returns the name of this group in the resources of the page: on a page
+    // that was read that of its copy in the objects, which Page.complete adds,
+    // as the objects of an existing PDF are added before the document's.
+    private func nameOn(_ page: Page) -> String {
+        if page.pageObj != nil {
+            if readNumber == 0 {
+                page.pdf.readGroupNames += 1
+                readNumber = page.pdf.readGroupNames
+            }
+            return page.readResourceName("/Properties", "/OC", readNumber, self)
+        }
+        return page.resourceName("/Properties", "/OC", ocgNumber, [], objNumber)
+    }
+
+    // The document of this group, for merge to tell its own groups.
+    var owner: PDF? {
+        return document
+    }
+
+    // Adds this group to the objects of a PDF that was read, once for all the
+    // pages of the same objects, and returns a reference to it. addObjects
+    // lists it in the /OCProperties of the document; merge takes the
+    // document's own group for it.
+    func addToObjects(_ objects: inout [PDFobj]) -> [String] {
+        if !Page.inObjects(readCopy, objects) {
+            var hex = "<feff"
+            for unit in (name ?? "").utf16 {
+                let digits = String(unit, radix: 16)
+                hex += String(repeating: "0", count: 4 - digits.count) + digits
+            }
+            hex += ">"
+            let obj = PDFobj()
+            obj.number = objects.count + 1
+            obj.dict = ["<<", "/Type", "/OCG", "/Name", hex,
+                    "/Usage", "<<", "/View", "<<", "/ViewState", visible ? "/ON" : "/OFF", ">>",
+                    "/Print", "<<", "/PrintState", printable ? "/ON" : "/OFF", ">>",
+                    "/Export", "<<", "/ExportState", exportable ? "/ON" : "/OFF", ">>", ">>", ">>"]
+            obj.group = self
+            objects.append(obj)
+            readCopy = obj
+        }
+        return [String(readCopy!.number), "0", "R"]
     }
 }   // End of OptionalContentGroup.swift

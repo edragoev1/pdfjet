@@ -11,7 +11,9 @@ import Foundation
 /// Content that is drawn once with the path and text methods of this class,
 /// written to the document as a PDF form XObject by complete, and placed on
 /// pages with drawOn, at a location, a rotation and a scale, as a Container
-/// is.
+/// is. On a page read from an existing PDF it is added to the objects of that
+/// PDF by Page.complete, once for the pages of the same objects, so that
+/// addObjects can still add them.
 ///
 /// What a stamp is good at: the content is in the file once, and each
 /// placement is the q, the transform and the Do that name it -- 83 bytes for a
@@ -70,6 +72,13 @@ public class Stamp : Drawable {
     private var actualText: String?
     private var altDescription: String?
     private var completed = false
+    // A glyph's stamp: its box and its content, compressed
+    private var glyphBBox: String?
+    private var glyphContent: [UInt8]?
+    // On pages that were read: the number of its name, past those a page
+    // holds, and its copy in the objects of the last of them it was added to
+    private var readNumber = 0
+    private var readCopy: PDFobj?
 
     /// Creates a stamp for the specified document.
     public init(_ pdf: PDF) {
@@ -370,8 +379,13 @@ public class Stamp : Drawable {
     }
 
     ///
-    /// Writes this stamp to the document as a form XObject.
-    /// Call it once, after drawing the content and before drawOn.
+    /// Writes this stamp to the document as a form XObject. Call it once, after
+    /// drawing the content and before drawOn. A stamp completed before anything
+    /// else is written to the document is written when it is first drawn on a
+    /// page of the document, as the objects of an existing PDF can still be
+    /// added then; on a page read from an existing PDF it is added to the
+    /// objects of that PDF by Page.complete, once for the pages of the same
+    /// objects.
     ///
     public func complete() throws {
         if completed {
@@ -380,6 +394,17 @@ public class Stamp : Drawable {
             throw PDFjetError(message: message)
         }
         completed = true
+        if pdf.getObjNumber() > 0 {
+            write()
+        }
+    }
+
+    // Writes this stamp to the document as a form XObject.
+    private func write() {
+        if glyphContent != nil {
+            writeGlyph()
+            return
+        }
         pdf.newObj()
         pdf.append(Token.beginDictionary)
         pdf.append("/Type /XObject\n")
@@ -420,27 +445,31 @@ public class Stamp : Drawable {
         stamp.completed = true
         stamp.width = Float(path.xMax - path.xMin)
         stamp.height = Float(path.yMax - path.yMin)
+        stamp.glyphBBox = GlyphOutline.decimals(path.xMin.rounded(.down), 0) + " "
+                + GlyphOutline.decimals(path.yMin.rounded(.down), 0) + " "
+                + GlyphOutline.decimals(path.xMax.rounded(.up), 0) + " "
+                + GlyphOutline.decimals(path.yMax.rounded(.up), 0)
         var compressed = [UInt8]()
         FlateEncode(&compressed, Array((path.operators + "f\n").utf8), pdf.flateMemory)
-        let content = pdf.encrypted(compressed)
+        stamp.glyphContent = compressed
+        return stamp
+    }
+
+    // Writes the stamp of a glyph to the document, when it is first placed on
+    // a page of the document.
+    private func writeGlyph() {
+        let content = pdf.encrypted(glyphContent!)
         pdf.newObj()
         pdf.append("<<\n/Subtype /Form\n/BBox [")
-        pdf.append(GlyphOutline.decimals(path.xMin.rounded(.down), 0))
-        pdf.append(" ")
-        pdf.append(GlyphOutline.decimals(path.yMin.rounded(.down), 0))
-        pdf.append(" ")
-        pdf.append(GlyphOutline.decimals(path.xMax.rounded(.up), 0))
-        pdf.append(" ")
-        pdf.append(GlyphOutline.decimals(path.yMax.rounded(.up), 0))
+        pdf.append(glyphBBox!)
         pdf.append("]\n/Filter /FlateDecode\n/Length ")
         pdf.append(content.count)
         pdf.append("\n>>\nstream\n")
         pdf.append(content)
         pdf.append("\nendstream\n")
         pdf.endObj()
-        pdf.stamps.append(stamp)
-        stamp.objNumber = pdf.getObjNumber()
-        return stamp
+        pdf.stamps.append(self)
+        objNumber = pdf.getObjNumber()
     }
 
     // Places the stamp of a glyph on the page, by the matrix of the
@@ -449,8 +478,70 @@ public class Stamp : Drawable {
         page.append("q ")
         page.append(matrix)
         page.append(" cm ")
-        page.append(page.resourceName("/XObject", "/Fm", objNumber ?? 0, [], objNumber ?? 0))
+        page.append(nameOn(page))
         page.append(" Do Q\n")
+    }
+
+    // Returns the name of this stamp in the resources of the page: on a page
+    // of the document the stamp, written the first time, and on a page that
+    // was read its copy in the objects, which Page.complete adds.
+    private func nameOn(_ page: Page) -> String {
+        if page.pageObj != nil {
+            if readNumber == 0 {
+                page.pdf.readStamps += 1
+                readNumber = page.pdf.readStamps
+            }
+            return page.readResourceName("/XObject", "/Fm", readNumber, self)
+        }
+        if objNumber == nil {
+            write()
+        }
+        return page.resourceName("/XObject", "/Fm", objNumber ?? 0, [], objNumber ?? 0)
+    }
+
+    // Adds this stamp to the objects of a PDF that was read, once for all the
+    // pages of the same objects, and returns a reference to it. A font of the
+    // objects is named by its number there; a font of the document, which only
+    // merge can take, by a placeholder of its number.
+    func addToObjects(_ objects: inout [PDFobj]) -> [String] {
+        if !Page.inObjects(readCopy, objects) {
+            var dict: [String]
+            let stream: [UInt8]
+            if let content = glyphContent {
+                dict = ["<<", "/Subtype", "/Form", "/BBox", "["]
+                dict += glyphBBox!.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+                dict += ["]", "/Filter", "/FlateDecode"]
+                stream = content
+            } else {
+                dict = ["<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "[", "0", "0",
+                        Page.number(width), Page.number(height), "]", "/Resources", "<<"]
+                if !fonts.isEmpty {
+                    dict += ["/Font", "<<"]
+                    for font in fonts {
+                        var number = font.objNumber
+                        if font.pdfIdentity != nil {
+                            let written = PDFobj()
+                            written.number = objects.count + 1
+                            written.writtenNumber = font.objNumber
+                            objects.append(written)
+                            number = written.number
+                        }
+                        dict += ["/F\(font.objNumber)", String(number), "0", "R"]
+                    }
+                    dict.append(">>")
+                }
+                dict.append(">>")
+                stream = buf
+            }
+            dict += ["/Length", String(stream.count), ">>"]
+            let obj = PDFobj()
+            obj.number = objects.count + 1
+            obj.dict = dict
+            obj.stream = stream
+            objects.append(obj)
+            readCopy = obj
+        }
+        return [String(readCopy!.number), "0", "R"]
     }
 
     private func drawText(_ font: Font, _ str: String) {
@@ -637,7 +728,7 @@ public class Stamp : Drawable {
         page.append(" cm\n")
 
         // 1. DRAW: draw the object
-        page.append(page.resourceName("/XObject", "/Fm", objNumber ?? 0, [], objNumber ?? 0) + " Do\n")
+        page.append(nameOn(page) + " Do\n")
 
         page.restoreGraphicsState()
         if !partOfContent {

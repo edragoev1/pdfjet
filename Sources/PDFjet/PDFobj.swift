@@ -45,6 +45,10 @@ public final class PDFobj {
     // read uses, like a stamp: this object stands for it among the objects,
     // and only merge reads the number
     var writtenNumber = 0
+    // The group of the document that this object, a copy of it in the objects
+    // of pages that were read, is: addObjects lists it in the /OCProperties,
+    // and merge takes the group for it
+    var group: OptionalContentGroup?
     // The annotation of a page that was read that this object stands for,
     // written when the PDF is completed under the number it is given then
     var annotation: Annotation?
