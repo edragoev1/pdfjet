@@ -1194,7 +1194,10 @@ final public class Font {
         List<Ligatures.Glyph> glyphs = ligatedText(str);
         if (glyphs != null) {
             // A ligature fits whole or not at all, with the characters not
-            // drawn after it
+            // drawn after it; in no room, nothing fits, as without ligatures
+            if (w < 0) {
+                return 0;
+            }
             for (int i = 0; i < glyphs.size(); i++) {
                 Ligatures.Glyph g = glyphs.get(i);
                 int advance = glyphAdvance(g.gid);

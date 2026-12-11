@@ -207,8 +207,9 @@ type ligatedGlyph struct {
 }
 
 // isLigatable returns true if a ligature can be drawn for the character: a
-// Latin, Greek or Cyrillic letter, a digit or a sign of left to right text,
-// below the Armenian block or among the Latin and Greek ones after it. The
+// Latin, Greek, Cyrillic or Armenian letter, a digit or a sign of left to
+// right text, below the Hebrew block or among the Latin and Greek ones after
+// it. The
 // letters of the other scripts are drawn as shaping places them, and a mark
 // is placed by the GPOS table, so neither is drawn in a ligature.
 func isLigatable(c rune) bool {

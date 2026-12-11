@@ -790,7 +790,10 @@ func (font *Font) GetFitChars(text string, width float32) int {
 
 	if glyphs, ok := font.ligatedRunes(runes); ok {
 		// A ligature fits whole or not at all, with the characters not drawn
-		// after it
+		// after it; in no room, nothing fits, as without ligatures
+		if w < 0 {
+			return 0
+		}
 		for i, g := range glyphs {
 			advance := font.glyphAdvance(g.gid)
 			if i > 0 && font.kerns() {

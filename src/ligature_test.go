@@ -128,6 +128,11 @@ func TestLigaturesMeasured(t *testing.T) {
 	if n := font.GetFitChars("office", o+0.5); n != 1 {
 		t.Errorf("fit %d in o and a little, want 1: the ffi fits whole or not", n)
 	}
+	// In no room nothing fits, a soft hyphen before a ligature either, as
+	// without ligatures
+	if n := font.GetFitChars("\u00ADoffice", -1); n != 0 {
+		t.Errorf("fit %d in no room, want 0", n)
+	}
 	ffi := font.StringWidth(10, "offi")
 	if n := font.GetFitChars("office", ffi); n != 4 {
 		t.Errorf("fit %d in offi, want 4", n)
