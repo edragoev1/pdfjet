@@ -235,18 +235,70 @@ internal class Util {
     // The ASCII whitespace that Java's \s matches; a no-break space does not break a line.
     private static readonly char[] WHITESPACE = {' ', '\t', '\n', '\x0B', '\f', '\r'};
 
-    // And U+3000 IDEOGRAPHIC SPACE, a space between words in text that is not Chinese or Japanese.
-    private static readonly char[] WHITESPACE_AND_IDEOGRAPHIC = {' ', '\t', '\n', '\x0B', '\f', '\r', '\u3000'};
+    internal const char IDEOGRAPHIC_SPACE = '\u3000';
 
     /// <summary>
     /// Splits the text on runs of ASCII whitespace, like Java's split("\\s+"),
     /// except that no empty tokens are returned; and, in text that is not Chinese
     /// or Japanese, on U+3000 IDEOGRAPHIC SPACE too, which some Korean input methods
-    /// type between words. Chinese and Japanese keep it in their words, as in a name.
+    /// type between words. Chinese and Japanese keep it in their words, as in a name:
+    /// in such text, and between two Chinese or Japanese characters in other text, as
+    /// in a Japanese name in an English sentence.
     /// </summary>
     internal static String[] SplitOnWhitespace(String text) {
-        bool ideographic = text.IndexOf('\u3000') >= 0 && !IsCJK(text);
-        return text.Split(ideographic ? WHITESPACE_AND_IDEOGRAPHIC : WHITESPACE, StringSplitOptions.RemoveEmptyEntries);
+        if (text.IndexOf(IDEOGRAPHIC_SPACE) < 0 || IsCJK(text)) {
+            return text.Split(WHITESPACE, StringSplitOptions.RemoveEmptyEntries);
+        }
+        List<String> tokens = new List<String>();
+        int start = -1; // Where the word being read starts, or -1 between words
+        int i = 0;
+        while (i < text.Length) {
+            char ch = text[i];
+            int end = i + 1;
+            if (ch == IDEOGRAPHIC_SPACE) {
+                // The whole run of them, decided once: a run kept in a word is
+                // between two Chinese or Japanese characters.
+                while (end < text.Length && text[end] == IDEOGRAPHIC_SPACE) {
+                    end++;
+                }
+                if (start >= 0 && IsChineseOrJapanese(CodePointBefore(text, i))
+                        && end < text.Length && IsChineseOrJapanese(CodePointAt(text, end))) {
+                    i = end;
+                    continue;
+                }
+            }
+            if (IsASCIIWhitespace(ch) || ch == IDEOGRAPHIC_SPACE) {
+                if (start >= 0) {
+                    tokens.Add(text.Substring(start, i - start));
+                    start = -1;
+                }
+            } else if (start < 0) {
+                start = i;
+            }
+            i = end;
+        }
+        if (start >= 0) {
+            tokens.Add(text.Substring(start));
+        }
+        return tokens.ToArray();
+    }
+
+    // The code point that ends before the index, like Java's
+    // String.codePointBefore: a surrogate pair's, or the char itself.
+    private static int CodePointBefore(String str, int i) {
+        if (i >= 2 && Char.IsLowSurrogate(str[i - 1]) && Char.IsHighSurrogate(str[i - 2])) {
+            return Char.ConvertToUtf32(str[i - 2], str[i - 1]);
+        }
+        return str[i - 1];
+    }
+
+    // Returns true when the character at the start or the end of a text line
+    // that is not Chinese or Japanese ends its words there: ASCII whitespace,
+    // or U+3000 IDEOGRAPHIC SPACE, at which SplitOnWhitespace splits such text
+    // unless it is between two Chinese or Japanese characters, and at an end
+    // of the text line it has no character on one side.
+    internal static bool IsWordBreak(char ch) {
+        return IsASCIIWhitespace(ch) || ch == IDEOGRAPHIC_SPACE;
     }
 
     // The six characters that Java's \s matches: space, tab, line feed,
@@ -433,16 +485,22 @@ internal class Util {
         for (int i = 0; i < str.Length; i += CharCount(str, i)) {
             int ch = CodePointAt(str, i);
             numOfCodePoints++;
-            if ((ch >= 0x4E00 && ch <= 0x9FFF) ||
-                    (ch >= 0x3400 && ch <= 0x4DBF) ||
-                    (ch >= 0xF900 && ch <= 0xFAFF) ||
-                    (ch >= 0x20000 && ch <= 0x3FFFF) ||
-                    (ch >= 0x3040 && ch <= 0x309F) ||
-                    (ch >= 0x30A0 && ch <= 0x30FF)) {
+            if (IsChineseOrJapanese(ch)) {
                 numOfCJK++;
             }
         }
         return numOfCJK > (numOfCodePoints / 2);
+    }
+
+    // Returns true for a character that IsCJK counts: a Han ideograph, or
+    // Hiragana or Katakana.
+    internal static bool IsChineseOrJapanese(int ch) {
+        return (ch >= 0x4E00 && ch <= 0x9FFF) ||
+                (ch >= 0x3400 && ch <= 0x4DBF) ||
+                (ch >= 0xF900 && ch <= 0xFAFF) ||
+                (ch >= 0x20000 && ch <= 0x3FFFF) ||
+                (ch >= 0x3040 && ch <= 0x309F) ||
+                (ch >= 0x30A0 && ch <= 0x30FF);
     }
 
     /// <summary>

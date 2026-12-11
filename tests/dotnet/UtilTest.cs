@@ -223,5 +223,18 @@ public sealed class UtilTest : IDisposable {
         Assert.Equal(Util.SplitOnWhitespace(korean), Util.SplitOnWhitespace(korean.Replace(' ', '\u3000')));
         Assert.Equal(new String[] {"山田\u3000太郎"}, Util.SplitOnWhitespace("山田\u3000太郎"));
     }
+
+    // A Chinese or Japanese name in text that is mostly Latin keeps the U+3000
+    // between its two parts, which is drawn as wide as a character; Korean in
+    // such text still splits at it, as at a space.
+    [Fact]
+    public void AJapaneseNameInLatinTextKeepsItsIdeographicSpace() {
+        Assert.Equal(new String[] {"Mr.", "山田\u3000太郎", "and", "김", "민준", "met", "at", "noon."},
+                Util.SplitOnWhitespace("Mr. 山田\u3000太郎 and 김\u3000민준 met at\u3000noon."));
+        // Two of them between the parts of the name stay too; one at the end
+        // of the name, with no character after it, is a space.
+        Assert.Equal(new String[] {"Mr.", "山田\u3000\u3000太郎", "called."},
+                Util.SplitOnWhitespace("Mr. 山田\u3000\u3000太郎\u3000 called."));
+    }
 }
 }

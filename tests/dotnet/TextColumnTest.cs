@@ -285,6 +285,17 @@ public class TextColumnTest {
                 DrawJoinedColumn(300f, Alignment.LEFT, "one", "+ two"));
     }
 
+    // A U+3000 IDEOGRAPHIC SPACE where two joined text lines of Korean, or of
+    // Latin, meet keeps them apart, as a space does: the text splits into words there.
+    [Fact]
+    public void AnIdeographicSpaceWhereTheyMeetKeepsJoinedTextLinesApart() {
+        foreach (string[] words in new string[][] {new[] {"안녕", "세계"}, new[] {"one", "two"}}) {
+            string apart = DrawJoinedColumn(300f, Alignment.LEFT, words[0], words[1]);
+            Assert.Equal(apart, DrawJoinedColumn(300f, Alignment.LEFT, words[0] + "\u3000", "+" + words[1]));
+            Assert.Equal(apart, DrawJoinedColumn(300f, Alignment.LEFT, words[0], "+\u3000" + words[1]));
+        }
+    }
+
     [Fact]
     public void AJustifiedLineDoesNotWidenAJoin() {
         Font font = TestSupport.Helvetica(TestSupport.NewPDF());

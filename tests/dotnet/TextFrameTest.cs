@@ -328,6 +328,19 @@ public class TextFrameTest {
         Assert.Equal(DrawJoined(300f, null, "one ", "two"), DrawJoined(300f, null, "one ", "+two"));
     }
 
+    // A U+3000 IDEOGRAPHIC SPACE where two joined text lines of Korean, or of
+    // Latin, meet keeps them apart, as a space does; and a joined text line of
+    // only U+3000, which has no word, does not stop the frame.
+    [Fact]
+    public void AnIdeographicSpaceWhereTheyMeetKeepsJoinedTextLinesApart() {
+        foreach (string[] words in new string[][] {new[] {"안녕", "세계"}, new[] {"one", "two"}}) {
+            string apart = DrawJoined(300f, null, words[0], words[1]);
+            Assert.Equal(apart, DrawJoined(300f, null, words[0] + "\u3000", "+" + words[1]));
+            Assert.Equal(apart, DrawJoined(300f, null, words[0], "+\u3000" + words[1]));
+        }
+        DrawJoined(300f, null, "안녕", "+\u3000", "+세계");
+    }
+
     [Fact]
     public void AJustifiedRowDrawsEachWordWithTheSpaceAfterIt() {
         string content = DrawJoined(200f, Alignment.JUSTIFY,

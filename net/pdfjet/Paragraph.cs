@@ -121,8 +121,11 @@ public class Paragraph {
         if (String.IsNullOrEmpty(text) || String.IsNullOrEmpty(before)) {
             return false;
         }
-        return !Util.IsASCIIWhitespace(text[0])
-                && !Util.IsASCIIWhitespace(before[before.Length - 1])
+        // A space, or a U+3000 IDEOGRAPHIC SPACE, at which the words of text
+        // that is not Chinese or Japanese split, keeps them apart, as 9.2.3
+        // kept them apart when the U+3000 was still in the word before.
+        return !Util.IsWordBreak(text[0])
+                && !Util.IsWordBreak(before[before.Length - 1])
                 && !Util.IsCJK(text) && !Util.IsCJK(before);
     }
 
@@ -140,7 +143,10 @@ public class Paragraph {
         }
         TextLine line = lines[index];
         TextLine next = lines[index + 1];
-        if (line.text == null || next.text == null || Util.Trim(next.text).Length == 0
+        // A next text line of only spaces and U+3000 has no word: it splits
+        // into none, as U+3000 alone is not Chinese or Japanese text.
+        if (line.text == null || next.text == null
+                || Util.Trim(next.text.Replace(Util.IDEOGRAPHIC_SPACE, ' ')).Length == 0
                 || Util.IsCJK(line.text) || Util.IsCJK(next.text)
                 || next.underline || next.strikeout
                 || next.GetURIAction() != null || next.GetGoToAction() != null) {
