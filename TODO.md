@@ -163,7 +163,7 @@ their tests.
   files, to show beside it, both on the tag of the release, the machine
   otherwise idle.
 
-- **After 9.2.5: the masks and filters of logos made in Illustrator (the
+- **9.2.7, in 2027: the masks and filters of logos made in Illustrator (the
   owner, 11 December 2026).** So that Forms embeds such logos as SVG, not
   as a PNG of 0.8 MB (the Thunderbird logo: 13 KB as SVG): a filter that
   changes nothing, as Illustrator's Adobe_OpacityMaskFilter, a single
