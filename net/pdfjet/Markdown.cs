@@ -942,10 +942,53 @@ public class Markdown {
         table.SetHeaderRowStyle(bold, 0x000000, TABLE_HEADER_BACKGROUND);
         table.SetCellBorderColor(0xC8CCD2);
         table.AutoAdjustColumnWidths();
-        if (fullWidthTables || table.GetWidth() > width) {
+        if (table.GetWidth() > width) {
+            ShrinkColumns(table, rows, width);
+        } else if (fullWidthTables) {
             table.FitToWidth(width);
         }
         return table;
+    }
+
+    // Makes a table wider than the width as wide as it: each column keeps the
+    // width of its longest word, and gives up a share of the rest of its width
+    // by how much of it it has. The columns were all narrowed by the same
+    // share, and a column of short text, as a number or a time, beside one of
+    // long text was narrowed below its words, one letter a line (the PDF of a
+    // script, 11 December 2026). When the longest words take more than the
+    // width, the columns are narrowed by the same share, as they were.
+    private static void ShrinkColumns(Table table, List<List<Cell>> rows, float width) {
+        int columns = rows[0].Count;
+        float[] natural = new float[columns];
+        float[] least = new float[columns];
+        for (int i = 0; i < columns; i++) {
+            natural[i] = table.GetColumnWidth(i);
+        }
+        foreach (List<Cell> row in rows) {
+            for (int i = 0; i < row.Count && i < columns; i++) {
+                Cell cell = row[i];
+                float padding = cell.GetLeftPadding() + cell.GetRightPadding();
+                foreach (String word in Util.SplitOnWhitespace(cell.text)) {
+                    float w = cell.font.StringWidth(cell.fallbackFont, cell.fontSize, word) + padding;
+                    least[i] = Math.Max(least[i], Math.Min(w, natural[i]));
+                }
+            }
+        }
+        float naturalSum = 0f;
+        float leastSum = 0f;
+        for (int i = 0; i < columns; i++) {
+            naturalSum += natural[i];
+            leastSum += least[i];
+        }
+        if (leastSum >= width) {
+            table.FitToWidth(width);
+            return;
+        }
+        float room = width - leastSum;
+        float stretch = naturalSum - leastSum;
+        for (int i = 0; i < columns; i++) {
+            table.SetColumnWidth(i, least[i] + (natural[i] - least[i]) * room / stretch);
+        }
     }
 
     // The font of a cell: the font of its emphasis when the whole of its text

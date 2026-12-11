@@ -264,6 +264,19 @@ import Testing
         #expect(pagesOf(drawn, "r120")[0] > 0, "the long table goes on to the next pages")
     }
 
+    // A table wider than the text keeps each column as wide as its longest
+    // word, and narrows the columns of long text: the time, short text beside
+    // a long line, was narrowed with the rest below its width, and drawn one
+    // letter a line (the PDF of a script, 11 December 2026).
+    @Test func aNarrowColumnOfAWideTableKeepsItsWords() throws {
+        let line = "You run a workshop, and you need a sign-up form. Here's how to make one in two minutes."
+        let text = "| # | Time | Line |\n|---|---|---|\n| 1 | 0:00 | " + line + " " + line + " " + line + " |"
+        let content = try MarkdownTests.draw(text, nil).contents[0]
+        // Drawn whole, and the line in the room the time leaves it, as in Go
+        #expect(abs(TestSupport.positionOf(content, "0:00")[0] - 84.67) < 0.005)
+        #expect(abs(TestSupport.positionOf(content, "You")[0] - 116.68) < 0.005)
+    }
+
     @Test func aTableIsAsWideAsTheTextWhenSet() throws {
         let text = "| N | V |\n|---|---:|\n| a | 15 |"
         let narrow = TestSupport.positionOf(try MarkdownTests.draw(text, nil).contents[0], "V")[0]

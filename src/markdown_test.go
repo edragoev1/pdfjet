@@ -752,3 +752,20 @@ func TestMarkdownSVGTextKeepsItsStyleInTheDocumentsFonts(t *testing.T) {
 		}
 	}
 }
+
+// A table wider than the text keeps each column as wide as its longest word,
+// and narrows the columns of long text: the time, short text beside a long
+// line, was narrowed with the rest below its width, and drawn one letter a
+// line (the PDF of a script, 11 December 2026).
+func TestMarkdownANarrowColumnOfAWideTableKeepsItsWords(t *testing.T) {
+	testAllowCoreFonts(t)
+	line := "You run a workshop, and you need a sign-up form. Here's how to make one in two minutes."
+	text := "| # | Time | Line |\n|---|---|---|\n| 1 | 0:00 | " + line + " " + line + " " + line + " |"
+	content := testDrawMarkdown(text, "").contents[0]
+	// Drawn whole, and the line in the room the time leaves it, in every port
+	time := testPositionOf(t, content, "0:00")
+	you := testPositionOf(t, content, "You")
+	if math.Abs(float64(time[0]-84.67)) > 0.005 || math.Abs(float64(you[0]-116.68)) > 0.005 {
+		t.Errorf("0:00 at %v and You at %v, not at 84.67 and 116.68", time[0], you[0])
+	}
+}

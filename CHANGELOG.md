@@ -147,6 +147,20 @@ This is the first entry in this file; earlier releases were not tracked here.
   that the text begins with, for a negative width in a core font, and for a
   width of 0 or less, or NaN, in a CJK font in Java, as the other ports did.
 
+- **Fixed, in the five ports: a narrow column of a wide Markdown table.** A
+  Markdown table wider than the text had all its columns narrowed by the same
+  share, so a column of short text, as a number or a time, beside a column of
+  long sentences was narrowed below its words and drawn one letter a line.
+  Each column now keeps the width of its longest word, and the columns of
+  long text give up the rest. When the longest words alone are wider than the
+  text, the columns are narrowed by the same share, as before. Found making
+  the PDF of a script in a table (11 December 2026).
+
+  Behavior change: a Markdown table wider than the text has wider short
+  columns and narrower long ones, and so may be a few lines shorter or
+  taller. A table that fits the text, and `setFullWidthTables(true)` on one,
+  are drawn as before.
+
 ## v9.2.4 — customer builds, not released
 
 The faults found after 9.2.3, given to the customers who need them before

@@ -998,10 +998,52 @@ func (markdown *Markdown) makeTable(block *markdownBlock, width float32) *Table 
 	table.SetHeaderRowStyle(markdown.bold, 0x000000, markdownTableHeaderBackground)
 	table.SetCellBorderColor(0xC8CCD2)
 	table.AutoAdjustColumnWidths()
-	if markdown.fullWidthTables || table.GetWidth() > width {
+	if table.GetWidth() > width {
+		markdownShrinkColumns(table, width)
+	} else if markdown.fullWidthTables {
 		table.FitToWidth(width)
 	}
 	return table
+}
+
+// markdownShrinkColumns makes a table wider than the width as wide as it: each
+// column keeps the width of its longest word, and gives up a share of the rest
+// of its width by how much of it it has. The columns were all narrowed by the
+// same share, and a column of short text, as a number or a time, beside one of
+// long text was narrowed below its words, one letter a line (the PDF of a
+// script, 11 December 2026). When the longest words take more than the width,
+// the columns are narrowed by the same share, as they were.
+func markdownShrinkColumns(table *Table, width float32) {
+	columns := len(table.tableData[0])
+	natural := make([]float32, columns)
+	least := make([]float32, columns)
+	for i := 0; i < columns; i++ {
+		natural[i] = table.GetColumnWidth(i)
+	}
+	for _, row := range table.tableData {
+		for i := 0; i < len(row) && i < columns; i++ {
+			cell := row[i]
+			padding := cell.paddingAt(cellLeftPadding) + cell.paddingAt(cellRightPadding)
+			for _, word := range splitOnWhitespace(cell.text) {
+				w := cell.font.StringWidthUsingFallbackFont(cell.fallbackFont, cell.fontSize, word) + padding
+				least[i] = max(least[i], min(w, natural[i]))
+			}
+		}
+	}
+	var naturalSum, leastSum float32
+	for i := 0; i < columns; i++ {
+		naturalSum += natural[i]
+		leastSum += least[i]
+	}
+	if leastSum >= width {
+		table.FitToWidth(width)
+		return
+	}
+	room := width - leastSum
+	stretch := naturalSum - leastSum
+	for i := 0; i < columns; i++ {
+		table.SetColumnWidth(i, least[i]+float32((natural[i]-least[i])*room)/stretch)
+	}
 }
 
 // cellFont returns the font of a cell: the font of its emphasis when the whole

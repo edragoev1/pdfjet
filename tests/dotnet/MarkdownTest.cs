@@ -319,6 +319,21 @@ public class MarkdownTest {
     }
 
     [Fact]
+    public void ANarrowColumnOfAWideTableKeepsItsWords() {
+        // A table wider than the text keeps each column as wide as its longest
+        // word, and narrows the columns of long text: the time, short text
+        // beside a long line, was narrowed with the rest below its width, and
+        // drawn one letter a line (the PDF of a script, 11 December 2026).
+        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
+        String line = "You run a workshop, and you need a sign-up form. Here's how to make one in two minutes.";
+        String text = "| # | Time | Line |\n|---|---|---|\n| 1 | 0:00 | " + line + " " + line + " " + line + " |";
+        String content = Draw(text, null).contents[0];
+        // Drawn whole, and the line in the room the time leaves it, as in Go
+        TestSupport.AssertNear(84.67f, TestSupport.PositionOf(content, "0:00")[0], 0.005f, "0:00");
+        TestSupport.AssertNear(116.68f, TestSupport.PositionOf(content, "You")[0], 0.005f, "You");
+    }
+
+    [Fact]
     public void ATableIsAsWideAsTheTextWhenSet() {
         using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // The right-aligned header of the last column is drawn at the right

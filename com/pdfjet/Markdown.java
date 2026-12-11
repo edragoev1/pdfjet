@@ -914,10 +914,53 @@ public class Markdown {
         table.setHeaderRowStyle(bold, 0x000000, TABLE_HEADER_BACKGROUND);
         table.setCellBorderColor(0xC8CCD2);
         table.autoAdjustColumnWidths();
-        if (fullWidthTables || table.getWidth() > width) {
+        if (table.getWidth() > width) {
+            shrinkColumns(table, rows, width);
+        } else if (fullWidthTables) {
             table.fitToWidth(width);
         }
         return table;
+    }
+
+    // Makes a table wider than the width as wide as it: each column keeps the
+    // width of its longest word, and gives up a share of the rest of its width
+    // by how much of it it has. The columns were all narrowed by the same
+    // share, and a column of short text, as a number or a time, beside one of
+    // long text was narrowed below its words, one letter a line (the PDF of a
+    // script, 11 December 2026). When the longest words take more than the
+    // width, the columns are narrowed by the same share, as they were.
+    private static void shrinkColumns(Table table, List<List<Cell>> rows, float width) {
+        int columns = rows.get(0).size();
+        float[] natural = new float[columns];
+        float[] least = new float[columns];
+        for (int i = 0; i < columns; i++) {
+            natural[i] = table.getColumnWidth(i);
+        }
+        for (List<Cell> row : rows) {
+            for (int i = 0; i < row.size() && i < columns; i++) {
+                Cell cell = row.get(i);
+                float padding = cell.getLeftPadding() + cell.getRightPadding();
+                for (String word : Util.splitOnWhitespace(cell.text)) {
+                    float w = cell.font.stringWidth(cell.fallbackFont, cell.fontSize, word) + padding;
+                    least[i] = Math.max(least[i], Math.min(w, natural[i]));
+                }
+            }
+        }
+        float naturalSum = 0f;
+        float leastSum = 0f;
+        for (int i = 0; i < columns; i++) {
+            naturalSum += natural[i];
+            leastSum += least[i];
+        }
+        if (leastSum >= width) {
+            table.fitToWidth(width);
+            return;
+        }
+        float room = width - leastSum;
+        float stretch = naturalSum - leastSum;
+        for (int i = 0; i < columns; i++) {
+            table.setColumnWidth(i, least[i] + (natural[i] - least[i]) * room / stretch);
+        }
     }
 
     // The font of a cell: the font of its emphasis when the whole of its text
