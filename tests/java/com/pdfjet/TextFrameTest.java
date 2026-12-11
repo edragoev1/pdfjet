@@ -348,6 +348,19 @@ class TextFrameTest {
         assertEquals(drawJoined(300f, null, "one ", "two"), drawJoined(300f, null, "one ", "+two"));
     }
 
+    // A U+3000 IDEOGRAPHIC SPACE where two joined text lines of Korean, or of
+    // Latin, meet keeps them apart, as a space does; and a joined text line of
+    // only U+3000, which has no word, does not stop the frame.
+    @Test
+    void anIdeographicSpaceWhereTheyMeetKeepsJoinedTextLinesApart() throws Exception {
+        for (String[] words : new String[][] {{"안녕", "세계"}, {"one", "two"}}) {
+            String apart = drawJoined(300f, null, words[0], words[1]);
+            assertEquals(apart, drawJoined(300f, null, words[0] + "\u3000", "+" + words[1]));
+            assertEquals(apart, drawJoined(300f, null, words[0], "+\u3000" + words[1]));
+        }
+        drawJoined(300f, null, "안녕", "+\u3000", "+세계");
+    }
+
     @Test
     void aJustifiedRowDrawsEachWordWithTheSpaceAfterIt() throws Exception {
         String content = drawJoined(200f, Alignment.JUSTIFY,

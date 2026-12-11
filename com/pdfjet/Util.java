@@ -356,8 +356,10 @@ class Util {
      * vertical tab, form feed and carriage return; and, in text that is not
      * Chinese or Japanese, on U+3000 IDEOGRAPHIC SPACE too, which some Korean
      * input methods type between words. Chinese and Japanese keep it in their
-     * words, as wide as a character, as in a name. Empty tokens are dropped,
-     * so leading and trailing whitespace yield no tokens.
+     * words, as wide as a character, as in a name: in such text, and between
+     * two Chinese or Japanese characters in other text, as in a Japanese name
+     * in an English sentence. Empty tokens are dropped, so leading and
+     * trailing whitespace yield no tokens.
      *
      * @param text the text.
      * @return the non-empty tokens.
@@ -367,26 +369,48 @@ class Util {
         // every call; the other three ports have never used a regex here.
         List<String> tokens = new ArrayList<String>();
         boolean ideographic = text.indexOf(IDEOGRAPHIC_SPACE) >= 0 && !isCJK(text);
+        int start = -1; // Where the word being read starts, or -1 between words
         int i = 0;
         while (i < text.length()) {
-            while (i < text.length() && isWordSpace(text.charAt(i), ideographic)) {
-                i++;
+            char ch = text.charAt(i);
+            int end = i + 1;
+            if (ideographic && ch == IDEOGRAPHIC_SPACE) {
+                // The whole run of them, decided once: a run kept in a word is
+                // between two Chinese or Japanese characters.
+                while (end < text.length() && text.charAt(end) == IDEOGRAPHIC_SPACE) {
+                    end++;
+                }
+                if (start >= 0 && isChineseOrJapanese(text.codePointBefore(i))
+                        && end < text.length() && isChineseOrJapanese(text.codePointAt(end))) {
+                    i = end;
+                    continue;
+                }
             }
-            int start = i;
-            while (i < text.length() && !isWordSpace(text.charAt(i), ideographic)) {
-                i++;
+            if (isASCIIWhitespace(ch) || (ideographic && ch == IDEOGRAPHIC_SPACE)) {
+                if (start >= 0) {
+                    tokens.add(text.substring(start, i));
+                    start = -1;
+                }
+            } else if (start < 0) {
+                start = i;
             }
-            if (i > start) {
-                tokens.add(text.substring(start, i));
-            }
+            i = end;
+        }
+        if (start >= 0) {
+            tokens.add(text.substring(start));
         }
         return tokens.toArray(new String[] {});
     }
 
-    private static final char IDEOGRAPHIC_SPACE = '\u3000';
+    static final char IDEOGRAPHIC_SPACE = '\u3000';
 
-    private static boolean isWordSpace(char ch, boolean ideographic) {
-        return isASCIIWhitespace(ch) || (ideographic && ch == IDEOGRAPHIC_SPACE);
+    // Returns true when the character at the start or the end of a text line
+    // that is not Chinese or Japanese ends its words there: ASCII whitespace,
+    // or U+3000 IDEOGRAPHIC SPACE, at which splitOnWhitespace splits such text
+    // unless it is between two Chinese or Japanese characters, and at an end
+    // of the text line it has no character on one side.
+    static boolean isWordBreak(char ch) {
+        return isASCIIWhitespace(ch) || ch == IDEOGRAPHIC_SPACE;
     }
 
     // The six characters that Java's \s matches: space, tab, line feed,
@@ -482,17 +506,23 @@ class Util {
         int i = 0;
         while (i < str.length()) {
             int ch = str.codePointAt(i);
-            if ((ch >= 0x4E00 && ch <= 0x9FFF) ||
-                    (ch >= 0x3400 && ch <= 0x4DBF) ||
-                    (ch >= 0xF900 && ch <= 0xFAFF) ||
-                    (ch >= 0x20000 && ch <= 0x3FFFF) ||
-                    (ch >= 0x3040 && ch <= 0x309F) ||
-                    (ch >= 0x30A0 && ch <= 0x30FF)) {
+            if (isChineseOrJapanese(ch)) {
                 numOfCJK++;
             }
             i += Character.charCount(ch);
         }
         return numOfCJK > (str.codePointCount(0, str.length()) / 2);
+    }
+
+    // Returns true for a character that isCJK counts: a Han ideograph, or
+    // Hiragana or Katakana.
+    static boolean isChineseOrJapanese(int ch) {
+        return (ch >= 0x4E00 && ch <= 0x9FFF) ||
+                (ch >= 0x3400 && ch <= 0x4DBF) ||
+                (ch >= 0xF900 && ch <= 0xFAFF) ||
+                (ch >= 0x20000 && ch <= 0x3FFFF) ||
+                (ch >= 0x3040 && ch <= 0x309F) ||
+                (ch >= 0x30A0 && ch <= 0x30FF);
     }
 
     // The characters that do not start a line of Chinese or Japanese text: closing

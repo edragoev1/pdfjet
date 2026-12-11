@@ -142,8 +142,11 @@ public class Paragraph {
         if (text == null || text.isEmpty() || before == null || before.isEmpty()) {
             return false;
         }
-        return !Util.isASCIIWhitespace(text.charAt(0))
-                && !Util.isASCIIWhitespace(before.charAt(before.length() - 1))
+        // A space, or a U+3000 IDEOGRAPHIC SPACE, at which the words of text
+        // that is not Chinese or Japanese split, keeps them apart, as 9.2.3
+        // kept them apart when the U+3000 was still in the word before.
+        return !Util.isWordBreak(text.charAt(0))
+                && !Util.isWordBreak(before.charAt(before.length() - 1))
                 && !Util.isCJK(text) && !Util.isCJK(before);
     }
 
@@ -161,7 +164,10 @@ public class Paragraph {
         }
         TextLine line = lines.get(index);
         TextLine next = lines.get(index + 1);
-        if (line.text == null || next.text == null || next.text.trim().isEmpty()
+        // A next text line of only spaces and U+3000 has no word: it splits
+        // into none, as U+3000 alone is not Chinese or Japanese text.
+        if (line.text == null || next.text == null
+                || next.text.replace(Util.IDEOGRAPHIC_SPACE, ' ').trim().isEmpty()
                 || Util.isCJK(line.text) || Util.isCJK(next.text)
                 || next.underline || next.strikeout
                 || next.getURIAction() != null || next.getGoToAction() != null) {

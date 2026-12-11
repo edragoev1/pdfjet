@@ -305,6 +305,17 @@ class TextColumnTest {
                 drawJoinedColumn(300f, Alignment.LEFT, "one", "+ two"));
     }
 
+    // A U+3000 IDEOGRAPHIC SPACE where two joined text lines of Korean, or of
+    // Latin, meet keeps them apart, as a space does: the text splits into words there.
+    @Test
+    void anIdeographicSpaceWhereTheyMeetKeepsJoinedTextLinesApart() throws Exception {
+        for (String[] words : new String[][] {{"안녕", "세계"}, {"one", "two"}}) {
+            String apart = drawJoinedColumn(300f, Alignment.LEFT, words[0], words[1]);
+            assertEquals(apart, drawJoinedColumn(300f, Alignment.LEFT, words[0] + "\u3000", "+" + words[1]));
+            assertEquals(apart, drawJoinedColumn(300f, Alignment.LEFT, words[0], "+\u3000" + words[1]));
+        }
+    }
+
     @Test
     void aJustifiedLineDoesNotWidenAJoin() throws Exception {
         Font font = TestSupport.helvetica(TestSupport.newPDF());
