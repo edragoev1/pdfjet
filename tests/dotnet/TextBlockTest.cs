@@ -233,6 +233,20 @@ public class TextBlockTest {
     }
 
     [Fact]
+    public void ARightToLeftWordWithHalfOfAnEmojiIsBrokenAsJavaBreaksIt() {
+        // A right to left word too wide for its line, with a lone surrogate
+        // in it, half of an emoji: its letters were measured with
+        // char.ConvertFromUtf32, which refused the surrogate and failed the
+        // whole document (the ligature fuzzing of 11 December 2026)
+        PDF pdf = TestSupport.NewPDF();
+        Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSansHebrew/IBMPlexSansHebrew-Regular.otf"));
+        TextBlock block = new TextBlock(font, "שלוםעולם\uD83Dאחדשתיים").SetRightToLeft(true).SetWidth(40f);
+        float[] xy = block.SetLocation(0f, 0f).DrawOn(null);
+        Assert.Equal(3, block.Layout().textLines.Length);
+        TestSupport.AssertXY(40f, 46.8f, xy);   // As the Java port breaks it
+    }
+
+    [Fact]
     public void ARightToLeftTextCutToItsHeightKeepsTheStartOfItsLastLine() {
         // A right to left text cut to its height keeps the start of its last
         // line, at the right as it is drawn, and its "..." at the left, where

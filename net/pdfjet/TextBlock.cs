@@ -704,8 +704,15 @@ public class TextBlock : IDrawable {
                 next[origins[k]]++;
             }
             widths = new float[n + 1];
+            StringBuilder one = new StringBuilder(2);
             for (int j = 0; j < n; j++) {
-                widths[j + 1] = widths[j] + block.StringWidth(char.ConvertFromUtf32(chars[order[j]]));
+                // A lone surrogate measured as it is, as Java measures it,
+                // which char.ConvertFromUtf32 refuses (the ligature fuzzing of
+                // 11 December 2026: a right to left word with half of an
+                // emoji, too wide for its line, failed the whole document)
+                one.Clear();
+                one.AppendCodePoint(chars[order[j]]);
+                widths[j + 1] = widths[j] + block.StringWidth(one.ToString());
             }
         }
 

@@ -244,6 +244,20 @@ class TextBlockTest {
         TestSupport.assertXY(60f, 170f, xy);    // Five lines and the padding, as the Go port
     }
 
+    // A right to left word too wide for its line, with a lone surrogate in it,
+    // half of an emoji, is broken as any other: C# measured its letters with
+    // char.ConvertFromUtf32, which refused the surrogate and failed the whole
+    // document (the ligature fuzzing of 11 December 2026).
+    @Test
+    void aRightToLeftWordWithHalfOfAnEmojiIsBroken() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = new Font(pdf, TestSupport.open("fonts/IBMPlexSansHebrew/IBMPlexSansHebrew-Regular.otf"));
+        TextBlock block = new TextBlock(font, "שלוםעולם\uD83Dאחדשתיים").setRightToLeft(true).setWidth(40f);
+        float[] xy = block.setLocation(0f, 0f).drawOn(null);
+        assertEquals(3, block.getTextLines().length);
+        TestSupport.assertXY(40f, 46.8f, xy);
+    }
+
     // A right to left text cut to its height keeps the start of its last line,
     // at the right as it is drawn, and its "..." at the left, where the line
     // ends in the reading (review of 11 October 2026, #7).

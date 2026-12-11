@@ -123,6 +123,13 @@ This is the first entry in this file; earlier releases were not tracked here.
   had the numbers of their objects; and a stamp completed first in a
   document, which no page of the document draws, is no longer written.
 
+- **Fixed, in C#: a right-to-left word with half of an emoji.** A word of
+  a right-to-left `TextBlock` too wide for its line, with a lone surrogate
+  in it, threw an `ArgumentOutOfRangeException` from `char.ConvertFromUtf32`
+  and failed the whole document. The surrogate is now measured as it is, and
+  the word is broken as Java breaks it. Found by fuzzing the ligatures of the
+  Java and C# ports (11 December 2026).
+
 ## v9.2.4 — customer builds, not released
 
 The faults found after 9.2.3, given to the customers who need them before
