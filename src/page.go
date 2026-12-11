@@ -242,7 +242,15 @@ type readResource struct {
 	name     string
 	value    []string
 	number   int
-	mask     *readSoftMask // A fade, whose objects Complete adds to the objects
+	// A fade, a stamp or a group, whose objects Complete adds to the objects
+	mask  *readSoftMask
+	stamp *Stamp
+	group *OptionalContentGroup
+}
+
+// inObjects returns true for an object that is among the objects.
+func inObjects(obj *PDFobj, objects []*PDFobj) bool {
+	return obj != nil && obj.number <= len(objects) && objects[obj.number-1] == obj
 }
 
 // readSoftMask is the fade of a gradient of an SVG image drawn on pages that
@@ -325,6 +333,8 @@ func NewPageFromObject(pdf *PDF, pageObj *PDFobj) *Page {
 // page is drawn first, in a q and a Q of its own, so that what it leaves set,
 // a scale or a text rendering mode, does not change what is drawn after it;
 // and a page with no content gets this one (review of 12 October 2026, F2).
+// The stamps, groups of optional content and fades drawn on it are added to
+// the objects, once for the pages of the same objects.
 func (page *Page) Complete(objects *[]*PDFobj) {
 	page.RestoreGraphicsState()
 	page.checkBalanced()
@@ -332,6 +342,10 @@ func (page *Page) Complete(objects *[]*PDFobj) {
 		value := resource.value
 		if resource.mask != nil {
 			value = page.addSoftMaskObjects(resource.mask, objects)
+		} else if resource.stamp != nil {
+			value = resource.stamp.addToObjects(objects)
+		} else if resource.group != nil {
+			value = resource.group.addToObjects(objects)
 		} else if resource.number != 0 {
 			written := newPDFobj().setNumber(len(*objects) + 1)
 			written.writtenNumber = resource.number
@@ -1615,7 +1629,7 @@ func (page *Page) softMaskName(shading, content string, box [4]float32) string {
 // returns a reference to the graphics state.
 func (page *Page) addSoftMaskObjects(mask *readSoftMask, objects *[]*PDFobj) []string {
 	state := mask.state
-	if state == nil || state.number > len(*objects) || (*objects)[state.number-1] != state {
+	if !inObjects(state, *objects) {
 		stream := []byte(mask.content)
 		filter := []string(nil)
 		if page.pdf.contentStreamsCompression {

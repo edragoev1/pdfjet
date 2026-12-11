@@ -105,6 +105,24 @@ This is the first entry in this file; earlier releases were not tracked here.
   where its stops fade. A gradient on a stroke or on text is still drawn in
   the mean color.
 
+- **Stamps and layers on a page of an existing PDF, with `addObjects`.** A
+  `Stamp` or an `OptionalContentGroup` drawn on a page read from a PDF
+  (`new Page(pdf, pageObj)`) made `addObjects` refuse the objects, "object 1
+  is already taken": the stamp was written when it was completed, and the
+  group when it was first drawn, before the objects that keep their numbers.
+  Now `page.complete(objects)` adds them to the objects, once for all the
+  pages of the same objects, and the document's `/OCProperties` lists such a
+  group; `merge` numbers them as it does the rest, and takes the document's
+  own group for a group that pages of the document draw too, so the layer is
+  one. A stamp completed before anything else of the document is written is
+  written when a page of the document first draws it. A PDF with no page read
+  from another is written as before, byte for byte.
+
+  Behavior change: on a page read from a PDF a stamp is named /Fm and a
+  group /OC with numbers of their own, past those the page holds, where they
+  had the numbers of their objects; and a stamp completed first in a
+  document, which no page of the document draws, is no longer written.
+
 ## v9.2.4 — customer builds, not released
 
 The faults found after 9.2.3, given to the customers who need them before

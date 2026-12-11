@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -520,7 +521,7 @@ func TestMergeAGraphicsStateOnAPageThatWasReadIsInItsResources(t *testing.T) {
 	// The content named a /GS that the resources of the page did not have,
 	// so the alpha was lost; the name has to be one the page does not use
 	// (review of 30 October 2026, B2).
-	for _, merge := range []bool{true, false} {
+	for _, merge := range []bool{false, true} {
 		objects := testRead(t, testOnePagePDF("/Resources << /ExtGState << /GS1 << /ca 0.1 >> >> >>"))
 		doc := testNewDoc()
 		page := NewPageFromObject(doc.pdf, doc.pdf.GetPageObjects(objects)[0])
@@ -556,8 +557,8 @@ func TestMergeAGraphicsStateOnAPageThatWasReadIsInItsResources(t *testing.T) {
 }
 
 func TestMergeAStampAndOptionalContentOnAPageThatWasReadAreInItsResources(t *testing.T) {
-	// They are objects of the PDF being written, and the page has to refer
-	// to them by their numbers there (review of 30 October 2026, B2).
+	// The page has to name them past the names it holds (review of
+	// 30 October 2026, B2); they are added to its objects, numbered first.
 	objects := testRead(t, testOnePagePDF("/Resources << /XObject 5 0 R >>", "<< /Fm9 4 0 R >>"))
 	doc := testNewDoc()
 	page := NewPageFromObject(doc.pdf, doc.pdf.GetPageObjects(objects)[0])
@@ -573,8 +574,7 @@ func TestMergeAStampAndOptionalContentOnAPageThatWasReadAreInItsResources(t *tes
 		t.Fatal(err)
 	}
 	buf := doc.complete()
-	if value := testResource(t, buf, "/XObject", "/Fm"+strconv.Itoa(9+stamp.objNumber)); !slices.Contains(value,
-		"/Form") {
+	if value := testResource(t, buf, "/XObject", "/Fm10"); !slices.Contains(value, "/Form") {
 		t.Errorf("the stamp is %v", value)
 	}
 	if value := testResource(t, buf, "/XObject", "/Fm9"); !slices.Contains(value, "/Length") {
@@ -582,6 +582,253 @@ func TestMergeAStampAndOptionalContentOnAPageThatWasReadAreInItsResources(t *tes
 	}
 	if value := testResource(t, buf, "/Properties", "/OC10"); !slices.Contains(value, "/OCG") {
 		t.Errorf("the group is %v", value)
+	}
+}
+
+// testTwoPagePDF returns a PDF of two pages with no content and no resources
+// of their own.
+func testTwoPagePDF() []byte {
+	return testPDFWithObjects("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>")
+}
+
+// testSquareStamp returns a completed stamp of a filled square.
+func testSquareStamp(pdf *PDF) *Stamp {
+	stamp := NewStamp(pdf).SetSize(50, 50)
+	stamp.FillRect(0, 0, 50, 50)
+	stamp.Complete()
+	stamp.SetLocation(100, 100)
+	return stamp
+}
+
+// testAddRead adds the objects to the PDF, merged or as they are, completes
+// it, checks that every reference of what it wrote resolves, and returns it.
+func testAddRead(t *testing.T, doc *testDoc, objects []*PDFobj, merge bool) ([]byte, []*PDFobj) {
+	t.Helper()
+	var err error
+	if merge {
+		err = doc.pdf.Merge(objects)
+	} else {
+		err = doc.pdf.AddObjects(objects)
+	}
+	if err != nil {
+		t.Fatalf("merge %v: %v", merge, err)
+	}
+	buf := doc.complete()
+	written := testRead(t, buf)
+	testReferencesResolve(t, written)
+	return buf, written
+}
+
+// testPageResource returns the object number that the name of the category
+// of the resources of the page refers to, or 0.
+func testPageResource(page *PDFobj, objects []*PDFobj, category, name string) int {
+	dict := page.GetResourcesObject(objects).dict
+	i := slices.Index(dict, category)
+	if i == -1 {
+		return 0
+	}
+	if isObjectReference(dict, i+1) {
+		number, _ := strconv.Atoi(dict[i+1])
+		dict = objects[number-1].dict
+	}
+	j := slices.Index(dict, name)
+	if j == -1 || !isObjectReference(dict, j+1) {
+		return 0
+	}
+	number, _ := strconv.Atoi(dict[j+1])
+	return number
+}
+
+// testCountType returns how many of the objects are of the subtype or type.
+func testCountType(objects []*PDFobj, key, value string) int {
+	n := 0
+	for _, obj := range objects {
+		if obj.GetValue(key) == value {
+			n++
+		}
+	}
+	return n
+}
+
+func TestMergeAStampOnPagesThatWereReadIsWrittenOnceAfterTheirObjects(t *testing.T) {
+	// The stamp was written when it was completed, so the objects of the PDF
+	// that was read, which keep their numbers, could no longer be added:
+	// "object 1 is already taken".
+	for _, merge := range []bool{false, true} {
+		doc := testNewDoc()
+		stamp := testSquareStamp(doc.pdf)
+		objects := testRead(t, testTwoPagePDF())
+		for _, pageObj := range doc.pdf.GetPageObjects(objects) {
+			page := NewPageFromObject(doc.pdf, pageObj)
+			stamp.DrawOn(page)
+			if content := string(page.getContent()); !strings.Contains(content, "/Fm1 Do\n") {
+				t.Errorf("merge %v: content %q", merge, content)
+			}
+			page.Complete(&objects)
+		}
+		if n := testCountType(objects, "/Subtype", "/Form"); n != 1 {
+			t.Errorf("merge %v: %d stamps in the objects", merge, n)
+		}
+		// The objects of a second Read get a stamp of their own.
+		again := testRead(t, testTwoPagePDF())
+		page := NewPageFromObject(doc.pdf, doc.pdf.GetPageObjects(again)[0])
+		stamp.DrawOn(page)
+		page.Complete(&again)
+		if n := testCountType(again, "/Subtype", "/Form"); n != 1 {
+			t.Errorf("merge %v: %d stamps in the objects read again", merge, n)
+		}
+		_, written := testAddRead(t, doc, objects, merge)
+		pages := testNewPDF().GetPageObjects(written)
+		first := testPageResource(pages[0], written, "/XObject", "/Fm1")
+		if first == 0 || first != testPageResource(pages[1], written, "/XObject", "/Fm1") ||
+			written[first-1].GetValue("/Subtype") != "/Form" {
+			t.Errorf("merge %v: the pages draw %d and %d", merge, first,
+				testPageResource(pages[1], written, "/XObject", "/Fm1"))
+		}
+		if n := testCountType(written, "/Subtype", "/Form"); n != 1 {
+			t.Errorf("merge %v: %d stamps written", merge, n)
+		}
+	}
+}
+
+func TestMergeAStampOnANewPageAndAPageThatWasReadIsDrawnOnBoth(t *testing.T) {
+	// The objects of an existing PDF can be merged after pages of this
+	// document; AddObjects takes no pages of its own.
+	for _, newFirst := range []bool{false, true} {
+		doc := testNewDoc()
+		stamp := testSquareStamp(doc.pdf)
+		objects := testRead(t, testOnePagePDF("/Resources << >>"))
+		newPage := func() {
+			page := NewPage(doc.pdf, letter.Portrait())
+			stamp.DrawOn(page)
+		}
+		if newFirst {
+			newPage()
+		}
+		page := NewPageFromObject(doc.pdf, doc.pdf.GetPageObjects(objects)[0])
+		stamp.DrawOn(page)
+		page.Complete(&objects)
+		if !newFirst {
+			newPage()
+		}
+		_, written := testAddRead(t, doc, objects, true)
+		pages := testNewPDF().GetPageObjects(written)
+		if len(pages) != 2 {
+			t.Fatalf("new first %v: %d pages", newFirst, len(pages))
+		}
+		for i, page := range pages {
+			content := ""
+			// The /Contents, a reference or an array of them
+			for j := slices.Index(page.dict, "/Contents") + 1; j < len(page.dict); j += 3 {
+				if page.dict[j] == "[" {
+					j -= 2
+					continue
+				}
+				if !isObjectReference(page.dict, j) {
+					break
+				}
+				number, _ := strconv.Atoi(page.dict[j])
+				content += string(written[number-1].GetData())
+			}
+			names := regexp.MustCompile(`/Fm\d+`).FindAllString(content, -1)
+			if len(names) != 1 {
+				t.Errorf("new first %v, page %d: content %q", newFirst, i, content)
+				continue
+			}
+			number := testPageResource(page, written, "/XObject", names[0])
+			if number == 0 || written[number-1].GetValue("/Subtype") != "/Form" {
+				t.Errorf("new first %v, page %d: %s is %d", newFirst, i, names[0], number)
+			}
+		}
+	}
+}
+
+func TestMergeALayerOnAPageThatWasReadIsInItsObjectsAndTheOCProperties(t *testing.T) {
+	// The group was written when it was first drawn, so the objects of the
+	// PDF that was read could no longer be added.
+	for _, merge := range []bool{false, true} {
+		doc := testNewDoc()
+		group := NewOptionalContentGroup(doc.pdf, "Layer")
+		group.Add(NewRect(300, 300, 100, 100))
+		objects := testRead(t, testTwoPagePDF())
+		for _, pageObj := range doc.pdf.GetPageObjects(objects) {
+			page := NewPageFromObject(doc.pdf, pageObj)
+			group.DrawOn(page)
+			if content := string(page.getContent()); !strings.Contains(content, "/OC /OC1 BDC\n") {
+				t.Errorf("merge %v: content %q", merge, content)
+			}
+			page.Complete(&objects)
+		}
+		_, written := testAddRead(t, doc, objects, merge)
+		testOneLayer(t, written, merge)
+	}
+}
+
+// testOneLayer checks that the pages of the objects draw the one group that
+// the /OCProperties of the catalog lists.
+func testOneLayer(t *testing.T, written []*PDFobj, merge bool) {
+	t.Helper()
+	if n := testCountType(written, "/Type", "/OCG"); n != 1 {
+		t.Errorf("merge %v: %d groups", merge, n)
+	}
+	var catalog *PDFobj
+	for _, obj := range written {
+		if obj.GetValue("/Type") == "/Catalog" {
+			catalog = obj
+		}
+	}
+	dict := strings.Join(catalog.dict, " ")
+	for _, page := range testNewPDF().GetPageObjects(written) {
+		names := []string{}
+		dictionary := page.GetResourcesObject(written).dict
+		if i := slices.Index(dictionary, "/Properties"); i != -1 {
+			names = append(names, dictionary[i+2])
+		}
+		if len(names) != 1 {
+			t.Errorf("merge %v: no /Properties in %v", merge, dictionary)
+			continue
+		}
+		number := testPageResource(page, written, "/Properties", names[0])
+		ref := " " + strconv.Itoa(number) + " 0 R"
+		if number == 0 || written[number-1].GetValue("/Type") != "/OCG" ||
+			!strings.Contains(dict, "/OCGs ["+ref+" ]") || !strings.Contains(dict, "/Order ["+ref) {
+			t.Errorf("merge %v: %s is %d, catalog %s", merge, names[0], number, dict)
+		}
+	}
+}
+
+func TestMergeALayerOnANewPageAndAPageThatWasReadIsOneLayer(t *testing.T) {
+	for _, newFirst := range []bool{false, true} {
+		doc := testNewDoc()
+		group := NewOptionalContentGroup(doc.pdf, "Layer")
+		group.Add(NewRect(300, 300, 100, 100))
+		objects := testRead(t, testOnePagePDF("/Resources << >>"))
+		if newFirst {
+			group.DrawOn(NewPage(doc.pdf, letter.Portrait()))
+		}
+		page := NewPageFromObject(doc.pdf, doc.pdf.GetPageObjects(objects)[0])
+		group.DrawOn(page)
+		page.Complete(&objects)
+		if !newFirst {
+			group.DrawOn(NewPage(doc.pdf, letter.Portrait()))
+		}
+		_, written := testAddRead(t, doc, objects, true)
+		if n := testCountType(written, "/Type", "/OCG"); n != 1 {
+			t.Errorf("new first %v: %d groups", newFirst, n)
+		}
+		var catalog string
+		for _, obj := range written {
+			if obj.GetValue("/Type") == "/Catalog" {
+				catalog = strings.Join(obj.dict, " ")
+			}
+		}
+		merged := testNewPDF().GetPageObjects(written)[1]
+		number := testPageResource(merged, written, "/Properties", "/OC1")
+		if number == 0 || !strings.Contains(catalog, "/OCGs [ "+strconv.Itoa(number)+" 0 R ]") {
+			t.Errorf("new first %v: /OC1 is %d, catalog %s", newFirst, number, catalog)
+		}
 	}
 }
 

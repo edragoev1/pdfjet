@@ -15,7 +15,9 @@ import (
 	"bytes"
 	"github.com/edragoev1/pdfjet/v9/src/color"
 	"math"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/edragoev1/pdfjet/v9/src/internal/compressor"
 	"github.com/edragoev1/pdfjet/v9/src/internal/fastfloat"
@@ -26,7 +28,9 @@ import (
 // Stamp is content that is drawn once with the path and text methods of this
 // type, written to the document as a PDF form XObject by Complete, and
 // placed on pages with DrawOn, at a location, a rotation and a scale, as a
-// Container is.
+// Container is. On a page read from an existing PDF it is added to the
+// objects of that PDF by Page.Complete, once for the pages of the same
+// objects, so that AddObjects can still add them.
 //
 // What a stamp is good at: the content is in the file once, and each
 // placement is the q, the transform and the Do that name it -- 83 bytes for a
@@ -74,6 +78,13 @@ type Stamp struct {
 	actualText     string
 	altDescription string
 	completed      bool
+	// A glyph's stamp: its box and its content, compressed
+	glyphBBox    string
+	glyphContent []byte
+	// On pages that were read: the number of its name, past those a page
+	// holds, and its copy in the objects of the last of them it was added to
+	readNumber int
+	readCopy   *PDFobj
 }
 
 // NewStamp creates a stamp for the specified document.
@@ -387,14 +398,29 @@ func (s *Stamp) ScaleByWidthAndHeight(sx, sy float32) *Stamp {
 	return s
 }
 
-// Complete writes this stamp to the document as a form XObject.
-// Call it once, after drawing the content and before DrawOn.
+// Complete writes this stamp to the document as a form XObject. Call it
+// once, after drawing the content and before DrawOn. A stamp completed before
+// anything else is written to the document is written when it is first drawn
+// on a page of the document, as the objects of an existing PDF can still be
+// added then; on a page read from an existing PDF it is added to the objects
+// of that PDF by Page.Complete, once for the pages of the same objects.
 func (s *Stamp) Complete() {
 	if s.completed {
 		s.pdf.fail("Complete was already called on the stamp.")
 		return
 	}
 	s.completed = true
+	if len(s.pdf.objOffsets) > 0 {
+		s.write()
+	}
+}
+
+// write writes this stamp to the document as a form XObject.
+func (s *Stamp) write() {
+	if s.glyphContent != nil {
+		s.writeGlyph()
+		return
+	}
 	s.pdf.newObj()
 	s.pdf.appendByteArray(token.BeginDictionary)
 	s.pdf.appendString("/Type /XObject\n")
@@ -441,28 +467,89 @@ func newGlyphStamp(pdf *PDF, path glyphPath) *Stamp {
 	stamp.completed = true
 	stamp.width = float32(path.xMax - path.xMin)
 	stamp.height = float32(path.yMax - path.yMin)
-	content := compressor.Deflate([]byte(path.operators + "f\n"))
+	stamp.glyphBBox = glyphDecimals(math.Floor(path.xMin), 0) + " " + glyphDecimals(math.Floor(path.yMin), 0) +
+		" " + glyphDecimals(math.Ceil(path.xMax), 0) + " " + glyphDecimals(math.Ceil(path.yMax), 0)
+	stamp.glyphContent = compressor.Deflate([]byte(path.operators + "f\n"))
+	return stamp
+}
+
+// writeGlyph writes the stamp of a glyph to the document, when it is first
+// placed on a page of the document.
+func (s *Stamp) writeGlyph() {
+	pdf := s.pdf
+	content := s.glyphContent
 	if pdf.encryption != nil {
 		content = pdf.encryption.encrypt(content)
 	}
 	pdf.newObj()
 	pdf.appendString("<<\n/Subtype /Form\n/BBox [")
-	pdf.appendString(glyphDecimals(math.Floor(path.xMin), 0))
-	pdf.appendString(" ")
-	pdf.appendString(glyphDecimals(math.Floor(path.yMin), 0))
-	pdf.appendString(" ")
-	pdf.appendString(glyphDecimals(math.Ceil(path.xMax), 0))
-	pdf.appendString(" ")
-	pdf.appendString(glyphDecimals(math.Ceil(path.yMax), 0))
+	pdf.appendString(s.glyphBBox)
 	pdf.appendString("]\n/Filter /FlateDecode\n/Length ")
 	pdf.appendInteger(len(content))
 	pdf.appendString("\n>>\nstream\n")
 	pdf.appendByteArray(content)
 	pdf.appendString("\nendstream\n")
 	pdf.endObj()
-	pdf.stamps = append(pdf.stamps, stamp)
-	stamp.objNumber = pdf.getObjNumber()
-	return stamp
+	pdf.stamps = append(pdf.stamps, s)
+	s.objNumber = pdf.getObjNumber()
+}
+
+// nameOn returns the name of this stamp in the resources of the page: on a
+// page of the document the stamp, written the first time, and on a page that
+// was read its copy in the objects, which Page.Complete adds.
+func (s *Stamp) nameOn(page *Page) string {
+	if page.pageObj != nil {
+		if s.readNumber == 0 {
+			page.pdf.readStamps++
+			s.readNumber = page.pdf.readStamps
+		}
+		return page.readResourceName(readResource{category: "/XObject", stamp: s}, "/Fm", s.readNumber)
+	}
+	if s.objNumber == 0 {
+		s.write()
+	}
+	return page.resourceName("/XObject", "/Fm", s.objNumber, nil, s.objNumber)
+}
+
+// addToObjects adds this stamp to the objects of a PDF that was read, once
+// for all the pages of the same objects, and returns a reference to it. A
+// font of the objects is named by its number there; a font of the document,
+// which only Merge can take, by a placeholder of its number.
+func (s *Stamp) addToObjects(objects *[]*PDFobj) []string {
+	if !inObjects(s.readCopy, *objects) {
+		var dict []string
+		var stream []byte
+		if s.glyphContent != nil {
+			dict = slices.Concat([]string{"<<", "/Subtype", "/Form", "/BBox", "["},
+				strings.Split(s.glyphBBox, " "), []string{"]", "/Filter", "/FlateDecode"})
+			stream = s.glyphContent
+		} else {
+			dict = []string{"<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "[", "0", "0",
+				string(fastfloat.Append(nil, s.width)), string(fastfloat.Append(nil, s.height)), "]",
+				"/Resources", "<<"}
+			if len(s.fonts) > 0 {
+				dict = append(dict, "/Font", "<<")
+				for _, font := range s.fonts {
+					number := font.objNumber
+					if font.pdf != nil {
+						written := newPDFobj().setNumber(len(*objects) + 1)
+						written.writtenNumber = font.objNumber
+						*objects = append(*objects, written)
+						number = written.number
+					}
+					dict = append(dict, "/F"+strconv.Itoa(font.objNumber), strconv.Itoa(number), "0", "R")
+				}
+				dict = append(dict, ">>")
+			}
+			dict = append(dict, ">>")
+			stream = s.buf.Bytes()
+		}
+		obj := newPDFobj().setNumber(len(*objects) + 1).setStream(stream)
+		obj.dict = append(dict, "/Length", strconv.Itoa(len(stream)), ">>")
+		*objects = append(*objects, obj)
+		s.readCopy = obj
+	}
+	return []string{strconv.Itoa(s.readCopy.number), "0", "R"}
 }
 
 // placeGlyph places the stamp of a glyph on the page, by the matrix of the
@@ -471,7 +558,7 @@ func (s *Stamp) placeGlyph(page *Page, matrix string) {
 	page.appendString("q ")
 	page.appendString(matrix)
 	page.appendString(" cm ")
-	page.appendString(page.resourceName("/XObject", "/Fm", s.objNumber, nil, s.objNumber))
+	page.appendString(s.nameOn(page))
 	page.appendString(" Do Q\n")
 }
 
@@ -651,7 +738,7 @@ func (s *Stamp) DrawOn(page *Page) [2]float32 {
 	page.appendTranslation(float32(-s.width/2), float32(-s.height/2))
 
 	// 1. DRAW: draw the object
-	page.appendString(page.resourceName("/XObject", "/Fm", s.objNumber, nil, s.objNumber))
+	page.appendString(s.nameOn(page))
 	page.appendString(" Do\n")
 
 	page.RestoreGraphicsState()

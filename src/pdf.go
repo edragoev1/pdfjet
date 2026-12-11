@@ -47,6 +47,9 @@ type PDF struct {
 	destinations          map[string]*Destination
 	uriActions            map[string]int // The object of the action of each URI a link goes to
 	groups                []*OptionalContentGroup
+	readGroups            []ocgObject // The groups of pages that were read, in their objects
+	readGroupNames        int         // The groups named on pages that were read
+	readStamps            int         // The stamps named on pages that were read
 	states                map[string]int
 	shadings              map[string]int // The shadings of the gradients of SVG images, by their entries
 	softMasks             map[string]int // The graphics states of the fades of SVG images, by their masks
@@ -119,6 +122,7 @@ type PDF struct {
 type ocgObject struct {
 	objNumber int
 	name      string
+	visible   bool
 }
 
 // NewPDF creates a PDF document that is written to the writer.
@@ -1852,17 +1856,21 @@ func (pdf *PDF) addAnnotDictionaries() {
 }
 
 func (pdf *PDF) addOCProperties() {
-	if len(pdf.groups) > 0 {
+	// The groups of the document, and those of pages that were read in their
+	// objects, which AddObjects added
+	groups := make([]ocgObject, 0, len(pdf.groups)+len(pdf.readGroups))
+	for _, ocg := range pdf.groups {
+		groups = append(groups, ocgObject{objNumber: ocg.objNumber, name: ocg.name, visible: ocg.visible})
+	}
+	groups = append(groups, pdf.readGroups...)
+	if len(groups) > 0 {
 		var list []ocgObject
 		var buf strings.Builder
-		for _, ocg := range pdf.groups {
+		for _, ocg := range groups {
 			buf.WriteString(" ")
 			buf.WriteString(strconv.Itoa(ocg.objNumber))
 			buf.WriteString(" 0 R")
-			list = append(list, ocgObject{
-				objNumber: ocg.objNumber,
-				name:      ocg.name,
-			})
+			list = append(list, ocg)
 		}
 		// The groups are in the order of their names, by the UTF-16 code
 		// units as in every port, and those of the same name in the order
@@ -1902,7 +1910,7 @@ func (pdf *PDF) addOCProperties() {
 		// The groups hidden by default, for the viewers that read the
 		// configuration and not the usage of each group
 		var off strings.Builder
-		for _, ocg := range pdf.groups {
+		for _, ocg := range groups {
 			if !ocg.visible {
 				off.WriteString(" ")
 				off.WriteString(strconv.Itoa(ocg.objNumber))
@@ -2102,6 +2110,13 @@ func (pdf *PDF) mergePages(objects []*PDFobj, pageObjects []*PDFobj) {
 						numbers[number] = annotation.readNumber
 					} else if written != nil && written.writtenNumber != 0 {
 						numbers[number] = written.writtenNumber
+					} else if written != nil && written.group != nil && written.group.pdf == pdf {
+						// A group of this document drawn on pages that were read: the
+						// group itself, written now if no page of the document drew it
+						if written.group.ocgNumber == -1 {
+							written.group.write()
+						}
+						numbers[number] = written.group.objNumber
 					} else if isMergedObject(number, objects, mergedPages) {
 						numbers[number] = pdf.reserveObjNumber()
 						queue = append(queue, objects[number-1])
@@ -2115,6 +2130,11 @@ func (pdf *PDF) mergePages(objects []*PDFobj, pageObjects []*PDFobj) {
 	for _, obj := range queue {
 		if !mergedPages[obj.number] {
 			pdf.addMergedObject(obj, numbers[obj.number], pdf.renumbered(values[obj.number], numbers))
+		}
+		if obj.group != nil {
+			// A group of another document, drawn on pages that were read
+			pdf.readGroups = append(pdf.readGroups,
+				ocgObject{objNumber: numbers[obj.number], name: obj.group.name, visible: obj.group.visible})
 		}
 	}
 	for _, page := range pageObjects {
@@ -3752,7 +3772,9 @@ func (pdf *PDF) addOutlineItem(outlines int, bm1 *Bookmark) {
 
 // AddObjects adds the specified objects to the PDF. The objects keep their
 // numbers and are written as they are, so they are added before any font,
-// image or page of this document, and an encrypted PDF cannot take them. Their
+// image or page of this document, and an encrypted PDF cannot take them. A
+// stamp, a group of optional content or the fade of an SVG gradient drawn on
+// their pages is among them, added by Page.Complete. Their
 // page tree is the page tree of this document, so it can have no pages of its
 // own, before or after them, and it cannot be a PDF/UA or PDF/A document, as
 // the pages were not made for its compliance. It records the mistake and
@@ -4380,6 +4402,11 @@ func (pdf *PDF) addReadDestinations(page *PDFobj, number int) {
 
 func (pdf *PDF) addObjectsToPDF(objects []*PDFobj) {
 	for _, obj := range objects {
+		if obj.group != nil {
+			// A group drawn on pages that were read, listed in the /OCProperties
+			pdf.readGroups = append(pdf.readGroups,
+				ocgObject{objNumber: obj.number, name: obj.group.name, visible: obj.group.visible})
+		}
 		pdf.addReadDestinations(obj, obj.number)
 		if obj.annotation != nil {
 			// Its number stays taken for the annotation, written at Complete.
