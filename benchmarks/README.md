@@ -76,6 +76,25 @@ go run ./src/examples/example24 $EV                                # Go: 7 times
 
 Each prints the time of the document in milliseconds; the PDF is checked
 too: 2,546 pages, the last footer "Page 2546 of 2546". The figures of
+11 December 2026, before 9.2.5, for main at 1a5871318 and v9.2.3 from its
+tag, run the same hour on the same machine with nothing else running, the
+two alternated run by run, 7 runs of each, the median (Java: the median of
+3 rounds, each the median of 7 runs):
+
+| Port | v9.2.3 | 9.2.5 | |
+|---|---|---|---|
+| Go | 883 ms | 891 ms | +0.9% |
+| Java | 1,227 ms | 1,220 ms | −0.6% |
+| C# | 2,140 ms | 2,175 ms | +1.6% |
+| Swift | 2,217 ms | 2,277 ms | +2.7% |
+
+Every port within the 5%, every PDF 2,546 pages and the same size as
+9.2.3's to the byte (Go 11,656,054, Java 12,098,282, C# 11,373,637, Swift
+13,475,838). Swift's 2.7% is steady (v9.2.3's slowest run 2,247 ms, main's
+fastest 2,274), within the rule and not looked into further. Example_24
+draws with no ligatures, which are off by default.
+
+The figures of
 7 December 2026, before 9.2.3, for main at 9f0a0dba7 and v9.2.1 from its
 tag, run the same hour on the same machine with nothing else running, the
 two alternated run by run, 7 runs of each, the median:
