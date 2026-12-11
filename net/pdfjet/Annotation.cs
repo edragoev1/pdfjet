@@ -117,6 +117,12 @@ internal class Annotation {
         this.altDescription = String.IsNullOrEmpty(altDescription) ? fallback : altDescription;
     }
 
+    // Returns a copy of this annotation, whose fields are its own: for each
+    // merge of an annotation of a page that was read.
+    internal Annotation Copy() {
+        return (Annotation) MemberwiseClone();
+    }
+
     // A link annotation over the rectangle from x1, y1 to x2, y2, to the uri
     // or to the destination named key, which joins the Link element of the
     // content it is drawn over: null for content that is not tagged.

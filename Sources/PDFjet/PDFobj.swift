@@ -48,6 +48,9 @@ public final class PDFobj {
     // The annotation of a page that was read that this object stands for,
     // written when the PDF is completed under the number it is given then
     var annotation: Annotation?
+    // The destinations added to the page read from a PDF that this object
+    // is, which a link goes to under the number the page is written with
+    var destinations = [Destination]()
     // The soft mask and the stencil mask of an image that was read, held by
     // the image, as the other objects are held weakly: copied after the list
     // read() returned was let go, it lost them (the review of 28 October 2026)

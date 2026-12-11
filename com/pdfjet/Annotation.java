@@ -9,7 +9,7 @@ package com.pdfjet;
 /**
  * Used to create PDF annotation objects.
  */
-class Annotation {
+class Annotation implements Cloneable {
     public static final String Link = "Link";
     public static final String FileAttachment = "FileAttachment";
     public static final String Polygon = "Polygon";
@@ -108,6 +108,16 @@ class Annotation {
         String fallback = !Util.isEmpty(uri) ? uri : key;
         this.actualText = Util.isEmpty(actualText) ? fallback : actualText;
         this.altDescription = Util.isEmpty(altDescription) ? fallback : altDescription;
+    }
+
+    // Returns a copy of this annotation, whose fields are its own: for each
+    // merge of an annotation of a page that was read.
+    Annotation copy() {
+        try {
+            return (Annotation) super.clone();
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError(e);
+        }
     }
 
     // Returns a link annotation over the rectangle from x1, y1 to x2, y2: to

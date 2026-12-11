@@ -378,6 +378,15 @@ final public class Page {
             }
         }
         annots.clear();
+        // The destinations of the page are known to the PDF the objects are
+        // added to or merged into, under the number of the page there: a link
+        // to one failed complete (review of 11 December 2026, B).
+        for (Destination destination : destinations) {
+            destination.xPosition += origin[0];
+            destination.yPosition += origin[1];
+            pageObj.destinations.add(destination);
+        }
+        destinations.clear();
     }
 
     // Returns the name for a resource of the PDF on this page, and keeps it for

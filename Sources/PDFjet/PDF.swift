@@ -3524,8 +3524,15 @@ public final class PDF {
                 if PDF.isReference(value, j) {
                     let number = Int(value[j])!
                     if numbers[number] == nil {
-                        if number >= 1 && number <= objects.count, let annotation = objects[number - 1].annotation {
-                            // An annotation of a page that was read, written at complete.
+                        if number >= 1 && number <= objects.count, let written = objects[number - 1].annotation {
+                            // An annotation of a page that was read, written
+                            // at complete. Each merge writes a copy of its
+                            // own: an annotation is in the /Annots of one page
+                            // only (ISO 32000-1, 12.5.2), and the objects can
+                            // be merged again, or into another PDF, where the
+                            // number of the one annotation was taken over
+                            // (review of 11 December 2026, A).
+                            let annotation = written.copy()
                             annotation.readNumber = reserveObjNumber()
                             readAnnots.append(annotation)
                             numbers[number] = annotation.readNumber
@@ -3545,6 +3552,9 @@ public final class PDF {
 
         for obj in queue where !mergedPages.contains(obj.number) {
             addMergedObject(obj, numbers[obj.number]!, renumbered(values[obj.number]!, numbers))
+        }
+        for page in pageObjects {
+            addReadDestinations(page, numbers[page.number]!)
         }
         for obj in queue where mergedPages.contains(obj.number) {
             pages.append(Page(self, numbers[obj.number]!, renumbered(values[obj.number]!, numbers)))
@@ -4469,8 +4479,25 @@ public final class PDF {
         addObjectsToPDF(unique)
     }
 
+    // Makes the destinations added to a page read from a PDF known to this PDF,
+    // which writes the page under the number: a copy of each, as the page can
+    // be merged again or into another PDF. The first of a name is the one a
+    // link goes to, as it is for the pages of this document. A bookmark's
+    // destination, which only its bookmark uses, is left as it was.
+    private func addReadDestinations(_ page: PDFobj, _ number: Int) {
+        for destination in page.destinations {
+            let name = [UInt8](destination.name!.utf8)
+            if !destination.bookmark && destinations[name] == nil {
+                let copied = Destination(destination.name!, destination.xPosition, destination.yPosition)
+                copied.pageObjNumber = number
+                destinations[name] = copied
+            }
+        }
+    }
+
     private func addObjectsToPDF(_ objects: [PDFobj]) {
         for obj in objects {
+            addReadDestinations(obj, obj.number)
             if let annotation = obj.annotation {
                 // Its number stays taken for the annotation, written at complete.
                 annotation.readNumber = obj.number

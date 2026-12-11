@@ -127,7 +127,11 @@ The faults found after 9.2.3, given to the customers who need them before
   the corner of its `/MediaBox`, as what is drawn on it is. Example_50 puts
   a reviewer's note in the margin of the first page, and writes REVIEW COPY
   up the left margin of every page with `setTextRotation(-90)`. In the four
-  ports, with five tests in each.
+  ports, with five tests in each. The objects of such a page can be merged
+  twice, to repeat it, or into two PDFs: each merge writes the annotations
+  anew, as an annotation is in the `/Annots` of one page only. A link goes
+  to a destination added on a page read from a PDF (`page.addDestination`),
+  where the document was refused. With three more tests in each port.
 
 ## v9.2.3 — 2026-12-08
 

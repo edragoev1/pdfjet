@@ -63,6 +63,9 @@ public class PDFobj {
     // The annotation of a page that was read that this object stands for,
     // written when the PDF is completed under the number it is given then
     Annotation annotation;
+    // The destinations added to the page read from a PDF that this object
+    // is, which a link goes to under the number the page is written with
+    final List<Destination> destinations = new ArrayList<Destination>();
 
     /**
      * Creates an object with an empty dictionary.

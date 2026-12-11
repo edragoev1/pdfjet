@@ -2174,10 +2174,17 @@ final public class PDF {
                     if (!numbers.containsKey(number)) {
                         PDFobj written = PDFobj.objectNumbered(objects, number);
                         if (written != null && written.annotation != null) {
-                            // An annotation of a page that was read, written at complete.
-                            written.annotation.readNumber = reserveObjNumber();
-                            readAnnots.add(written.annotation);
-                            numbers.put(number, written.annotation.readNumber);
+                            // An annotation of a page that was read, written
+                            // at complete. Each merge writes a copy of its
+                            // own: an annotation is in the /Annots of one page
+                            // only (ISO 32000-1, 12.5.2), and the objects can
+                            // be merged again, or into another PDF, where the
+                            // number of the one annotation was taken over
+                            // (review of 11 December 2026, A).
+                            Annotation annotation = written.annotation.copy();
+                            annotation.readNumber = reserveObjNumber();
+                            readAnnots.add(annotation);
+                            numbers.put(number, annotation.readNumber);
                         } else if (written != null && written.writtenNumber != 0) {
                             numbers.put(number, written.writtenNumber);
                         } else if (isMergedObject(number, objects, mergedPages)) {
@@ -2194,6 +2201,9 @@ final public class PDF {
             if (!mergedPages.contains(obj.number)) {
                 addMergedObject(obj, numbers.get(obj.number), renumbered(values.get(obj.number), numbers));
             }
+        }
+        for (PDFobj page : pageObjects) {
+            addReadDestinations(page, numbers.get(page.number));
         }
         for (PDFobj obj : queue) {
             if (mergedPages.contains(obj.number)) {
@@ -4635,6 +4645,21 @@ final public class PDF {
         addObjectsToPDF(unique);
     }
 
+    // Makes the destinations added to a page read from a PDF known to this PDF,
+    // which writes the page under the number: a copy of each, as the page can
+    // be merged again or into another PDF. The first of a name is the one a
+    // link goes to, as it is for the pages of this document. A bookmark's
+    // destination, which only its bookmark uses, is left as it was.
+    private void addReadDestinations(PDFobj page, int number) {
+        for (Destination destination : page.destinations) {
+            if (!destination.bookmark && !destinations.containsKey(destination.name)) {
+                Destination copied = new Destination(destination.name, destination.xPosition, destination.yPosition);
+                copied.pageObjNumber = number;
+                destinations.put(destination.name, copied);
+            }
+        }
+    }
+
     /**
      * Adds the specified objects to the PDF.
      *
@@ -4643,6 +4668,7 @@ final public class PDF {
      */
     private void addObjectsToPDF(List<PDFobj> objects) throws Exception {
         for (PDFobj obj : objects) {
+            addReadDestinations(obj, obj.number);
             if (obj.annotation != null) {
                 // Its number stays taken for the annotation, written at complete.
                 obj.annotation.readNumber = obj.number;

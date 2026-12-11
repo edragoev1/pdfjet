@@ -87,6 +87,22 @@ class Annotation {
         return self
     }
 
+    // Returns a copy of this annotation, whose fields are its own: for each
+    // merge of an annotation of a page that was read.
+    func copy() -> Annotation {
+        let copied = Annotation(annotationType, x1, y1, x2, y2, vertices, fillColor, opacity, title, contents,
+                uri, key, language, actualText, altDescription)
+        copied.actualText = actualText
+        copied.altDescription = altDescription
+        copied.objNumber = objNumber
+        copied.readNumber = readNumber
+        copied.fileAttachment = fileAttachment
+        copied.linkElement = linkElement
+        copied.hitSize = hitSize
+        copied.structParentWritten = structParentWritten
+        return copied
+    }
+
     // A link from x1, y1 to x2, y2, to the uri or to the destination named
     // key, with no vertices, fill, title or contents.
     static func link(

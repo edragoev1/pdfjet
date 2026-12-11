@@ -287,6 +287,15 @@ public class Page {
             }
         }
         annots.Clear();
+        // The destinations of the page are known to the PDF the objects are
+        // added to or merged into, under the number of the page there: a link
+        // to one failed Complete (review of 11 December 2026, B).
+        foreach (Destination destination in destinations) {
+            destination.xPosition += origin[0];
+            destination.yPosition += origin[1];
+            pageObj.destinations.Add(destination);
+        }
+        destinations.Clear();
     }
 
     // Returns the name for a resource of the PDF on this page, and keeps it for

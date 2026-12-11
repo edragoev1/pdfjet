@@ -130,5 +130,114 @@ public class ReadPageAnnotationTest {
             "<< /Type /Page /Parent 2 0 R /MediaBox [100 100 712 892] /Resources << >> >>"}, false);
         AssertRect(Note(objects), "[ 170 768 194 792 ]");
     }
+
+    // The objects of a PDF of one page, with a note drawn on the page and the
+    // page completed.
+    private static List<PDFobj> CompletedNote() {
+        List<PDFobj> read = TestSupport.Read(PDFTest.PdfWithObjects(new string[] {CATALOG, PAGES,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"}));
+        PDF pdf = new PDF(new MemoryStream());
+        Page page = new Page(pdf, pdf.GetPageObjects(read)[0]);
+        TextAnnotation note = new TextAnnotation();
+        note.SetLocation(70f, 100f);
+        note.SetSize(24f, 24f);
+        note.SetContents("Check this date.");
+        note.DrawOn(page);
+        page.Complete(read);
+        return read;
+    }
+
+    // For every page of the PDF that has annotations, the number of its one
+    // annotation, which has to be a note that the PDF has.
+    private static List<int> PageNotes(byte[] pdf) {
+        List<PDFobj> objects = TestSupport.Read(pdf);
+        List<int> notes = new List<int>();
+        List<PDFobj> pages = new PDF(new MemoryStream()).GetPageObjects(objects);
+        for (int i = 0; i < pages.Count; i++) {
+            List<string> value = pages[i].ValueTokens("/Annots");
+            if (value.Count == 0) {
+                continue;
+            }
+            Assert.Equal(5, value.Count);
+            int number = Int32.Parse(value[1], CultureInfo.InvariantCulture);
+            PDFobj obj = PDFobj.ObjectNumbered(objects, number);
+            Assert.True(obj != null && obj.GetValue("/Subtype") == "/Text",
+                    "page " + (i + 1) + ": annotation " + number + " is not a note the PDF has");
+            notes.Add(number);
+        }
+        return notes;
+    }
+
+    // The objects of a page that has a note, merged twice to repeat the page,
+    // gave both pages the second number: the first page's annotation was never
+    // written (review of 11 December 2026, A). A note is an annotation of one
+    // page, so each page has its own.
+    [Fact]
+    public void APageMergedTwiceHasANoteOfItsOwnEachTime() {
+        List<PDFobj> read = CompletedNote();
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream);
+        pdf.Merge(read);
+        pdf.Merge(read);
+        pdf.Complete();
+        List<int> notes = PageNotes(stream.ToArray());
+        Assert.Equal(2, notes.Count);
+        Assert.NotEqual(notes[0], notes[1]);
+    }
+
+    // Merged into two PDFs, the note was written in the first under the number
+    // the second gave it (review of 11 December 2026, A).
+    [Fact]
+    public void APageMergedIntoTwoPDFsHasItsNoteInEach() {
+        List<PDFobj> read = CompletedNote();
+        MemoryStream stream1 = new MemoryStream();
+        MemoryStream stream2 = new MemoryStream();
+        PDF pdf1 = new PDF(stream1);
+        PDF pdf2 = new PDF(stream2);
+        // The second PDF has a page of its own first, so that the numbers differ.
+        new Page(pdf2, Letter.PORTRAIT);
+        pdf1.Merge(read);
+        pdf2.Merge(read);
+        pdf1.Complete();
+        pdf2.Complete();
+        Assert.Single(PageNotes(stream1.ToArray()));
+        Assert.Single(PageNotes(stream2.ToArray()));
+    }
+
+    // A link on a page read from a PDF to a destination on that page: Complete
+    // refused the document, as the destinations of a read page were never
+    // known (review of 11 December 2026, B).
+    [Fact]
+    public void ALinkGoesToADestinationOnAReadPage() {
+        foreach (bool merge in new bool[] {false, true}) {
+            List<PDFobj> read = TestSupport.Read(PDFTest.PdfWithObjects(new string[] {CATALOG, PAGES,
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 100 612 892] /Resources << >> >>"}));
+            MemoryStream stream = new MemoryStream();
+            PDF pdf = new PDF(stream);
+            Page page = new Page(pdf, pdf.GetPageObjects(read)[0]);
+            page.AddDestination("top", 10f);
+            Rect rect = new Rect(70f, 100f, 100f, 20f);
+            rect.SetGoToAction("top");
+            rect.DrawOn(page);
+            page.Complete(read);
+            if (merge) {
+                pdf.Merge(read);
+            } else {
+                pdf.AddObjects(read);
+            }
+            pdf.Complete();
+            List<PDFobj> objects = TestSupport.Read(stream.ToArray());
+            PDFobj pageObj = new PDF(new MemoryStream()).GetPageObjects(objects)[0];
+            string dest = null;
+            foreach (int number in Annots(objects)) {
+                PDFobj obj = PDFobj.ObjectNumbered(objects, number);
+                if (obj != null && obj.GetValue("/Subtype") == "/Link") {
+                    dest = obj.GetValue("/Dest");
+                }
+            }
+            // The top of the page is at 892, and the destination 10 points below it.
+            Assert.Equal("[ " + pageObj.number + " 0 R /XYZ 0 882 0 ]", dest);
+        }
+    }
 }
 }

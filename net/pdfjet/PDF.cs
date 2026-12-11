@@ -2084,10 +2084,17 @@ public sealed class PDF {
                     if (!numbers.ContainsKey(number)) {
                         PDFobj written = PDFobj.ObjectNumbered(objects, number);
                         if (written != null && written.annotation != null) {
-                            // An annotation of a page that was read, written at Complete.
-                            written.annotation.readNumber = ReserveObjNumber();
-                            readAnnots.Add(written.annotation);
-                            numbers[number] = written.annotation.readNumber;
+                            // An annotation of a page that was read, written
+                            // at Complete. Each merge writes a copy of its
+                            // own: an annotation is in the /Annots of one page
+                            // only (ISO 32000-1, 12.5.2), and the objects can
+                            // be merged again, or into another PDF, where the
+                            // number of the one annotation was taken over
+                            // (review of 11 December 2026, A).
+                            Annotation annotation = written.annotation.Copy();
+                            annotation.readNumber = ReserveObjNumber();
+                            readAnnots.Add(annotation);
+                            numbers[number] = annotation.readNumber;
                         } else if (written != null && written.writtenNumber != 0) {
                             numbers[number] = written.writtenNumber;
                         } else if (IsMergedObject(number, objects, mergedPages)) {
@@ -2104,6 +2111,9 @@ public sealed class PDF {
             if (!mergedPages.Contains(obj.number)) {
                 AddMergedObject(obj, numbers[obj.number], Renumbered(values[obj.number], numbers));
             }
+        }
+        foreach (PDFobj page in pageObjects) {
+            AddReadDestinations(page, numbers[page.number]);
         }
         foreach (PDFobj obj in queue) {
             if (mergedPages.Contains(obj.number)) {
@@ -4420,8 +4430,24 @@ public sealed class PDF {
         AddObjectsToPDF(unique);
     }
 
+    // Makes the destinations added to a page read from a PDF known to this PDF,
+    // which writes the page under the number: a copy of each, as the page can
+    // be merged again or into another PDF. The first of a name is the one a
+    // link goes to, as it is for the pages of this document. A bookmark's
+    // destination, which only its bookmark uses, is left as it was.
+    private void AddReadDestinations(PDFobj page, int number) {
+        foreach (Destination destination in page.destinations) {
+            if (!destination.bookmark && !destinations.ContainsKey(destination.name)) {
+                Destination copied = new Destination(destination.name, destination.xPosition, destination.yPosition);
+                copied.pageObjNumber = number;
+                destinations[destination.name] = copied;
+            }
+        }
+    }
+
     private void AddObjectsToPDF(List<PDFobj> objects) {
         foreach (PDFobj obj in objects) {
+            AddReadDestinations(obj, obj.number);
             if (obj.annotation != null) {
                 // Its number stays taken for the annotation, written at Complete.
                 obj.annotation.readNumber = obj.number;
