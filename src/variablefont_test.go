@@ -97,6 +97,42 @@ func TestVariableFontKeepsAtMost4MBTheOnesUsedLast(t *testing.T) {
 	}
 }
 
+// SetCacheSize: 0 keeps none, a smaller size lets go of the ones used least
+// recently, and a size larger than 4 MB keeps more than 4 MB.
+func TestVariableFontSetCacheSize(t *testing.T) {
+	vf := testNewVariableFont(t)
+	for _, w := range []float32{120, 140, 160} {
+		if _, err := vf.Instance(map[string]float32{"wght": w}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last := vf.cache[len(vf.cache)-1].key
+	one := len(vf.cache[len(vf.cache)-1].instance)
+	if vf.SetCacheSize(one) != vf || len(vf.cache) != 1 || vf.cache[0].key != last || vf.cached != one {
+		t.Errorf("a size of one instance: %d kept, %d bytes", len(vf.cache), vf.cached)
+	}
+	vf.SetCacheSize(0)
+	if _, err := vf.Instance(map[string]float32{"wght": 200}); err != nil {
+		t.Fatal(err)
+	}
+	if len(vf.cache) != 0 || vf.cached != 0 {
+		t.Errorf("a size of 0: %d kept, %d bytes", len(vf.cache), vf.cached)
+	}
+	vf.SetCacheSize(-5)
+	if vf.limit != 0 {
+		t.Errorf("a negative size is %d", vf.limit)
+	}
+	vf.SetCacheSize(64 << 20)
+	for w := float32(100); w <= 700; w += 25 {
+		if _, err := vf.Instance(map[string]float32{"wght": w}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(vf.cache) != 25 || vf.cached <= variableFontCacheBytes {
+		t.Errorf("a size of 64 MB: %d kept, %d bytes", len(vf.cache), vf.cached)
+	}
+}
+
 func TestVariableFontInstanceIsACopy(t *testing.T) {
 	vf := testNewVariableFont(t)
 	got, _ := vf.Instance(map[string]float32{"wght": 350})

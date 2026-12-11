@@ -252,6 +252,33 @@ class VariableFontTest {
         assertFalse(vf.kept(axes("wght", 350))[0] == 9);
     }
 
+    // setCacheSize: 0 keeps none, a smaller size lets go of the ones used
+    // least recently, and a size larger than 4 MB keeps more than 4 MB
+    @Test
+    void theSizeOfTheCacheSet() throws Exception {
+        VariableFont vf = new VariableFont(variableFont());
+        vf.kept(axes("wght", 120));
+        vf.kept(axes("wght", 140));
+        byte[] last = vf.kept(axes("wght", 160));
+        assertSame(vf, vf.setCacheSize(last.length));
+        assertEquals(1, vf.cachedCount());
+        assertEquals(last.length, vf.cachedBytes());
+        assertSame(last, vf.kept(axes("wght", 160)), "the one used last let go");
+        vf.setCacheSize(0);
+        vf.instance(axes("wght", 200));
+        assertEquals(0, vf.cachedCount());
+        assertEquals(0, vf.cachedBytes());
+        vf.setCacheSize(-5);
+        vf.instance(axes("wght", 200));
+        assertEquals(0, vf.cachedCount());
+        vf.setCacheSize(64 << 20);
+        for (int w = 100; w <= 700; w += 25) {
+            vf.instance(axes("wght", w));
+        }
+        assertEquals(25, vf.cachedCount());
+        assertTrue(vf.cachedBytes() > VariableFont.CACHE_BYTES, "" + vf.cachedBytes());
+    }
+
     @Test
     void theFileIsCopied() throws Exception {
         byte[] file = variableFont();

@@ -755,7 +755,10 @@ Swift:  let plex = try VariableFont(Array(try Data(contentsOf: URL(fileURLWithPa
 The font is read once; each weight is made the first time it is asked for,
 in a millisecond or two, and kept for the next document, up to 4 MB of
 weights (a dozen of IBM Plex Sans), so keep the `VariableFont` and use it
-for every document. Each weight has the widths, the kerning and the metrics
+for every document. `setCacheSize` (`SetCacheSize` in Go and C#) sets
+another size, in bytes: more for a font whose weights are large, such as
+64 MB for Noto Sans CJK, whose weights are 18 MB each, or 0 to keep none.
+Each weight has the widths, the kerning and the metrics
 of that weight, and a name of its own in the PDF, such as
 IBMPlexSansRoman_350wght. An axis not given keeps its default, and a value
 outside an axis's range is taken as its nearest end, as in CSS.

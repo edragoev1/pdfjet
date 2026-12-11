@@ -20,12 +20,14 @@ namespace PDFjet.NET {
 /// An instance is the same as InstanceFont makes: see it for the axis values
 /// and for what an instance is. The instance used least recently is let go
 /// when keeping a new one would pass 4 MB, and one larger than 4 MB alone is
-/// made and not kept. A VariableFont can be used by many threads at once.
+/// made and not kept; SetCacheSize sets another size. A VariableFont can be
+/// used by many threads at once.
 /// </summary>
 public sealed class VariableFont {
-    // How many bytes of instances a VariableFont keeps: 4 MB, a dozen
-    // instances of IBM Plex Sans, of about 320 KB each
-    private const int CACHE_BYTES = 4 << 20;
+    // How many bytes of instances a VariableFont keeps unless SetCacheSize
+    // sets another size: 4 MB, a dozen instances of IBM Plex Sans, of about
+    // 320 KB each
+    internal const int CACHE_BYTES = 4 << 20;
 
     private readonly FontInstancer.Shape shape;     // The tables and the glyphs, read once
     private readonly FontInstancer.Points points;
@@ -34,6 +36,7 @@ public sealed class VariableFont {
     // its fvar table, each in its range: the one used most recently last
     private readonly List<KeyValuePair<string, byte[]>> cache = new List<KeyValuePair<string, byte[]>>();
     private int cached;     // Their bytes
+    private int limit = CACHE_BYTES;    // The most bytes kept
 
     /// <summary>
     /// Returns a static font made from a variable font at the axis values given
@@ -129,6 +132,31 @@ public sealed class VariableFont {
         return instance;
     }
 
+    /// <summary>
+    /// Sets how many bytes of instances the font keeps, 4 MB unless set: more
+    /// for a font whose instances are large, such as Noto Sans CJK, of 18 MB
+    /// each, or 0 to keep none. The instances used least recently are let go
+    /// until those kept fit; a negative size is 0.
+    /// </summary>
+    /// <param name="bytes">the most bytes of instances kept.</param>
+    /// <returns>this font.</returns>
+    public VariableFont SetCacheSize(int bytes) {
+        lock (cacheLock) {
+            limit = Math.Max(bytes, 0);
+            Trim(0);
+        }
+        return this;
+    }
+
+    // Lets go of the instances used least recently until those kept and the
+    // bytes more fit in the size; the lock is held
+    private void Trim(int more) {
+        while (cache.Count > 0 && cached + more > limit) {
+            cached -= cache[0].Value.Length;
+            cache.RemoveAt(0);
+        }
+    }
+
     // The instance kept for the key, now the one used most recently, or null
     private byte[] Lookup(string key) {
         lock (cacheLock) {
@@ -145,23 +173,27 @@ public sealed class VariableFont {
     }
 
     // Keeps the instance, letting go of those used least recently until it
-    // fits in 4 MB; one larger alone is not kept
+    // fits in the size of the cache; one larger alone is not kept
     private void Keep(string key, byte[] instance) {
-        if (instance.Length > CACHE_BYTES) {
-            return;
-        }
         lock (cacheLock) {
+            if (instance.Length > limit) {
+                return;
+            }
             foreach (KeyValuePair<string, byte[]> entry in cache) {
                 if (entry.Key == key) {
                     return;     // Made by another thread meanwhile
                 }
             }
-            while (cached + instance.Length > CACHE_BYTES) {
-                cached -= cache[0].Value.Length;
-                cache.RemoveAt(0);
-            }
+            Trim(instance.Length);
             cache.Add(new KeyValuePair<string, byte[]>(key, instance));
             cached += instance.Length;
+        }
+    }
+
+    // How many instances are kept, for the tests
+    internal int CachedCount() {
+        lock (cacheLock) {
+            return cache.Count;
         }
     }
 

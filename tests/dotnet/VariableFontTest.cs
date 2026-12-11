@@ -239,6 +239,36 @@ public class VariableFontTest {
         Assert.Equal(Instance(Axes("wght", 350)), vf.Instance(Axes("wght", 350)));
     }
 
+    // SetCacheSize: 0 keeps none, a smaller size lets go of the ones used
+    // least recently, and a size larger than 4 MB keeps more than 4 MB
+    [Fact]
+    public void TheSizeOfTheCacheSet() {
+        VariableFont vf = new VariableFont(Font());
+        vf.Instance(Axes("wght", 120));
+        vf.Instance(Axes("wght", 140));
+        int before = vf.CachedBytes();
+        int last = vf.Instance(Axes("wght", 160)).Length;
+        Assert.Same(vf, vf.SetCacheSize(last));
+        Assert.Equal(1, vf.CachedCount());
+        Assert.Equal(last, vf.CachedBytes());
+        vf.Instance(Axes("wght", 160));
+        Assert.Equal(last, vf.CachedBytes());   // The one used last kept
+        vf.SetCacheSize(0);
+        vf.Instance(Axes("wght", 200));
+        Assert.Equal(0, vf.CachedCount());
+        Assert.Equal(0, vf.CachedBytes());
+        vf.SetCacheSize(-5);
+        vf.Instance(Axes("wght", 200));
+        Assert.Equal(0, vf.CachedCount());
+        vf.SetCacheSize(64 << 20);
+        for (int w = 100; w <= 700; w += 25) {
+            vf.Instance(Axes("wght", w));
+        }
+        Assert.Equal(25, vf.CachedCount());
+        Assert.True(vf.CachedBytes() > VariableFont.CACHE_BYTES, "" + vf.CachedBytes());
+        Assert.True(before > 0);
+    }
+
     [Fact]
     public void FourMegabytesKeptTheOnesUsedLast() {
         VariableFont vf = new VariableFont(Font());

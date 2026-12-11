@@ -29,10 +29,12 @@ This is the first entry in this file; earlier releases were not tracked here.
   values, and a PostScript name of its own, as IBMPlexSansRoman_350wght, so
   that two weights of one font are two fonts in the PDF. A VariableFont
   reads the font once and keeps its instances, up to 4 MB of them (a dozen
-  of IBM Plex Sans); making one takes 1.4 to 2.3 ms, and one kept takes
-  under a microsecond. `instanceFont` (`InstanceFont` in Go and C#) makes a
-  single instance, the bytes of a static font file, with no VariableFont; with
-  a VariableFont, `instance` (`Instance` in Go and C#) gives one as bytes,
+  of IBM Plex Sans), or the size `setCacheSize` (`SetCacheSize` in Go and
+  C#) sets, such as 64 MB for the 18 MB instances of Noto Sans CJK; making
+  one takes 1.4 to 2.3 ms, and one kept takes under a microsecond.
+  `instanceFont` (`InstanceFont` in Go and C#) makes a single instance,
+  the bytes of a static font file, with no VariableFont; with a
+  VariableFont, `instance` (`Instance` in Go and C#) gives one as bytes,
   and `getAxes` (`Axes` in Go, `GetAxes` in C#, `axes()` in Swift) the
   font's axes and their ranges. An axis not
   given keeps its default, and a value outside an axis's range is taken as

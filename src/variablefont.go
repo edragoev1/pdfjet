@@ -12,8 +12,9 @@ import (
 )
 
 // variableFontCacheBytes is how many bytes of instances a VariableFont
-// keeps: 4 MB, a dozen instances of IBM Plex Sans, of about 320 KB each.
-// The one used least recently goes first.
+// keeps unless SetCacheSize sets another size: 4 MB, a dozen instances of
+// IBM Plex Sans, of about 320 KB each. The one used least recently goes
+// first.
 const variableFontCacheBytes = 4 << 20
 
 // VariableFont is a variable font, a .ttf or a .otf, read once, whose
@@ -28,13 +29,15 @@ const variableFontCacheBytes = 4 << 20
 // An instance is the same as InstanceFont makes: see it for the axis values
 // and for what an instance is. The instance used least recently is let go
 // when keeping a new one would pass 4 MB, and one larger than 4 MB alone is
-// made and not kept. A VariableFont can be used by many goroutines at once.
+// made and not kept; SetCacheSize sets another size. A VariableFont can be
+// used by many goroutines at once.
 type VariableFont struct {
 	font *fontInstancer // The tables and the glyphs, read once
 
 	mu     sync.Mutex
 	cache  []variableFontEntry // The one used most recently last
 	cached int                 // Their bytes
+	limit  int                 // The most bytes kept
 }
 
 // variableFontEntry is an instance kept, by the values of the font's axes,
@@ -61,7 +64,32 @@ func NewVariableFont(fontFile []byte) (vf *VariableFont, err error) {
 			vf, err = nil, panicError(r)
 		}
 	}()
-	return &VariableFont{font: parseVariableFont(append([]byte(nil), fontFile...))}, nil
+	font := parseVariableFont(append([]byte(nil), fontFile...))
+	return &VariableFont{font: font, limit: variableFontCacheBytes}, nil
+}
+
+// SetCacheSize sets how many bytes of instances the font keeps, 4 MB unless
+// set: more for a font whose instances are large, such as Noto Sans CJK, of
+// 18 MB each, or 0 to keep none. The instances used least recently are let
+// go until those kept fit; a negative size is 0.
+func (vf *VariableFont) SetCacheSize(bytes int) *VariableFont {
+	vf.mu.Lock()
+	defer vf.mu.Unlock()
+	vf.limit = max(bytes, 0)
+	vf.trim(0)
+	return vf
+}
+
+// trim lets go of the instances used least recently until those kept and
+// the bytes more fit in the size; the lock is held.
+func (vf *VariableFont) trim(more int) {
+	for len(vf.cache) > 0 && vf.cached+more > vf.limit {
+		vf.cached -= len(vf.cache[0].instance)
+		// Moved down, not resliced, so that the array does not keep it
+		copy(vf.cache, vf.cache[1:])
+		vf.cache[len(vf.cache)-1] = variableFontEntry{}
+		vf.cache = vf.cache[:len(vf.cache)-1]
+	}
 }
 
 // Axes returns the axes of the font, in the order of its fvar table.
@@ -151,25 +179,19 @@ func (vf *VariableFont) lookup(key string) []byte {
 }
 
 // keep keeps the instance, letting go of those used least recently until
-// it fits in 4 MB; one larger alone is not kept.
+// it fits in the size of the cache; one larger alone is not kept.
 func (vf *VariableFont) keep(key string, instance []byte) {
-	if len(instance) > variableFontCacheBytes {
-		return
-	}
 	vf.mu.Lock()
 	defer vf.mu.Unlock()
+	if len(instance) > vf.limit {
+		return
+	}
 	for _, entry := range vf.cache {
 		if entry.key == key {
 			return // Made by another goroutine meanwhile
 		}
 	}
-	for vf.cached+len(instance) > variableFontCacheBytes {
-		vf.cached -= len(vf.cache[0].instance)
-		// Moved down, not resliced, so that the array does not keep it
-		copy(vf.cache, vf.cache[1:])
-		vf.cache[len(vf.cache)-1] = variableFontEntry{}
-		vf.cache = vf.cache[:len(vf.cache)-1]
-	}
+	vf.trim(len(instance))
 	vf.cache = append(vf.cache, variableFontEntry{key, instance})
 	vf.cached += len(instance)
 }

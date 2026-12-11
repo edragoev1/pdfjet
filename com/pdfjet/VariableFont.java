@@ -27,11 +27,13 @@ import java.util.Map;
  * An instance is the same as instanceFont makes: see it for the axis values
  * and for what an instance is. The instance used least recently is let go
  * when keeping a new one would pass 4 MB, and one larger than 4 MB alone is
- * made and not kept. A VariableFont can be used by many threads at once.
+ * made and not kept; setCacheSize sets another size. A VariableFont can be
+ * used by many threads at once.
  */
 public final class VariableFont {
-    // How many bytes of instances a VariableFont keeps: 4 MB, a dozen
-    // instances of IBM Plex Sans, of about 320 KB each
+    // How many bytes of instances a VariableFont keeps unless setCacheSize
+    // sets another size: 4 MB, a dozen instances of IBM Plex Sans, of about
+    // 320 KB each
     static final int CACHE_BYTES = 4 << 20;
 
     private final FontInstancer.Shape shape;    // The tables and the glyphs, read once
@@ -40,6 +42,7 @@ public final class VariableFont {
     private final Object lock = new Object();
     private final List<Entry> cache = new ArrayList<>(); // The one used most recently last
     private int cached;                                  // Their bytes
+    private int limit = CACHE_BYTES;                     // The most bytes kept
 
     // An instance kept, by the values of the font's axes, in the order of its
     // fvar table, each in its range
@@ -177,6 +180,31 @@ public final class VariableFont {
         return keep(key.toString(), instance);
     }
 
+    /**
+     * Sets how many bytes of instances the font keeps, 4 MB unless set: more
+     * for a font whose instances are large, such as Noto Sans CJK, of 18 MB
+     * each, or 0 to keep none. The instances used least recently are let go
+     * until those kept fit; a negative size is 0.
+     *
+     * @param bytes the most bytes of instances kept.
+     * @return this font.
+     */
+    public VariableFont setCacheSize(int bytes) {
+        synchronized (lock) {
+            limit = Math.max(bytes, 0);
+            trim(0);
+        }
+        return this;
+    }
+
+    // Lets go of the instances used least recently until those kept and the
+    // bytes more fit in the size; the lock is held
+    private void trim(int more) {
+        while (!cache.isEmpty() && cached + more > limit) {
+            cached -= cache.remove(0).instance.length;
+        }
+    }
+
     // The instance kept for the key, now the one used most recently, or null
     private byte[] lookup(String key) {
         synchronized (lock) {
@@ -193,24 +221,29 @@ public final class VariableFont {
     }
 
     // Keeps the instance, letting go of those used least recently until it
-    // fits in 4 MB; one larger alone is not kept. Returns the one kept for
-    // the key
+    // fits in the size of the cache; one larger alone is not kept. Returns
+    // the one kept for the key
     private byte[] keep(String key, byte[] instance) {
-        if (instance.length > CACHE_BYTES) {
-            return instance;
-        }
         synchronized (lock) {
+            if (instance.length > limit) {
+                return instance;
+            }
             for (Entry entry : cache) {
                 if (entry.key.equals(key)) {
                     return entry.instance; // Made by another thread meanwhile
                 }
             }
-            while (cached + instance.length > CACHE_BYTES) {
-                cached -= cache.remove(0).instance.length;
-            }
+            trim(instance.length);
             cache.add(new Entry(key, instance));
             cached += instance.length;
             return instance;
+        }
+    }
+
+    // How many instances are kept
+    int cachedCount() {
+        synchronized (lock) {
+            return cache.size();
         }
     }
 
