@@ -40,7 +40,12 @@ var fuzzOpenTypeFontSeeds = []string{
 	"../tests/fonts/CascadiaMono-Regular.ttf",
 	"../tests/fonts/IBMPlexSans-Regular.otf",
 	"../resources/fonts/CascadiaMono/CascadiaMono-Regular.otf",
+	"../tests/fonts/SourceSerif4-Regular.ttf", // Of 9 ligatures
 }
+
+// fuzzLigatureText is Latin text of the ligatures of most fonts, which needs
+// no shaping, so that it is drawn with them.
+const fuzzLigatureText = "office affluent fjord ffi ffl ft \uFB01 fifty"
 
 // fuzzOpenTypeFont loads the font and draws with it.
 func fuzzOpenTypeFont(t *testing.T, data []byte) {
@@ -51,9 +56,15 @@ func fuzzOpenTypeFont(t *testing.T, data []byte) {
 		// Half of the inputs kerned, so that the kerning's reading of the
 		// GPOS table and the kerned drawing are fuzzed with the rest
 		font.SetKernPairs(len(data)%2 == 1)
+		// And half with ligatures, so that the reading of the GSUB table and
+		// the drawing of ligatures are fuzzed, with and without kerning
+		font.SetLigatures(len(data)/2%2 == 1)
 		font.StringWidth(12, fuzzFontText)
+		font.StringWidth(12, fuzzLigatureText)
+		font.GetFitChars(fuzzLigatureText, 40)
 		page := NewPage(pdf, letter.Portrait())
 		NewTextLine(font, fuzzFontText).SetLocation(50, 50).DrawOn(page)
+		NewTextLine(font, fuzzLigatureText).SetLocation(50, 80).DrawOn(page)
 		if err := pdf.Complete(); err != nil {
 			t.Fatal(err)
 		}
@@ -87,18 +98,18 @@ func FuzzOpenTypeFontTables(f *testing.F) {
 		}
 		version, tables := fuzzSplitOpenTypeFont(f, data)
 		f.Add(version, tables["head"], tables["hhea"], tables["OS/2"], tables["name"],
-			tables["cmap"], tables["hmtx"], tables["post"], tables["GPOS"], tables["CFF "])
+			tables["cmap"], tables["hmtx"], tables["post"], tables["GPOS"], tables["GSUB"], tables["CFF "])
 	}
-	f.Fuzz(func(t *testing.T, version uint32, head, hhea, os2, name, cmap, hmtx, post, gpos, cff []byte) {
+	f.Fuzz(func(t *testing.T, version uint32, head, hhea, os2, name, cmap, hmtx, post, gpos, gsub, cff []byte) {
 		fuzzOpenTypeFont(t, fuzzJoinOpenTypeFont(version,
 			map[string][]byte{"head": head, "hhea": hhea, "OS/2": os2, "name": name,
-				"cmap": cmap, "hmtx": hmtx, "post": post, "GPOS": gpos, "CFF ": cff}))
+				"cmap": cmap, "hmtx": hmtx, "post": post, "GPOS": gpos, "GSUB": gsub, "CFF ": cff}))
 	})
 }
 
 // fuzzOpenTypeFontTables are the tables of fuzzJoinOpenTypeFont, in the order
 // it writes them, so that a font is joined the same way every time.
-var fuzzOpenTypeFontTables = []string{"head", "hhea", "OS/2", "name", "cmap", "hmtx", "post", "GPOS", "CFF "}
+var fuzzOpenTypeFontTables = []string{"head", "hhea", "OS/2", "name", "cmap", "hmtx", "post", "GPOS", "GSUB", "CFF "}
 
 // fuzzJoinOpenTypeFont returns the font of a version and the tables, with a
 // directory of the tables that are not empty. The checksums are 0: PDFjet

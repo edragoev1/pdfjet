@@ -83,6 +83,7 @@ func setOpenTypeFontData(font *Font, otf *openTypeFont) {
 		font.gpos = newGpos(otf.buf, otf.gpos.offset, otf.gpos.length, otf.numGlyphs)
 	}
 	font.kernTables = newKerning(otf.buf, otf.gpos, otf.numGlyphs)
+	font.ligatureTables = newLigatures(otf.buf, otf.gsub, otf.numGlyphs)
 	font.unitsPerEm = otf.unitsPerEm
 	font.bBoxLLx = otf.bBoxLLx
 	font.bBoxLLy = otf.bBoxLLy

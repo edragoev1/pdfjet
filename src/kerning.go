@@ -245,7 +245,7 @@ func (k *kerning) readKernFeature() {
 	lookupList := g.start + g.uint16At(g.start+8)
 	featureCount := g.uint16At(featureList)
 	lookupCount := g.uint16At(lookupList)
-	defaults := k.defaultFeatures(featureCount)
+	defaults := defaultFeatures(g, featureCount)
 	kern := make([]bool, lookupCount)
 	for i := 0; i < featureCount && g.gposWork > 0; i++ {
 		g.gposWork--
@@ -308,9 +308,8 @@ func (k *kerning) readKernFeature() {
 }
 
 // defaultFeatures returns the features of the default languages of the
-// scripts of the GPOS table, by their index in the feature list.
-func (k *kerning) defaultFeatures(featureCount int) []bool {
-	g := &k.gpos
+// scripts of the GPOS or GSUB table, by their index in the feature list.
+func defaultFeatures(g *gpos, featureCount int) []bool {
 	features := make([]bool, featureCount)
 	scriptList := g.start + g.uint16At(g.start+4)
 	scriptCount := g.uint16At(scriptList)

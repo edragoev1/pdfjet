@@ -1,0 +1,191 @@
+// ligature_test.go
+//
+// Copyright (c) 2026 PDFjet Software
+// Licensed under the MIT License. See LICENSE file in the project root.
+
+package pdfjet
+
+import (
+	"bytes"
+	"compress/zlib"
+	"io"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+const (
+	testSerifFont = "tests/fonts/SourceSerif4-Regular.ttf"
+	testPlexFont  = "tests/fonts/IBMPlexSans-Regular.otf"
+)
+
+// testLigatedGIDs returns the glyphs the text is drawn with, its ligatures
+// drawn, or the glyphs of its characters when it has none.
+func testLigatedGIDs(font *Font, text string) []int {
+	var gids []int
+	if glyphs, ok := font.ligatedText(text); ok {
+		for _, g := range glyphs {
+			gids = append(gids, g.gid)
+		}
+		return gids
+	}
+	for _, c := range text {
+		if gid, drawn := font.drawnGlyph(c); drawn {
+			gids = append(gids, gid)
+		}
+	}
+	return gids
+}
+
+// The glyphs of hb-shape --features=-kern,-calt,-clig,-ccmp,-locl,-mark,-mkmk,
+// -rlig,-dlig,-rclt: HarfBuzz with the liga feature alone
+func TestLigaturesAsHarfBuzzDrawsThem(t *testing.T) {
+	pdf := testNewPDF()
+	serif := NewFont(pdf, bytes.NewReader(testFontBytes(t, testSerifFont))).SetLigatures(true)
+	plex := NewFont(pdf, bytes.NewReader(testFontBytes(t, testPlexFont))).SetLigatures(true)
+	cases := []struct {
+		font *Font
+		text string
+		want []int
+	}{
+		{serif, "office affluent fjord", []int{42, 422, 30, 32, 1, 28, 424, 48, 32, 41, 47, 1, 418, 42, 45, 31}},
+		{serif, "fifty-fifth flight", []int{417, 420, 52, 502, 417, 420, 35, 1, 419, 36, 34, 35, 47}},
+		{serif, "Afterward", []int{2, 420, 32, 45, 50, 28, 45, 31}},
+		{serif, "ffl ffi ff fi fl ft fj", []int{424, 1, 422, 1, 421, 1, 417, 1, 419, 1, 420, 1, 418}},
+		{plex, "office fifty", []int{18, 7, 194, 4, 6, 993, 194, 7, 23, 28}},
+	}
+	for _, c := range cases {
+		if got := testLigatedGIDs(c.font, c.text); !slicesEqual(got, c.want) {
+			t.Errorf("%q: %v, want %v", c.text, got, c.want)
+		}
+	}
+}
+
+// Off unless turned on, and off again: the text drawn with the glyphs of its
+// characters
+func TestLigaturesOffByDefault(t *testing.T) {
+	pdf := testNewPDF()
+	font := NewFont(pdf, bytes.NewReader(testFontBytes(t, testSerifFont)))
+	if _, ok := font.ligatedText("office"); ok {
+		t.Error("ligatures drawn without SetLigatures(true)")
+	}
+	font.SetLigatures(true)
+	if _, ok := font.ligatedText("office"); !ok {
+		t.Error("no ligature with SetLigatures(true)")
+	}
+	font.SetLigatures(false)
+	if _, ok := font.ligatedText("office"); ok {
+		t.Error("ligatures drawn after SetLigatures(false)")
+	}
+}
+
+// A character not drawn, as a soft hyphen, ends the run of a ligature, and so
+// do the letters of other scripts; marks are drawn as shaping places them
+func TestLigaturesWhereTheyAreNot(t *testing.T) {
+	pdf := testNewPDF()
+	font := NewFont(pdf, bytes.NewReader(testFontBytes(t, testSerifFont))).SetLigatures(true)
+	for _, text := range []string{"of­fice", "f‌i", "fí", "abc", ""} {
+		if glyphs, ok := font.ligatedText(text); ok {
+			for _, g := range glyphs {
+				if g.end-g.start > 1 && strings.ContainsAny(string([]rune(text)[g.start:g.end]), "­‌́") {
+					t.Errorf("%q: a ligature over %q", text, string([]rune(text)[g.start:g.end]))
+				}
+			}
+		}
+	}
+	// The soft hyphen: f, then fi
+	if got, want := testLigatedGIDs(font, "of­fice"), []int{42, 33, 417, 30, 32}; !slicesEqual(got, want) {
+		t.Errorf("of-fice: %v, want %v", got, want)
+	}
+}
+
+// StringWidth and GetFitChars measure the text as it is drawn: the
+// ligature's advance, not its letters'
+func TestLigaturesMeasured(t *testing.T) {
+	pdf := testNewPDF()
+	font := NewFont(pdf, bytes.NewReader(testFontBytes(t, testSerifFont)))
+	font.SetSize(10)
+	without := font.StringWidth(10, "office")
+	font.SetLigatures(true)
+	with := font.StringWidth(10, "office")
+	glyphs, _ := font.ligatedText("office")
+	units := 0
+	for _, g := range glyphs {
+		units += font.glyphAdvance(g.gid)
+	}
+	if want := float32(float32(units)*10) / float32(font.unitsPerEm); with != want {
+		t.Errorf("width %v, want %v", with, want)
+	}
+	if with == without {
+		t.Errorf("the same width with ligatures as without: %v", with)
+	}
+	// "office" fits whole in its width; without the room of its last
+	// letter, "offic"; in the room of "o" and part of the ffi, only "o"
+	if n := font.GetFitChars("office", with); n != 6 {
+		t.Errorf("fit %d in its width, want 6", n)
+	}
+	o := font.StringWidth(10, "o")
+	if n := font.GetFitChars("office", o+0.5); n != 1 {
+		t.Errorf("fit %d in o and a little, want 1: the ffi fits whole or not", n)
+	}
+	ffi := font.StringWidth(10, "offi")
+	if n := font.GetFitChars("office", ffi); n != 4 {
+		t.Errorf("fit %d in offi, want 4", n)
+	}
+}
+
+// Kerned with the letters around it as the font kerns its glyph
+func TestLigaturesKerned(t *testing.T) {
+	pdf := testNewPDF()
+	font := NewFont(pdf, bytes.NewReader(testFontBytes(t, testSerifFont))).SetLigatures(true).SetKernPairs(true)
+	font.SetSize(10)
+	glyphs, _ := font.ligatedText("Toffi")
+	want := float32(float32(font.ligatedAdvance(glyphs))*10) / float32(font.unitsPerEm)
+	if got := font.StringWidth(10, "Toffi"); got != want {
+		t.Errorf("kerned width %v, want %v", got, want)
+	}
+	k := font.kernTables.read(font)
+	if font.glyphKerning(glyphs[0].gid, glyphs[1].gid) != k.pair(glyphs[0].gid, glyphs[1].gid) {
+		t.Error("the ligature's glyph not kerned as the font kerns it")
+	}
+}
+
+// testInflated returns the streams of the PDF, inflated, one after the other.
+func testInflated(pdfBytes []byte) string {
+	var maps strings.Builder
+	streams := regexp.MustCompile(`(?s)stream\r?\n(.*?)\r?\nendstream`).FindAllSubmatch(pdfBytes, -1)
+	for _, s := range streams {
+		r, err := zlib.NewReader(bytes.NewReader(s[1]))
+		if err != nil {
+			continue
+		}
+		if data, err := io.ReadAll(r); err == nil {
+			maps.Write(data)
+		}
+	}
+	return maps.String()
+}
+
+// The glyph of a ligature is copied as its letters, through the ToUnicode
+// map, and one drawn for other text than its first is in a span of its own
+// text
+func TestLigaturesCopiedAsTheirLetters(t *testing.T) {
+	doc := testNewDoc()
+	font := NewFont(doc.pdf, bytes.NewReader(testFontBytes(t, testSerifFont))).SetLigatures(true)
+	font.SetSize(12)
+	page := NewPage(doc.pdf, testLetterPortrait())
+	line := NewTextLine(font, "office affluent ﬁ fifty")
+	line.SetLocation(50, 50)
+	line.DrawOn(page)
+	streams := strings.ToLower(testInflated(doc.complete()))
+	for _, want := range []string{"<01a6> <006600660069>", "<01a8> <00660066006c>", "<01a1> <fb01>"} {
+		if !strings.Contains(streams, want) {
+			t.Errorf("no %s in the ToUnicode map", want)
+		}
+	}
+	// U+FB01 was drawn first with the glyph of fi, which is copied as it: the
+	// fi of fifty is in a span of its own text
+	if !strings.Contains(streams, "/actualtext <feff00660069>") {
+		t.Error("no span of fi")
+	}
+}

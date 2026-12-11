@@ -256,8 +256,9 @@ func toUnicodeCMap(font *Font, kept []bool) string {
 	// several, in the order of the characters, as the map was written when it
 	// walked them
 	type entry struct {
-		c   int
-		gid int
+		c    int
+		gid  int
+		text string // The text of a ligature's glyph, or ""
 	}
 	var entries []entry
 	for gid := 1; gid < len(font.unicodeOf); gid++ {
@@ -268,10 +269,15 @@ func toUnicodeCMap(font *Font, kept []bool) string {
 		if font.program != nil {
 			if drawn := font.program.firstChar(gid); drawn >= 0 {
 				c = int(drawn)
+			} else if text, ok := font.program.ligatureTexts[gid]; ok {
+				// The glyph of a ligature, drawn for its letters: with no
+				// character of its own, or one not drawn, as U+FB01 of fi
+				entries = append(entries, entry{int([]rune(text)[0]), gid, text})
+				continue
 			}
 		}
 		if c >= 0 {
-			entries = append(entries, entry{c, gid})
+			entries = append(entries, entry{c, gid, ""})
 		}
 	}
 	slices.SortFunc(entries, func(a, b entry) int { return a.c - b.c })
@@ -281,7 +287,11 @@ func toUnicodeCMap(font *Font, kept []bool) string {
 		buf.WriteString(toHexString(e.gid))
 		buf.WriteString("> <")
 		// A presentation form that the Bidi class puts in maps to the letters it stands for.
-		if letters := lettersOf(rune(e.c)); letters != nil {
+		if e.text != "" {
+			for _, letter := range e.text {
+				buf.WriteString(unicodeHex(letter))
+			}
+		} else if letters := lettersOf(rune(e.c)); letters != nil {
 			for _, letter := range letters {
 				buf.WriteString(unicodeHex(letter))
 			}

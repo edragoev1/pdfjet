@@ -49,6 +49,7 @@ type openTypeFont struct {
 	advanceWidth       []uint16
 	unicodeToGID       *glyphMap
 	gpos               *fontTable // Read when a mark is first drawn, by gpos
+	gsub               *fontTable // Read when the ligatures are turned on
 	cff                bool
 	cffOff             int
 	cffLen             int
@@ -133,6 +134,8 @@ func newOpenTypeFont(buf []byte) *openTypeFont {
 			getCffTable(otf, table)
 		case "GPOS":
 			otf.gpos = table
+		case "GSUB":
+			otf.gsub = table
 		case "maxp":
 			otf.numGlyphs, _ = otf.tableUint16(table, 4)
 		case "cmap":

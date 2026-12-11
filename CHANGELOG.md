@@ -9,6 +9,24 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Not released yet
 
+- **Ligatures.** `font.setLigatures(true)` (`SetLigatures` in Go and C#)
+  draws the standard ligatures of an OpenType or TrueType font, fi, fl,
+  ffi, ffl and the others its designer drew in the liga feature of its
+  GSUB table, as one glyph each: what HarfBuzz draws with the liga feature
+  alone, glyph for glyph, on the ligatures of Source Serif 4 and IBM Plex
+  Sans. Off by default, as kerning is, so a PDF that does not ask for them
+  is the same as before. The text is measured as it is drawn: StringWidth,
+  GetFitChars and the wrapping and alignment of TextLine, TextBlock and the
+  tables count a ligature's advance, and a ligature fits whole or not at
+  all; with kerning on, a ligature is kerned with the letters around it. A
+  ligature's glyph is copied and searched as its letters, "ffi", through
+  the ToUnicode map, and one drawn for other text too, as U+FB01, is in a
+  span of its own text, so PDF/UA-1 and PDF/A-3a still pass. Latin, Greek
+  and Cyrillic text is drawn with ligatures; a character not drawn, as a
+  soft hyphen, ends a ligature, and the text of other scripts and of marks
+  the font places is drawn as before. Contextual and discretionary
+  ligatures (calt, clig, dlig) are not drawn.
+
 - **Variable fonts, at any weight between their named ones.** Google Fonts
   serves most families as one variable TrueType font, a .ttf with fvar and
   gvar tables, where a PDF can only hold static fonts. PDFjet now makes the

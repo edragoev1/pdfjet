@@ -721,6 +721,8 @@ func (page *Page) drawUnicodeString(font *Font, text string) {
 				}
 			}
 		}
+	} else if glyphs, ok := font.ligatedRunes(runes); ok {
+		page.appendLigatedGlyphs(font, runes, glyphs)
 	} else if needsShaping(font, runes) || !page.appendPlainGlyphs(font, runes) {
 		// The marks are moved to where the GPOS table of the font puts them, the
 		// characters Bidi mirrored, each after an RLM, are given the characters
@@ -819,6 +821,46 @@ func (page *Page) drawUnicodeString(font *Font, text string) {
 			}
 			i = end
 		}
+	}
+}
+
+// appendLigatedGlyphs draws the glyphs of text that needs no shaping, with its
+// ligatures. A glyph copied as another text, a ligature's or a character's,
+// is drawn in a span with its own text as its actual text.
+func (page *Page) appendLigatedGlyphs(font *Font, runes []rune, glyphs []ligatedGlyph) {
+	owns := page.ownsFont(font)
+	for _, g := range glyphs {
+		var another bool
+		var text string
+		if g.end-g.start == 1 {
+			c := runes[g.start]
+			if owns {
+				another = font.useCharDrawnAsAnother(c, g.gid)
+			} else {
+				another = font.drawnAsAnother(c)
+			}
+			if another {
+				text = textOf(font, c)
+			}
+		} else {
+			text = string(runes[g.start:g.end])
+			if font.program != nil {
+				if owns {
+					another = font.program.useLigature(g.gid, text)
+				} else {
+					another = font.program.ligatureDrawnAsAnother(g.gid, text)
+				}
+			}
+		}
+		if !another {
+			page.appendGlyph(font, g.gid)
+			continue
+		}
+		page.appendString("> Tj\n/Span <</ActualText <")
+		page.appendString(toUTF16Hex(text))
+		page.appendString(">>> BDC\n<")
+		page.appendGlyph(font, g.gid)
+		page.appendString("> Tj\nEMC\n<")
 	}
 }
 

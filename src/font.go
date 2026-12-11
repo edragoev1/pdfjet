@@ -85,8 +85,11 @@ type Font struct {
 	asciiPlain [95]bool
 	gpos       *gpos    // Read when a mark is first drawn, or nil
 	kernTables *kerning // Read when the kerning is turned on, or nil
-	cff        bool
-	metrics    [][]int // Only used for core fonts.
+	// Read when the ligatures are turned on, or nil
+	ligatureTables *ligatures
+	ligaturesOn    bool
+	cff            bool
+	metrics        [][]int // Only used for core fonts.
 	// checksum tells the font program this font was read from apart from
 	// every other, so that a PDF embeds each one once.
 	checksum uint64
@@ -535,6 +538,31 @@ func (font *Font) SetKernPairs(kernPairs bool) *Font {
 	return font
 }
 
+// SetLigatures turns the standard ligatures of the font on or off: fi, fl,
+// ffi and the others of the liga feature of its GSUB table, drawn as one
+// glyph each where the font has one. Off by default, as text that does not
+// ask for them is as fast as it was. A font with ligatures measures its text
+// as it draws it: StringWidth, GetFitChars, the wrapping and the alignment
+// of TextLine, TextBlock and the table cells count the ligatures' advances.
+// Text copied or searched in the PDF is its letters, as a ligature's glyph
+// maps to them. Latin, Greek and Cyrillic text is drawn with ligatures; the
+// text of other scripts, and of marks the font places, is drawn as it was.
+func (font *Font) SetLigatures(ligatures bool) *Font {
+	// The ligatures are read now, so that measuring text does not change the font
+	if ligatures && font.ligatureTables != nil {
+		font.ligatureTables.read()
+	}
+	font.ligaturesOn = ligatures
+	return font
+}
+
+// ligates returns true if the font is an embedded font whose ligatures are
+// on and that has ligatures, from its GSUB table.
+func (font *Font) ligates() bool {
+	return font.ligaturesOn && font.ligatureTables != nil && !font.isCoreFont && !font.isCJK &&
+		len(font.ligatureTables.read().lookups) > 0
+}
+
 // kerns returns true if the font is an embedded font whose kerning is on and
 // that has pairs to kern with, from its GPOS table.
 func (font *Font) kerns() bool {
@@ -546,7 +574,19 @@ func (font *Font) kerns() bool {
 // a right to left letter, which shaping places, and for a glyph of no
 // character, as .notdef.
 func (font *Font) glyphKerning(first, second int) int {
-	return font.kernTables.read(font).glyphPair(first, second)
+	k := font.kernTables.read(font)
+	if font.ligatureTables != nil && font.ligaturesOn {
+		// A ligature's glyph has no character of its own, and is kerned as
+		// the letters it is drawn for are
+		l := font.ligatureTables.read()
+		if l.isLigature(first) || l.isLigature(second) {
+			if (k.isKernable(first) || l.isLigature(first)) && (k.isKernable(second) || l.isLigature(second)) {
+				return k.pair(first, second)
+			}
+			return 0
+		}
+	}
+	return k.glyphPair(first, second)
 }
 
 // drawnGlyph returns the glyph the character is drawn with, and whether it is
@@ -578,9 +618,9 @@ type textRun struct {
 
 // measuresByRuns returns true if StringWidth of the font sums whole font
 // units, so that a width can be made of runs: a font read from a .ttf or an
-// .otf.
+// .otf, with no ligatures, which a run joined to another could make.
 func (font *Font) measuresByRuns() bool {
-	return !font.isCoreFont && !font.isCJK
+	return !font.isCoreFont && !font.isCJK && !font.ligates()
 }
 
 // run returns the run of the text, what StringWidth sums of it.
@@ -746,6 +786,22 @@ func (font *Font) GetFitChars(text string, width float32) int {
 
 	if font.isCoreFont {
 		return font.getCoreFontFitChars(text, w)
+	}
+
+	if glyphs, ok := font.ligatedRunes(runes); ok {
+		// A ligature fits whole or not at all, with the characters not drawn
+		// after it
+		for i, g := range glyphs {
+			advance := font.glyphAdvance(g.gid)
+			if i > 0 && font.kerns() {
+				advance += font.glyphKerning(glyphs[i-1].gid, g.gid)
+			}
+			w -= float32(advance)
+			if w < 0 {
+				return g.start
+			}
+		}
+		return len(runes)
 	}
 
 	kerned := font.kerns()
@@ -974,6 +1030,8 @@ func (font *Font) StringWidth(fontSize float32, str string) float32 {
 				width += float32(font.kerning(c1, font.coreFontCode(runes[i+1])))
 			}
 		}
+	} else if glyphs, ok := font.ligatedText(str); ok {
+		width = float32(font.ligatedAdvance(glyphs))
 	} else {
 		for _, c1 := range str {
 			if c1 >= 0x20 && c1 < 0x7F && font.asciiGID[c1-0x20] != 0 {

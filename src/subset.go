@@ -42,6 +42,36 @@ type fontProgram struct {
 	// outline, as the space.
 	outline     *glyphOutline
 	glyphStamps map[int]*Stamp
+	// The text first drawn with each ligature's glyph, for the ToUnicode
+	// map: "fi" of the glyph of the fi ligature
+	ligatureTexts map[int]string
+}
+
+// useLigature records the text as the one drawn with the ligature's glyph,
+// unless one was, and returns true if the glyph is copied as another text:
+// one drawn with it first, or a character, as U+FB01 of the glyph of fi,
+// which the glyph is then copied as.
+func (program *fontProgram) useLigature(gid int, text string) bool {
+	if first, ok := program.ligatureTexts[gid]; ok {
+		return first != text
+	}
+	if program.firstChar(gid) >= 0 {
+		return true
+	}
+	if program.ligatureTexts == nil {
+		program.ligatureTexts = make(map[int]string)
+	}
+	program.ligatureTexts[gid] = text
+	return false
+}
+
+// ligatureDrawnAsAnother returns true if the ligature's glyph is copied as
+// another text than this one, as useLigature, with nothing recorded.
+func (program *fontProgram) ligatureDrawnAsAnother(gid int, text string) bool {
+	if first, ok := program.ligatureTexts[gid]; ok {
+		return first != text
+	}
+	return program.firstChar(gid) >= 0
 }
 
 // firstChar returns the character first drawn with the glyph, or -1.
