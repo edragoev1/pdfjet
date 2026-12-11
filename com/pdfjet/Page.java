@@ -341,7 +341,9 @@ final public class Page {
         checkBalanced();
         for (ReadResource resource : readResources) {
             List<String> value = resource.value;
-            if (resource.number != 0) {
+            if (resource.mask != null) {
+                value = addSoftMaskObjects(resource.mask, objects);
+            } else if (resource.number != 0) {
                 PDFobj written = new PDFobj();
                 written.number = objects.size() + 1;
                 written.writtenNumber = resource.number;
@@ -396,6 +398,13 @@ final public class Page {
     // page had no resource: the alpha was lost, and a stamp did not draw (review
     // of 30 October 2026, B2).
     String resourceName(String category, String prefix, int n, List<String> value, int number) {
+        return readResourceName(category, prefix, n, value, number, null);
+    }
+
+    // Returns the name of the resource, the prefix and the number, and keeps
+    // the resource under it on a page that was read.
+    private String readResourceName(
+            String category, String prefix, int n, List<String> value, int number, ReadSoftMask mask) {
         if (pageObj == null) {
             return prefix + n;
         }
@@ -405,7 +414,7 @@ final public class Page {
                 return name;
             }
         }
-        readResources.add(new ReadResource(category, name, value, number));
+        readResources.add(new ReadResource(category, name, value, number, mask));
         return name;
     }
 
@@ -2820,7 +2829,8 @@ final public class Page {
     // changes from stop to stop. The mask is a transparency group, a form
     // XObject of its own, and the graphics state another object, which refers
     // to it; one of each for each mask however often it is drawn, /SM and the
-    // number of the graphics state.
+    // number of the graphics state. On a page that was read they are added to
+    // the objects at complete, and the name is past those the page holds.
     String softMaskName(String shading, String content, float[] box) {
         StringBuilder buf = new StringBuilder(64);
         for (int i = 0; i < box.length; i++) {
@@ -2835,6 +2845,14 @@ final public class Page {
         }
         String bbox = buf.toString();
         String key = bbox + "\n" + content + "\n" + shading;
+        if (pageObj != null) {
+            ReadSoftMask mask = pdf.readSoftMasks.get(key);
+            if (mask == null) {
+                mask = new ReadSoftMask(pdf.readSoftMasks.size() + 1, bbox, content, shading);
+                pdf.readSoftMasks.put(key, mask);
+            }
+            return readResourceName("/ExtGState", "/SM", mask.n, null, 0, mask);
+        }
         Integer n = pdf.softMasks.get(key);
         if (n == null) {
             try {
@@ -2873,6 +2891,38 @@ final public class Page {
             pdf.softMasks.put(key, n);
         }
         return resourceName("/ExtGState", "/SM", n, null, n);
+    }
+
+    // Adds the transparency group and the graphics state of the fade to the
+    // objects, once for all the pages drawn on of the same objects, and returns
+    // a reference to the graphics state.
+    private List<String> addSoftMaskObjects(ReadSoftMask mask, List<PDFobj> objects) {
+        PDFobj state = mask.state;
+        if (state == null || state.number > objects.size() || objects.get(state.number - 1) != state) {
+            byte[] stream = Util.utf8(mask.content);
+            PDFobj group = new PDFobj();
+            group.number = objects.size() + 1;
+            group.dict.addAll(Arrays.asList("<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "["));
+            group.dict.addAll(Arrays.asList(mask.bbox.split(" ")));
+            group.dict.addAll(Arrays.asList("]", "/Group", "<<", "/S", "/Transparency", "/CS", "/DeviceGray", ">>",
+                    "/Resources", "<<", "/Shading", "<<", "/Sh1", "<<"));
+            group.dict.addAll(Arrays.asList(mask.shading.split(" ")));
+            group.dict.addAll(Arrays.asList(">>", ">>", ">>"));
+            if (pdf.contentStreamsCompression) {
+                stream = Compressor.deflate(stream);
+                group.dict.addAll(Arrays.asList("/Filter", "/FlateDecode"));
+            }
+            group.dict.addAll(Arrays.asList("/Length", String.valueOf(stream.length), ">>"));
+            group.stream = stream;
+            objects.add(group);
+            state = new PDFobj();
+            state.number = objects.size() + 1;
+            state.dict.addAll(Arrays.asList("<<", "/Type", "/ExtGState", "/SMask", "<<", "/Type", "/Mask", "/S",
+                    "/Luminosity", "/G", String.valueOf(group.number), "0", "R", ">>", ">>"));
+            objects.add(state);
+            mask.state = state;
+        }
+        return Arrays.asList(String.valueOf(state.number), "0", "R");
     }
 
     /**
@@ -4527,12 +4577,33 @@ final public class Page {
         final String name;
         final List<String> value;
         final int number;
+        final ReadSoftMask mask; // A fade, whose objects complete adds to the objects
 
-        ReadResource(String category, String name, List<String> value, int number) {
+        ReadResource(String category, String name, List<String> value, int number, ReadSoftMask mask) {
             this.category = category;
             this.name = name;
             this.value = value;
             this.number = number;
+            this.mask = mask;
+        }
+    }
+
+    // The fade of a gradient of an SVG image drawn on pages that were read. Its
+    // transparency group and its graphics state are added to the objects at
+    // complete, after those of the PDF that was read, which keep their numbers:
+    // written when it was drawn, the objects could no longer be added.
+    static final class ReadSoftMask {
+        final int n; // The number of its name, past those the page holds
+        final String bbox;
+        final String content;
+        final String shading;
+        PDFobj state; // The graphics state, once it is added to the objects
+
+        ReadSoftMask(int n, String bbox, String content, String shading) {
+            this.n = n;
+            this.bbox = bbox;
+            this.content = content;
+            this.shading = shading;
         }
     }
 }   // End of Page.java

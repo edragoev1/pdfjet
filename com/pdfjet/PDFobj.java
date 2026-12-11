@@ -1593,11 +1593,13 @@ public class PDFobj {
         return maxGSNumber;
     }
 
-    // Returns the largest number of the /GS, /Fm and /OC names in the resources
-    // of this page, or 0, so that the names of what is drawn on it are not those
-    // of what it holds. They are all read from the objects of the PDF, in the
-    // resources or in an /ExtGState, /XObject or /Properties dictionary that is
-    // an object of its own.
+    // Returns the largest number of the /GS, /Fm, /OC, /Sh and /SM names in the
+    // resources of this page, or 0, so that the names of what is drawn on it are
+    // not those of what it holds. They are all read from the objects of the PDF,
+    // in the resources or in an /ExtGState, /XObject, /Properties or /Shading
+    // dictionary that is an object of its own. A page with a /Sh1, as one PDFjet
+    // drew a gradient on, had the name of a gradient drawn on it taken, and the
+    // gradient drew the page's own shading.
     int maxResourceNumber() {
         if (readObjects == null) {
             return 0;
@@ -1620,8 +1622,8 @@ public class PDFobj {
         int maximum = maxNameNumber(tokens);
         for (int i = 0; i < tokens.size(); i++) {
             String token = tokens.get(i);
-            if ((token.equals("/ExtGState") || token.equals("/XObject") || token.equals("/Properties"))
-                    && PDF.isReference(tokens, i + 1)) {
+            if ((token.equals("/ExtGState") || token.equals("/XObject") || token.equals("/Properties")
+                    || token.equals("/Shading")) && PDF.isReference(tokens, i + 1)) {
                 PDFobj entries = readObjects.get(Integer.parseInt(tokens.get(i + 1)));
                 if (entries != null) {
                     maximum = Math.max(maximum, maxNameNumber(entries.dict));
@@ -1631,12 +1633,12 @@ public class PDFobj {
         return maximum;
     }
 
-    // Returns the largest number of the names in the tokens that are /GS, /Fm
-    // or /OC and one to nine digits, or 0.
+    // Returns the largest number of the names in the tokens that are /GS, /Fm,
+    // /OC, /Sh or /SM and one to nine digits, or 0.
     private static int maxNameNumber(List<String> tokens) {
         int maximum = 0;
         for (String token : tokens) {
-            if (token.matches("/(GS|Fm|OC)[0-9]{1,9}")) {
+            if (token.matches("/(GS|Fm|OC|Sh|SM)[0-9]{1,9}")) {
                 maximum = Math.max(maximum, Integer.parseInt(token.substring(3)));
             }
         }

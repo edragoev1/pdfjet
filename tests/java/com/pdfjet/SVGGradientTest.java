@@ -254,6 +254,109 @@ class SVGGradientTest {
                 "page " + dict);
     }
 
+    // Draws two shapes of a fade on the page of the PDF with the entries, and
+    // adds the objects to a new PDF, merged or as they are: returns the PDF
+    // written and the content drawn.
+    private static Object[] fadeOnAReadPage(String entries, boolean merge) throws Exception {
+        List<PDFobj> objects = TestSupport.read(MergeTest.onePagePDF(entries));
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        PDF pdf = new PDF(bos);
+        Page page = new Page(pdf, pdf.getPageObjects(objects).get(0));
+        SVGImage image = newSVG("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>");
+        image.setLocation(0f, 0f);
+        image.drawOn(page);
+        String content = TestSupport.content(page);
+        page.complete(objects);
+        if (merge) {
+            pdf.merge(objects);
+        } else {
+            pdf.addObjects(objects);
+        }
+        pdf.complete();
+        return new Object[] {bos.toByteArray(), content};
+    }
+
+    // Returns how many of the objects have a soft mask.
+    private static int masks(List<PDFobj> objects) {
+        int masks = 0;
+        for (PDFobj obj : objects) {
+            if (obj.dict.contains("/SMask")) {
+                masks++;
+            }
+        }
+        return masks;
+    }
+
+    @Test
+    void aFadeOnAPageThatWasReadIsWrittenAfterTheObjectsOfThePDF() throws Exception {
+        // The mask was written when it was drawn, so the objects of the PDF
+        // that was read, which keep their numbers, could no longer be added:
+        // "object 1 is already taken".
+        for (boolean merge : new boolean[] {false, true}) {
+            Object[] result = fadeOnAReadPage("/Resources << >>", merge);
+            byte[] buf = (byte[]) result[0];
+            assertEquals(2, count((String) result[1], "/SM1 gs\n"), "merge " + merge + ": " + result[1]);
+            List<String> state = MergeTest.resource(buf, "/ExtGState", "/SM1");
+            int i = state.indexOf("/G");
+            assertTrue(i != -1 && state.contains("/Luminosity"), "merge " + merge + ": /SM1 is " + state);
+            List<PDFobj> objects = TestSupport.read(buf);
+            PDFobj group = objects.get(Integer.parseInt(state.get(i + 1)) - 1);
+            String dict = String.join(" ", group.dict);
+            assertTrue(dict.contains("/Subtype /Form") && dict.contains("/S /Transparency"),
+                    "merge " + merge + ": the group is " + dict);
+            assertEquals("10 0 0 -10 0 792 cm\n/Sh1 sh\n", TestSupport.latin1(group.getData()));
+            assertEquals(1, masks(objects), "merge " + merge);
+        }
+    }
+
+    @Test
+    void aFadeOnPagesThatWereReadIsAddedOnceForTheirObjects() throws Exception {
+        byte[] read = PDFTest.pdfWithObjects(new String[] {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"});
+        PDF pdf = TestSupport.newPDF();
+        // The second objects, read again, get objects of their own.
+        for (int n = 0; n < 2; n++) {
+            List<PDFobj> objects = TestSupport.read(read);
+            for (PDFobj pageObj : pdf.getPageObjects(objects)) {
+                Page page = new Page(pdf, pageObj);
+                newSVG("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                        + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>")
+                        .drawOn(page);
+                page.complete(objects);
+            }
+            List<PDFobj> pages = pdf.getPageObjects(objects);
+            int i = pages.get(0).dict.indexOf("/SM1");
+            int j = pages.get(1).dict.indexOf("/SM1");
+            assertTrue(masks(objects) == 1 && i != -1 && j != -1
+                    && pages.get(0).dict.get(i + 1).equals(pages.get(1).dict.get(j + 1)),
+                    masks(objects) + " masks, pages " + pages.get(0).dict + " and " + pages.get(1).dict);
+        }
+    }
+
+    @Test
+    void theShadingAndMaskOfAReadPageAreNotThoseItHas() throws Exception {
+        // A page that had /Sh1 and /SM1, as one that PDFjet drew a fade on, had
+        // the new names taken: the fade drew the page's own shading.
+        for (boolean merge : new boolean[] {false, true}) {
+            Object[] result = fadeOnAReadPage("/Resources << /Shading << /Sh1 << /ShadingType 2 /ColorSpace "
+                    + "/DeviceRGB /Coords [ 0 0 1 0 ] /Function << /FunctionType 2 /Domain [ 0 1 ] /C0 [ 0 0 0 ] "
+                    + "/C1 [ 1 1 1 ] /N 1 >> >> >> /ExtGState << /SM2 << /ca 0.5 >> >> >>", merge);
+            byte[] buf = (byte[]) result[0];
+            String content = (String) result[1];
+            assertTrue(content.contains("/SM3 gs\n") && content.contains("/Sh3 sh\n"),
+                    "merge " + merge + ": " + content);
+            assertTrue(MergeTest.resource(buf, "/Shading", "/Sh1").contains("/Function"), "merge " + merge);
+            assertTrue(MergeTest.resource(buf, "/Shading", "/Sh3").contains("/Extend"), "merge " + merge);
+            assertTrue(MergeTest.resource(buf, "/ExtGState", "/SM2").contains("/ca"), "merge " + merge);
+            assertTrue(MergeTest.resource(buf, "/ExtGState", "/SM3").contains("/SMask"), "merge " + merge);
+        }
+    }
+
     @Test
     void anImageOfManyCopiesDrawsTheGradientsPastItsBudgetPadded() throws Exception {
         // 7 stops reflected 511 times, 4088 pieces a rect: 8 rects spend 32704

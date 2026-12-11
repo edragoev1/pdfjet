@@ -104,6 +104,8 @@ final public class PDF {
     Map<String, Integer> shadings = new LinkedHashMap<String, Integer>();
     // The graphics states of the fades of SVG images, by their masks
     Map<String, Integer> softMasks = new HashMap<String, Integer>();
+    // The fades of SVG images drawn on pages that were read, by their masks
+    Map<String, Page.ReadSoftMask> readSoftMasks = new HashMap<String, Page.ReadSoftMask>();
     // The fonts PDFjet carries that the document draws in, by their files
     final Map<String, Font> bundledFonts = new HashMap<String, Font>();
     List<Stamp> stamps = new ArrayList<Stamp>();

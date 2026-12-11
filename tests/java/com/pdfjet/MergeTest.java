@@ -446,7 +446,7 @@ class MergeTest {
 
     // Returns a PDF of one page with the entries, a content stream as its object
     // 4, and the other objects after it.
-    private static byte[] onePagePDF(String entries, String... others) {
+    static byte[] onePagePDF(String entries, String... others) {
         List<String> objects = new ArrayList<String>();
         objects.add("<< /Type /Catalog /Pages 2 0 R >>");
         objects.add("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
@@ -459,7 +459,7 @@ class MergeTest {
     // Returns the value of the name in the dictionary of the resources of the
     // first page of the PDF, the tokens of the object it refers to when it is a
     // reference.
-    private static List<String> resource(byte[] buf, String category, String name) throws Exception {
+    static List<String> resource(byte[] buf, String category, String name) throws Exception {
         List<PDFobj> objects = TestSupport.read(buf);
         PDFobj page = new PDF(new ByteArrayOutputStream()).getPageObjects(objects).get(0);
         List<String> dict = page.getResourcesObject(objects).dict;
