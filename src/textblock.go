@@ -831,6 +831,11 @@ func (textBlock *TextBlock) measuresByRuns(line string) bool {
 	if !font.measuresByRuns() {
 		return false
 	}
+	// Words joined at a zero width space, with no space between them, may
+	// make a ligature of the end of one and the start of the next
+	if font.ligates() && strings.ContainsRune(line, '\u200B') {
+		return false
+	}
 	if fallback == nil || fallback.isCJK || fallback == font {
 		return true
 	}

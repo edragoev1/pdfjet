@@ -8,7 +8,9 @@ package pdfjet
 import (
 	"bytes"
 	"compress/zlib"
+	"fmt"
 	"io"
+	"math/rand"
 	"regexp"
 	"strings"
 	"testing"
@@ -255,5 +257,74 @@ func TestLigaturesPastTheCharacterMap(t *testing.T) {
 	NewTextLine(font, "office").SetLocation(50, 50).DrawOn(NewPage(doc.pdf, testLetterPortrait()))
 	if streams := strings.ToLower(testInflated(doc.complete())); !strings.Contains(streams, "<01a6> <006600660069>") {
 		t.Error("the ffi past the character map not in the ToUnicode map")
+	}
+}
+
+// With ligatures on, TextBlock and BigTable measure a line a word at a time,
+// by runs, when no ligature takes in the space: the same lines, to the bit, as
+// the line measured whole again for each word, which the space taken in
+// makes them do. Random paragraphs of words with and without ligatures, kerned
+// and not, at widths where a word decides by a hair.
+func TestLigaturesMeasuredByRunsAsWhole(t *testing.T) {
+	pieces := []string{"office", "ff", "fi", "fl", "ffi", "ffl", "ft", "fj", "AV", "To", "Wa", "y.", "f", "i",
+		"word", "Ünïcödé", "Ж", "€12.50", "a", "W", "—", "\u00ADfi", "f\u00ADf", "supercalifragilistic", ""}
+	rng := rand.New(rand.NewSource(925))
+	for _, file := range []string{testSerifFont, testPlexFont} {
+		for _, kern := range []bool{true, false} {
+			pdf := testNewPDF()
+			font := NewFontFromFile(pdf, testRepoPath(t, file)).SetKernPairs(kern).SetLigatures(true)
+			font.SetSize(9.5)
+			if !font.measuresByRuns() {
+				t.Fatalf("%s: not measured by runs with ligatures", file)
+			}
+			type sample struct {
+				text  string
+				width float32
+			}
+			var samples []sample
+			for i := 0; i < 1500; i++ {
+				words := make([]string, 1+rng.Intn(30))
+				for j := range words {
+					words[j] = pieces[rng.Intn(len(pieces))] + pieces[rng.Intn(len(pieces))]
+				}
+				text := strings.Join(words, " ")
+				width := float32(0)
+				if runes := []rune(text); len(runes) > 0 {
+					width = font.StringWidth(9.5, string(runes[:1+rng.Intn(len(runes))]))
+				}
+				if rng.Intn(3) == 0 {
+					width = float32(20 + rng.Intn(300))
+				}
+				samples = append(samples, sample{text, width})
+			}
+			lines := func() []string {
+				var all []string
+				for _, s := range samples {
+					block := NewTextBlock(font, s.text).SetFontSize(9.5).SetWidth(s.width)
+					for _, line := range block.getTextLines() {
+						all = append(all, line.text)
+					}
+					all = append(all, "|", fmt.Sprint(bigTableWrap(s.text, bigTableMeasure{font: font}, s.width)))
+				}
+				return all
+			}
+			byRuns := lines()
+			// The space taken in by a ligature, though none is drawn of it
+			space, _ := font.drawnGlyph(' ')
+			l := font.ligatureTables.read()
+			l.mark(&l.parts, space)
+			if font.measuresByRuns() {
+				t.Fatal("measured by runs with the space taken in")
+			}
+			whole := lines()
+			if len(byRuns) != len(whole) {
+				t.Fatalf("%s kern %v: %d lines by runs, %d whole", file, kern, len(byRuns), len(whole))
+			}
+			for i := range whole {
+				if byRuns[i] != whole[i] {
+					t.Fatalf("%s kern %v line %d:\n by runs %q\n whole   %q", file, kern, i, byRuns[i], whole[i])
+				}
+			}
+		}
 	}
 }

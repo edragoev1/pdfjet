@@ -619,13 +619,26 @@ type textRun struct {
 
 // measuresByRuns returns true if StringWidth of the font sums whole font
 // units, so that a width can be made of runs: a font read from a .ttf or an
-// .otf, with no ligatures, which a run joined to another could make.
+// .otf, and, with its ligatures on, one whose space no ligature takes in, so
+// that none is drawn across the space where two runs of words are joined.
+// TextBlock measured the whole line again for each word with them, five times
+// the time of a text block without (11 December 2026).
 func (font *Font) measuresByRuns() bool {
-	return !font.isCoreFont && !font.isCJK && !font.ligates()
+	if font.isCoreFont || font.isCJK {
+		return false
+	}
+	if !font.ligates() {
+		return true
+	}
+	space, _ := font.drawnGlyph(' ')
+	return !font.ligatureTables.read().takesIn(space)
 }
 
 // run returns the run of the text, what StringWidth sums of it.
 func (font *Font) run(text string) textRun {
+	if glyphs, ok := font.ligatedText(text); ok {
+		return font.ligatedRun(glyphs)
+	}
 	r := textRun{first: -1, last: -1}
 	for _, c := range text {
 		if c >= 0x20 && c < 0x7F && font.asciiGID[c-0x20] != 0 {
@@ -646,6 +659,23 @@ func (font *Font) run(text string) textRun {
 			r.kerning += font.glyphKerning(r.last, gid)
 		}
 		r.last = gid
+	}
+	return r
+}
+
+// ligatedRun returns the run of the glyphs of a text with its ligatures, what
+// ligatedAdvance sums of them.
+func (font *Font) ligatedRun(glyphs []ligatedGlyph) textRun {
+	r := textRun{first: -1, last: -1}
+	kerns := font.kerns()
+	for _, g := range glyphs {
+		r.advance += font.glyphAdvance(g.gid)
+		if r.first < 0 {
+			r.first = g.gid
+		} else if kerns {
+			r.kerning += font.glyphKerning(r.last, g.gid)
+		}
+		r.last = g.gid
 	}
 	return r
 }

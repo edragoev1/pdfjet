@@ -27,6 +27,9 @@ type ligatures struct {
 	firsts []uint64
 	// A bit for each glyph a ligature is drawn with
 	glyphs []uint64
+	// A bit for each glyph after the first of a ligature, so that a text
+	// can be measured a word at a time when no ligature takes in the space
+	parts []uint64
 }
 
 // ligatureLookup is a LigatureSubst lookup: by the first glyph of a
@@ -67,6 +70,12 @@ func (l *ligatures) read() *ligatures {
 // begins returns true if a ligature begins with the glyph.
 func (l *ligatures) begins(gid int) bool {
 	return gid >= 0 && gid>>6 < len(l.firsts) && l.firsts[gid>>6]&(1<<(gid&63)) != 0
+}
+
+// takesIn returns true if a ligature is drawn of the glyph: it begins one,
+// or is one of the glyphs after the first.
+func (l *ligatures) takesIn(gid int) bool {
+	return l.begins(gid) || (gid >= 0 && gid>>6 < len(l.parts) && l.parts[gid>>6]&(1<<(gid&63)) != 0)
 }
 
 // isLigature returns true if the glyph is drawn for a ligature.
@@ -187,7 +196,7 @@ func (l *ligatures) readLigatureSubst(subTable int, lookup ligatureLookup) {
 			valid := true
 			for k := range components {
 				components[k] = g.uint16At(at + 4 + 2*k)
-				valid = valid && g.isGlyph(components[k])
+				valid = valid && g.isGlyph(components[k]) && l.mark(&l.parts, components[k])
 			}
 			if !valid || !l.mark(&l.glyphs, glyph) {
 				continue
@@ -250,38 +259,61 @@ func (font *Font) ligated(runes []rune) ([]ligatedGlyph, bool) {
 		broken = !isLigatable(c)
 	}
 	ligated := false
+	// Each lookup in one pass over the glyphs, a ligature written in place
+	// of the glyphs it is drawn of: the glyphs taken out of the slice for
+	// each ligature made the text's time the square of its length, 79 s for
+	// 700,000 characters (11 December 2026)
 	for _, lookup := range l.lookups {
-		for i := 0; i < len(glyphs); i++ {
-			if !isLigatable(runes[glyphs[i].start]) {
-				continue
-			}
-			for _, lig := range lookup[glyphs[i].gid] {
-				n := len(lig.components)
-				if i+n >= len(glyphs) {
+		w := 0
+		for i := 0; i < len(glyphs); {
+			g := glyphs[i]
+			// Most glyphs begin no ligature: the bit of the glyph, before
+			// the lookup's map is looked in
+			if l.begins(g.gid) && isLigatable(runes[g.start]) {
+				if lig, ok := ligatureAt(lookup[g.gid], glyphs, breaks, i); ok {
+					n := len(lig.components)
+					glyphs[w] = ligatedGlyph{gid: lig.glyph, start: g.start, end: glyphs[i+n].end}
+					breaks[w] = breaks[i]
+					w++
+					i += n + 1
+					ligated = true
 					continue
 				}
-				match := true
-				for k, component := range lig.components {
-					if breaks[i+1+k] || glyphs[i+1+k].gid != component {
-						match = false
-						break
-					}
-				}
-				if !match {
-					continue
-				}
-				glyphs[i] = ligatedGlyph{gid: lig.glyph, start: glyphs[i].start, end: glyphs[i+n].end}
-				glyphs = append(glyphs[:i+1], glyphs[i+1+n:]...)
-				breaks = append(breaks[:i+1], breaks[i+1+n:]...)
-				ligated = true
-				break
 			}
+			glyphs[w] = g
+			breaks[w] = breaks[i]
+			w++
+			i++
 		}
+		glyphs = glyphs[:w]
+		breaks = breaks[:w]
 	}
 	if !ligated {
 		return nil, false
 	}
 	return glyphs, true
+}
+
+// ligatureAt returns the first of the ligatures that the glyphs from i are
+// drawn of: its glyphs after the first, with no break before any of them.
+func ligatureAt(ligatures []ligature, glyphs []ligatedGlyph, breaks []bool, i int) (ligature, bool) {
+	for _, lig := range ligatures {
+		n := len(lig.components)
+		if i+n >= len(glyphs) {
+			continue
+		}
+		match := true
+		for k, component := range lig.components {
+			if breaks[i+1+k] || glyphs[i+1+k].gid != component {
+				match = false
+				break
+			}
+		}
+		if match {
+			return lig, true
+		}
+	}
+	return ligature{}, false
 }
 
 // ligatedText is ligated of the text drawn by Page with the font, when the
