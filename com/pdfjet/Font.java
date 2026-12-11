@@ -873,6 +873,9 @@ final public class Font {
         if (program == null || gid <= 0 || unicodeToGID.get(c) != gid) {
             return;
         }
+        if (program.ligatureTexts != null && program.ligatureTexts.containsKey(gid)) {
+            return; // The glyph copies as the ligature's letters, see useCharDrawnAsAnother
+        }
         program.firstChar(gid, c);
     }
 
@@ -888,7 +891,12 @@ final public class Font {
         if (program == null) {
             return false;
         }
-        return isAnother(program.firstChar(unicodeToGID.get(c)), c);
+        int own = unicodeToGID.get(c);
+        String text = program.ligatureTexts != null ? program.ligatureTexts.get(own) : null;
+        if (text != null) {
+            return !text.equals(new String(Character.toChars(c)));
+        }
+        return isAnother(program.firstChar(own), c);
     }
 
     // useChar, then drawnAsAnother, with one lookup of the character's glyph:
@@ -899,6 +907,14 @@ final public class Font {
             return false;
         }
         int own = unicodeToGID.get(c);
+        // The glyph of a ligature drawn first for its letters, which the
+        // ToUnicode map gives it: U+FB01 drawn after "fi" was is drawn as
+        // itself, in a span, and not recorded, or every "fi" drawn copied as
+        // U+FB01 (review of 11 December 2026)
+        String text = program.ligatureTexts != null ? program.ligatureTexts.get(own) : null;
+        if (text != null) {
+            return !text.equals(new String(Character.toChars(c)));
+        }
         if (gid > 0 && own == gid) {
             return isAnother(program.firstChar(gid, c), c);
         }

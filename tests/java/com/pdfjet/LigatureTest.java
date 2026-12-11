@@ -304,4 +304,25 @@ class LigatureTest {
         }
         return all;
     }
+    // U+FB01 drawn after "fi" was drawn as the ligature's glyph is drawn in a
+    // span of its own: the glyph copies as the letters it was first drawn
+    // for, and every "fi" before is not copied as U+FB01 (review of 11
+    // December 2026)
+    @Test
+    void ligaturesTheirFormDrawnAfterThem() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        PDF pdf = new PDF(bos);
+        Font font = font(pdf, PLEX).setLigatures(true);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        TextLine first = new TextLine(font, "final figure");
+        first.setLocation(50f, 100f);
+        first.drawOn(page);
+        TextLine form = new TextLine(font, "\uFB01");
+        form.setLocation(50f, 200f);
+        form.drawOn(page);
+        pdf.complete();
+        String streams = inflated(bos.toByteArray()).toLowerCase(Locale.ROOT);
+        assertTrue(streams.contains("<00c2> <00660069>"), "the glyph of fi not copied as f, i");
+        assertTrue(streams.contains("/span <</actualtext <fefffb01>>> bdc"), "U+FB01 not drawn in a span of its own");
+    }
 }   // End of LigatureTest.java
