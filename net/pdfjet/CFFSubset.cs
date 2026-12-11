@@ -1249,8 +1249,20 @@ class CFFSubset {
 
     /// <summary>A growing array of bytes.</summary>
     internal sealed class ByteBuffer {
-        private byte[] buf = new byte[256];
+        private byte[] buf;
         private int size;
+
+        internal ByteBuffer() : this(256) {
+        }
+
+        internal ByteBuffer(int capacity) {
+            buf = new byte[Math.Max(capacity, 1)];
+        }
+
+        // The number of bytes written
+        internal int Count {
+            get { return size; }
+        }
 
         private void grow(int n) {
             if (size + n > buf.Length) {
@@ -1272,6 +1284,12 @@ class CFFSubset {
             grow(bytes.Length);
             Array.Copy(bytes, 0, buf, size, bytes.Length);
             size += bytes.Length;
+        }
+
+        internal void Add(ByteBuffer other) {
+            grow(other.size);
+            Array.Copy(other.buf, 0, buf, size, other.size);
+            size += other.size;
         }
 
         internal byte[] ToBytes() {

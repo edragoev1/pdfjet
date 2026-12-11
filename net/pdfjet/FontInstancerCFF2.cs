@@ -51,6 +51,14 @@ internal sealed partial class FontInstancer {
     // calling many, would run billions
     internal const int CFF2_MAX_OPS = 1 << 16;
 
+    // How much work the charstrings of a CFF2 table may do in all, an
+    // operator run or a point made each costing 1, for each byte of the
+    // table, and for each of 65,536 more: the fonts tried, Source Sans 3 the
+    // most, do 1.23 for each byte. The limit of a glyph alone would let an
+    // invalid font of 65,535 glyphs, each calling one long subroutine, make
+    // billions of points.
+    internal const long CFF2_WORK_PER_BYTE = 16;
+
     // The CFF2 table of a variable font, read once for its instances. The
     // objects of an INDEX are their offsets in the table, from and to.
     internal sealed class CFF2Font {
@@ -459,18 +467,26 @@ internal sealed partial class FontInstancer {
         internal double[] scalars;      // Those of the regions of the current vsindex
         internal long vsindex;
         internal long ops;
+        internal long work;             // The work left in the whole font: each operator and each point costs 1
+        // The scalars of the regions of each vsindex, worked out once
+        private Dictionary<long, double[]> scalarsOfIndex;
         internal long stems;
         internal double x;
         internal double y;
         internal CFF2Glyph glyph;
+        private readonly CFF2Glyph current = new CFF2Glyph();  // The glyph of the outline run
 
-        internal CFF2Runner(CFF2Font font) {
+        internal CFF2Runner(CFF2Font font, long work) {
             this.font = font;
+            this.work = work;
         }
 
-        // Runs the charstring of the glyph and returns its outline
+        // Runs the charstring of the glyph and returns its outline, whose
+        // points are those of the runner's own buffers until the next outline
         internal CFF2Glyph Outline(int gid) {
-            CFF2Glyph g = new CFF2Glyph();
+            CFF2Glyph g = current;
+            g.ops.Clear();
+            g.points.Clear();
             glyph = g;
             fd = font.fds[font.fdOf[gid]];
             count = 0;
@@ -483,8 +499,10 @@ internal sealed partial class FontInstancer {
             long[] cs = font.charStrings[gid];
             Run(font.t.Slice(cs[0], cs[1]), 0);
             g.empty = g.ops.Count == 0;
-            if (!g.empty) {
-                g.bounds = CFF2Bounds(g);
+            if (g.empty) {
+                Array.Clear(g.bounds, 0, 4);
+            } else {
+                CFF2Bounds(g);
             }
             return g;
         }
@@ -495,7 +513,13 @@ internal sealed partial class FontInstancer {
                 if (store == null) {
                     throw Bad("a blend in a CFF2 table of no item variation store");
                 }
-                scalars = store.RegionScalars(vsindex);
+                if (scalarsOfIndex == null) {
+                    scalarsOfIndex = new Dictionary<long, double[]>();
+                }
+                if (!scalarsOfIndex.TryGetValue(vsindex, out scalars)) {
+                    scalars = store.RegionScalars(vsindex);
+                    scalarsOfIndex[vsindex] = scalars;
+                }
             }
             return scalars;
         }
@@ -538,6 +562,7 @@ internal sealed partial class FontInstancer {
                     at++;
                 }
                 ops++;
+                Spend();
                 if (ops > CFF2_MAX_OPS) {
                     throw Bad("a charstring that runs too long");
                 }
@@ -783,6 +808,15 @@ internal sealed partial class FontInstancer {
             }
             g.points.Add(OtRound(px));
             g.points.Add(OtRound(py));
+            Spend();
+        }
+
+        // Spends a unit of the work left in the font
+        private void Spend() {
+            work--;
+            if (work < 0) {
+                throw Bad("a CFF2 table of more work than its size can hold");
+            }
         }
     }
 
@@ -798,10 +832,14 @@ internal sealed partial class FontInstancer {
     }
 
     // The bounds of the outline: those of its points and of the farthest
-    // reach of its curves, not of their control points
+    // reach of its curves, not of their control points, written in its own
+    // bounds
     internal static double[] CFF2Bounds(CFF2Glyph g) {
-        double[] b = {double.PositiveInfinity, double.PositiveInfinity,
-                double.NegativeInfinity, double.NegativeInfinity};
+        double[] b = g.bounds;
+        b[0] = double.PositiveInfinity;
+        b[1] = double.PositiveInfinity;
+        b[2] = double.NegativeInfinity;
+        b[3] = double.NegativeInfinity;
         List<long> p = g.points;
         int at = 0;
         foreach (byte op in g.ops) {
@@ -849,11 +887,10 @@ internal sealed partial class FontInstancer {
         }
     }
 
-    // The Type 2 charstring of the outline and the advance width: the width,
-    // then each contour's moveto and its lines and curves, at most 48
+    // Appends the Type 2 charstring of the outline and the advance width: the
+    // width, then each contour's moveto and its lines and curves, at most 48
     // operands to an operator, and endchar
-    internal static byte[] CharString(CFF2Glyph g, long advance) {
-        CFFSubset.ByteBuffer cs = new CFFSubset.ByteBuffer();
+    internal static void AppendCharString(CFFSubset.ByteBuffer cs, CFF2Glyph g, long advance) {
         AppendCFFInt(cs, advance);
         List<long> p = g.points;
         long x = 0;
@@ -889,20 +926,59 @@ internal sealed partial class FontInstancer {
             cs.Add(pending);
         }
         cs.Add(14);
-        return cs.ToBytes();
     }
 
     // The size of the INDEX of the objects
     private static int CFFIndexSize(List<byte[]> objects) {
-        CFFSubset.ByteBuffer b = new CFFSubset.ByteBuffer();
-        CFFSubset.appendIndex(b, objects);
-        return b.ToBytes().Length;
+        int size = 0;
+        foreach (byte[] obj in objects) {
+            size += obj.Length;
+        }
+        return CFFIndexSize(objects.Count, size);
+    }
+
+    // The size of an INDEX of the count of objects, of the size in all, as
+    // CFFSubset.appendIndex writes it
+    private static int CFFIndexSize(int count, int size) {
+        if (count == 0) {
+            return 2;
+        }
+        return 3 + (count + 1) * CFFOffSize(size) + size;
+    }
+
+    // The size of the offsets of an INDEX of objects of the size in all
+    private static int CFFOffSize(int size) {
+        int offSize = 1;
+        while (offSize < 4 && size + 1 >= 1 << (8 * offSize)) {
+            offSize++;
+        }
+        return offSize;
+    }
+
+    // Appends the INDEX of the objects written one after another in data,
+    // each ending where ends has it, as CFFSubset.appendIndex writes it
+    private static void AppendCFFIndex(CFFSubset.ByteBuffer output, CFFSubset.ByteBuffer data, int[] ends) {
+        output.Add2(ends.Length);
+        if (ends.Length == 0) {
+            return;
+        }
+        int offSize = CFFOffSize(data.Count);
+        output.Add(offSize);
+        for (int i = 0; i <= ends.Length; i++) {
+            int offset = 1 + (i == 0 ? 0 : ends[i - 1]);
+            for (int j = offSize - 1; j >= 0; j--) {
+                output.Add(offset >> (8 * j));
+            }
+        }
+        output.Add(data);
     }
 
     // The CFF table of the instance, a CIDFont of the name, of the
-    // charstrings, and of the bounds of all its glyphs
-    internal static byte[] WriteCFF(string name, List<byte[]> charStrings, long[] bbox, double[] fontMatrix) {
-        int numGlyphs = charStrings.Count;
+    // charstrings, written one after another in one buffer, each ending
+    // where ends has it, and of the bounds of all its glyphs
+    internal static byte[] WriteCFF(
+            string name, CFFSubset.ByteBuffer charStrings, int[] ends, long[] bbox, double[] fontMatrix) {
+        int numGlyphs = ends.Length;
         // The strings of the ROS, Adobe and Identity, are the first two SIDs
         // past the standard strings
         List<byte[]> strings = new List<byte[]> {Encoding.ASCII.GetBytes("Adobe"), Encoding.ASCII.GetBytes("Identity")};
@@ -926,13 +1002,10 @@ internal sealed partial class FontInstancer {
                 + globalSubrs.ToBytes().Length;
         int fdSelectAt = charsetAt + charset.Length;
         int charStringsAt = fdSelectAt + fdSelect.Length;
-        CFFSubset.ByteBuffer charStringIndex = new CFFSubset.ByteBuffer();
-        CFFSubset.appendIndex(charStringIndex, charStrings);
-        byte[] charStringBytes = charStringIndex.ToBytes();
-        int fdArrayAt = charStringsAt + charStringBytes.Length;
+        int fdArrayAt = charStringsAt + CFFIndexSize(numGlyphs, charStrings.Count);
         int fdArraySize = CFFIndexSize(new List<byte[]> {FDDict(priv.Length, 0)});
         int privateAt = fdArrayAt + fdArraySize;
-        CFFSubset.ByteBuffer cff = new CFFSubset.ByteBuffer();
+        CFFSubset.ByteBuffer cff = new CFFSubset.ByteBuffer(privateAt + priv.Length);
         cff.Add(header);
         cff.Add(names.ToBytes());
         CFFSubset.appendIndex(cff, new List<byte[]> {
@@ -941,7 +1014,7 @@ internal sealed partial class FontInstancer {
         cff.Add(globalSubrs.ToBytes());
         cff.Add(charset);
         cff.Add(fdSelect);
-        cff.Add(charStringBytes);
+        AppendCFFIndex(cff, charStrings, ends);
         CFFSubset.appendIndex(cff, new List<byte[]> {FDDict(priv.Length, privateAt)});
         cff.Add(priv);
         return cff.ToBytes();
@@ -1186,14 +1259,17 @@ internal sealed partial class FontInstancer {
     private byte[] CFF2Instance() {
         CFF2Font font = shape.cff2;
         ApplyHVAR();
-        CFF2Runner runner = new CFF2Runner(font);
+        CFF2Runner runner = new CFF2Runner(font, CFF2_WORK_PER_BYTE * font.t.length + (CFF2_WORK_PER_BYTE << 16));
         if (font.vstore >= 0) {
             runner.store = new ItemVarStore(font.t, font.vstore + 2, coords);
         }
         int numGlyphs = font.charStrings.Length;
         glyphs = new Glyph[numGlyphs];
         bounds = new long[numGlyphs][];
-        List<byte[]> charStrings = new List<byte[]>(numGlyphs);
+        // The charstrings written one after another in one buffer, each ending
+        // where ends has it
+        CFFSubset.ByteBuffer charStrings = new CFFSubset.ByteBuffer((int) font.t.length);
+        int[] ends = new int[numGlyphs];
         bool first = true;
         long[] bbox = new long[4];
         for (int gid = 0; gid < numGlyphs; gid++) {
@@ -1217,7 +1293,8 @@ internal sealed partial class FontInstancer {
                         Math.Max(bbox[2], g[2]), Math.Max(bbox[3], g[3])};
                 }
             }
-            charStrings.Add(CharString(glyph, p.advance[gid]));
+            AppendCharString(charStrings, glyph, p.advance[gid]);
+            ends[gid] = charStrings.Count;
         }
         SortedDictionary<string, byte[]> tables = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (KeyValuePair<string, long[]> e in shape.tables) {
@@ -1231,7 +1308,7 @@ internal sealed partial class FontInstancer {
             psName = PostScriptName(name);
             tables["name"] = WriteName(name);
         }
-        tables["CFF "] = WriteCFF(psName, charStrings, bbox, font.fontMatrix);
+        tables["CFF "] = WriteCFF(psName, charStrings, ends, bbox, font.fontMatrix);
         tables["hmtx"] = WriteHmtx();
         byte[] head = WriteHead();
         SetU16(head, 50, 0);    // indexToLocFormat, of no loca table

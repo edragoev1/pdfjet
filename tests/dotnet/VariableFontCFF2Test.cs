@@ -161,7 +161,7 @@ public class VariableFontCFF2Test {
         font.charStrings = new long[][] {new long[] {0, cs.Length}};
         font.fds.Add(new FontInstancer.CFF2FD());
         font.fdOf = new int[] {0};
-        return new FontInstancer.CFF2Runner(font).Outline(0);
+        return new FontInstancer.CFF2Runner(font, 1 << 20).Outline(0);
     }
 
     // The operands of a charstring
@@ -245,20 +245,27 @@ public class VariableFontCFF2Test {
                 "MLLCM", 10, 20, 15, 20, 15, 25, 16, 26, 17, 27, 18, 28, 0, 0);
         byte[] want = Cat(Ints(500, 10, 20), Op(21), Ints(5, 0, 0, 5), Op(5), Ints(1, 1, 1, 1, 1, 1), Op(8),
                 Ints(-18, -28), Op(21, 14));
-        Assert.Equal(want, FontInstancer.CharString(g, 500));
+        Assert.Equal(want, CharString(g, 500));
         FontInstancer.CFF2Glyph line = new FontInstancer.CFF2Glyph("M", 0, 0);
         for (int i = 0; i < 30; i++) {
             line.ops.Add((byte) 'L');
             line.points.Add(i + 1);
             line.points.Add(0);
         }
-        byte[] cs = FontInstancer.CharString(line, 0);
+        byte[] cs = CharString(line, 0);
         Assert.True(2 == cs.Count(b => b == 5), "30 lines not in 2 rlinetos (24 and 6)");
+    }
+
+    // The charstring of the outline and the advance width alone
+    private static byte[] CharString(FontInstancer.CFF2Glyph g, long advance) {
+        CFFSubset.ByteBuffer cs = new CFFSubset.ByteBuffer();
+        FontInstancer.AppendCharString(cs, g, advance);
+        return cs.ToBytes();
     }
 
     [Fact]
     public void Blend() {
-        FontInstancer.CFF2Runner r = new FontInstancer.CFF2Runner(null);
+        FontInstancer.CFF2Runner r = new FontInstancer.CFF2Runner(null, 1 << 20);
         r.scalars = new double[] {0.5, 0.25};
         // Two values, 100 and 200, the deltas of 100 (10, 40) and of 200 (-20, 8)
         double[] operands = {7, 100, 200, 10, 40, -20, 8, 2};
@@ -280,7 +287,7 @@ public class VariableFontCFF2Test {
         font.globalSubrs = new long[][] {new long[] {cs.Length, data.Length}};
         font.fds.Add(new FontInstancer.CFF2FD());
         font.fdOf = new int[] {0};
-        FontInstancer.CFF2Glyph g = new FontInstancer.CFF2Runner(font).Outline(0);
+        FontInstancer.CFF2Glyph g = new FontInstancer.CFF2Runner(font, 1 << 20).Outline(0);
         Assert.Equal("M 10,20", Ops(g) + " " + string.Join(",", g.points));
         // A subroutine that calls itself
         byte[] loop = Cat(Ints(-107), Op(29));
@@ -290,7 +297,7 @@ public class VariableFontCFF2Test {
         font.globalSubrs = new long[][] {new long[] {0, loop.Length}};
         font.fds.Add(new FontInstancer.CFF2FD());
         font.fdOf = new int[] {0};
-        FontInstancer.CFF2Runner runner = new FontInstancer.CFF2Runner(font);
+        FontInstancer.CFF2Runner runner = new FontInstancer.CFF2Runner(font, 1 << 20);
         InvalidDataException e = Assert.Throws<InvalidDataException>(() => runner.Outline(0));
         Assert.Contains("too deep", e.Message);
         long[][] biases = {new long[] {0, 107}, new long[] {1239, 107}, new long[] {1240, 1131},
@@ -298,6 +305,27 @@ public class VariableFontCFF2Test {
         foreach (long[] c in biases) {
             Assert.Equal(c[1], FontInstancer.SubrBias(c[0]));
         }
+    }
+
+    // The work of a whole font is limited, not only that of each glyph: a
+    // glyph of a moveto and 30 lines, 31 operators and 31 points, needs 62
+    // units
+    [Fact]
+    public void WorkOfTheFont() {
+        byte[] cs = Cat(Ints(0, 0), Op(21));
+        for (int i = 0; i < 30; i++) {
+            cs = Cat(cs, Ints(1, 1), Op(5));
+        }
+        FontInstancer.CFF2Font font = new FontInstancer.CFF2Font();
+        font.t = new FontInstancer.Sfnt(cs);
+        font.charStrings = new long[][] {new long[] {0, cs.Length}};
+        font.fds.Add(new FontInstancer.CFF2FD());
+        font.fdOf = new int[] {0};
+        FontInstancer.CFF2Glyph g = new FontInstancer.CFF2Runner(font, 63).Outline(0);
+        Assert.True(31 == g.ops.Count, "63 units of work: " + g.ops.Count + " operators, want 31");
+        FontInstancer.CFF2Runner runner = new FontInstancer.CFF2Runner(font, 50);
+        InvalidDataException e = Assert.Throws<InvalidDataException>(() => runner.Outline(0));
+        Assert.Contains("more work than its size", e.Message);
     }
 
     [Fact]
