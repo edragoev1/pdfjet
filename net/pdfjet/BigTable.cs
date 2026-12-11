@@ -1193,7 +1193,9 @@ namespace PDFjet.NET {
         // width broken between its characters, its code points, at least one on
         // a line. An empty text, or one of spaces, is one empty line.
         internal static string[] Wrap(string text, TextMeasure m, float width) {
-            if (m.ByRuns()) {
+            // A field that needs shaping, a mark or a joiner anywhere in it, is
+            // drawn with no ligatures, though a word of it alone would have them
+            if (m.ByRuns() && !(m.font.Ligates() && Page.NeedsShaping(m.font, text))) {
                 return WrapByRuns(text, m, width);
             }
             List<string> lines = new List<string>(1);

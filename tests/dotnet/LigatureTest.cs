@@ -175,7 +175,8 @@ public class LigatureTest {
     [Fact]
     public void LigaturesMeasuredByRunsAsWhole() {
         string[] pieces = {"office", "ff", "fi", "fl", "ffi", "ffl", "ft", "fj", "AV", "To", "Wa", "y.", "f", "i",
-            "word", "Ünïcödé", "Ж", "€12.50", "a", "W", "—", "\u00ADfi", "f\u00ADf", "supercalifragilistic", ""};
+            "word", "Ünïcödé", "Ж", "€12.50", "a", "W", "—", "\u00ADfi", "f\u00ADf", "supercalifragilistic", "",
+            "e\u0301", "f\u200Ci", "f\u200Bi"};
         Random rng = new Random(925);
         foreach (string file in new string[] {SerifFont, PlexFont}) {
             foreach (bool kern in new bool[] {true, false}) {

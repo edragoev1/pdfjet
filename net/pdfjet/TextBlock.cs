@@ -768,7 +768,12 @@ public class TextBlock : IDrawable {
         }
         // Words joined at a zero width space, with no space between them, may
         // make a ligature of the end of one and the start of the next
-        if (font.Ligates() && line.IndexOf('​') >= 0) {
+        if (font.Ligates() && line.IndexOf('\u200B') >= 0) {
+            return false;
+        }
+        // A line that needs shaping, a mark or a joiner anywhere in it, is
+        // drawn with no ligatures, though a word of it alone would have them
+        if (font.Ligates() && Page.NeedsShaping(font, line)) {
             return false;
         }
         if (fallbackFont == null || fallbackFont.isCJK || fallbackFont == font) {
