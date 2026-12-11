@@ -1365,3 +1365,20 @@ func TestTextFrameSkipGoesOnAsDrawOnDoes(t *testing.T) {
 		t.Error("skipping did not go on")
 	}
 }
+
+// A U+3000 IDEOGRAPHIC SPACE where two joined text lines of Korean, or of
+// Latin, meet keeps them apart, as a space does; and a joined text line of
+// only U+3000, which has no word, does not stop the frame.
+func TestTextFrameAnIdeographicSpaceWhereTheyMeetKeepsJoinedTextLinesApart(t *testing.T) {
+	for _, words := range [][2]string{{"안녕", "세계"}, {"one", "two"}} {
+		apart := testDrawJoined(300, nil, words[0], words[1])
+		for _, texts := range [][]string{{words[0] + "\u3000", "+" + words[1]}, {words[0], "+\u3000" + words[1]}} {
+			if got := testDrawJoined(300, nil, texts...); got != apart {
+				t.Errorf("%q drawn as\n%s\nnot as\n%s", texts, got, apart)
+			}
+		}
+	}
+	if message, panicked := testPanic(func() { testDrawJoined(300, nil, "안녕", "+\u3000", "+세계") }); panicked {
+		t.Errorf("a joined text line of only U+3000: %s", message)
+	}
+}

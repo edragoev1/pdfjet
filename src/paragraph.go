@@ -8,6 +8,7 @@ package pdfjet
 import (
 	"github.com/edragoev1/pdfjet/v9/src/color"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/edragoev1/pdfjet/v9/src/alignment"
 	"github.com/edragoev1/pdfjet/v9/src/content"
@@ -136,11 +137,12 @@ func (paragraph *Paragraph) joinsPrevious(index int) bool {
 	if text == "" || before == "" {
 		return false
 	}
-	// The whitespace is ASCII, so the first and the last byte are enough: a
-	// byte of a character of more than one byte is not ASCII.
-	return !isASCIIWhitespace(rune(text[0])) &&
-		!isASCIIWhitespace(rune(before[len(before)-1])) &&
-		!isCJK(text) && !isCJK(before)
+	// A space, or a U+3000 IDEOGRAPHIC SPACE, at which the words of text that
+	// is not Chinese or Japanese split, keeps them apart, as 9.2.3 kept them
+	// apart when the U+3000 was still in the word before.
+	first, _ := utf8.DecodeRuneInString(text)
+	last, _ := utf8.DecodeLastRuneInString(before)
+	return !isWordBreak(first) && !isWordBreak(last) && !isCJK(text) && !isCJK(before)
 }
 
 // spaceMovesToNext returns true when the space after the text line at the
@@ -157,7 +159,10 @@ func (paragraph *Paragraph) spaceMovesToNext(index int) bool {
 	}
 	line := paragraph.lines[index]
 	next := paragraph.lines[index+1]
-	if line.text == "" || trimSpace(next.text) == "" ||
+	// A next text line of only spaces and U+3000 has no word: it splits into
+	// none, as U+3000 alone is not Chinese or Japanese text.
+	noWord := strings.TrimFunc(next.text, func(r rune) bool { return r <= ' ' || r == ideographicSpace }) == ""
+	if line.text == "" || noWord ||
 		isCJK(line.text) || isCJK(next.text) ||
 		next.underline || next.strikeout ||
 		next.GetURIAction() != "" || next.GetGoToAction() != "" {

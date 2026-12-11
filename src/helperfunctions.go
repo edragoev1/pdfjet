@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // insertStringAt inserts the string s1 into a1 at the specified index
@@ -108,12 +109,54 @@ func isASCIIWhitespace(r rune) bool {
 // ASCII whitespace, like split("\\s+") in Java, with no empty words; and, in
 // text that is not Chinese or Japanese, at U+3000 IDEOGRAPHIC SPACE too, which
 // some Korean input methods type between words. Chinese and Japanese keep it
-// in their words, as wide as a character, as in a name.
+// in their words, as wide as a character, as in a name: in such text, and
+// between two Chinese or Japanese characters in other text, as in a Japanese
+// name in an English sentence.
 func splitOnWhitespace(s string) []string {
-	if strings.ContainsRune(s, ideographicSpace) && !isCJK(s) {
-		return strings.FieldsFunc(s, func(r rune) bool { return isASCIIWhitespace(r) || r == ideographicSpace })
+	if !strings.ContainsRune(s, ideographicSpace) || isCJK(s) {
+		return strings.FieldsFunc(s, isASCIIWhitespace)
 	}
-	return strings.FieldsFunc(s, isASCIIWhitespace)
+	words := make([]string, 0)
+	start := -1 // Where the word being read starts, or -1 between words
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		end := i + size
+		if r == ideographicSpace {
+			// The whole run of them, decided once: a run kept in a word is
+			// between two Chinese or Japanese characters.
+			for strings.HasPrefix(s[end:], "\u3000") {
+				end += size
+			}
+			before, _ := utf8.DecodeLastRuneInString(s[:i])
+			after, _ := utf8.DecodeRuneInString(s[end:])
+			if start >= 0 && isChineseOrJapanese(before) && isChineseOrJapanese(after) {
+				i = end
+				continue
+			}
+		}
+		if r == ideographicSpace || isASCIIWhitespace(r) {
+			if start >= 0 {
+				words = append(words, s[start:i])
+				start = -1
+			}
+		} else if start < 0 {
+			start = i
+		}
+		i = end
+	}
+	if start >= 0 {
+		words = append(words, s[start:])
+	}
+	return words
+}
+
+// isWordBreak reports whether the character at the start or the end of a text
+// line that is not Chinese or Japanese ends its words there: ASCII whitespace,
+// or U+3000 IDEOGRAPHIC SPACE, at which splitOnWhitespace splits such text
+// unless it is between two Chinese or Japanese characters, and at an end of
+// the text line it has no character on one side.
+func isWordBreak(r rune) bool {
+	return isASCIIWhitespace(r) || r == ideographicSpace
 }
 
 const ideographicSpace = '\u3000'
@@ -408,16 +451,22 @@ func isCJK(s string) bool {
 	count := 0
 	for _, ch := range s {
 		count++
-		if (ch >= 0x4E00 && ch <= 0x9FFF) ||
-			(ch >= 0x3400 && ch <= 0x4DBF) ||
-			(ch >= 0xF900 && ch <= 0xFAFF) ||
-			(ch >= 0x20000 && ch <= 0x3FFFF) ||
-			(ch >= 0x3040 && ch <= 0x309F) ||
-			(ch >= 0x30A0 && ch <= 0x30FF) {
+		if isChineseOrJapanese(ch) {
 			numOfCJK++
 		}
 	}
 	return numOfCJK > (count / 2)
+}
+
+// isChineseOrJapanese reports whether the character is one that isCJK counts:
+// a Han ideograph, or Hiragana or Katakana.
+func isChineseOrJapanese(ch rune) bool {
+	return (ch >= 0x4E00 && ch <= 0x9FFF) ||
+		(ch >= 0x3400 && ch <= 0x4DBF) ||
+		(ch >= 0xF900 && ch <= 0xFAFF) ||
+		(ch >= 0x20000 && ch <= 0x3FFFF) ||
+		(ch >= 0x3040 && ch <= 0x309F) ||
+		(ch >= 0x30A0 && ch <= 0x30FF)
 }
 
 // The characters that do not start a line of Chinese or Japanese text: closing

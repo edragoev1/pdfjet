@@ -350,3 +350,16 @@ func TestTextColumnACJKParagraphHasTheLanguageGiven(t *testing.T) {
 		}
 	}
 }
+
+// A U+3000 IDEOGRAPHIC SPACE where two joined text lines of Korean, or of
+// Latin, meet keeps them apart, as a space does: the text splits into words there.
+func TestTextColumnAnIdeographicSpaceWhereTheyMeetKeepsJoinedTextLinesApart(t *testing.T) {
+	for _, words := range [][2]string{{"안녕", "세계"}, {"one", "two"}} {
+		apart := testDrawJoinedColumn(300, alignment.Left, words[0], words[1])
+		for _, texts := range [][]string{{words[0] + "\u3000", "+" + words[1]}, {words[0], "+\u3000" + words[1]}} {
+			if got := testDrawJoinedColumn(300, alignment.Left, texts...); got != apart {
+				t.Errorf("%q drawn as\n%s\nnot as\n%s", texts, got, apart)
+			}
+		}
+	}
+}

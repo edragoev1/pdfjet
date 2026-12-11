@@ -284,3 +284,21 @@ func TestKoreanSplitsAtIdeographicSpaces(t *testing.T) {
 		t.Errorf("splitOnWhitespace(%q) = %q", name, got)
 	}
 }
+
+// A Chinese or Japanese name in text that is mostly Latin keeps the U+3000
+// between its two parts, which is drawn as wide as a character; Korean in such
+// text still splits at it, as at a space.
+func TestAJapaneseNameInLatinTextKeepsItsIdeographicSpace(t *testing.T) {
+	text := "Mr. 山田\u3000太郎 and 김\u3000민준 met at\u3000noon."
+	want := []string{"Mr.", "山田\u3000太郎", "and", "김", "민준", "met", "at", "noon."}
+	if got := splitOnWhitespace(text); !reflect.DeepEqual(got, want) {
+		t.Errorf("splitOnWhitespace(%q) = %q, want %q", text, got, want)
+	}
+	// Two of them between the parts of the name stay too; one at the end of
+	// the name, with no character after it, is a space.
+	text = "Mr. 山田\u3000\u3000太郎\u3000 called."
+	want = []string{"Mr.", "山田\u3000\u3000太郎", "called."}
+	if got := splitOnWhitespace(text); !reflect.DeepEqual(got, want) {
+		t.Errorf("splitOnWhitespace(%q) = %q, want %q", text, got, want)
+	}
+}
