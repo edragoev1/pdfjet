@@ -300,6 +300,18 @@ import Testing
         #expect(drawJoined(300, nil, "one ", "two") == drawJoined(300, nil, "one ", "+two"))
     }
 
+    // A U+3000 IDEOGRAPHIC SPACE where two joined text lines of Korean, or of
+    // Latin, meet keeps them apart, as a space does; and a joined text line of
+    // only U+3000, which has no word, does not stop the frame.
+    @Test func anIdeographicSpaceWhereTheyMeetKeepsJoinedTextLinesApart() {
+        for words in [["안녕", "세계"], ["one", "two"]] {
+            let apart = drawJoined(300, nil, words[0], words[1])
+            #expect(drawJoined(300, nil, words[0] + "\u{3000}", "+" + words[1]) == apart)
+            #expect(drawJoined(300, nil, words[0], "+\u{3000}" + words[1]) == apart)
+        }
+        _ = drawJoined(300, nil, "안녕", "+\u{3000}", "+세계")
+    }
+
     @Test func aJustifiedRowDrawsEachWordWithTheSpaceAfterIt() {
         let content = drawJoined(200, Alignment.JUSTIFY,
                 "one two three four five six seven eight nine ten eleven twelve thirteen")

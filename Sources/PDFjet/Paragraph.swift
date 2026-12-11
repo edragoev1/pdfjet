@@ -117,8 +117,11 @@ public class Paragraph {
                 let first = text.unicodeScalars.first, let last = before.unicodeScalars.last else {
             return false
         }
-        return !String.isASCIIWhitespace(first)
-                && !String.isASCIIWhitespace(last)
+        // A space, or a U+3000 IDEOGRAPHIC SPACE, at which the words of text
+        // that is not Chinese or Japanese split, keeps them apart, as 9.2.3
+        // kept them apart when the U+3000 was still in the word before.
+        return !String.isWordBreak(first)
+                && !String.isWordBreak(last)
                 && !text.isCJK() && !before.isCJK()
     }
 
@@ -139,7 +142,9 @@ public class Paragraph {
         guard let text = line.text, let nextText = next.text else {
             return false
         }
-        if nextText.trim().isEmpty
+        // A next text line of only spaces and U+3000 has no word: it splits
+        // into none, as U+3000 alone is not Chinese or Japanese text.
+        if nextText.replacingOccurrences(of: "\u{3000}", with: " ").trim().isEmpty
                 || text.isCJK() || nextText.isCJK()
                 || next.underline || next.strikeout
                 || next.getURIAction() != nil || next.getGoToAction() != nil {

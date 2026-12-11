@@ -289,4 +289,16 @@ import Testing
         #expect(wide.splitOnWhitespace() == korean.splitOnWhitespace())
         #expect("山田\u{3000}太郎".splitOnWhitespace() == ["山田\u{3000}太郎"])
     }
+
+    // A Chinese or Japanese name in text that is mostly Latin keeps the U+3000
+    // between its two parts, which is drawn as wide as a character; Korean in
+    // such text still splits at it, as at a space.
+    @Test func aJapaneseNameInLatinTextKeepsItsIdeographicSpace() {
+        #expect("Mr. 山田\u{3000}太郎 and 김\u{3000}민준 met at\u{3000}noon.".splitOnWhitespace()
+                == ["Mr.", "山田\u{3000}太郎", "and", "김", "민준", "met", "at", "noon."])
+        // Two of them between the parts of the name stay too; one at the end
+        // of the name, with no character after it, is a space.
+        #expect("Mr. 山田\u{3000}\u{3000}太郎\u{3000} called.".splitOnWhitespace()
+                == ["Mr.", "山田\u{3000}\u{3000}太郎", "called."])
+    }
 }

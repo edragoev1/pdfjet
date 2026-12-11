@@ -270,6 +270,16 @@ import Testing
                 == drawJoinedColumn(300, Alignment.LEFT, "one", "+ two"))
     }
 
+    // A U+3000 IDEOGRAPHIC SPACE where two joined text lines of Korean, or of
+    // Latin, meet keeps them apart, as a space does: the text splits into words there.
+    @Test func anIdeographicSpaceWhereTheyMeetKeepsJoinedTextLinesApart() {
+        for words in [["안녕", "세계"], ["one", "two"]] {
+            let apart = drawJoinedColumn(300, Alignment.LEFT, words[0], words[1])
+            #expect(drawJoinedColumn(300, Alignment.LEFT, words[0] + "\u{3000}", "+" + words[1]) == apart)
+            #expect(drawJoinedColumn(300, Alignment.LEFT, words[0], "+\u{3000}" + words[1]) == apart)
+        }
+    }
+
     @Test func aJustifiedLineDoesNotWidenAJoin() {
         let font = TestSupport.helvetica(TestSupport.newPDF())
         let content = drawJoinedColumn(200, Alignment.JUSTIFY,

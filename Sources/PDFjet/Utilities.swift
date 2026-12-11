@@ -27,13 +27,36 @@ extension String {
     /// tab, line feed, vertical tab, form feed and carriage return; and, in text
     /// that is not Chinese or Japanese, on U+3000 IDEOGRAPHIC SPACE too, which
     /// some Korean input methods type between words. Chinese and Japanese keep it
-    /// in their words, as wide as a character, as in a name. Empty tokens are
-    /// dropped, and a no-break space does not split.
+    /// in their words, as wide as a character, as in a name: in such text, and
+    /// between two Chinese or Japanese characters in other text, as in a Japanese
+    /// name in an English sentence. Empty tokens are dropped, and a no-break
+    /// space does not split.
     func splitOnWhitespace() -> [String] {
         var tokens = [String]()
         var token = String.UnicodeScalarView()
         let ideographic = self.unicodeScalars.contains("\u{3000}") && !self.isCJK()
-        for scalar in self.unicodeScalars {
+        // Only text that splits at U+3000 is read by its index too
+        let scalars = ideographic ? Array(self.unicodeScalars) : []
+        var keptUntil = 0 // The end of a run of U+3000 kept in a word
+        for (i, scalar) in self.unicodeScalars.enumerated() {
+            if i < keptUntil {
+                token.append(scalar)
+                continue
+            }
+            if ideographic && scalar.value == 0x3000 && !token.isEmpty {
+                // The whole run of them, decided once: a run kept in a word is
+                // between two Chinese or Japanese characters.
+                var end = i + 1
+                while end < scalars.count && scalars[end].value == 0x3000 {
+                    end += 1
+                }
+                if end < scalars.count && String.isChineseOrJapanese(scalars[i - 1].value)
+                        && String.isChineseOrJapanese(scalars[end].value) {
+                    keptUntil = end
+                    token.append(scalar)
+                    continue
+                }
+            }
             if String.isASCIIWhitespace(scalar) || (ideographic && scalar.value == 0x3000) {
                 if !token.isEmpty {
                     tokens.append(String(token))
@@ -47,6 +70,15 @@ extension String {
             tokens.append(String(token))
         }
         return tokens
+    }
+
+    /// Returns true when the scalar at the start or the end of a text line that
+    /// is not Chinese or Japanese ends its words there: ASCII whitespace, or
+    /// U+3000 IDEOGRAPHIC SPACE, at which splitOnWhitespace splits such text
+    /// unless it is between two Chinese or Japanese characters, and at an end of
+    /// the text line it has no character on one side.
+    static func isWordBreak(_ scalar: Unicode.Scalar) -> Bool {
+        return isASCIIWhitespace(scalar) || scalar.value == 0x3000
     }
 
     /// Returns true for the six ASCII whitespace scalars. It walks scalars rather
@@ -89,17 +121,22 @@ extension String {
         var count = 0
         for scalar in self.unicodeScalars {
             count += 1
-            let ch = scalar.value
-            if (ch >= 0x4E00 && ch <= 0x9FFF) ||
-                    (ch >= 0x3400 && ch <= 0x4DBF) ||
-                    (ch >= 0xF900 && ch <= 0xFAFF) ||
-                    (ch >= 0x20000 && ch <= 0x3FFFF) ||
-                    (ch >= 0x3040 && ch <= 0x309F) ||
-                    (ch >= 0x30A0 && ch <= 0x30FF) {
+            if String.isChineseOrJapanese(scalar.value) {
                 numOfCJK += 1
             }
         }
         return numOfCJK > (count / 2)
+    }
+
+    /// Returns true for a character that isCJK counts: a Han ideograph, or
+    /// Hiragana or Katakana.
+    static func isChineseOrJapanese(_ ch: UInt32) -> Bool {
+        return (ch >= 0x4E00 && ch <= 0x9FFF) ||
+                (ch >= 0x3400 && ch <= 0x4DBF) ||
+                (ch >= 0xF900 && ch <= 0xFAFF) ||
+                (ch >= 0x20000 && ch <= 0x3FFFF) ||
+                (ch >= 0x3040 && ch <= 0x309F) ||
+                (ch >= 0x30A0 && ch <= 0x30FF)
     }
 }
 
