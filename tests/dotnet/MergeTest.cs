@@ -414,7 +414,7 @@ public class MergeTest {
 
     // Returns a PDF of one page with the entries, a content stream as its object
     // 4, and the other objects after it.
-    private static byte[] OnePagePDF(string entries, params string[] others) {
+    internal static byte[] OnePagePDF(string entries, params string[] others) {
         List<string> objects = new List<string>();
         objects.Add("<< /Type /Catalog /Pages 2 0 R >>");
         objects.Add("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
@@ -427,7 +427,7 @@ public class MergeTest {
     // Returns the value of the name in the dictionary of the resources of the
     // first page of the PDF, the tokens of the object it refers to when it is a
     // reference.
-    private static List<string> Resource(byte[] buf, string category, string name) {
+    internal static List<string> Resource(byte[] buf, string category, string name) {
         List<PDFobj> objects = TestSupport.Read(buf);
         PDFobj page = new PDF(new MemoryStream()).GetPageObjects(objects)[0];
         List<string> dict = page.GetResourcesObject(objects).dict;

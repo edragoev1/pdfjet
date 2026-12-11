@@ -252,6 +252,109 @@ public class SVGGradientTest {
         Assert.Contains("/Shading << /Sh1 << /ShadingType 2", dict);
     }
 
+    // Draws two shapes of a fade on the page of the PDF with the entries, and
+    // adds the objects to a new PDF, merged or as they are: returns the PDF
+    // written and the content drawn.
+    private static byte[] FadeOnAReadPage(string entries, bool merge, out string content) {
+        List<PDFobj> objects = TestSupport.Read(MergeTest.OnePagePDF(entries));
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream);
+        Page page = new Page(pdf, pdf.GetPageObjects(objects)[0]);
+        SVGImage image = Parse("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>");
+        image.SetLocation(0f, 0f);
+        image.DrawOn(page);
+        content = TestSupport.Content(page);
+        page.Complete(objects);
+        if (merge) {
+            pdf.Merge(objects);
+        } else {
+            pdf.AddObjects(objects);
+        }
+        pdf.Complete();
+        return stream.ToArray();
+    }
+
+    // Returns how many of the objects have a soft mask.
+    private static int Masks(List<PDFobj> objects) {
+        int masks = 0;
+        foreach (PDFobj obj in objects) {
+            if (obj.dict.Contains("/SMask")) {
+                masks++;
+            }
+        }
+        return masks;
+    }
+
+    [Fact]
+    public void AFadeOnAPageThatWasReadIsWrittenAfterTheObjectsOfThePDF() {
+        // The mask was written when it was drawn, so the objects of the PDF
+        // that was read, which keep their numbers, could no longer be added:
+        // "object 1 is already taken".
+        foreach (bool merge in new bool[] {false, true}) {
+            string content;
+            byte[] buf = FadeOnAReadPage("/Resources << >>", merge, out content);
+            Assert.Equal(2, Count(content, "/SM1 gs\n"));
+            List<string> state = MergeTest.Resource(buf, "/ExtGState", "/SM1");
+            int i = state.IndexOf("/G");
+            Assert.True(i != -1 && state.Contains("/Luminosity"), "/SM1 is " + string.Join(" ", state));
+            List<PDFobj> objects = TestSupport.Read(buf);
+            PDFobj group = objects[int.Parse(state[i + 1], CultureInfo.InvariantCulture) - 1];
+            string dict = string.Join(" ", group.dict);
+            Assert.Contains("/Subtype /Form", dict);
+            Assert.Contains("/S /Transparency", dict);
+            Assert.Equal("10 0 0 -10 0 792 cm\n/Sh1 sh\n", TestSupport.Latin1(group.GetData()));
+            Assert.Equal(1, Masks(objects));
+        }
+    }
+
+    [Fact]
+    public void AFadeOnPagesThatWereReadIsAddedOnceForTheirObjects() {
+        byte[] read = PDFTest.PdfWithObjects(new string[] {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+        });
+        PDF pdf = TestSupport.NewPDF();
+        // The second objects, read again, get objects of their own.
+        for (int n = 0; n < 2; n++) {
+            List<PDFobj> objects = TestSupport.Read(read);
+            foreach (PDFobj pageObj in pdf.GetPageObjects(objects)) {
+                Page page = new Page(pdf, pageObj);
+                Parse("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">" + FADE
+                        + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>")
+                        .DrawOn(page);
+                page.Complete(objects);
+            }
+            List<PDFobj> pages = pdf.GetPageObjects(objects);
+            int i = pages[0].dict.IndexOf("/SM1");
+            int j = pages[1].dict.IndexOf("/SM1");
+            Assert.Equal(1, Masks(objects));
+            Assert.True(i != -1 && j != -1 && pages[0].dict[i + 1] == pages[1].dict[j + 1],
+                    string.Join(" ", pages[0].dict) + " and " + string.Join(" ", pages[1].dict));
+        }
+    }
+
+    [Fact]
+    public void TheShadingAndMaskOfAReadPageAreNotThoseItHas() {
+        // A page that had /Sh1 and /SM1, as one that PDFjet drew a fade on, had
+        // the new names taken: the fade drew the page's own shading.
+        foreach (bool merge in new bool[] {false, true}) {
+            string content;
+            byte[] buf = FadeOnAReadPage("/Resources << /Shading << /Sh1 << /ShadingType 2 /ColorSpace "
+                    + "/DeviceRGB /Coords [ 0 0 1 0 ] /Function << /FunctionType 2 /Domain [ 0 1 ] /C0 [ 0 0 0 ] "
+                    + "/C1 [ 1 1 1 ] /N 1 >> >> >> /ExtGState << /SM2 << /ca 0.5 >> >> >>", merge, out content);
+            Assert.Contains("/SM3 gs\n", content);
+            Assert.Contains("/Sh3 sh\n", content);
+            Assert.Contains("/Function", MergeTest.Resource(buf, "/Shading", "/Sh1"));
+            Assert.Contains("/Extend", MergeTest.Resource(buf, "/Shading", "/Sh3"));
+            Assert.Contains("/ca", MergeTest.Resource(buf, "/ExtGState", "/SM2"));
+            Assert.Contains("/SMask", MergeTest.Resource(buf, "/ExtGState", "/SM3"));
+        }
+    }
+
     [Fact]
     public void AnImageOfManyCopiesDrawsTheGradientsPastItsBudgetPadded() {
         // 7 stops reflected 511 times, 4088 pieces a rect: 8 rects spend 32704

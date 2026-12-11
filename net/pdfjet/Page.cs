@@ -250,7 +250,9 @@ public class Page {
         CheckBalanced();
         foreach (ReadResource resource in readResources) {
             List<String> value = resource.value;
-            if (resource.number != 0) {
+            if (resource.mask != null) {
+                value = AddSoftMaskObjects(resource.mask, objects);
+            } else if (resource.number != 0) {
                 PDFobj written = new PDFobj();
                 written.number = objects.Count + 1;
                 written.writtenNumber = resource.number;
@@ -305,6 +307,13 @@ public class Page {
     // page had no resource: the alpha was lost, and a stamp did not draw (review
     // of 30 October 2026, B2).
     internal String ResourceName(String category, String prefix, int n, List<String> value, int number) {
+        return ReadResourceName(category, prefix, n, value, number, null);
+    }
+
+    // Returns the name of the resource, the prefix and the number, and keeps
+    // the resource under it on a page that was read.
+    private String ReadResourceName(
+            String category, String prefix, int n, List<String> value, int number, ReadSoftMask mask) {
         if (pageObj == null) {
             return prefix + n.ToString(CultureInfo.InvariantCulture);
         }
@@ -314,7 +323,7 @@ public class Page {
                 return name;
             }
         }
-        readResources.Add(new ReadResource(category, name, value, number));
+        readResources.Add(new ReadResource(category, name, value, number, mask));
         return name;
     }
 
@@ -2812,7 +2821,9 @@ public class Page {
     // opacity changes from stop to stop. The mask is a transparency group, a
     // form XObject of its own, and the graphics state another object, which
     // refers to it; one of each for each mask however often it is drawn, /SM
-    // and the number of the graphics state.
+    // and the number of the graphics state. On a page that was read they are
+    // added to the objects at Complete, and the name is past those the page
+    // holds.
     internal String SoftMaskName(String shading, String content, float[] box) {
         StringBuilder buf = new StringBuilder(64);
         for (int i = 0; i < box.Length; i++) {
@@ -2823,6 +2834,14 @@ public class Page {
         }
         String bbox = buf.ToString();
         String key = bbox + "\n" + content + "\n" + shading;
+        if (pageObj != null) {
+            ReadSoftMask mask;
+            if (!pdf.readSoftMasks.TryGetValue(key, out mask)) {
+                mask = new ReadSoftMask(pdf.readSoftMasks.Count + 1, bbox, content, shading);
+                pdf.readSoftMasks[key] = mask;
+            }
+            return ReadResourceName("/ExtGState", "/SM", mask.n, null, 0, mask);
+        }
         Int32 n;
         if (!pdf.softMasks.TryGetValue(key, out n)) {
             byte[] stream = Encoding.ASCII.GetBytes(content);
@@ -2855,6 +2874,38 @@ public class Page {
             pdf.softMasks[key] = n;
         }
         return ResourceName("/ExtGState", "/SM", n, null, n);
+    }
+
+    // Adds the transparency group and the graphics state of the fade to the
+    // objects, once for all the pages drawn on of the same objects, and returns
+    // a reference to the graphics state.
+    private List<String> AddSoftMaskObjects(ReadSoftMask mask, List<PDFobj> objects) {
+        PDFobj state = mask.state;
+        if (state == null || state.number > objects.Count || objects[state.number - 1] != state) {
+            byte[] stream = Encoding.ASCII.GetBytes(mask.content);
+            PDFobj group = new PDFobj();
+            group.number = objects.Count + 1;
+            group.dict.AddRange(new String[] {"<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "["});
+            group.dict.AddRange(mask.bbox.Split(' '));
+            group.dict.AddRange(new String[] {"]", "/Group", "<<", "/S", "/Transparency", "/CS", "/DeviceGray", ">>",
+                    "/Resources", "<<", "/Shading", "<<", "/Sh1", "<<"});
+            group.dict.AddRange(mask.shading.Split(' '));
+            group.dict.AddRange(new String[] {">>", ">>", ">>"});
+            if (pdf.contentStreamsCompression) {
+                stream = Compressor.Deflate(stream);
+                group.dict.AddRange(new String[] {"/Filter", "/FlateDecode"});
+            }
+            group.dict.AddRange(new String[] {"/Length", stream.Length.ToString(CultureInfo.InvariantCulture), ">>"});
+            group.stream = stream;
+            objects.Add(group);
+            state = new PDFobj();
+            state.number = objects.Count + 1;
+            state.dict.AddRange(new String[] {"<<", "/Type", "/ExtGState", "/SMask", "<<", "/Type", "/Mask", "/S",
+                    "/Luminosity", "/G", group.number.ToString(CultureInfo.InvariantCulture), "0", "R", ">>", ">>"});
+            objects.Add(state);
+            mask.state = state;
+        }
+        return new List<String> {state.number.ToString(CultureInfo.InvariantCulture), "0", "R"};
     }
 
     /// <summary>
@@ -4259,12 +4310,33 @@ public class Page {
         internal readonly String name;
         internal readonly List<String> value;
         internal readonly int number;
+        internal readonly ReadSoftMask mask; // A fade, whose objects Complete adds to the objects
 
-        internal ReadResource(String category, String name, List<String> value, int number) {
+        internal ReadResource(String category, String name, List<String> value, int number, ReadSoftMask mask) {
             this.category = category;
             this.name = name;
             this.value = value;
             this.number = number;
+            this.mask = mask;
+        }
+    }
+
+    // The fade of a gradient of an SVG image drawn on pages that were read. Its
+    // transparency group and its graphics state are added to the objects at
+    // Complete, after those of the PDF that was read, which keep their numbers:
+    // written when it was drawn, the objects could no longer be added.
+    internal sealed class ReadSoftMask {
+        internal readonly int n; // The number of its name, past those the page holds
+        internal readonly String bbox;
+        internal readonly String content;
+        internal readonly String shading;
+        internal PDFobj state; // The graphics state, once it is added to the objects
+
+        internal ReadSoftMask(int n, String bbox, String content, String shading) {
+            this.n = n;
+            this.bbox = bbox;
+            this.content = content;
+            this.shading = shading;
         }
     }
 }   // End of Page.cs

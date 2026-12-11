@@ -23,6 +23,8 @@ public sealed class PDF {
     internal Dictionary<String, Int32> shadings = new Dictionary<String, Int32>();
     // The graphics states of the fades of SVG images, by their masks
     internal Dictionary<String, Int32> softMasks = new Dictionary<String, Int32>();
+    // The fades of SVG images drawn on pages that were read, by their masks
+    internal Dictionary<String, Page.ReadSoftMask> readSoftMasks = new Dictionary<String, Page.ReadSoftMask>();
     // The fonts PDFjet carries that the document draws in, by their files
     internal readonly Dictionary<String, Font> bundledFonts = new Dictionary<String, Font>();
     internal List<Stamp> stamps = new List<Stamp>();

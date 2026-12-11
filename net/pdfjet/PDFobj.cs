@@ -1454,11 +1454,13 @@ public class PDFobj {
         return maxGSNumber;
     }
 
-    // Returns the largest number of the /GS, /Fm and /OC names in the resources
-    // of this page, or 0, so that the names of what is drawn on it are not those
-    // of what it holds. They are all read from the objects of the PDF, in the
-    // resources or in an /ExtGState, /XObject or /Properties dictionary that is
-    // an object of its own.
+    // Returns the largest number of the /GS, /Fm, /OC, /Sh and /SM names in the
+    // resources of this page, or 0, so that the names of what is drawn on it are
+    // not those of what it holds. They are all read from the objects of the PDF,
+    // in the resources or in an /ExtGState, /XObject, /Properties or /Shading
+    // dictionary that is an object of its own. A page with a /Sh1, as one PDFjet
+    // drew a gradient on, had the name of a gradient drawn on it taken, and the
+    // gradient drew the page's own shading.
     internal int MaxResourceNumber() {
         if (readObjects == null) {
             return 0;
@@ -1481,7 +1483,7 @@ public class PDFobj {
         int maximum = MaxNameNumber(tokens);
         for (int i = 0; i < tokens.Count; i++) {
             String token = tokens[i];
-            if ((token == "/ExtGState" || token == "/XObject" || token == "/Properties")
+            if ((token == "/ExtGState" || token == "/XObject" || token == "/Properties" || token == "/Shading")
                     && PDF.IsReference(tokens, i + 1)) {
                 PDFobj entries;
                 if (readObjects.TryGetValue(Int32.Parse(tokens[i + 1], CultureInfo.InvariantCulture), out entries)) {
@@ -1492,15 +1494,17 @@ public class PDFobj {
         return maximum;
     }
 
-    // Returns the largest number of the names in the tokens that are /GS, /Fm
-    // or /OC and one to nine digits, or 0.
+    // Returns the largest number of the names in the tokens that are /GS, /Fm,
+    // /OC, /Sh or /SM and one to nine digits, or 0.
     private static int MaxNameNumber(List<String> tokens) {
         int maximum = 0;
         foreach (String token in tokens) {
             if (token.Length >= 4
                     && (token.StartsWith("/GS", StringComparison.Ordinal)
                             || token.StartsWith("/Fm", StringComparison.Ordinal)
-                            || token.StartsWith("/OC", StringComparison.Ordinal))
+                            || token.StartsWith("/OC", StringComparison.Ordinal)
+                            || token.StartsWith("/Sh", StringComparison.Ordinal)
+                            || token.StartsWith("/SM", StringComparison.Ordinal))
                     && IsGSName("/GS" + token.Substring(3))) {
                 maximum = Math.Max(maximum, Int32.Parse(token.Substring(3), CultureInfo.InvariantCulture));
             }
