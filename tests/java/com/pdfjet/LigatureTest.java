@@ -243,7 +243,7 @@ class LigatureTest {
     void ligaturesMeasuredByRunsAsWhole() throws Exception {
         String[] pieces = {"office", "ff", "fi", "fl", "ffi", "ffl", "ft", "fj", "AV", "To", "Wa", "y.", "f", "i",
                 "word", "\u00DCn\u00EFc\u00F6d\u00E9", "\u0416", "\u20AC12.50", "a", "W", "\u2014", "\u00ADfi",
-                "f\u00ADf", "supercalifragilistic", ""};
+                "f\u00ADf", "supercalifragilistic", "", "e\u0301", "f\u200Ci", "f\u200Bi"};
         Random rng = new Random(925);
         for (String file : new String[] {SERIF, PLEX}) {
             for (boolean kern : new boolean[] {true, false}) {

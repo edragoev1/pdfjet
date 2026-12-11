@@ -1322,7 +1322,9 @@ public class BigTable {
     // between its characters, code points, at least one on a line. An empty
     // text, or one of spaces, is one empty line.
     static String[] wrap(String text, Measure m, float width) {
-        if (m.byRuns()) {
+        // A field that needs shaping, a mark or a joiner anywhere in it, is
+        // drawn with no ligatures, though a word of it alone would have them
+        if (m.byRuns() && !(m.font.ligates() && Page.needsShaping(m.font, text))) {
             return wrapByRuns(text, m, width);
         }
         List<String> lines = new ArrayList<String>(1);

@@ -933,6 +933,11 @@ public class TextBlock implements Drawable {
         if (font.ligates() && line.indexOf('\u200B') >= 0) {
             return false;
         }
+        // A line that needs shaping, a mark or a joiner anywhere in it, is
+        // drawn with no ligatures, though a word of it alone would have them
+        if (font.ligates() && Page.needsShaping(font, line)) {
+            return false;
+        }
         if (fallbackFont == null || fallbackFont.isCJK || fallbackFont == font) {
             return true;
         }
