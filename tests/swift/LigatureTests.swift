@@ -201,6 +201,25 @@ import Testing
                 "the ffi past the character map not in the ToUnicode map")
     }
 
+    // U+FB01 drawn after "fi" was drawn as the ligature's glyph is drawn in a
+    // span of its own: the glyph copies as the letters it was first drawn
+    // for, and every "fi" before is not copied as U+FB01 (review of 11
+    // December 2026)
+    @Test func ligaturesTheirFormDrawnAfterThem() throws {
+        let memory = MemoryPDF()
+        let font = try Font(memory.pdf, TestSupport.open(plexFont)).setLigatures(true)
+        let page = Page(memory.pdf, Letter.PORTRAIT)
+        TextLine(font, "final figure").setLocation(50, 100).drawOn(page)
+        TextLine(font, "\u{FB01}").setLocation(50, 200).drawOn(page)
+        try memory.pdf.complete()
+        var text = ""
+        for obj in try TestSupport.read(memory.bytes) {
+            text += TestSupport.latin1(obj.getData())
+        }
+        #expect(text.contains("<00c2> <00660069>"), "the glyph of fi not copied as f, i")
+        #expect(text.contains("/Span <</ActualText <FEFFFB01>>> BDC"), "U+FB01 not drawn in a span of its own")
+    }
+
     // A generator of the same numbers on every run, SplitMix64
     private struct Numbers {
         var state: UInt64

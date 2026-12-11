@@ -757,8 +757,11 @@ public class Font {
     // them, and a Persian ۱ was copied as an Arabic ١ (review of 11 October
     // 2026, #8). The first character drawn with the glyph is kept; the others
     // drawn with it are given their own as actual text, see drawnAsAnother.
+    // A glyph with a ligature's text records no character: it copies as the
+    // ligature's letters, and one drawn with it is drawn in a span of its own,
+    // see drawnAsAnother.
     func useChar(_ c: Int, _ gid: Int) {
-        if let program = program, gid > 0, unicodeToGID[c] == gid {
+        if let program = program, gid > 0, unicodeToGID[c] == gid, program.ligatureTexts[gid] == nil {
             program.chars.use(gid, c)
         }
     }
@@ -770,10 +773,13 @@ public class Font {
             return
         }
         let table = unicodeToGID
+        let ligatureTexts = program.ligatureTexts
         var chars = program.chars
         program.chars = GlyphChars()    // So that chars is not copied when changed
         for (c, gid) in zip(codePoints, gids) where gid > 0 && table[c] == gid {
-            chars.use(gid, c)
+            if ligatureTexts.isEmpty || ligatureTexts[gid] == nil {
+                chars.use(gid, c)
+            }
         }
         program.chars = chars
     }
@@ -787,10 +793,24 @@ public class Font {
     // had three times the spans it needed, its content 27% larger (review of
     // 12 October 2026, T2).
     func drawnAsAnother(_ c: Int) -> Bool {
-        guard let first = program?.chars.first(unicodeToGID[c]) else {
+        guard let program = program else {
             return false
         }
+        let own = unicodeToGID[c]
+        if let text = program.ligatureTexts[own] {
+            return Font.isAnotherText(text, c)
+        }
+        let first = program.chars.first(own)
         return first >= 0 && first != c && !Font.sameLetters(first, c)
+    }
+
+    // Returns true if the text of a ligature's glyph is another than the
+    // character: U+FB01 drawn after "fi" was is drawn as itself, in a span,
+    // and not recorded, or every "fi" drawn copied as U+FB01 (review of 11
+    // December 2026).
+    static func isAnotherText(_ text: String, _ c: Int) -> Bool {
+        let scalars = text.unicodeScalars
+        return scalars.count != 1 || Int(scalars.first!.value) != c
     }
 
     // Returns true if the two characters copy as the same text: the letters of
@@ -804,11 +824,22 @@ public class Font {
     // Returns true if drawnAsAnother is true for one of the characters, in one
     // access to the font's table and the program's.
     func drawsAnyAsAnother(_ codePoints: [Int]) -> Bool {
-        guard let chars = program?.chars, !chars.isEmpty else {
+        guard let program = program else {
+            return false
+        }
+        let ligatureTexts = program.ligatureTexts
+        let chars = program.chars
+        if chars.isEmpty && ligatureTexts.isEmpty {
             return false
         }
         let table = unicodeToGID
         for c in codePoints {
+            if !ligatureTexts.isEmpty, let text = ligatureTexts[table[c]] {
+                if Font.isAnotherText(text, c) {
+                    return true
+                }
+                continue
+            }
             let first = chars.first(table[c])
             if first >= 0, first != c, !Font.sameLetters(first, c) {
                 return true
