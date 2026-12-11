@@ -21,8 +21,8 @@ This is the first entry in this file; earlier releases were not tracked here.
   all; with kerning on, a ligature is kerned with the letters around it. A
   ligature's glyph is copied and searched as its letters, "ffi", through
   the ToUnicode map, and one drawn for other text too, as U+FB01, is in a
-  span of its own text, so PDF/UA-1 and PDF/A-3a still pass. Latin, Greek
-  and Cyrillic text is drawn with ligatures; a character not drawn, as a
+  span of its own text, so PDF/UA-1 and PDF/A-3a still pass. Latin, Greek,
+  Cyrillic and Armenian text is drawn with ligatures; a character not drawn, as a
   soft hyphen, ends a ligature, and the text of other scripts and of marks
   the font places is drawn as before. Contextual and discretionary
   ligatures (calt, clig, dlig) are not drawn.

@@ -545,8 +545,9 @@ func (font *Font) SetKernPairs(kernPairs bool) *Font {
 // as it draws it: StringWidth, GetFitChars, the wrapping and the alignment
 // of TextLine, TextBlock and the table cells count the ligatures' advances.
 // Text copied or searched in the PDF is its letters, as a ligature's glyph
-// maps to them. Latin, Greek and Cyrillic text is drawn with ligatures; the
-// text of other scripts, and of marks the font places, is drawn as it was.
+// maps to them. Latin, Greek, Cyrillic and Armenian text is drawn with
+// ligatures; the text of other scripts, and of marks the font places, is
+// drawn as it was.
 func (font *Font) SetLigatures(ligatures bool) *Font {
 	// The ligatures are read now, so that measuring text does not change the font
 	if ligatures && font.ligatureTables != nil {
