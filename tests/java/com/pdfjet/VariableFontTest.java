@@ -180,7 +180,7 @@ class VariableFontTest {
                 () -> VariableFont.instanceFont(font, axes("wght", Float.NaN)));
         byte[] staticFont = TestSupport.fontBytes("tests/fonts/IBMPlexSans-Regular.ttf");
         e = error(() -> VariableFont.instanceFont(staticFont, axes("wght", 350)));
-        assertTrue(e.contains("not a variable TrueType font"), e);
+        assertTrue(e.contains("not a variable font: it has no fvar table"), e);
         assertThrows(IOException.class, () -> VariableFont.instanceFont("not a font".getBytes("UTF-8"), null));
         IOException cut = assertThrows(IOException.class,
                 () -> VariableFont.instanceFont(Arrays.copyOf(font, 30000), null));

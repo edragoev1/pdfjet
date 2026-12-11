@@ -203,7 +203,7 @@ func parseVariableFont(fontFile []byte) *fontInstancer {
 		return in
 	}
 	if in.tables["fvar"] == nil || in.tables["gvar"] == nil {
-		panic(varFontError("The font is not a variable TrueType font: it has no fvar or no gvar table."))
+		panic(varFontError("The font is not a variable font: it has no fvar table, or neither a gvar nor a CFF2 table."))
 	}
 	for _, tag := range []string{"head", "hhea", "hmtx", "maxp", "loca", "glyf"} {
 		if in.tables[tag] == nil {

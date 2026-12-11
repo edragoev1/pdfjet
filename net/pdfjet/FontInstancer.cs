@@ -228,7 +228,7 @@ internal sealed partial class FontInstancer {
         }
         if (!shape.tables.ContainsKey("fvar") || !shape.tables.ContainsKey("gvar")) {
             throw new InvalidDataException(
-                    "The font is not a variable TrueType font: it has no fvar or no gvar table.");
+                    "The font is not a variable font: it has no fvar table, or neither a gvar nor a CFF2 table.");
         }
         foreach (string tag in new string[] {"head", "hhea", "hmtx", "maxp", "loca", "glyf"}) {
             shape.Needed(tag);

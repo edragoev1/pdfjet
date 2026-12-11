@@ -84,9 +84,11 @@ someone else is untrusted input, and PDFjet is written on that footing.
 
 ### How that is checked
 
-- **Fuzzing.** The Go port carries 17 fuzz targets — the PDF reader, the
-  decompressor, OpenType fonts and their subsetting, PNG, JPEG, BMP and SVG
-  images, the image size reader, and the XML, `Markup` and `Markdown` readers.
+- **Fuzzing.** The Go port carries 24 fuzz targets — the PDF reader, the
+  decompressor, OpenType fonts, their outlines and their subsetting, the
+  instances of variable fonts (.ttf and .otf), PNG, JPEG, BMP and SVG images,
+  the image size reader, the XML, `Markup` and `Markdown` readers, and the
+  layout of text; the Rust port of the WebAssembly module has its own.
   Any input must leave them without a runtime error, in under 10 seconds, and
   inside 256 MB. Several of the fixes in the changelog came from them.
 - **Real PDFs.** `tests/corpus` reads the pdf.js and veraPDF test corpora with

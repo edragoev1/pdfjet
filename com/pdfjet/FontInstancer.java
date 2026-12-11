@@ -247,7 +247,8 @@ final class FontInstancer {
             return shape;
         }
         if (!shape.tables.containsKey("fvar") || !shape.tables.containsKey("gvar")) {
-            throw new IOException("The font is not a variable TrueType font: it has no fvar or no gvar table.");
+            throw new IOException(
+                    "The font is not a variable font: it has no fvar table, or neither a gvar nor a CFF2 table.");
         }
         for (String tag : new String[] {"head", "hhea", "hmtx", "maxp", "loca", "glyf"}) {
             shape.needed(tag);

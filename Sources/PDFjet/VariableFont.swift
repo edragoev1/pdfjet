@@ -380,7 +380,8 @@ struct VFShape {
             return (shape, points)
         }
         if shape.tables[vfTag("fvar")] == nil || shape.tables[vfTag("gvar")] == nil {
-            throw PDFjetError(message: "The font is not a variable TrueType font: it has no fvar or no gvar table.")
+            throw PDFjetError(
+                message: "The font is not a variable font: it has no fvar table, or neither a gvar nor a CFF2 table.")
         }
         for tag in ["head", "hhea", "hmtx", "maxp", "loca", "glyf"] {
             _ = try shape.needed(font, tag)

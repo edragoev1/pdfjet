@@ -176,7 +176,7 @@ func TestInstanceFontRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = InstanceFont(static, map[string]float32{"wght": 350})
-	if err == nil || !strings.Contains(err.Error(), "not a variable TrueType font") {
+	if err == nil || !strings.Contains(err.Error(), "not a variable font: it has no fvar table") {
 		t.Errorf("a static font: %v", err)
 	}
 	_, err = InstanceFont([]byte("not a font"), nil)

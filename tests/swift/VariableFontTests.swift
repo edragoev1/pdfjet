@@ -162,7 +162,7 @@ import Testing
             _ = try VariableFont.instanceFont(staticFont, axes: ["wght": 350])
             Issue.record("a static font made an instance")
         } catch {
-            #expect(message(error).contains("not a variable TrueType font"), "\(error)")
+            #expect(message(error).contains("not a variable font: it has no fvar table"), "\(error)")
         }
         #expect(throws: (any Error).self) { try VariableFont.instanceFont(Array("not a font".utf8), axes: [:]) }
         do {

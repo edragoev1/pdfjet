@@ -30,8 +30,10 @@ This is the first entry in this file; earlier releases were not tracked here.
   that two weights of one font are two fonts in the PDF. A VariableFont
   reads the font once and keeps its instances, up to 4 MB of them (a dozen
   of IBM Plex Sans), or the size `setCacheSize` (`SetCacheSize` in Go and
-  C#) sets, such as 64 MB for the 18 MB instances of Noto Sans CJK; making
-  one takes 1.4 to 2.3 ms, and one kept takes under a microsecond.
+  C#) sets, such as 64 MB for the 18 MB instances of Noto Sans CJK. Making
+  one takes 1.4 to 2.3 ms in Go for a .ttf, about 4 ms for a .otf; a
+  document with one kept is made as fast as with a static font, 0.33 ms
+  for a page of 40 lines of Source Serif 4, either way.
   `instanceFont` (`InstanceFont` in Go and C#) makes a single instance,
   the bytes of a static font file, with no VariableFont; with a
   VariableFont, `instance` (`Instance` in Go and C#) gives one as bytes,

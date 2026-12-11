@@ -155,7 +155,7 @@ public class VariableFontTest {
         byte[] staticFont = File.ReadAllBytes(TestSupport.RepoPath("tests/fonts/IBMPlexSans-Regular.ttf"));
         InvalidDataException notVariable = Assert.Throws<InvalidDataException>(
                 () => VariableFont.InstanceFont(staticFont, Axes("wght", 350)));
-        Assert.Contains("not a variable TrueType font", notVariable.Message);
+        Assert.Contains("not a variable font: it has no fvar table", notVariable.Message);
         Assert.Throws<InvalidDataException>(
                 () => VariableFont.InstanceFont(Encoding.ASCII.GetBytes("not a font"), null));
         byte[] cut = new byte[30000];
