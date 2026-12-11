@@ -56,6 +56,14 @@ const (
 // each calling many, would run billions.
 const cff2MaxOps = 1 << 16
 
+// cff2WorkPerByte is how much work the charstrings of a CFF2 table may do in
+// all, an operator run or a point made each costing 1, for each byte of the
+// table, and for each of 65,536 more: the fonts tried, Source Sans 3 the
+// most, do 1.23 for each byte. The limit of a glyph alone would let an
+// invalid font of 65,535 glyphs, each calling one long subroutine, make
+// billions of points.
+const cff2WorkPerByte = 16
+
 // cff2Font is the CFF2 table of a variable font, read once for its instances.
 type cff2Font struct {
 	t           sfntData
@@ -382,10 +390,17 @@ type cff2Runner struct {
 	scalars []float64 // Those of the regions of the current vsindex
 	vsindex int
 	ops     int
-	stems   int
-	x, y    float64
-	open    bool
-	glyph   *cff2Glyph
+	work    int // The work left in the whole font: each operator and each point costs 1
+	// The scalars of the regions of each vsindex, worked out once
+	scalarsOfIndex map[int][]float64
+	// The buffers of the points of the glyphs, used again for each
+	opsBuffer    []byte
+	pointsBuffer []int
+	stems        int
+	x, y         float64
+	open         bool
+	glyph        *cff2Glyph
+	current      cff2Glyph // The glyph of the outline run
 }
 
 // regionScalars returns the scalars of the regions of the item variation data
@@ -407,10 +422,11 @@ func (s *itemVarStore) regionScalars(outer int) []float64 {
 	return scalars
 }
 
-// outline runs the charstring of the glyph and returns its outline.
+// outline runs the charstring of the glyph and returns its outline, whose
+// points are those of the runner's own buffers until the next outline.
 func (r *cff2Runner) outline(gid int) cff2Glyph {
-	var glyph cff2Glyph
-	r.glyph = &glyph
+	r.current = cff2Glyph{ops: r.opsBuffer[:0], points: r.pointsBuffer[:0]}
+	r.glyph = &r.current
 	r.fd = &r.font.fds[r.font.fdOf[gid]]
 	r.stack = r.stack[:0]
 	r.vsindex, r.scalars = r.fd.vsindex, nil
@@ -418,6 +434,8 @@ func (r *cff2Runner) outline(gid int) cff2Glyph {
 	r.x, r.y, r.open = 0, 0, false
 	cs := r.font.charStrings[gid]
 	r.run(r.font.t.slice(cs[0], cs[1]), 0)
+	glyph := r.current
+	r.opsBuffer, r.pointsBuffer = glyph.ops, glyph.points
 	glyph.empty = len(glyph.ops) == 0
 	if !glyph.empty {
 		glyph.bounds = cff2Bounds(&glyph)
@@ -431,7 +449,14 @@ func (r *cff2Runner) scalarsOf() []float64 {
 		if r.store == nil {
 			badVarFont("a blend in a CFF2 table of no item variation store")
 		}
-		r.scalars = r.store.regionScalars(r.vsindex)
+		if r.scalarsOfIndex == nil {
+			r.scalarsOfIndex = make(map[int][]float64)
+		}
+		r.scalars = r.scalarsOfIndex[r.vsindex]
+		if r.scalars == nil {
+			r.scalars = r.store.regionScalars(r.vsindex)
+			r.scalarsOfIndex[r.vsindex] = r.scalars
+		}
 	}
 	return r.scalars
 }
@@ -486,6 +511,7 @@ func (r *cff2Runner) run(cs sfntData, depth int) {
 			at++
 		}
 		r.ops++
+		r.spend()
 		if r.ops > cff2MaxOps {
 			badVarFont("a charstring that runs too long")
 		}
@@ -697,6 +723,15 @@ func (r *cff2Runner) point(op byte, x, y float64) {
 		badVarFont("a glyph of too many points")
 	}
 	g.points = append(g.points, otRound(x), otRound(y))
+	r.spend()
+}
+
+// spend spends a unit of the work left in the font.
+func (r *cff2Runner) spend() {
+	r.work--
+	if r.work < 0 {
+		badVarFont("a CFF2 table of more work than its size can hold")
+	}
 }
 
 // cff2Bounds returns the bounds of the outline: those of its points and of
@@ -741,11 +776,11 @@ func appendCFFInt(b []byte, v int) []byte {
 	return append(b, 28, byte(v>>8), byte(v))
 }
 
-// charString returns the Type 2 charstring of the outline and the advance
-// width: the width, then each contour's moveto and its lines and curves, at
-// most 48 operands to an operator, and endchar.
-func (g *cff2Glyph) charString(advance int) []byte {
-	cs := appendCFFInt(make([]byte, 0, 8+3*len(g.points)), advance)
+// appendCharString appends the Type 2 charstring of the outline and the
+// advance width: the width, then each contour's moveto and its lines and
+// curves, at most 48 operands to an operator, and endchar.
+func (g *cff2Glyph) appendCharString(cs []byte, advance int) []byte {
+	cs = appendCFFInt(cs, advance)
 	p := g.points
 	x, y, at, args := 0, 0, 0, 0
 	var pending byte // The operator of the operands written, not yet written itself
@@ -776,9 +811,21 @@ func (g *cff2Glyph) charString(advance int) []byte {
 	return append(cs, 14)
 }
 
-// cffIndexSize returns the size of the INDEX of the objects.
+// cffIndexSize returns the size of the INDEX of the objects, as
+// appendCFFIndex writes it.
 func cffIndexSize(objects [][]byte) int {
-	return len(appendCFFIndex(nil, objects))
+	if len(objects) == 0 {
+		return 2
+	}
+	size := 1
+	for _, object := range objects {
+		size += len(object)
+	}
+	offSize := 1
+	for size >= 1<<(8*offSize) {
+		offSize++
+	}
+	return 3 + (len(objects)+1)*offSize + size - 1
 }
 
 // writeCFF returns the CFF table of the instance, a CIDFont of the name, of
@@ -840,8 +887,7 @@ func writeCFF(name string, charStrings [][]byte, bbox [4]int, fontMatrix []float
 	charsetAt := len(header) + len(names) + topSize + len(stringIndex) + len(globalSubrs)
 	fdSelectAt := charsetAt + len(charset)
 	charStringsAt := fdSelectAt + len(fdSelect)
-	charStringIndex := appendCFFIndex(nil, charStrings)
-	fdArrayAt := charStringsAt + len(charStringIndex)
+	fdArrayAt := charStringsAt + cffIndexSize(charStrings)
 	fdArraySize := cffIndexSize([][]byte{fdDict(0)})
 	privateAt := fdArrayAt + fdArraySize
 	cff := make([]byte, 0, privateAt+len(private))
@@ -852,7 +898,7 @@ func writeCFF(name string, charStrings [][]byte, bbox [4]int, fontMatrix []float
 	cff = append(cff, globalSubrs...)
 	cff = append(cff, charset...)
 	cff = append(cff, fdSelect...)
-	cff = append(cff, charStringIndex...)
+	cff = appendCFFIndex(cff, charStrings)
 	cff = appendCFFIndex(cff, [][]byte{fdDict(privateAt)})
 	return append(cff, private...)
 }
@@ -963,7 +1009,7 @@ func deltaSetIndex(t sfntData, at, gid int) (outer, inner int) {
 func (in *fontInstancer) cff2Instance() []byte {
 	font := in.cff2
 	in.applyHVAR()
-	runner := &cff2Runner{font: font}
+	runner := &cff2Runner{font: font, work: cff2WorkPerByte*len(font.t) + cff2WorkPerByte<<16}
 	if font.vstore >= 0 {
 		runner.store = newItemVarStore(font.t, font.vstore+2, in.coords)
 	}
@@ -971,6 +1017,10 @@ func (in *fontInstancer) cff2Instance() []byte {
 	in.glyphs = make([]varGlyph, numGlyphs)
 	in.bounds = make([][4]int, numGlyphs)
 	charStrings := make([][]byte, numGlyphs)
+	// The charstrings written one after another in one buffer, each ending
+	// where ends has it
+	buffer := make([]byte, 0, len(font.t))
+	ends := make([]int, numGlyphs)
 	first := true
 	var bbox [4]int
 	for gid := range charStrings {
@@ -988,7 +1038,13 @@ func (in *fontInstancer) cff2Instance() []byte {
 				bbox = [4]int{min(bbox[0], g[0]), min(bbox[1], g[1]), max(bbox[2], g[2]), max(bbox[3], g[3])}
 			}
 		}
-		charStrings[gid] = glyph.charString(in.advance[gid])
+		buffer = glyph.appendCharString(buffer, in.advance[gid])
+		ends[gid] = len(buffer)
+	}
+	start := 0
+	for gid, end := range ends {
+		charStrings[gid] = buffer[start:end:end]
+		start = end
 	}
 	tables := make(map[string][]byte)
 	for tag, table := range in.tables {

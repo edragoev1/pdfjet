@@ -150,7 +150,7 @@ func TestInstanceCFF2FontRefusals(t *testing.T) {
 func testCharString(t *testing.T, cs []byte) cff2Glyph {
 	t.Helper()
 	font := &cff2Font{t: sfntData(cs), charStrings: cffSlices{{0, len(cs)}}, fds: []cff2FD{{}}, fdOf: []int{0}}
-	return (&cff2Runner{font: font}).outline(0)
+	return (&cff2Runner{font: font, work: 1 << 20}).outline(0)
 }
 
 // testCSInts appends the operands of a charstring.
@@ -235,7 +235,7 @@ func TestCFF2CharStringWritten(t *testing.T) {
 	want = append(append(want, testCSInts(5, 0, 0, 5)...), 5)
 	want = append(append(want, testCSInts(1, 1, 1, 1, 1, 1)...), 8)
 	want = append(append(want, testCSInts(-18, -28)...), 21, 14)
-	if got := g.charString(500); !bytes.Equal(got, want) {
+	if got := g.appendCharString(nil, 500); !bytes.Equal(got, want) {
 		t.Errorf("% x, want % x", got, want)
 	}
 	long := cff2Glyph{ops: []byte("M"), points: []int{0, 0}}
@@ -243,7 +243,7 @@ func TestCFF2CharStringWritten(t *testing.T) {
 		long.ops = append(long.ops, 'L')
 		long.points = append(long.points, i+1, 0)
 	}
-	cs := long.charString(0)
+	cs := long.appendCharString(nil, 0)
 	if n := bytes.Count(cs, []byte{5}); n != 2 {
 		t.Errorf("30 lines in %d rlinetos, want 2 (24 and 6)", n)
 	}
@@ -267,7 +267,7 @@ func TestCFF2SubroutinesAndTheirLimits(t *testing.T) {
 	data := append(append([]byte(nil), cs...), subr...)
 	font := &cff2Font{t: sfntData(data), charStrings: cffSlices{{0, len(cs)}},
 		globalSubrs: cffSlices{{len(cs), len(data)}}, fds: []cff2FD{{}}, fdOf: []int{0}}
-	g := (&cff2Runner{font: font}).outline(0)
+	g := (&cff2Runner{font: font, work: 1 << 20}).outline(0)
 	if string(g.ops) != "M" || !slicesEqual(g.points, []int{10, 20}) {
 		t.Errorf("a global subroutine: %s %v", g.ops, g.points)
 	}
@@ -281,13 +281,32 @@ func TestCFF2SubroutinesAndTheirLimits(t *testing.T) {
 				t.Errorf("a subroutine in a loop: %v", r)
 			}
 		}()
-		(&cff2Runner{font: font}).outline(0)
+		(&cff2Runner{font: font, work: 1 << 20}).outline(0)
 	}()
 	for _, c := range []struct{ count, bias int }{{0, 107}, {1239, 107}, {1240, 1131}, {33899, 1131}, {33900, 32768}} {
 		if got := subrBias(c.count); got != c.bias {
 			t.Errorf("the bias of %d subroutines: %d, want %d", c.count, got, c.bias)
 		}
 	}
+}
+
+// The work of a whole font is limited, not only that of each glyph: a glyph
+// of a moveto and 30 lines, 31 operators and 31 points, needs 62 units.
+func TestCFF2WorkOfTheFont(t *testing.T) {
+	cs := append(testCSInts(0, 0), 21)
+	for i := 0; i < 30; i++ {
+		cs = append(append(cs, testCSInts(1, 1)...), 5)
+	}
+	font := &cff2Font{t: sfntData(cs), charStrings: cffSlices{{0, len(cs)}}, fds: []cff2FD{{}}, fdOf: []int{0}}
+	if g := (&cff2Runner{font: font, work: 63}).outline(0); len(g.ops) != 31 {
+		t.Errorf("63 units of work: %d operators, want 31", len(g.ops))
+	}
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(panicError(r).Error(), "more work than its size") {
+			t.Errorf("50 units of work: %v", r)
+		}
+	}()
+	(&cff2Runner{font: font, work: 50}).outline(0)
 }
 
 func TestCFF2Bounds(t *testing.T) {
