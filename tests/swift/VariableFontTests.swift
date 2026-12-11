@@ -257,6 +257,31 @@ import Testing
         #expect(w130 == (try instance(["wght": 130])))
     }
 
+    // setCacheSize: 0 keeps none, a smaller size lets go of the ones used least recently, and a size larger than
+    // 4 MB keeps more than 4 MB
+    @Test
+    func theSizeOfTheCacheSet() throws {
+        let vf = try VariableFont(try variableFont())
+        _ = try vf.instance(["wght": 120])
+        _ = try vf.instance(["wght": 140])
+        let last = try vf.instance(["wght": 160])
+        #expect(vf.setCacheSize(last.count) === vf)
+        #expect(vf.cachedCount == 1 && vf.cached == last.count)
+        _ = try vf.instance(["wght": 160])
+        #expect(vf.cached == last.count, "the one used last kept")
+        vf.setCacheSize(0)
+        _ = try vf.instance(["wght": 200])
+        #expect(vf.cachedCount == 0 && vf.cached == 0)
+        vf.setCacheSize(-5)
+        _ = try vf.instance(["wght": 200])
+        #expect(vf.cachedCount == 0)
+        vf.setCacheSize(64 << 20)
+        for w in stride(from: Float(100), through: 700, by: 25) {
+            _ = try vf.instance(["wght": w])
+        }
+        #expect(vf.cachedCount == 25 && vf.cached > VariableFont.cacheBytes, "\(vf.cached)")
+    }
+
     @Test
     func manyThreadsOneVariableFont() async throws {
         let vf = try VariableFont(try variableFont())

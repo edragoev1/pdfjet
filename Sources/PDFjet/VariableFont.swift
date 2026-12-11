@@ -9,15 +9,17 @@ import Foundation
 ///
 /// A variable font, a .ttf or a .otf, read once, and the static fonts made of it at the values of its axes: its
 /// instances. An instance is made the first time it is asked for and kept, up to 4 MB of them, the one used least
-/// recently let go first; one larger than 4 MB alone is made and not kept. An instance is kept by the values of the
-/// axes in their ranges, so that one kept is the same, byte for byte, as `VariableFont.instanceFont` makes. A
-/// VariableFont can be used by many threads: its instances are behind a lock, and one is made outside it.
+/// recently let go first; one larger than 4 MB alone is made and not kept; `setCacheSize` sets another size. An
+/// instance is kept by the values of the axes in their ranges, so that one kept is the same, byte for byte, as
+/// `VariableFont.instanceFont` makes. A VariableFont can be used by many threads: its instances are behind a lock,
+/// and one is made outside it.
 ///
 ///     let plex = try VariableFont(Array(try Data(contentsOf: URL(fileURLWithPath: "IBMPlexSans[wdth,wght].ttf"))))
 ///     let light = try plex.newFont(pdf, axes: ["wght": 350])
 ///
 public final class VariableFont: @unchecked Sendable {
-    /// The most bytes of instances kept: a dozen of IBM Plex Sans, of about 320 KB each.
+    /// The most bytes of instances kept unless `setCacheSize` sets another size: a dozen of IBM Plex Sans, of about
+    /// 320 KB each.
     static let cacheBytes = 4 << 20
 
     private let font: [UInt8]
@@ -27,6 +29,8 @@ public final class VariableFont: @unchecked Sendable {
     // The instances kept, used least recently first, and their bytes
     private var cache: [(key: [UInt64], instance: [UInt8])] = []
     private(set) var cached = 0
+    private(set) var cachedCount = 0
+    private var limit = VariableFont.cacheBytes // The most bytes kept
 
     ///
     /// Reads the variable font.
@@ -98,6 +102,32 @@ public final class VariableFont: @unchecked Sendable {
         return try instancer.instance()
     }
 
+    ///
+    /// Sets how many bytes of instances the font keeps, 4 MB unless set: more for a font whose instances are large,
+    /// such as Noto Sans CJK, of 18 MB each, or 0 to keep none. The instances used least recently are let go until
+    /// those kept fit; a negative size is 0.
+    ///
+    /// - Parameter bytes: the most bytes of instances kept.
+    /// - Returns: this font.
+    ///
+    @discardableResult
+    public func setCacheSize(_ bytes: Int) -> VariableFont {
+        lock.lock()
+        defer { lock.unlock() }
+        limit = max(bytes, 0)
+        trim(0)
+        return self
+    }
+
+    // Lets go of the instances used least recently until those kept and the bytes more fit in the size; the lock
+    // is held
+    private func trim(_ more: Int) {
+        while !cache.isEmpty && cached + more > limit {
+            cached -= cache.removeFirst().instance.count
+        }
+        cachedCount = cache.count
+    }
+
     private func lookup(_ key: [UInt64]) -> [UInt8]? {
         lock.lock()
         defer { lock.unlock() }
@@ -110,19 +140,18 @@ public final class VariableFont: @unchecked Sendable {
     }
 
     private func keep(_ key: [UInt64], _ instance: [UInt8]) {
-        if instance.count > VariableFont.cacheBytes {
-            return
-        }
         lock.lock()
         defer { lock.unlock() }
+        if instance.count > limit {
+            return
+        }
         if cache.contains(where: { $0.key == key }) {
             return // Made meanwhile by another thread
         }
-        while cached + instance.count > VariableFont.cacheBytes {
-            cached -= cache.removeFirst().instance.count
-        }
+        trim(instance.count)
         cached += instance.count
         cache.append((key, instance))
+        cachedCount = cache.count
     }
 }
 
