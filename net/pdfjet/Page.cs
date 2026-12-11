@@ -245,13 +245,19 @@ public class Page {
         // The content of the page is drawn first, in a q and a Q of its own,
         // so that what it leaves set, a scale or a text rendering mode, does
         // not change what is drawn after it; and a page with no content gets
-        // this one (review of 12 October 2026, F2).
+        // this one (review of 12 October 2026, F2). The stamps, groups of
+        // optional content and fades drawn on it are added to the objects,
+        // once for the pages of the same objects.
         RestoreGraphicsState();
         CheckBalanced();
         foreach (ReadResource resource in readResources) {
             List<String> value = resource.value;
-            if (resource.mask != null) {
-                value = AddSoftMaskObjects(resource.mask, objects);
+            if (resource.source is ReadSoftMask) {
+                value = AddSoftMaskObjects((ReadSoftMask) resource.source, objects);
+            } else if (resource.source is Stamp) {
+                value = ((Stamp) resource.source).AddToObjects(objects);
+            } else if (resource.source is OptionalContentGroup) {
+                value = ((OptionalContentGroup) resource.source).AddToObjects(objects);
             } else if (resource.number != 0) {
                 PDFobj written = new PDFobj();
                 written.number = objects.Count + 1;
@@ -310,10 +316,26 @@ public class Page {
         return ReadResourceName(category, prefix, n, value, number, null);
     }
 
+    // Returns the name, the prefix and the number, of what Complete adds to
+    // the objects of this page that was read: a fade, a stamp or a group.
+    internal String ReadResourceName(String category, String prefix, int n, Object source) {
+        return ReadResourceName(category, prefix, n, null, 0, source);
+    }
+
+    // Returns true for an object that is among the objects.
+    internal static bool InObjects(PDFobj obj, List<PDFobj> objects) {
+        return obj != null && obj.number <= objects.Count && objects[obj.number - 1] == obj;
+    }
+
+    // Returns the number as it is written, 0 for one that cannot be.
+    internal static String Number(float value) {
+        return FastFloat.IsWritable(value) ? Encoding.ASCII.GetString(FastFloat.ToByteArray(value)) : "0";
+    }
+
     // Returns the name of the resource, the prefix and the number, and keeps
     // the resource under it on a page that was read.
     private String ReadResourceName(
-            String category, String prefix, int n, List<String> value, int number, ReadSoftMask mask) {
+            String category, String prefix, int n, List<String> value, int number, Object source) {
         if (pageObj == null) {
             return prefix + n.ToString(CultureInfo.InvariantCulture);
         }
@@ -323,7 +345,7 @@ public class Page {
                 return name;
             }
         }
-        readResources.Add(new ReadResource(category, name, value, number, mask));
+        readResources.Add(new ReadResource(category, name, value, number, source));
         return name;
     }
 
@@ -2840,7 +2862,7 @@ public class Page {
                 mask = new ReadSoftMask(pdf.readSoftMasks.Count + 1, bbox, content, shading);
                 pdf.readSoftMasks[key] = mask;
             }
-            return ReadResourceName("/ExtGState", "/SM", mask.n, null, 0, mask);
+            return ReadResourceName("/ExtGState", "/SM", mask.n, mask);
         }
         Int32 n;
         if (!pdf.softMasks.TryGetValue(key, out n)) {
@@ -2881,7 +2903,7 @@ public class Page {
     // a reference to the graphics state.
     private List<String> AddSoftMaskObjects(ReadSoftMask mask, List<PDFobj> objects) {
         PDFobj state = mask.state;
-        if (state == null || state.number > objects.Count || objects[state.number - 1] != state) {
+        if (!InObjects(state, objects)) {
             byte[] stream = Encoding.ASCII.GetBytes(mask.content);
             PDFobj group = new PDFobj();
             group.number = objects.Count + 1;
@@ -4310,14 +4332,15 @@ public class Page {
         internal readonly String name;
         internal readonly List<String> value;
         internal readonly int number;
-        internal readonly ReadSoftMask mask; // A fade, whose objects Complete adds to the objects
+        // A fade, a stamp or a group, whose objects Complete adds to the objects
+        internal readonly Object source;
 
-        internal ReadResource(String category, String name, List<String> value, int number, ReadSoftMask mask) {
+        internal ReadResource(String category, String name, List<String> value, int number, Object source) {
             this.category = category;
             this.name = name;
             this.value = value;
             this.number = number;
-            this.mask = mask;
+            this.source = source;
         }
     }
 

@@ -18,6 +18,10 @@ public sealed class PDF {
     internal List<Font> fonts = new List<Font>();
     internal List<Image> images = new List<Image>();
     internal List<OptionalContentGroup> groups = new List<OptionalContentGroup>();
+    // The groups of pages that were read, in their objects
+    internal readonly List<OCG> readGroups = new List<OCG>();
+    internal int readGroupNames = 0; // The groups named on pages that were read
+    internal int readStamps = 0;     // The stamps named on pages that were read
     internal Dictionary<String, Int32> states = new Dictionary<String, Int32>();
     // The shadings of the gradients of SVG images, by their entries
     internal Dictionary<String, Int32> shadings = new Dictionary<String, Int32>();
@@ -1855,14 +1859,21 @@ public sealed class PDF {
     }
 
     private void AddOCProperties() {
+        // The groups of the document, and those of pages that were read in
+        // their objects, which AddObjects added
+        List<OCG> groups = new List<OCG>();
+        foreach (OptionalContentGroup ocg in this.groups) {
+            groups.Add(new OCG(ocg.objNumber, ocg.name, ocg.visible));
+        }
+        groups.AddRange(readGroups);
         if (groups.Count > 0) {
             List<OCG> list = new List<OCG>();
             StringBuilder buf = new StringBuilder();
-            foreach (OptionalContentGroup ocg in this.groups) {
+            foreach (OCG ocg in groups) {
                 buf.Append(' ');
                 buf.Append(ocg.objNumber);
                 buf.Append(" 0 R");
-                list.Add(new OCG(ocg.objNumber, ocg.name));
+                list.Add(ocg);
             }
             // The groups are in the order of their names, by the UTF-16 code
             // units as in every port, and those of the same name in the order
@@ -1905,7 +1916,7 @@ public sealed class PDF {
             // The groups hidden by default, for the viewers that read the
             // configuration and not the usage of each group
             StringBuilder off = new StringBuilder();
-            foreach (OptionalContentGroup ocg in this.groups) {
+            foreach (OCG ocg in groups) {
                 if (!ocg.visible) {
                     off.Append(' ');
                     off.Append(ocg.objNumber);
@@ -2099,6 +2110,14 @@ public sealed class PDF {
                             numbers[number] = annotation.readNumber;
                         } else if (written != null && written.writtenNumber != 0) {
                             numbers[number] = written.writtenNumber;
+                        } else if (written != null && written.group != null && written.group.pdf == this) {
+                            // A group of this document drawn on pages that were read:
+                            // the group itself, written now if no page of the
+                            // document drew it
+                            if (written.group.ocgNumber == -1) {
+                                written.group.Write();
+                            }
+                            numbers[number] = written.group.objNumber;
                         } else if (IsMergedObject(number, objects, mergedPages)) {
                             numbers[number] = ReserveObjNumber();
                             queue.Add(objects[number - 1]);
@@ -2112,6 +2131,10 @@ public sealed class PDF {
         foreach (PDFobj obj in queue) {
             if (!mergedPages.Contains(obj.number)) {
                 AddMergedObject(obj, numbers[obj.number], Renumbered(values[obj.number], numbers));
+            }
+            if (obj.group != null) {
+                // A group of another document, drawn on pages that were read
+                readGroups.Add(new OCG(numbers[obj.number], obj.group.name, obj.group.visible));
             }
         }
         foreach (PDFobj page in pageObjects) {
@@ -3807,7 +3830,9 @@ public sealed class PDF {
     /// Adds objects read from an existing PDF to this document. The objects
     /// keep their numbers and are written as they are, so they are added
     /// before any font, image or page of this document, and an encrypted PDF
-    /// cannot take them. Their page tree is the page tree of this document,
+    /// cannot take them. A stamp, a group of optional content or the fade of an
+    /// SVG gradient drawn on their pages is among them, added by Page.Complete.
+    /// Their page tree is the page tree of this document,
     /// so it can have no pages of its own, before or after them, and it
     /// cannot be a PDF/UA or PDF/A document, as the pages were not made for
     /// its compliance.
@@ -4449,6 +4474,10 @@ public sealed class PDF {
 
     private void AddObjectsToPDF(List<PDFobj> objects) {
         foreach (PDFobj obj in objects) {
+            if (obj.group != null) {
+                // A group drawn on pages that were read, listed in the /OCProperties
+                readGroups.Add(new OCG(obj.number, obj.group.name, obj.group.visible));
+            }
             AddReadDestinations(obj, obj.number);
             if (obj.annotation != null) {
                 // Its number stays taken for the annotation, written at Complete.

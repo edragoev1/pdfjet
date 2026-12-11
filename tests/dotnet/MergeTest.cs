@@ -485,8 +485,8 @@ public class MergeTest {
 
     [Fact]
     public void AStampAndOptionalContentOnAPageThatWasReadAreInItsResources() {
-        // They are objects of the PDF being written, and the page has to refer
-        // to them by their numbers there (review of 30 October 2026, B2).
+        // The page has to name them past the names it holds (review of
+        // 30 October 2026, B2); they are added to its objects, numbered first.
         List<PDFobj> objects = TestSupport.Read(
                 OnePagePDF("/Resources << /XObject 5 0 R >>", "<< /Fm9 4 0 R >>"));
         MemoryStream stream = new MemoryStream();
@@ -504,9 +504,223 @@ public class MergeTest {
         pdf.Merge(objects);
         pdf.Complete();
         byte[] buf = stream.ToArray();
-        Assert.Contains("/Form", Resource(buf, "/XObject", "/Fm" + (9 + stamp.objNumber)));
+        Assert.Contains("/Form", Resource(buf, "/XObject", "/Fm10"));
         Assert.Contains("/Length", Resource(buf, "/XObject", "/Fm9"));
         Assert.Contains("/OCG", Resource(buf, "/Properties", "/OC10"));
+    }
+
+    // Returns a PDF of two pages with no content and no resources of their own.
+    private static byte[] TwoPagePDF() {
+        return PDFTest.PdfWithObjects(new string[] {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+        });
+    }
+
+    // Returns a completed stamp of a filled square.
+    private static Stamp SquareStamp(PDF pdf) {
+        Stamp stamp = new Stamp(pdf);
+        stamp.SetSize(50f, 50f);
+        stamp.FillRect(0f, 0f, 50f, 50f);
+        stamp.Complete();
+        stamp.SetLocation(100f, 100f);
+        return stamp;
+    }
+
+    // Adds the objects to the PDF, merged or as they are, completes it, checks
+    // that every reference of what it wrote resolves, and returns what it wrote.
+    private static List<PDFobj> AddRead(PDF pdf, MemoryStream stream, List<PDFobj> objects, bool merge) {
+        if (merge) {
+            pdf.Merge(objects);
+        } else {
+            pdf.AddObjects(objects);
+        }
+        pdf.Complete();
+        List<PDFobj> written = TestSupport.Read(stream.ToArray());
+        foreach (PDFobj obj in written) {
+            for (int i = 0; i + 2 < obj.dict.Count; i++) {
+                if (PDF.IsReference(obj.dict, i)) {
+                    int number = int.Parse(obj.dict[i]);
+                    Assert.True(number >= 1 && number <= written.Count && written[number - 1].dict.Count > 0,
+                            "object " + obj.number + " refers to the missing object " + number);
+                }
+            }
+        }
+        return written;
+    }
+
+    // Returns the object number that the name of the category of the resources
+    // of the page refers to, or 0.
+    private static int PageResource(PDFobj page, List<PDFobj> objects, string category, string name) {
+        List<string> dict = page.GetResourcesObject(objects).dict;
+        int i = dict.IndexOf(category);
+        if (i == -1) {
+            return 0;
+        }
+        if (PDF.IsReference(dict, i + 1)) {
+            dict = objects[int.Parse(dict[i + 1]) - 1].dict;
+        }
+        int j = dict.IndexOf(name);
+        if (j == -1 || !PDF.IsReference(dict, j + 1)) {
+            return 0;
+        }
+        return int.Parse(dict[j + 1]);
+    }
+
+    // Returns how many of the objects have the value for the key.
+    private static int CountType(List<PDFobj> objects, string key, string value) {
+        int n = 0;
+        foreach (PDFobj obj in objects) {
+            if (obj.GetValue(key) == value) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    // Returns the catalog of the objects, the last, its tokens joined: the one
+    // of the PDF that was read is among the objects AddObjects writes.
+    private static string Catalog(List<PDFobj> written) {
+        string catalog = "";
+        foreach (PDFobj obj in written) {
+            if (obj.GetValue("/Type") == "/Catalog") {
+                catalog = string.Join(" ", obj.dict);
+            }
+        }
+        return catalog;
+    }
+
+    [Fact]
+    public void AStampOnPagesThatWereReadIsWrittenOnceAfterTheirObjects() {
+        // The stamp was written when it was completed, so the objects of the
+        // PDF that was read, which keep their numbers, could no longer be
+        // added: "object 1 is already taken".
+        foreach (bool merge in new bool[] {false, true}) {
+            MemoryStream stream = new MemoryStream();
+            PDF pdf = new PDF(stream);
+            Stamp stamp = SquareStamp(pdf);
+            List<PDFobj> objects = TestSupport.Read(TwoPagePDF());
+            foreach (PDFobj pageObj in pdf.GetPageObjects(objects)) {
+                Page page = new Page(pdf, pageObj);
+                stamp.DrawOn(page);
+                Assert.Contains("/Fm1 Do\n", TestSupport.Content(page));
+                page.Complete(objects);
+            }
+            Assert.Equal(1, CountType(objects, "/Subtype", "/Form"));
+            // The objects of a second read get a stamp of their own.
+            List<PDFobj> again = TestSupport.Read(TwoPagePDF());
+            Page other = new Page(pdf, pdf.GetPageObjects(again)[0]);
+            stamp.DrawOn(other);
+            other.Complete(again);
+            Assert.Equal(1, CountType(again, "/Subtype", "/Form"));
+            List<PDFobj> written = AddRead(pdf, stream, objects, merge);
+            List<PDFobj> pages = TestSupport.NewPDF().GetPageObjects(written);
+            int first = PageResource(pages[0], written, "/XObject", "/Fm1");
+            Assert.True(first != 0 && first == PageResource(pages[1], written, "/XObject", "/Fm1")
+                    && written[first - 1].GetValue("/Subtype") == "/Form", "merge " + merge);
+            Assert.Equal(1, CountType(written, "/Subtype", "/Form"));
+        }
+    }
+
+    [Fact]
+    public void AStampOnANewPageAndAPageThatWasReadIsDrawnOnBoth() {
+        // The objects of an existing PDF can be merged after pages of this
+        // document; AddObjects takes no pages of its own.
+        foreach (bool newFirst in new bool[] {false, true}) {
+            MemoryStream stream = new MemoryStream();
+            PDF pdf = new PDF(stream);
+            Stamp stamp = SquareStamp(pdf);
+            List<PDFobj> objects = TestSupport.Read(OnePagePDF("/Resources << >>"));
+            if (newFirst) {
+                stamp.DrawOn(new Page(pdf, Letter.PORTRAIT));
+            }
+            Page page = new Page(pdf, pdf.GetPageObjects(objects)[0]);
+            stamp.DrawOn(page);
+            page.Complete(objects);
+            if (!newFirst) {
+                stamp.DrawOn(new Page(pdf, Letter.PORTRAIT));
+            }
+            List<PDFobj> written = AddRead(pdf, stream, objects, true);
+            List<PDFobj> pages = TestSupport.NewPDF().GetPageObjects(written);
+            Assert.Equal(2, pages.Count);
+            foreach (PDFobj pageObj in pages) {
+                StringBuilder content = new StringBuilder();
+                List<string> dict = pageObj.dict;
+                for (int j = dict.IndexOf("/Contents") + 1; j < dict.Count; j += 3) {
+                    if (dict[j] == "[") {
+                        j -= 2;
+                        continue;
+                    }
+                    if (!PDF.IsReference(dict, j)) {
+                        break;
+                    }
+                    content.Append(TestSupport.Latin1(written[int.Parse(dict[j]) - 1].GetData()));
+                }
+                MatchCollection names = Regex.Matches(content.ToString(), "/Fm\\d+");
+                Assert.True(names.Count == 1, "new first " + newFirst + ": " + content);
+                int number = PageResource(pageObj, written, "/XObject", names[0].Value);
+                Assert.True(number != 0 && written[number - 1].GetValue("/Subtype") == "/Form",
+                        "new first " + newFirst + ": " + names[0].Value + " is " + number);
+            }
+        }
+    }
+
+    [Fact]
+    public void ALayerOnAPageThatWasReadIsInItsObjectsAndTheOCProperties() {
+        // The group was written when it was first drawn, so the objects of the
+        // PDF that was read could no longer be added.
+        foreach (bool merge in new bool[] {false, true}) {
+            MemoryStream stream = new MemoryStream();
+            PDF pdf = new PDF(stream);
+            OptionalContentGroup group = new OptionalContentGroup(pdf, "Layer");
+            group.Add(new Rect(300f, 300f, 100f, 100f));
+            List<PDFobj> objects = TestSupport.Read(TwoPagePDF());
+            foreach (PDFobj pageObj in pdf.GetPageObjects(objects)) {
+                Page page = new Page(pdf, pageObj);
+                group.DrawOn(page);
+                Assert.Contains("/OC /OC1 BDC\n", TestSupport.Content(page));
+                page.Complete(objects);
+            }
+            List<PDFobj> written = AddRead(pdf, stream, objects, merge);
+            Assert.Equal(1, CountType(written, "/Type", "/OCG"));
+            string catalog = Catalog(written);
+            foreach (PDFobj pageObj in TestSupport.NewPDF().GetPageObjects(written)) {
+                int number = PageResource(pageObj, written, "/Properties", "/OC1");
+                string reference = " " + number + " 0 R";
+                Assert.True(number != 0 && written[number - 1].GetValue("/Type") == "/OCG"
+                        && catalog.Contains("/OCGs [" + reference + " ]") && catalog.Contains("/Order [" + reference),
+                        "merge " + merge + ": /OC1 is " + number + ", catalog " + catalog);
+            }
+        }
+    }
+
+    [Fact]
+    public void ALayerOnANewPageAndAPageThatWasReadIsOneLayer() {
+        foreach (bool newFirst in new bool[] {false, true}) {
+            MemoryStream stream = new MemoryStream();
+            PDF pdf = new PDF(stream);
+            OptionalContentGroup group = new OptionalContentGroup(pdf, "Layer");
+            group.Add(new Rect(300f, 300f, 100f, 100f));
+            List<PDFobj> objects = TestSupport.Read(OnePagePDF("/Resources << >>"));
+            if (newFirst) {
+                group.DrawOn(new Page(pdf, Letter.PORTRAIT));
+            }
+            Page page = new Page(pdf, pdf.GetPageObjects(objects)[0]);
+            group.DrawOn(page);
+            page.Complete(objects);
+            if (!newFirst) {
+                group.DrawOn(new Page(pdf, Letter.PORTRAIT));
+            }
+            List<PDFobj> written = AddRead(pdf, stream, objects, true);
+            Assert.Equal(1, CountType(written, "/Type", "/OCG"));
+            PDFobj merged = TestSupport.NewPDF().GetPageObjects(written)[1];
+            int number = PageResource(merged, written, "/Properties", "/OC1");
+            string catalog = Catalog(written);
+            Assert.True(number != 0 && catalog.Contains("/OCGs [ " + number + " 0 R ]"),
+                    "new first " + newFirst + ": /OC1 is " + number + ", catalog " + catalog);
+        }
     }
 
     [Fact]

@@ -12,11 +12,13 @@ internal class OCG {
     // Fields to hold object number and name
     internal int objNumber;
     internal String name;
+    internal bool visible;
 
-    // Constructor to initialize the OCG object with objNumber and name
-    internal OCG(int objNumber, String name) {
+    // Constructor to initialize the OCG object with objNumber, name and visibility
+    internal OCG(int objNumber, String name, bool visible) {
         this.objNumber = objNumber;
         this.name = name;
+        this.visible = visible;
     }
 }
 }

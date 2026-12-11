@@ -9,6 +9,8 @@
  */
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 
 namespace PDFjet.NET {
 /// <summary>
@@ -26,6 +28,10 @@ public class OptionalContentGroup {
     private bool printable;
     private bool exportable;
     private List<IDrawable> components;
+    // On pages that were read: the number of its name, past those a page
+    // holds, and its copy in the objects of the last of them it was added to
+    private int readNumber = 0;
+    private PDFobj readCopy = null;
 
     /// <summary>Creates an optional content group, also called a layer.</summary>
     public OptionalContentGroup(PDF pdf, String name) {
@@ -89,44 +95,13 @@ public class OptionalContentGroup {
                     + " cannot have optional content: PDF/A-1 has none; PDF/A-2 and PDF/A-3 have it."));
         }
         float[] xy = new float[] {0f, 0f};
-        if (this.ocgNumber == -1) {
-            pdf.NewObj();
-            pdf.Append(Token.BeginDictionary);
-            pdf.Append("/Type /OCG\n");
-
-            pdf.Append("/Name ");
-            pdf.AppendTextString(name);
-            pdf.Append("\n");
-
-            pdf.Append("/Usage <<\n");
-            if (visible) {
-                pdf.Append("/View << /ViewState /ON >>\n");
-            } else {
-                pdf.Append("/View << /ViewState /OFF >>\n");
-            }
-            if (printable) {
-                pdf.Append("/Print << /PrintState /ON >>\n");
-            } else {
-                pdf.Append("/Print << /PrintState /OFF >>\n");
-            }
-            if (exportable) {
-                pdf.Append("/Export << /ExportState /ON >>\n");
-            } else {
-                pdf.Append("/Export << /ExportState /OFF >>\n");
-            }
-            pdf.Append(">>\n");
-            pdf.Append(Token.EndDictionary);
-            pdf.EndObj();
-
-            objNumber = pdf.GetObjNumber();
-
-            this.pdf.groups.Add(this);
-            this.ocgNumber = pdf.groups.Count;
+        if (page.pageObj == null && this.ocgNumber == -1) {
+            Write();
         }
 
         if (components.Count > 0) {
             page.Append("/OC ");
-            page.Append(page.ResourceName("/Properties", "/OC", ocgNumber, null, objNumber));
+            page.Append(NameOn(page));
             page.Append(" BDC\n");
             foreach (IDrawable component in components) {
                 float[] corner = component.DrawOn(page);
@@ -136,6 +111,79 @@ public class OptionalContentGroup {
             page.Append("\nEMC\n");
         }
         return xy;
+    }
+
+    // Writes this group to the document, which lists it in its /OCProperties.
+    internal void Write() {
+        pdf.NewObj();
+        pdf.Append(Token.BeginDictionary);
+        pdf.Append("/Type /OCG\n");
+
+        pdf.Append("/Name ");
+        pdf.AppendTextString(name);
+        pdf.Append("\n");
+
+        pdf.Append("/Usage <<\n");
+        if (visible) {
+            pdf.Append("/View << /ViewState /ON >>\n");
+        } else {
+            pdf.Append("/View << /ViewState /OFF >>\n");
+        }
+        if (printable) {
+            pdf.Append("/Print << /PrintState /ON >>\n");
+        } else {
+            pdf.Append("/Print << /PrintState /OFF >>\n");
+        }
+        if (exportable) {
+            pdf.Append("/Export << /ExportState /ON >>\n");
+        } else {
+            pdf.Append("/Export << /ExportState /OFF >>\n");
+        }
+        pdf.Append(">>\n");
+        pdf.Append(Token.EndDictionary);
+        pdf.EndObj();
+
+        objNumber = pdf.GetObjNumber();
+
+        this.pdf.groups.Add(this);
+        this.ocgNumber = pdf.groups.Count;
+    }
+
+    // Returns the name of this group in the resources of the page: on a page
+    // that was read that of its copy in the objects, which Page.Complete adds,
+    // as the objects of an existing PDF are added before the document's.
+    private String NameOn(Page page) {
+        if (page.pageObj != null) {
+            if (readNumber == 0) {
+                readNumber = ++page.pdf.readGroupNames;
+            }
+            return page.ReadResourceName("/Properties", "/OC", readNumber, this);
+        }
+        return page.ResourceName("/Properties", "/OC", ocgNumber, null, objNumber);
+    }
+
+    // Adds this group to the objects of a PDF that was read, once for all the
+    // pages of the same objects, and returns a reference to it. AddObjects
+    // lists it in the /OCProperties of the document; Merge takes the
+    // document's own group for it.
+    internal List<String> AddToObjects(List<PDFobj> objects) {
+        if (!Page.InObjects(readCopy, objects)) {
+            StringBuilder hex = new StringBuilder("<feff");
+            foreach (char c in name) {
+                hex.Append(((int) c).ToString("x4", CultureInfo.InvariantCulture));
+            }
+            hex.Append('>');
+            PDFobj obj = new PDFobj();
+            obj.number = objects.Count + 1;
+            obj.dict.AddRange(new String[] {"<<", "/Type", "/OCG", "/Name", hex.ToString(),
+                    "/Usage", "<<", "/View", "<<", "/ViewState", visible ? "/ON" : "/OFF", ">>",
+                    "/Print", "<<", "/PrintState", printable ? "/ON" : "/OFF", ">>",
+                    "/Export", "<<", "/ExportState", exportable ? "/ON" : "/OFF", ">>", ">>", ">>"});
+            obj.group = this;
+            objects.Add(obj);
+            readCopy = obj;
+        }
+        return new List<String> {readCopy.number.ToString(CultureInfo.InvariantCulture), "0", "R"};
     }
 }   // End of OptionalContentGroup.cs
 }   // End of namespace PDFjet.NET

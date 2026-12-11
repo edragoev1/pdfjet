@@ -8,13 +8,16 @@ using System;
 using System.IO;
 using System.Text;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace PDFjet.NET {
 /// <summary>
 /// Content that is drawn once with the path and text methods of this class,
 /// written to the document as a PDF form XObject by Complete, and placed on
 /// pages with DrawOn, at a location, a rotation and a scale, as a Container
-/// is.
+/// is. On a page read from an existing PDF it is added to the objects of that
+/// PDF by Page.Complete, once for the pages of the same objects, so that
+/// AddObjects can still add them.
 ///
 /// What a stamp is good at: the content is in the file once, and each
 /// placement is the q, the transform and the Do that name it -- 83 bytes for a
@@ -64,6 +67,13 @@ public class Stamp : IDrawable {
     private String actualText = null;
     private String altDescription = null;
     private bool completed = false;
+    // A glyph's stamp: its box and its content, compressed
+    private String glyphBBox = null;
+    private byte[] glyphContent = null;
+    // On pages that were read: the number of its name, past those a page
+    // holds, and its copy in the objects of the last of them it was added to
+    private int readNumber = 0;
+    private PDFobj readCopy = null;
 
     /// <summary>Creates a stamp for the specified document.</summary>
     public Stamp(PDF pdf) {
@@ -360,14 +370,30 @@ public class Stamp : IDrawable {
     }
 
     /// <summary>
-    /// Writes this stamp to the document as a form XObject.
-    /// Call it once, after drawing the content and before DrawOn.
+    /// Writes this stamp to the document as a form XObject. Call it once, after
+    /// drawing the content and before DrawOn. A stamp completed before anything
+    /// else is written to the document is written when it is first drawn on a
+    /// page of the document, as the objects of an existing PDF can still be
+    /// added then; on a page read from an existing PDF it is added to the
+    /// objects of that PDF by Page.Complete, once for the pages of the same
+    /// objects.
     /// </summary>
     public void Complete() {
         if (completed) {
             pdf.Fail(new InvalidOperationException("Complete() was already called on the stamp."));
         }
         completed = true;
+        if (pdf.GetObjNumber() > 0) {
+            Write();
+        }
+    }
+
+    // Writes this stamp to the document as a form XObject.
+    private void Write() {
+        if (glyphContent != null) {
+            WriteGlyph();
+            return;
+        }
         pdf.NewObj();
         pdf.Append(Token.BeginDictionary);
         pdf.Append("/Type /XObject\n");
@@ -411,22 +437,25 @@ public class Stamp : IDrawable {
         stamp.completed = true;
         stamp.width = (float) (path.xMax - path.xMin);
         stamp.height = (float) (path.yMax - path.yMin);
-        byte[] content = pdf.Encrypted(Compressor.Deflate(
-                System.Text.Encoding.UTF8.GetBytes(path.operators + "f\n")));
+        stamp.glyphBBox = GlyphOutline.Decimals(Math.Floor(path.xMin), 0) + " "
+                + GlyphOutline.Decimals(Math.Floor(path.yMin), 0) + " "
+                + GlyphOutline.Decimals(Math.Ceiling(path.xMax), 0) + " "
+                + GlyphOutline.Decimals(Math.Ceiling(path.yMax), 0);
+        stamp.glyphContent = Compressor.Deflate(System.Text.Encoding.UTF8.GetBytes(path.operators + "f\n"));
+        return stamp;
+    }
+
+    // Writes the stamp of a glyph to the document, when it is first placed on
+    // a page of the document.
+    private void WriteGlyph() {
+        byte[] content = pdf.Encrypted(glyphContent);
         pdf.NewObj();
         pdf.Append("<<\n/Subtype /Form\n/BBox [");
-        pdf.Append(GlyphOutline.Decimals(Math.Floor(path.xMin), 0));
-        pdf.Append(' ');
-        pdf.Append(GlyphOutline.Decimals(Math.Floor(path.yMin), 0));
-        pdf.Append(' ');
-        pdf.Append(GlyphOutline.Decimals(Math.Ceiling(path.xMax), 0));
-        pdf.Append(' ');
-        pdf.Append(GlyphOutline.Decimals(Math.Ceiling(path.yMax), 0));
+        pdf.Append(glyphBBox);
         pdf.Append("]\n/Filter /FlateDecode\n");
         pdf.AppendStreamBody(content);
-        pdf.stamps.Add(stamp);
-        stamp.objNumber = pdf.GetObjNumber();
-        return stamp;
+        pdf.stamps.Add(this);
+        objNumber = pdf.GetObjNumber();
     }
 
     // Places the stamp of a glyph on the page, by the matrix of the
@@ -435,8 +464,71 @@ public class Stamp : IDrawable {
         page.Append("q ");
         page.Append(matrix);
         page.Append(" cm ");
-        page.Append(page.ResourceName("/XObject", "/Fm", objNumber, null, objNumber));
+        page.Append(NameOn(page));
         page.Append(" Do Q\n");
+    }
+
+    // Returns the name of this stamp in the resources of the page: on a page
+    // of the document the stamp, written the first time, and on a page that
+    // was read its copy in the objects, which Page.Complete adds.
+    private String NameOn(Page page) {
+        if (page.pageObj != null) {
+            if (readNumber == 0) {
+                readNumber = ++page.pdf.readStamps;
+            }
+            return page.ReadResourceName("/XObject", "/Fm", readNumber, this);
+        }
+        if (objNumber == 0) {
+            Write();
+        }
+        return page.ResourceName("/XObject", "/Fm", objNumber, null, objNumber);
+    }
+
+    // Adds this stamp to the objects of a PDF that was read, once for all the
+    // pages of the same objects, and returns a reference to it. A font of the
+    // objects is named by its number there; a font of the document, which only
+    // Merge can take, by a placeholder of its number.
+    internal List<String> AddToObjects(List<PDFobj> objects) {
+        if (!Page.InObjects(readCopy, objects)) {
+            List<String> dict = new List<String>();
+            byte[] stream;
+            if (glyphContent != null) {
+                dict.AddRange(new String[] {"<<", "/Subtype", "/Form", "/BBox", "["});
+                dict.AddRange(glyphBBox.Split(' '));
+                dict.AddRange(new String[] {"]", "/Filter", "/FlateDecode"});
+                stream = glyphContent;
+            } else {
+                dict.AddRange(new String[] {"<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "[", "0", "0",
+                        Page.Number(width), Page.Number(height), "]", "/Resources", "<<"});
+                if (fonts.Count > 0) {
+                    dict.Add("/Font");
+                    dict.Add("<<");
+                    foreach (Font font in fonts) {
+                        int number = font.objNumber;
+                        if (font.pdf != null) {
+                            PDFobj written = new PDFobj();
+                            written.number = objects.Count + 1;
+                            written.writtenNumber = font.objNumber;
+                            objects.Add(written);
+                            number = written.number;
+                        }
+                        dict.AddRange(new String[] {"/F" + font.objNumber.ToString(CultureInfo.InvariantCulture),
+                                number.ToString(CultureInfo.InvariantCulture), "0", "R"});
+                    }
+                    dict.Add(">>");
+                }
+                dict.Add(">>");
+                stream = buf.ToArray();
+            }
+            dict.AddRange(new String[] {"/Length", stream.Length.ToString(CultureInfo.InvariantCulture), ">>"});
+            PDFobj obj = new PDFobj();
+            obj.number = objects.Count + 1;
+            obj.dict.AddRange(dict);
+            obj.stream = stream;
+            objects.Add(obj);
+            readCopy = obj;
+        }
+        return new List<String> {readCopy.number.ToString(CultureInfo.InvariantCulture), "0", "R"};
     }
 
     private void DrawText(Font font, string str) {
@@ -630,7 +722,7 @@ public class Stamp : IDrawable {
         page.Append(" cm\n");
 
         // 1. DRAW: draw the object
-        page.Append(page.ResourceName("/XObject", "/Fm", objNumber, null, objNumber));
+        page.Append(NameOn(page));
         page.Append(" Do\n");
 
         page.RestoreGraphicsState();

@@ -41,6 +41,10 @@ public class PDFobj {
     // read uses, like a stamp: this object stands for it among the objects,
     // and only Merge reads the number
     internal int writtenNumber;
+    // The group of the document that this object, a copy of it in the objects
+    // of pages that were read, is: AddObjects lists it in the /OCProperties,
+    // and Merge takes the group for it
+    internal OptionalContentGroup group;
     // The annotation of a page that was read that this object stands for,
     // written when the PDF is completed under the number it is given then
     internal Annotation annotation;
