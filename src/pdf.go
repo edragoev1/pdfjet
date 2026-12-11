@@ -50,6 +50,7 @@ type PDF struct {
 	states                map[string]int
 	shadings              map[string]int // The shadings of the gradients of SVG images, by their entries
 	softMasks             map[string]int // The graphics states of the fades of SVG images, by their masks
+	readSoftMasks         map[string]*readSoftMask
 	stamps                []*Stamp
 	bundledFonts          map[string]*Font // The fonts PDFjet carries that the document draws in, by their files
 	metadataObjNumber     int
@@ -175,6 +176,7 @@ func NewPDF(w *bufio.Writer) *PDF {
 	pdf.states = make(map[string]int)
 	pdf.shadings = make(map[string]int)
 	pdf.softMasks = make(map[string]int)
+	pdf.readSoftMasks = make(map[string]*readSoftMask)
 	pdf.stamps = make([]*Stamp, 0)
 
 	pdf.appendString("%PDF-1.7\n")
@@ -281,6 +283,7 @@ func NewPDFReader() *PDF {
 	pdf.states = make(map[string]int)
 	pdf.shadings = make(map[string]int)
 	pdf.softMasks = make(map[string]int)
+	pdf.readSoftMasks = make(map[string]*readSoftMask)
 	pdf.stamps = make([]*Stamp, 0)
 	return pdf
 }

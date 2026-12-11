@@ -6,6 +6,7 @@
 package pdfjet
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -225,6 +226,119 @@ func TestSVGGradientAPageThatWasReadGetsTheSoftMaskInItsOwnResources(t *testing.
 	dict := strings.Join(doc.pdf.GetPageObjects(objects)[0].dict, " ")
 	if !strings.Contains(dict, "/ExtGState << /SM") || !strings.Contains(dict, "/Shading << /Sh1 << /ShadingType 2") {
 		t.Errorf("page %s", dict)
+	}
+}
+
+// testFadeOnAReadPage draws two shapes of a fade on the page of the PDF with
+// the entries, and adds the objects to a new PDF, merged or as they are: it
+// returns the PDF written and the content drawn.
+func testFadeOnAReadPage(t *testing.T, entries string, merge bool) ([]byte, string) {
+	t.Helper()
+	objects := testRead(t, testOnePagePDF(entries))
+	doc := testNewDoc()
+	page := NewPageFromObject(doc.pdf, doc.pdf.GetPageObjects(objects)[0])
+	image := testNewSVG(t, `<svg width="100" height="100"><linearGradient id="g">`+testFade+
+		`</linearGradient><rect width="10" height="10" fill="url(#g)"/><rect width="10" height="10" fill="url(#g)"/>`+
+		`</svg>`)
+	image.SetLocation(0, 0)
+	image.DrawOn(page)
+	content := string(page.getContent())
+	page.Complete(&objects)
+	var err error
+	if merge {
+		err = doc.pdf.Merge(objects)
+	} else {
+		err = doc.pdf.AddObjects(objects)
+	}
+	if err != nil {
+		t.Fatalf("merge %v: %v", merge, err)
+	}
+	return doc.complete(), content
+}
+
+func TestSVGGradientAFadeOnAPageThatWasReadIsWrittenAfterTheObjectsOfThePDF(t *testing.T) {
+	// The mask was written when it was drawn, so the objects of the PDF that
+	// was read, which keep their numbers, could no longer be added: "object 1
+	// is already taken".
+	for _, merge := range []bool{false, true} {
+		buf, content := testFadeOnAReadPage(t, "/Resources << >>", merge)
+		if strings.Count(content, "/SM1 gs\n") != 2 {
+			t.Errorf("merge %v: content %q", merge, content)
+		}
+		state := testResource(t, buf, "/ExtGState", "/SM1")
+		i := slices.Index(state, "/G")
+		if i == -1 || !slices.Contains(state, "/Luminosity") {
+			t.Fatalf("merge %v: /SM1 is %v", merge, state)
+		}
+		objects := testRead(t, buf)
+		number, _ := strconv.Atoi(state[i+1])
+		group := strings.Join(objects[number-1].dict, " ")
+		if !strings.Contains(group, "/Subtype /Form") || !strings.Contains(group, "/S /Transparency") ||
+			string(objects[number-1].GetData()) != "10 0 0 -10 0 792 cm\n/Sh1 sh\n" {
+			t.Errorf("merge %v: the group is %s", merge, group)
+		}
+		masks := 0
+		for _, obj := range objects {
+			if slices.Contains(obj.dict, "/SMask") {
+				masks++
+			}
+		}
+		if masks != 1 {
+			t.Errorf("merge %v: %d masks", merge, masks)
+		}
+	}
+}
+
+func TestSVGGradientAFadeOnPagesThatWereReadIsAddedOnceForTheirObjects(t *testing.T) {
+	read := testPDFWithObjects("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>")
+	doc := testNewDoc()
+	// The second objects, read again, get objects of their own.
+	for _, objects := range [][]*PDFobj{testRead(t, read), testRead(t, read)} {
+		for _, pageObj := range doc.pdf.GetPageObjects(objects) {
+			page := NewPageFromObject(doc.pdf, pageObj)
+			image := testNewSVG(t, `<svg width="100" height="100"><linearGradient id="g">`+testFade+
+				`</linearGradient><rect width="10" height="10" fill="url(#g)"/></svg>`)
+			image.DrawOn(page)
+			page.Complete(&objects)
+		}
+		masks := 0
+		for _, obj := range objects {
+			if slices.Contains(obj.dict, "/SMask") {
+				masks++
+			}
+		}
+		pages := doc.pdf.GetPageObjects(objects)
+		i, j := slices.Index(pages[0].dict, "/SM1"), slices.Index(pages[1].dict, "/SM1")
+		if masks != 1 || i == -1 || j == -1 || pages[0].dict[i+1] != pages[1].dict[j+1] {
+			t.Errorf("%d masks, pages %v and %v", masks, pages[0].dict, pages[1].dict)
+		}
+	}
+}
+
+func TestSVGGradientTheShadingAndMaskOfAReadPageAreNotThoseItHas(t *testing.T) {
+	// A page that had /Sh1 and /SM1, as one that PDFjet drew a fade on, had
+	// the new names taken: the fade drew the page's own shading.
+	for _, merge := range []bool{false, true} {
+		buf, content := testFadeOnAReadPage(t, "/Resources << /Shading << /Sh1 << /ShadingType 2 /ColorSpace "+
+			"/DeviceRGB /Coords [ 0 0 1 0 ] /Function << /FunctionType 2 /Domain [ 0 1 ] /C0 [ 0 0 0 ] "+
+			"/C1 [ 1 1 1 ] /N 1 >> >> >> /ExtGState << /SM2 << /ca 0.5 >> >> >>", merge)
+		if !strings.Contains(content, "/SM3 gs\n") || !strings.Contains(content, "/Sh3 sh\n") {
+			t.Errorf("merge %v: content %q", merge, content)
+		}
+		if value := testResource(t, buf, "/Shading", "/Sh1"); !slices.Contains(value, "/Function") {
+			t.Errorf("merge %v: /Sh1 is %v", merge, value)
+		}
+		if value := testResource(t, buf, "/Shading", "/Sh3"); !slices.Contains(value, "/Extend") {
+			t.Errorf("merge %v: /Sh3 is %v", merge, value)
+		}
+		if value := testResource(t, buf, "/ExtGState", "/SM2"); !slices.Contains(value, "/ca") {
+			t.Errorf("merge %v: /SM2 is %v", merge, value)
+		}
+		if value := testResource(t, buf, "/ExtGState", "/SM3"); !slices.Contains(value, "/SMask") {
+			t.Errorf("merge %v: /SM3 is %v", merge, value)
+		}
 	}
 }
 

@@ -242,6 +242,19 @@ type readResource struct {
 	name     string
 	value    []string
 	number   int
+	mask     *readSoftMask // A fade, whose objects Complete adds to the objects
+}
+
+// readSoftMask is the fade of a gradient of an SVG image drawn on pages that
+// were read. Its transparency group and its graphics state are added to the
+// objects at Complete, after those of the PDF that was read, which keep their
+// numbers: written when it was drawn, the objects could no longer be added.
+type readSoftMask struct {
+	n       int // The number of its name, past those the page holds
+	bbox    string
+	content string
+	shading string
+	state   *PDFobj // The graphics state, once it is added to the objects
 }
 
 // NewPage constructs page object and adds it to the PDF document.
@@ -317,7 +330,9 @@ func (page *Page) Complete(objects *[]*PDFobj) {
 	page.checkBalanced()
 	for _, resource := range page.readResources {
 		value := resource.value
-		if resource.number != 0 {
+		if resource.mask != nil {
+			value = page.addSoftMaskObjects(resource.mask, objects)
+		} else if resource.number != 0 {
 			written := newPDFobj().setNumber(len(*objects) + 1)
 			written.writtenNumber = resource.number
 			*objects = append(*objects, written)
@@ -363,16 +378,23 @@ func (page *Page) Complete(objects *[]*PDFobj) {
 // such a page had no resource: the alpha was lost, and a stamp did not draw
 // (review of 30 October 2026, B2).
 func (page *Page) resourceName(category, prefix string, n int, value []string, number int) string {
+	return page.readResourceName(readResource{category: category, value: value, number: number}, prefix, n)
+}
+
+// readResourceName returns the name of the resource, the prefix and the
+// number, and keeps the resource under it on a page that was read.
+func (page *Page) readResourceName(resource readResource, prefix string, n int) string {
 	if page.pageObj == nil {
 		return prefix + strconv.Itoa(n)
 	}
 	name := prefix + strconv.Itoa(page.resourceBase+n)
-	for _, resource := range page.readResources {
-		if resource.name == name {
+	for _, kept := range page.readResources {
+		if kept.name == name {
 			return name
 		}
 	}
-	page.readResources = append(page.readResources, readResource{category, name, value, number})
+	resource.name = name
+	page.readResources = append(page.readResources, resource)
 	return name
 }
 
@@ -1531,7 +1553,8 @@ func (page *Page) shadingName(shading string) string {
 // changes from stop to stop. The mask is a transparency group, a form XObject
 // of its own, and the graphics state another object, which refers to it; one
 // of each for each mask however often it is drawn, /SM and the number of the
-// graphics state.
+// graphics state. On a page that was read they are added to the objects at
+// Complete, and the name is past those the page holds.
 func (page *Page) softMaskName(shading, content string, box [4]float32) string {
 	buf := make([]byte, 0, 64)
 	for i, v := range box {
@@ -1542,6 +1565,14 @@ func (page *Page) softMaskName(shading, content string, box [4]float32) string {
 	}
 	bbox := string(buf)
 	key := bbox + "\n" + content + "\n" + shading
+	if page.pageObj != nil {
+		mask, ok := page.pdf.readSoftMasks[key]
+		if !ok {
+			mask = &readSoftMask{n: len(page.pdf.readSoftMasks) + 1, bbox: bbox, content: content, shading: shading}
+			page.pdf.readSoftMasks[key] = mask
+		}
+		return page.readResourceName(readResource{category: "/ExtGState", mask: mask}, "/SM", mask.n)
+	}
 	n, ok := page.pdf.softMasks[key]
 	if !ok {
 		pdf := page.pdf
@@ -1577,6 +1608,34 @@ func (page *Page) softMaskName(shading, content string, box [4]float32) string {
 		pdf.softMasks[key] = n
 	}
 	return page.resourceName("/ExtGState", "/SM", n, nil, n)
+}
+
+// addSoftMaskObjects adds the transparency group and the graphics state of the
+// fade to the objects, once for all the pages drawn on of the same objects, and
+// returns a reference to the graphics state.
+func (page *Page) addSoftMaskObjects(mask *readSoftMask, objects *[]*PDFobj) []string {
+	state := mask.state
+	if state == nil || state.number > len(*objects) || (*objects)[state.number-1] != state {
+		stream := []byte(mask.content)
+		filter := []string(nil)
+		if page.pdf.contentStreamsCompression {
+			stream = compressor.Deflate(stream)
+			filter = []string{"/Filter", "/FlateDecode"}
+		}
+		group := newPDFobj().setNumber(len(*objects) + 1).setStream(stream)
+		group.dict = slices.Concat([]string{"<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "["},
+			strings.Split(mask.bbox, " "), []string{"]", "/Group", "<<", "/S", "/Transparency", "/CS",
+				"/DeviceGray", ">>", "/Resources", "<<", "/Shading", "<<", "/Sh1", "<<"},
+			strings.Split(mask.shading, " "), []string{">>", ">>", ">>"}, filter,
+			[]string{"/Length", strconv.Itoa(len(stream)), ">>"})
+		*objects = append(*objects, group)
+		state = newPDFobj().setNumber(len(*objects) + 1)
+		state.dict = []string{"<<", "/Type", "/ExtGState", "/SMask", "<<", "/Type", "/Mask", "/S", "/Luminosity",
+			"/G", strconv.Itoa(group.number), "0", "R", ">>", ">>"}
+		*objects = append(*objects, state)
+		mask.state = state
+	}
+	return []string{strconv.Itoa(state.number), "0", "R"}
 }
 
 // RestoreGraphicsState restores the last saved graphics state. Please see Example_30.

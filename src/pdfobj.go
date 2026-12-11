@@ -1482,11 +1482,13 @@ func getMaxGSNumber(obj *PDFobj) int {
 	return maxGSNumber
 }
 
-// maxResourceNumber returns the largest number of the /GS, /Fm and /OC names
-// in the resources of this page, or 0, so that the names of what is drawn on
-// it are not those of what it holds. They are all read from the objects of the
-// PDF, in the resources or in an /ExtGState, /XObject or /Properties dictionary
-// that is an object of its own.
+// maxResourceNumber returns the largest number of the /GS, /Fm, /OC, /Sh and
+// /SM names in the resources of this page, or 0, so that the names of what is
+// drawn on it are not those of what it holds. They are all read from the
+// objects of the PDF, in the resources or in an /ExtGState, /XObject,
+// /Properties or /Shading dictionary that is an object of its own. A page with
+// a /Sh1, as one PDFjet drew a gradient on, had the name of a gradient drawn
+// on it taken, and the gradient drew the page's own shading.
 func (obj *PDFobj) maxResourceNumber() int {
 	dict := obj.inheritedResources
 	if dict == nil {
@@ -1506,7 +1508,7 @@ func (obj *PDFobj) maxResourceNumber() int {
 	}
 	maximum := maxNameNumber(dict)
 	for i, token := range dict {
-		if (token == "/ExtGState" || token == "/XObject" || token == "/Properties") &&
+		if (token == "/ExtGState" || token == "/XObject" || token == "/Properties" || token == "/Shading") &&
 			isObjectReference(dict, i+1) {
 			number, _ := strconv.Atoi(dict[i+1])
 			if entries := obj.readObjects[number]; entries != nil {
@@ -1518,12 +1520,12 @@ func (obj *PDFobj) maxResourceNumber() int {
 }
 
 // maxNameNumber returns the largest number of the names in the tokens that
-// are /GS, /Fm or /OC and one to nine digits, or 0.
+// are /GS, /Fm, /OC, /Sh or /SM and one to nine digits, or 0.
 func maxNameNumber(tokens []string) int {
 	maximum := 0
 	for _, token := range tokens {
-		if len(token) >= 4 && (token[:3] == "/GS" || token[:3] == "/Fm" || token[:3] == "/OC") &&
-			isGSName("/GS"+token[3:]) {
+		if len(token) >= 4 && (token[:3] == "/GS" || token[:3] == "/Fm" || token[:3] == "/OC" ||
+			token[:3] == "/Sh" || token[:3] == "/SM") && isGSName("/GS"+token[3:]) {
 			number, _ := strconv.Atoi(token[3:])
 			maximum = max(maximum, number)
 		}
