@@ -115,12 +115,11 @@ The faults found after 9.2.3, given to the customers who need them before
   long word, broken between its characters: words cut in the middle, a line
   starting with the wide space. In text that is not Chinese or Japanese,
   U+3000 now ends a word as a space does, and is drawn as one; Chinese and
-  Japanese keep it in their words, as in a name, as @pdfjet/core does; and
-  in other text, between two Chinese or Japanese characters, as in a
-  Japanese name in an English sentence, it stays too, drawn as wide as a
-  character. A U+3000 where two joined text lines meet keeps them apart, as
-  a space does: they were drawn as one word. In the four ports, with a test
-  in each.
+  Japanese keep it in their words, as in a name; and in other text, between
+  two Chinese or Japanese characters, as in a Japanese name in an English
+  sentence, it stays too, drawn as wide as a character. A U+3000 where two
+  joined text lines meet keeps them apart, as a space does: they were drawn
+  as one word. In the four ports and @pdfjet/core, with a test in each.
 
 - **Notes, shapes and links on a page of an existing PDF.** A note, a
   square, a circle, a polygon or a link drawn on a page read from a PDF
