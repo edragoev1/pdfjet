@@ -714,14 +714,27 @@ final public class Font {
     }
 
     // Returns true if stringWidth of this font sums whole font units, so that
-    // a width can be made of runs: a font read from a .ttf or an .otf, with
-    // no ligatures, which a run joined to another could make.
+    // a width can be made of runs: a font read from a .ttf or an .otf, and,
+    // with its ligatures on, one whose space no ligature takes in, so that
+    // none is drawn across the space where two runs of words are joined.
+    // TextBlock measured the whole line again for each word with them, five
+    // times the time of a text block without (11 December 2026).
     boolean measuresByRuns() {
-        return !isCoreFont && !isCJK && !ligates();
+        if (isCoreFont || isCJK) {
+            return false;
+        }
+        if (!ligates()) {
+            return true;
+        }
+        return !ligatureTables.read().takesIn(drawnGlyph(' '));
     }
 
     // Returns the run of the text, what stringWidth sums of it.
     Run run(String text) {
+        List<Ligatures.Glyph> glyphs = ligatedText(text);
+        if (glyphs != null) {
+            return ligatedRun(glyphs);
+        }
         long advance = 0;
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
@@ -740,6 +753,27 @@ final public class Font {
             if (gid < 0) {
                 continue;
             }
+            if (first < 0) {
+                first = gid;
+            } else if (kerns) {
+                kerning += glyphKerning(last, gid);
+            }
+            last = gid;
+        }
+        return new Run(advance, kerning, first, last);
+    }
+
+    // Returns the run of the glyphs of a text with its ligatures, what
+    // ligatedAdvance sums of them.
+    Run ligatedRun(List<Ligatures.Glyph> glyphs) {
+        long advance = 0;
+        long kerning = 0;
+        int first = -1;
+        int last = -1;
+        boolean kerns = kerns();
+        for (int i = 0; i < glyphs.size(); i++) {
+            int gid = glyphs.get(i).gid;
+            advance += glyphAdvance(gid);
             if (first < 0) {
                 first = gid;
             } else if (kerns) {

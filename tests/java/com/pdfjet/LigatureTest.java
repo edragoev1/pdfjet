@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.Inflater;
@@ -229,5 +231,77 @@ class LigatureTest {
         pdf.complete();
         String streams = inflated(bos.toByteArray()).toLowerCase(Locale.ROOT);
         assertTrue(streams.contains("<01a6> <006600660069>"), "the ffi past the character map not in the map");
+    }
+
+    // With ligatures on, TextBlock and BigTable measure a line a word at a
+    // time, by runs, when no ligature takes in the space: the same lines, to
+    // the bit, as the line measured whole again for each word, which the
+    // space taken in makes them do. Random paragraphs of words with and
+    // without ligatures, kerned and not, at widths where a word decides by a
+    // hair.
+    @Test
+    void ligaturesMeasuredByRunsAsWhole() throws Exception {
+        String[] pieces = {"office", "ff", "fi", "fl", "ffi", "ffl", "ft", "fj", "AV", "To", "Wa", "y.", "f", "i",
+                "word", "\u00DCn\u00EFc\u00F6d\u00E9", "\u0416", "\u20AC12.50", "a", "W", "\u2014", "\u00ADfi",
+                "f\u00ADf", "supercalifragilistic", ""};
+        Random rng = new Random(925);
+        for (String file : new String[] {SERIF, PLEX}) {
+            for (boolean kern : new boolean[] {true, false}) {
+                PDF pdf = TestSupport.newPDF();
+                Font font = font(pdf, file).setKernPairs(kern).setLigatures(true);
+                font.setSize(9.5f);
+                assertTrue(font.measuresByRuns(), file + ": not measured by runs with ligatures");
+                List<String> texts = new ArrayList<String>();
+                List<Float> widths = new ArrayList<Float>();
+                for (int i = 0; i < 1500; i++) {
+                    StringBuilder text = new StringBuilder();
+                    int words = 1 + rng.nextInt(30);
+                    for (int j = 0; j < words; j++) {
+                        if (j > 0) {
+                            text.append(' ');
+                        }
+                        text.append(pieces[rng.nextInt(pieces.length)]).append(pieces[rng.nextInt(pieces.length)]);
+                    }
+                    String t = text.toString();
+                    float width = 0f;
+                    int runes = t.codePointCount(0, t.length());
+                    if (runes > 0) {
+                        width = font.stringWidth(9.5f, t.substring(0, t.offsetByCodePoints(0, 1 + rng.nextInt(runes))));
+                    }
+                    if (rng.nextInt(3) == 0) {
+                        width = 20 + rng.nextInt(300);
+                    }
+                    texts.add(t);
+                    widths.add(width);
+                }
+                List<String> byRuns = lines(font, texts, widths);
+                // The space taken in by a ligature, though none is drawn of it
+                Ligatures l = font.ligatureTables.read();
+                l.parts = l.mark(l.parts, font.drawnGlyph(' '));
+                assertFalse(font.measuresByRuns(), "measured by runs with the space taken in");
+                List<String> whole = lines(font, texts, widths);
+                assertEquals(whole.size(), byRuns.size(), file + " kern " + kern + ": lines by runs and whole");
+                for (int i = 0; i < whole.size(); i++) {
+                    if (!byRuns.get(i).equals(whole.get(i))) {
+                        fail(file + " kern " + kern + " line " + i + ":\n by runs " + byRuns.get(i)
+                                + "\n whole   " + whole.get(i));
+                    }
+                }
+            }
+        }
+    }
+
+    // The lines of TextBlock and of BigTable's wrap of each text at its width.
+    private static List<String> lines(Font font, List<String> texts, List<Float> widths) {
+        List<String> all = new ArrayList<String>();
+        for (int i = 0; i < texts.size(); i++) {
+            TextBlock block = new TextBlock(font, texts.get(i)).setFontSize(9.5f).setWidth(widths.get(i));
+            for (TextLine line : block.getTextLines()) {
+                all.add(line.text);
+            }
+            all.add("|");
+            all.add(Arrays.toString(BigTable.wrap(texts.get(i), new BigTable.Measure(font, null), widths.get(i))));
+        }
+        return all;
     }
 }   // End of LigatureTest.java

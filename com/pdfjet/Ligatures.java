@@ -44,6 +44,9 @@ class Ligatures {
     private long[] firsts = new long[0];
     // A bit for each glyph a ligature is drawn with
     private long[] glyphs = new long[0];
+    // A bit for each glyph after the first of a ligature, so that a text
+    // can be measured a word at a time when no ligature takes in the space
+    long[] parts = new long[0];
 
     // A ligature glyph and the glyphs after the first it stands for.
     static final class Ligature {
@@ -103,6 +106,12 @@ class Ligatures {
         return gid >= 0 && (gid >> 6) < firsts.length && (firsts[gid >> 6] & (1L << (gid & 63))) != 0;
     }
 
+    // Returns true if a ligature is drawn of the glyph: it begins one, or is
+    // one of the glyphs after the first.
+    boolean takesIn(int gid) {
+        return begins(gid) || (gid >= 0 && (gid >> 6) < parts.length && (parts[gid >> 6] & (1L << (gid & 63))) != 0);
+    }
+
     // Returns true if the glyph is drawn for a ligature.
     boolean isLigature(int gid) {
         return gid >= 0 && (gid >> 6) < glyphs.length && (glyphs[gid >> 6] & (1L << (gid & 63))) != 0;
@@ -110,7 +119,7 @@ class Ligatures {
 
     // Sets the bit of the glyph, and returns the bits, or null, with nothing
     // set, when there is not the work left for the words it adds to them.
-    private long[] mark(long[] bits, int gid) {
+    long[] mark(long[] bits, int gid) {
         if ((gid >> 6) >= bits.length) {
             if (!gsub.grow(bits.length, (gid >> 6) + 1, 1)) {
                 return null;
@@ -224,7 +233,15 @@ class Ligatures {
                 boolean valid = true;
                 for (int k = 0; k < components.length; k++) {
                     components[k] = g.getUInt16(at + 4 + 2*k);
-                    valid = valid && g.isGlyph(components[k]);
+                    if (valid && g.isGlyph(components[k])) {
+                        long[] marked = mark(parts, components[k]);
+                        if (marked != null) {
+                            parts = marked;
+                        }
+                        valid = marked != null;
+                    } else {
+                        valid = false;
+                    }
                 }
                 if (!valid) {
                     continue;
@@ -282,11 +299,12 @@ class Ligatures {
         if (!found) {
             return null;
         }
-        List<Glyph> drawn = new ArrayList<Glyph>(text.length());
+        Glyph[] drawn = new Glyph[text.length()];
         // A glyph that ends the run of glyphs a ligature is drawn of before
         // it: one after a character not drawn, and one of a character, or
         // after one, that is not isLigatable
-        List<Boolean> breaks = new ArrayList<Boolean>(text.length());
+        boolean[] breaks = new boolean[text.length()];
+        int count = 0;
         boolean broken = false;
         for (int i = 0; i < text.length(); ) {
             int c = text.codePointAt(i);
@@ -297,44 +315,67 @@ class Ligatures {
                 broken = true;
                 continue;
             }
-            drawn.add(new Glyph(gid, start, i));
-            breaks.add(broken || !isLigatable(c));
+            drawn[count] = new Glyph(gid, start, i);
+            breaks[count] = broken || !isLigatable(c);
+            count++;
             broken = !isLigatable(c);
         }
         boolean ligated = false;
+        // Each lookup in one pass over the glyphs, a ligature written in place
+        // of the glyphs it is drawn of: the glyphs taken out of the list for
+        // each ligature made the text's time the square of its length, 4.6 s
+        // for 700,000 characters (11 December 2026)
         for (Map<Integer, Ligature[]> lookup : lookups) {
-            for (int i = 0; i < drawn.size(); i++) {
-                Glyph g = drawn.get(i);
-                if (!isLigatable(text.codePointAt(g.start))) {
-                    continue;
-                }
-                Ligature[] set = lookup.get(g.gid);
-                if (set == null) {
-                    continue;
-                }
-                for (Ligature lig : set) {
-                    int n = lig.components.length;
-                    if (i + n >= drawn.size()) {
+            int w = 0;
+            for (int i = 0; i < count; ) {
+                Glyph g = drawn[i];
+                // Most glyphs begin no ligature: the bit of the glyph, before
+                // the lookup's map is looked in
+                if (begins(g.gid) && isLigatable(text.codePointAt(g.start))) {
+                    Ligature lig = ligatureAt(lookup.get(g.gid), drawn, breaks, count, i);
+                    if (lig != null) {
+                        int n = lig.components.length;
+                        drawn[w] = new Glyph(lig.glyph, g.start, drawn[i + n].end);
+                        breaks[w] = breaks[i];
+                        w++;
+                        i += n + 1;
+                        ligated = true;
                         continue;
                     }
-                    boolean match = true;
-                    for (int k = 0; k < n; k++) {
-                        if (breaks.get(i + 1 + k) || drawn.get(i + 1 + k).gid != lig.components[k]) {
-                            match = false;
-                            break;
-                        }
-                    }
-                    if (!match) {
-                        continue;
-                    }
-                    drawn.set(i, new Glyph(lig.glyph, g.start, drawn.get(i + n).end));
-                    drawn.subList(i + 1, i + 1 + n).clear();
-                    breaks.subList(i + 1, i + 1 + n).clear();
-                    ligated = true;
+                }
+                drawn[w] = g;
+                breaks[w] = breaks[i];
+                w++;
+                i++;
+            }
+            count = w;
+        }
+        return ligated ? Arrays.asList(drawn).subList(0, count) : null;
+    }
+
+    // Returns the first of the ligatures that the glyphs from i, of the first
+    // count, are drawn of: its glyphs after the first, with no break before
+    // any of them; null when there is none, or no ligatures.
+    private static Ligature ligatureAt(Ligature[] ligatures, Glyph[] glyphs, boolean[] breaks, int count, int i) {
+        if (ligatures == null) {
+            return null;
+        }
+        for (Ligature lig : ligatures) {
+            int n = lig.components.length;
+            if (i + n >= count) {
+                continue;
+            }
+            boolean match = true;
+            for (int k = 0; k < n; k++) {
+                if (breaks[i + 1 + k] || glyphs[i + 1 + k].gid != lig.components[k]) {
+                    match = false;
                     break;
                 }
             }
+            if (match) {
+                return lig;
+            }
         }
-        return ligated ? drawn : null;
+        return null;
     }
 }   // End of Ligatures.java

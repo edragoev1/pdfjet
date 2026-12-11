@@ -928,6 +928,11 @@ public class TextBlock implements Drawable {
         if (!font.measuresByRuns()) {
             return false;
         }
+        // Words joined at a zero width space, with no space between them, may
+        // make a ligature of the end of one and the start of the next
+        if (font.ligates() && line.indexOf('\u200B') >= 0) {
+            return false;
+        }
         if (fallbackFont == null || fallbackFont.isCJK || fallbackFont == font) {
             return true;
         }
