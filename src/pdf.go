@@ -2086,10 +2086,17 @@ func (pdf *PDF) mergePages(objects []*PDFobj, pageObjects []*PDFobj) {
 				if _, ok := numbers[number]; !ok {
 					written := objectNumbered(objects, number)
 					if written != nil && written.annotation != nil {
-						// An annotation of a page that was read, written at Complete.
-						written.annotation.readNumber = pdf.reserveObjNumber()
-						pdf.readAnnots = append(pdf.readAnnots, written.annotation)
-						numbers[number] = written.annotation.readNumber
+						// An annotation of a page that was read, written at
+						// Complete. Each merge writes a copy of its own: an
+						// annotation is in the /Annots of one page only (ISO
+						// 32000-1, 12.5.2), and the objects can be merged
+						// again, or into another PDF, where the number of the
+						// one annotation was taken over (review of 11
+						// December 2026, A).
+						annotation := *written.annotation
+						annotation.readNumber = pdf.reserveObjNumber()
+						pdf.readAnnots = append(pdf.readAnnots, &annotation)
+						numbers[number] = annotation.readNumber
 					} else if written != nil && written.writtenNumber != 0 {
 						numbers[number] = written.writtenNumber
 					} else if isMergedObject(number, objects, mergedPages) {
@@ -2106,6 +2113,9 @@ func (pdf *PDF) mergePages(objects []*PDFobj, pageObjects []*PDFobj) {
 		if !mergedPages[obj.number] {
 			pdf.addMergedObject(obj, numbers[obj.number], pdf.renumbered(values[obj.number], numbers))
 		}
+	}
+	for _, page := range pageObjects {
+		pdf.addReadDestinations(page, numbers[page.number])
 	}
 	for _, obj := range queue {
 		if mergedPages[obj.number] {
@@ -4350,8 +4360,24 @@ func (pdf *PDF) AddResourceObjects(objects []*PDFobj) {
 	pdf.addObjectsToPDF(unique)
 }
 
+// addReadDestinations makes the destinations added to a page read from a PDF
+// known to this PDF, which writes the page under the number: a copy of each,
+// as the page can be merged again or into another PDF. The first of a name is
+// the one a link goes to, as it is for the pages of this document. A
+// bookmark's destination, which only its bookmark uses, is left as it was.
+func (pdf *PDF) addReadDestinations(page *PDFobj, number int) {
+	for _, destination := range page.destinations {
+		if !destination.bookmark && pdf.destinations[destination.name] == nil {
+			copied := *destination
+			copied.pageObjNumber = number
+			pdf.destinations[destination.name] = &copied
+		}
+	}
+}
+
 func (pdf *PDF) addObjectsToPDF(objects []*PDFobj) {
 	for _, obj := range objects {
+		pdf.addReadDestinations(obj, obj.number)
 		if obj.annotation != nil {
 			// Its number stays taken for the annotation, written at Complete.
 			obj.annotation.readNumber = obj.number

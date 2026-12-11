@@ -345,6 +345,15 @@ func (page *Page) Complete(objects *[]*PDFobj) {
 		}
 	}
 	page.annots = nil
+	// The destinations of the page are known to the PDF the objects are added
+	// to or merged into, under the number of the page there: a link to one
+	// failed Complete (review of 11 December 2026, B).
+	for _, destination := range page.destinations {
+		destination.xPosition += x
+		destination.yPosition += y
+		page.pageObj.destinations = append(page.pageObj.destinations, destination)
+	}
+	page.destinations = nil
 }
 
 // resourceName returns the name for a resource of the PDF on this page, and

@@ -52,6 +52,9 @@ type PDFobj struct {
 	// The annotation of a page that was read that this object stands for,
 	// written when the PDF is completed under the number it is given then
 	annotation *annotationObject
+	// The destinations added to the page read from a PDF that this object
+	// is, which a link goes to under the number the page is written with
+	destinations []*Destination
 }
 
 // maxDecodedTotal is what all the streams of one PDF may decode to together,
