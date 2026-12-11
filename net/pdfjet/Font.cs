@@ -874,6 +874,9 @@ public class Font {
         if (program == null || gid <= 0 || unicodeToGID.Get(c) != gid) {
             return;
         }
+        if (program.ligatureTexts != null && program.ligatureTexts.ContainsKey(gid)) {
+            return;     // The glyph copies as the ligature's letters, see UseCharDrawnAsAnother
+        }
         program.FirstChar(gid, c);
     }
 
@@ -889,7 +892,11 @@ public class Font {
         if (program == null) {
             return false;
         }
-        return IsAnother(program.FirstChar(unicodeToGID.Get(c)), c);
+        int own = unicodeToGID.Get(c);
+        if (program.ligatureTexts != null && program.ligatureTexts.TryGetValue(own, out String text)) {
+            return text != char.ConvertFromUtf32(c);
+        }
+        return IsAnother(program.FirstChar(own), c);
     }
 
     // UseChar, then DrawnAsAnother, with one lookup of the character's glyph:
@@ -900,6 +907,13 @@ public class Font {
             return false;
         }
         int own = unicodeToGID.Get(c);
+        // The glyph of a ligature drawn first for its letters, which the
+        // ToUnicode map gives it: U+FB01 drawn after "fi" was is drawn as
+        // itself, in a span, and not recorded, or every "fi" drawn copied as
+        // U+FB01 (review of 11 December 2026)
+        if (program.ligatureTexts != null && program.ligatureTexts.TryGetValue(own, out String text)) {
+            return text != char.ConvertFromUtf32(c);
+        }
         if (gid > 0 && own == gid) {
             return IsAnother(program.FirstChar(gid, c), c);
         }

@@ -234,5 +234,21 @@ public class LigatureTest {
             }
         }
     }
+
+    // U+FB01 drawn after "fi" was drawn as the ligature's glyph is drawn in a
+    // span of its own: the glyph copies as the letters it was first drawn for,
+    // and every "fi" before is not copied as U+FB01 (review of 11 December 2026)
+    [Fact]
+    public void LigaturesTheirFormDrawnAfterThem() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = OpenFont(pdf, PlexFont).SetLigatures(true);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        new TextLine(font, "final figure").SetLocation(50f, 100f).DrawOn(page);
+        new TextLine(font, "\uFB01").SetLocation(50f, 200f).DrawOn(page);
+        Assert.True(FontWriter.ToUnicodeCMap(font, null).ToLowerInvariant().Contains("<00c2> <00660069>"),
+                "the glyph of fi not copied as f, i");
+        Assert.True(TestSupport.Content(page).Contains("/Span <</ActualText <FEFFFB01>>> BDC"),
+                "U+FB01 not drawn in a span of its own");
+    }
 }
 }   // End of namespace PDFjet.NET
