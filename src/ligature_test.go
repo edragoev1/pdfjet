@@ -87,17 +87,17 @@ func TestLigaturesOffByDefault(t *testing.T) {
 func TestLigaturesWhereTheyAreNot(t *testing.T) {
 	pdf := testNewPDF()
 	font := NewFont(pdf, bytes.NewReader(testFontBytes(t, testSerifFont))).SetLigatures(true)
-	for _, text := range []string{"of­fice", "f‌i", "fí", "abc", ""} {
+	for _, text := range []string{"of\u00ADfice", "f\u200Ci", "fi\u0301", "abc", ""} {
 		if glyphs, ok := font.ligatedText(text); ok {
 			for _, g := range glyphs {
-				if g.end-g.start > 1 && strings.ContainsAny(string([]rune(text)[g.start:g.end]), "­‌́") {
+				if g.end-g.start > 1 && strings.ContainsAny(string([]rune(text)[g.start:g.end]), "\u00AD\u200C\u0301") {
 					t.Errorf("%q: a ligature over %q", text, string([]rune(text)[g.start:g.end]))
 				}
 			}
 		}
 	}
 	// The soft hyphen: f, then fi
-	if got, want := testLigatedGIDs(font, "of­fice"), []int{42, 33, 417, 30, 32}; !slicesEqual(got, want) {
+	if got, want := testLigatedGIDs(font, "of\u00ADfice"), []int{42, 33, 417, 30, 32}; !slicesEqual(got, want) {
 		t.Errorf("of-fice: %v, want %v", got, want)
 	}
 }

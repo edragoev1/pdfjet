@@ -80,17 +80,17 @@ public class LigatureTest {
     public void LigaturesWhereTheyAreNot() {
         PDF pdf = TestSupport.NewPDF();
         Font font = OpenFont(pdf, SerifFont).SetLigatures(true);
-        foreach (string text in new string[] {"of­fice", "f‌i", "fí", "abc", ""}) {
+        foreach (string text in new string[] {"of\u00ADfice", "f\u200Ci", "fi\u0301", "abc", ""}) {
             if (font.LigatedText(text, out LigatedGlyph[] glyphs)) {
                 foreach (LigatedGlyph g in glyphs) {
                     string run = text.Substring(g.start, g.end - g.start);
-                    Assert.False(g.ligature && run.IndexOfAny(new char[] {'­', '‌', '́'}) >= 0,
+                    Assert.False(g.ligature && run.IndexOfAny(new char[] {'\u00AD', '\u200C', '\u0301'}) >= 0,
                             text + ": a ligature over " + run);
                 }
             }
         }
         // The soft hyphen: f, then fi
-        Assert.Equal(new int[] {42, 33, 417, 30, 32}, LigatedGIDs(font, "of­fice"));
+        Assert.Equal(new int[] {42, 33, 417, 30, 32}, LigatedGIDs(font, "of\u00ADfice"));
     }
 
     // StringWidth and GetFitChars measure the text as it is drawn: the

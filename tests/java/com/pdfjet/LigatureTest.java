@@ -103,7 +103,7 @@ class LigatureTest {
     void ligaturesWhereTheyAreNot() throws Exception {
         PDF pdf = TestSupport.newPDF();
         Font font = font(pdf, SERIF).setLigatures(true);
-        for (String text : new String[] {"of­fice", "f‌i", "fí", "abc", ""}) {
+        for (String text : new String[] {"of\u00ADfice", "f\u200Ci", "fi\u0301", "abc", ""}) {
             List<Ligatures.Glyph> glyphs = font.ligatedText(text);
             if (glyphs == null) {
                 continue;
@@ -111,13 +111,13 @@ class LigatureTest {
             for (Ligatures.Glyph g : glyphs) {
                 String part = text.substring(g.start, g.end);
                 if (g.end - g.start > 1) {
-                    assertFalse(part.contains("­") || part.contains("‌") || part.contains("́"),
+                    assertFalse(part.contains("\u00AD") || part.contains("\u200C") || part.contains("\u0301"),
                             text + ": a ligature over " + part);
                 }
             }
         }
         // The soft hyphen: f, then fi
-        assertArrayEquals(new int[] {42, 33, 417, 30, 32}, ligatedGIDs(font, "of­fice"));
+        assertArrayEquals(new int[] {42, 33, 417, 30, 32}, ligatedGIDs(font, "of\u00ADfice"));
     }
 
     // stringWidth and getFitChars measure the text as it is drawn: the
