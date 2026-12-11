@@ -149,7 +149,79 @@ func fuzzReadPDF(t *testing.T, data []byte, password string) string {
 	}) {
 		report.WriteString(" stamp=error")
 	}
+	// What 9.2.5 draws on a page that was read, its objects added after
+	// those of the PDF: a stamp, a layer, an SVG fade, a note and a link to
+	// a destination of the page, then the objects added as they are, and
+	// merged, each into a document of its own
+	for _, merge := range []bool{false, true} {
+		fuzzDrawOnReadPage(t, data, password, merge, &report)
+	}
 	return report.String()
+}
+
+// fuzzFade is an SVG of a gradient whose stops fade, drawn through a soft
+// mask, the objects of which a page that was read adds at Complete.
+const fuzzFade = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">` +
+	`<defs><linearGradient id="g"><stop offset="0" stop-color="red"/>` +
+	`<stop offset="1" stop-color="blue" stop-opacity="0.2"/></linearGradient></defs>` +
+	`<rect width="40" height="20" fill="url(#g)"/></svg>`
+
+// fuzzDrawOnReadPage reads the PDF again, draws on its first page, and adds
+// or merges its objects: an error is a result, a runtime error a failure.
+func fuzzDrawOnReadPage(t *testing.T, data []byte, password string, merge bool, report *strings.Builder) {
+	what := "draw-add"
+	if merge {
+		what = "draw-merge"
+	}
+	doc := NewPDF(bufio.NewWriter(io.Discard))
+	objects, err := doc.ReadWithPassword(data, password)
+	if err != nil {
+		return
+	}
+	pages := doc.GetPageObjects(objects)
+	if len(pages) == 0 {
+		return
+	}
+	if fuzzSafe(t, what, func() {
+		page := NewPageFromObject(doc, pages[0])
+		stamp := NewStamp(doc)
+		stamp.SetSize(20, 10)
+		stamp.FillRect(0, 0, 20, 10)
+		stamp.Complete()
+		stamp.SetLocation(10, 10)
+		stamp.DrawOn(page)
+		layer := NewOptionalContentGroup(doc, "Layer")
+		layer.Add(NewRect(30, 10, 10, 10))
+		layer.DrawOn(page)
+		if svg, err := NewSVGImage(strings.NewReader(fuzzFade)); err == nil {
+			svg.SetLocation(50, 10)
+			svg.DrawOn(page)
+		}
+		note := NewTextAnnotation()
+		note.SetLocation(70, 10)
+		note.SetSize(10, 10)
+		note.SetContents("note")
+		note.DrawOn(page)
+		page.AddDestination("top", 5)
+		NewRect(90, 10, 10, 10).SetGoToAction("top").DrawOn(page)
+		page.Complete(&objects)
+		if merge {
+			err = doc.Merge(objects)
+		} else {
+			err = doc.AddObjects(objects)
+		}
+		if err == nil {
+			err = doc.Complete()
+		}
+		fuzzCheckError(t, what, err)
+		if err != nil {
+			fmt.Fprintf(report, " %s=error", what)
+		} else {
+			fmt.Fprintf(report, " %s=ok", what)
+		}
+	}) {
+		fmt.Fprintf(report, " %s=error", what)
+	}
 }
 
 // fuzzPDFSeeds are documents that PDFjet writes, the PDFs of the repository,
