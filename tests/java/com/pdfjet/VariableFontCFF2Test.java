@@ -162,7 +162,7 @@ class VariableFontCFF2Test {
         font.charStrings = new long[][] {{0, cs.length}};
         font.fds = new FontInstancerCFF2.FD[] {new FontInstancerCFF2.FD()};
         font.fdOf = new int[] {0};
-        return new FontInstancerCFF2.Runner(font).outline(0);
+        return new FontInstancerCFF2.Runner(font, 1 << 20).outline(0);
     }
 
     // The operands of a charstring, then the bytes of its operator
@@ -254,14 +254,14 @@ class VariableFontCFF2Test {
                 10, 20, 15, 20, 15, 25, 16, 26, 17, 27, 18, 28, 0, 0);
         byte[] want = cat(cs(ints(500, 10, 20), 21), cs(ints(5, 0, 0, 5), 5), cs(ints(1, 1, 1, 1, 1, 1), 8),
                 cs(ints(-18, -28), 21, 14));
-        assertArrayEquals(want, FontInstancerCFF2.charString(g, 500));
+        assertArrayEquals(want, charString(g, 500));
         StringBuilder ops = new StringBuilder("M");
         long[] points = new long[62];
         for (int i = 0; i < 30; i++) {
             ops.append('L');
             points[2 + 2*i] = i + 1;
         }
-        byte[] cs = FontInstancerCFF2.charString(new FontInstancerCFF2.CFF2Glyph(ops.toString(), points), 0);
+        byte[] cs = charString(new FontInstancerCFF2.CFF2Glyph(ops.toString(), points), 0);
         int rlinetos = 0;
         for (byte b : cs) {
             if (b == 5) {
@@ -271,9 +271,16 @@ class VariableFontCFF2Test {
         assertEquals(2, rlinetos, "30 lines in rlinetos of 24 and 6");
     }
 
+    // The charstring of the outline, appended to nothing
+    private static byte[] charString(FontInstancerCFF2.CFF2Glyph g, long advance) {
+        CFFSubset.ByteBuffer b = new CFFSubset.ByteBuffer();
+        FontInstancerCFF2.appendCharString(b, g, advance);
+        return b.toBytes();
+    }
+
     @Test
     void blend() throws Exception {
-        FontInstancerCFF2.Runner r = new FontInstancerCFF2.Runner(null);
+        FontInstancerCFF2.Runner r = new FontInstancerCFF2.Runner(null, 1 << 20);
         r.scalars = new double[] {0.5, 0.25};
         // Two values, 100 and 200, the deltas of 100 (10, 40) and of 200 (-20, 8)
         double[] stack = {7, 100, 200, 10, 40, -20, 8, 2};
@@ -295,19 +302,41 @@ class VariableFontCFF2Test {
         font.globalSubrs = new long[][] {{call.length, data.length}};
         font.fds = new FontInstancerCFF2.FD[] {new FontInstancerCFF2.FD()};
         font.fdOf = new int[] {0};
-        FontInstancerCFF2.CFF2Glyph g = new FontInstancerCFF2.Runner(font).outline(0);
+        FontInstancerCFF2.CFF2Glyph g = new FontInstancerCFF2.Runner(font, 1 << 20).outline(0);
         assertEquals("M", g.ops(), "a global subroutine");
         assertArrayEquals(new long[] {10, 20}, g.points());
         // A subroutine that calls itself
         font.t = new FontInstancer.Sfnt(call);
         font.globalSubrs = new long[][] {{0, call.length}};
         FontInstancerCFF2.CFF2Font loop = font;
-        IOException e = assertThrows(IOException.class, () -> new FontInstancerCFF2.Runner(loop).outline(0));
+        IOException e = assertThrows(IOException.class, () -> new FontInstancerCFF2.Runner(loop, 1 << 20).outline(0));
         assertTrue(e.getMessage().contains("too deep"), e.getMessage());
         int[][] biases = {{0, 107}, {1239, 107}, {1240, 1131}, {33899, 1131}, {33900, 32768}};
         for (int[] c : biases) {
             assertEquals(c[1], FontInstancerCFF2.subrBias(c[0]), "the bias of " + c[0] + " subroutines");
         }
+    }
+
+    // The work of a whole font is limited, not only that of each glyph: a
+    // glyph of a moveto and 30 lines, 31 operators and 31 points, needs 62
+    // units
+    @Test
+    void theWorkOfTheFont() throws Exception {
+        CFFSubset.ByteBuffer b = new CFFSubset.ByteBuffer();
+        b.add(cs(ints(0, 0), 21));
+        for (int i = 0; i < 30; i++) {
+            b.add(cs(ints(1, 1), 5));
+        }
+        byte[] data = b.toBytes();
+        FontInstancerCFF2.CFF2Font font = new FontInstancerCFF2.CFF2Font();
+        font.t = new FontInstancer.Sfnt(data);
+        font.charStrings = new long[][] {{0, data.length}};
+        font.fds = new FontInstancerCFF2.FD[] {new FontInstancerCFF2.FD()};
+        font.fdOf = new int[] {0};
+        FontInstancerCFF2.CFF2Glyph g = new FontInstancerCFF2.Runner(font, 63).outline(0);
+        assertEquals(31, g.opCount, "63 units of work");
+        IOException e = assertThrows(IOException.class, () -> new FontInstancerCFF2.Runner(font, 50).outline(0));
+        assertTrue(e.getMessage().contains("more work than its size"), e.getMessage());
     }
 
     @Test

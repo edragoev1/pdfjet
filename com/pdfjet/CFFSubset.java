@@ -1270,6 +1270,11 @@ class CFFSubset {
             size += to - from;
         }
 
+        // Appends the bytes of another buffer.
+        void add(ByteBuffer other) {
+            add(other.buf, 0, other.size);
+        }
+
         int size() {
             return size;
         }

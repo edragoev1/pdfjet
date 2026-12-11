@@ -13,6 +13,7 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -63,6 +64,14 @@ final class FontInstancerCFF2 {
     // included: a font of subroutines that call each other ten deep, each
     // calling many, would run billions
     static final int MAX_OPS = 1 << 16;
+
+    // How much work the charstrings of a CFF2 table may do in all, an
+    // operator run or a point made each costing 1, for each byte of the
+    // table, and for each of 65,536 more: the fonts tried, Source Sans 3 the
+    // most, do 1.23 for each byte. The limit of a glyph alone would let an
+    // invalid font of 65,535 glyphs, each calling one long subroutine, make
+    // billions of points
+    static final long WORK_PER_BYTE = 16;
 
     private static final long[][] NO_SLICES = new long[0][];
 
@@ -521,19 +530,26 @@ final class FontInstancerCFF2 {
         double[] scalars;   // Those of the regions of the current vsindex
         long vsindex;
         int ops;
+        long work;          // The work left in the whole font: each operator and each point costs 1
+        // The scalars of the regions of each vsindex, worked out once
+        final Map<Long, double[]> scalarsOfIndex = new HashMap<>();
         long stems;
         double x;
         double y;
-        CFF2Glyph glyph;
+        // The glyph of the outline run, whose buffers are used again for each
+        final CFF2Glyph glyph = new CFF2Glyph();
 
-        Runner(CFF2Font font) {
+        Runner(CFF2Font font, long work) {
             this.font = font;
+            this.work = work;
         }
 
-        // Runs the charstring of the glyph and returns its outline
+        // Runs the charstring of the glyph and returns its outline, whose
+        // points are those of the runner's own buffers until the next outline
         CFF2Glyph outline(int gid) throws IOException {
-            CFF2Glyph g = new CFF2Glyph();
-            glyph = g;
+            CFF2Glyph g = glyph;
+            g.opCount = 0;
+            g.pointCount = 0;
             fd = font.fds[font.fdOf[gid]];
             sp = 0;
             vsindex = fd.vsindex;
@@ -557,7 +573,11 @@ final class FontInstancerCFF2 {
                 if (store == null) {
                     throw FontInstancer.bad("a blend in a CFF2 table of no item variation store");
                 }
-                scalars = regionScalars(store, vsindex);
+                scalars = scalarsOfIndex.get(vsindex);
+                if (scalars == null) {
+                    scalars = regionScalars(store, vsindex);
+                    scalarsOfIndex.put(vsindex, scalars);
+                }
             }
             return scalars;
         }
@@ -600,6 +620,7 @@ final class FontInstancerCFF2 {
                     at++;
                 }
                 ops++;
+                spend();
                 if (ops > MAX_OPS) {
                     throw FontInstancer.bad("a charstring that runs too long");
                 }
@@ -858,6 +879,15 @@ final class FontInstancerCFF2 {
                 throw FontInstancer.bad("a glyph of too many points");
             }
             g.addPoint(FontInstancer.otRound(px), FontInstancer.otRound(py));
+            spend();
+        }
+
+        // Spends a unit of the work left in the font
+        private void spend() throws IOException {
+            work--;
+            if (work < 0) {
+                throw FontInstancer.bad("a CFF2 table of more work than its size can hold");
+            }
         }
     }
 
@@ -944,11 +974,10 @@ final class FontInstancerCFF2 {
         }
     }
 
-    // The Type 2 charstring of the outline and the advance width: the width,
-    // then each contour's moveto and its lines and curves, at most 48
+    // Appends the Type 2 charstring of the outline and the advance width: the
+    // width, then each contour's moveto and its lines and curves, at most 48
     // operands to an operator, and endchar
-    static byte[] charString(CFF2Glyph g, long advance) {
-        CFFSubset.ByteBuffer cs = new CFFSubset.ByteBuffer(8 + 3*g.pointCount);
+    static void appendCharString(CFFSubset.ByteBuffer cs, CFF2Glyph g, long advance) {
         appendCFFInt(cs, advance);
         long[] p = g.points;
         long x = 0;
@@ -985,7 +1014,40 @@ final class FontInstancerCFF2 {
             cs.add(pending);
         }
         cs.add(14);
-        return cs.toBytes();
+    }
+
+    // The size of an INDEX of the count of objects, of the size in all, as
+    // CFFSubset.appendIndex writes it
+    static int cffIndexSize(int count, int size) {
+        if (count == 0) {
+            return 2;
+        }
+        int offSize = 1;
+        while (offSize < 4 && size + 1 >= 1 << (8*offSize)) {
+            offSize++;
+        }
+        return 3 + (count + 1)*offSize + size;
+    }
+
+    // Appends the INDEX of the charstrings written one after another, each
+    // ending where ends has it, as CFFSubset.appendIndex writes it
+    static void appendCharStringIndex(CFFSubset.ByteBuffer out, CFFSubset.ByteBuffer charStrings, int[] ends) {
+        out.add2(ends.length);
+        if (ends.length == 0) {
+            return;
+        }
+        int offSize = 1;
+        while (offSize < 4 && charStrings.size() + 1 >= 1 << (8*offSize)) {
+            offSize++;
+        }
+        out.add(offSize);
+        for (int i = 0; i <= ends.length; i++) {
+            int offset = 1 + (i == 0 ? 0 : ends[i - 1]);
+            for (int j = offSize - 1; j >= 0; j--) {
+                out.add(offset >> (8*j));
+            }
+        }
+        out.add(charStrings);
     }
 
     private static byte[] index(List<byte[]> objects) {
@@ -1052,9 +1114,11 @@ final class FontInstancerCFF2 {
     }
 
     // The CFF table of the instance, a CIDFont of the name, of the
-    // charstrings, and of the bounds of all its glyphs
-    static byte[] writeCFF(String name, List<byte[]> charStrings, long[] bbox, double[] fontMatrix) {
-        int numGlyphs = charStrings.size();
+    // charstrings, written one after another, each ending where ends has it,
+    // and of the bounds of all its glyphs
+    static byte[] writeCFF(String name, CFFSubset.ByteBuffer charStrings, int[] ends, long[] bbox,
+            double[] fontMatrix) {
+        int numGlyphs = ends.length;
         // The strings of the ROS, Adobe and Identity, are the first two SIDs
         // past the standard strings
         List<byte[]> strings = Arrays.asList("Adobe".getBytes(StandardCharsets.ISO_8859_1),
@@ -1078,8 +1142,7 @@ final class FontInstancerCFF2 {
         int charsetAt = header.length + names.length + topSize + stringIndex.length + globalSubrs.length;
         int fdSelectAt = charsetAt + charset.size();
         int charStringsAt = fdSelectAt + fdSelect.length;
-        byte[] charStringIndex = index(charStrings);
-        int fdArrayAt = charStringsAt + charStringIndex.length;
+        int fdArrayAt = charStringsAt + cffIndexSize(numGlyphs, charStrings.size());
         int fdArraySize = index(Arrays.asList(fdDict(privateDict.length, 0))).length;
         int privateAt = fdArrayAt + fdArraySize;
         CFFSubset.ByteBuffer cff = new CFFSubset.ByteBuffer(privateAt + privateDict.length);
@@ -1091,7 +1154,7 @@ final class FontInstancerCFF2 {
         cff.add(globalSubrs);
         cff.add(charset.toBytes());
         cff.add(fdSelect);
-        cff.add(charStringIndex);
+        appendCharStringIndex(cff, charStrings, ends);
         CFFSubset.appendIndex(cff, Arrays.asList(fdDict(privateDict.length, privateAt)));
         cff.add(privateDict);
         return cff.toBytes();
@@ -1268,14 +1331,17 @@ final class FontInstancerCFF2 {
     static byte[] instance(FontInstancer.Instancer in) throws IOException {
         CFF2Font font = in.shape.cff2;
         applyHVAR(in);
-        Runner runner = new Runner(font);
+        Runner runner = new Runner(font, WORK_PER_BYTE*font.t.len() + (WORK_PER_BYTE << 16));
         if (font.vstore >= 0) {
             runner.store = new FontInstancer.ItemVarStore(font.t, font.vstore + 2, in.coords);
         }
         int numGlyphs = font.charStrings.length;
         in.glyphs = new FontInstancer.Glyph[numGlyphs];
         in.bounds = new long[4*numGlyphs];
-        List<byte[]> charStrings = new ArrayList<>(numGlyphs);
+        // The charstrings written one after another in one buffer, each
+        // ending where ends has it
+        CFFSubset.ByteBuffer charStrings = new CFFSubset.ByteBuffer((int) font.t.len());
+        int[] ends = new int[numGlyphs];
         boolean first = true;
         long[] bbox = new long[4];
         for (int gid = 0; gid < numGlyphs; gid++) {
@@ -1297,7 +1363,8 @@ final class FontInstancerCFF2 {
                             Math.max(bbox[2], g[2]), Math.max(bbox[3], g[3])};
                 }
             }
-            charStrings.add(charString(glyph, in.p.advance[gid]));
+            appendCharString(charStrings, glyph, in.p.advance[gid]);
+            ends[gid] = charStrings.size();
         }
         TreeMap<String, byte[]> tables = new TreeMap<>();
         for (Map.Entry<String, int[]> e : in.shape.tables.entrySet()) {
@@ -1313,7 +1380,7 @@ final class FontInstancerCFF2 {
             psName = in.postScriptName(name);
             tables.put("name", in.writeName(name));
         }
-        tables.put("CFF ", writeCFF(psName, charStrings, bbox, font.fontMatrix));
+        tables.put("CFF ", writeCFF(psName, charStrings, ends, bbox, font.fontMatrix));
         tables.put("hmtx", in.writeHmtx());
         byte[] head = in.writeHead();
         FontInstancer.putU16(head, 50, 0); // indexToLocFormat, of no loca table
