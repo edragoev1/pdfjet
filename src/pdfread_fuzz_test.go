@@ -152,9 +152,12 @@ func fuzzReadPDF(t *testing.T, data []byte, password string) string {
 	// What 9.2.5 draws on a page that was read, its objects added after
 	// those of the PDF: a stamp, a layer, an SVG fade, a note and a link to
 	// a destination of the page, then the objects added as they are, and
-	// merged, each into a document of its own
+	// merged, each into a document of its own. Only for a PDF with a page,
+	// as each reads it again.
 	for _, merge := range []bool{false, true} {
-		fuzzDrawOnReadPage(t, data, password, merge, &report)
+		if len(pages) > 0 {
+			fuzzDrawOnReadPage(t, data, password, merge, &report)
+		}
 	}
 	return report.String()
 }
