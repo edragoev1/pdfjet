@@ -969,6 +969,7 @@ final public class Page {
         // but avoids the Stream/Spliterator/lambda dispatch overhead on what
         // is often the hottest per-character loop in the library.
         int length = str.length();
+        List<Ligatures.Glyph> ligated;
         if (font.isCJK) {
             // A CJK font that is not embedded is drawn by the characters
             // themselves, through a UCS-2 CMap, with the glyphs of the
@@ -987,6 +988,8 @@ final public class Page {
                     }
                 }
             }
+        } else if ((ligated = font.ligatedText(str)) != null) {
+            appendLigatedGlyphs(font, str, ligated);
         } else if (needsShaping(font, str) || !appendPlainGlyphs(font, str)) {
             // The marks are moved to where the GPOS table of the font puts
             // them, the characters Bidi mirrored, each after an RLM, are given
@@ -1305,6 +1308,37 @@ final public class Page {
         return font.lacks(codePoints[k]) || font.drawnAsAnother(codePoints[k]);
     }
 
+    // Draws the glyphs of text that needs no shaping, with its ligatures. A
+    // glyph copied as another text, a ligature's or a character's, is drawn in
+    // a span with its own text as its actual text.
+    private void appendLigatedGlyphs(Font font, String str, List<Ligatures.Glyph> glyphs) {
+        for (Ligatures.Glyph g : glyphs) {
+            boolean another = false;
+            String text = null;
+            int c = str.codePointAt(g.start);
+            if (g.end - g.start == Character.charCount(c)) {
+                another = font.useCharDrawnAsAnother(c, g.gid);
+                if (another) {
+                    text = textOf(font, c);
+                }
+            } else {
+                text = str.substring(g.start, g.end);
+                if (font.program != null) {
+                    another = font.program.useLigature(g.gid, text);
+                }
+            }
+            if (!another) {
+                appendGlyph(font, g.gid);
+                continue;
+            }
+            append("> Tj\n/Span <</ActualText <");
+            append(toUTF16Hex(text));
+            append(">>> BDC\n<");
+            appendGlyph(font, g.gid);
+            append("> Tj\nEMC\n<");
+        }
+    }
+
     // Draws the glyphs of text that needs no shaping, and returns true. It
     // draws nothing and returns false when a glyph is drawn for another
     // character too, which is drawn in a span of its own.
@@ -1522,7 +1556,7 @@ final public class Page {
     // the character as its actual text. Marks start at U+0300, so
     // most text is looked at once, with no more than two comparisons and the
     // lookup of its glyph for each character.
-    private static boolean needsShaping(Font font, String str) {
+    static boolean needsShaping(Font font, String str) {
         for (int i = 0; i < str.length(); ) {
             int c = str.codePointAt(i);
             i += Character.charCount(c);

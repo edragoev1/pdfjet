@@ -136,6 +136,12 @@ class Kerning {
         }
     }
 
+    // Returns true if the glyph is kerned: not a mark, a right to left letter
+    // or a glyph of no character.
+    boolean isKernable(int gid) {
+        return gid > 0 && kernable.get(gid);
+    }
+
     // Returns how far the second glyph moves after the first, in font units:
     // 0 unless both are kerned, from the ASCII pairs when both are printable
     // ASCII characters.
@@ -204,7 +210,7 @@ class Kerning {
         int lookupList = g.start + g.getUInt16(g.start + 8);
         int featureCount = g.getUInt16(featureList);
         int lookupCount = g.getUInt16(lookupList);
-        boolean[] defaults = defaultFeatures(featureCount);
+        boolean[] defaults = defaultFeatures(g, featureCount);
         boolean[] kern = new boolean[lookupCount];
         for (int i = 0; i < featureCount && g.gposWork > 0; i++) {
             g.gposWork--;
@@ -268,9 +274,8 @@ class Kerning {
     }
 
     // Returns the features of the default languages of the scripts of the
-    // GPOS table, by their index in the feature list.
-    private boolean[] defaultFeatures(int featureCount) {
-        GPOS g = gpos;
+    // GPOS or GSUB table, by their index in the feature list.
+    static boolean[] defaultFeatures(GPOS g, int featureCount) {
         boolean[] features = new boolean[featureCount];
         int scriptList = g.start + g.getUInt16(g.start + 4);
         int scriptCount = g.getUInt16(scriptList);
@@ -485,29 +490,14 @@ class Kerning {
         return true;
     }
 
-    // Takes the work of an array grown from its length to the new one, with
-    // so many of its elements to a word of 64 bits, a word each, and returns
-    // true, or, when there is not that much work left, stops the reading, with
-    // no work left, and returns false. The arrays of the kerning, by glyph
-    // number, grow as far as the glyphs its subtables name, and the room they
-    // make is work: a table of a few kilobytes whose subtables all named glyph
-    // 65535 made gigabytes of them (the review of 28 October 2026). Of the 261
-    // fonts PDFjet ships the kerning of IBM Plex Sans SC takes the most work,
-    // 192,235.
+    // Takes the work of an array grown, see GPOS.grow.
     private boolean grow(int length, int grown, int perWord) {
-        int work = (grown + perWord - 1)/perWord - (length + perWord - 1)/perWord;
-        if (work > gpos.gposWork) {
-            gpos.gposWork = 0;
-            return false;
-        }
-        gpos.gposWork -= work;
-        return true;
+        return gpos.grow(length, grown, perWord);
     }
 
-    // Returns true if the glyph is one of the font's, or the font does not say
-    // how many glyphs it has.
+    // Returns true if the glyph is one of the font's, see GPOS.isGlyph.
     private boolean isGlyph(int gid) {
-        return gpos.numGlyphs <= 0 || gid < gpos.numGlyphs;
+        return gpos.isGlyph(gid);
     }
 
     // Returns the room the arrays of the subtables take, in words of 64 bits,

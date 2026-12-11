@@ -272,6 +272,31 @@ class GPOS {
         return glyphs;
     }
 
+    // Takes the work of an array grown from its length to the new one, with
+    // so many of its elements to a word of 64 bits, a word each, and returns
+    // true, or, when there is not that much work left, stops the reading, with
+    // no work left, and returns false. The arrays of the kerning and of the
+    // ligatures, by glyph number, grow as far as the glyphs their subtables
+    // name, and the room they make is work: a table of a few kilobytes whose
+    // subtables all named glyph 65535 made gigabytes of them (the review of
+    // 28 October 2026). Of the 261 fonts PDFjet ships the kerning of IBM Plex
+    // Sans SC takes the most work, 192,235.
+    boolean grow(int length, int grown, int perWord) {
+        int work = (grown + perWord - 1)/perWord - (length + perWord - 1)/perWord;
+        if (work > gposWork) {
+            gposWork = 0;
+            return false;
+        }
+        gposWork -= work;
+        return true;
+    }
+
+    // Returns true if the glyph is one of the font's, or the font does not say
+    // how many glyphs it has.
+    boolean isGlyph(int gid) {
+        return numGlyphs <= 0 || gid < numGlyphs;
+    }
+
     // Returns the 16 bits at the offset, or 0 outside the table.
     int getUInt16(int offset) {
         if (offset < start || offset > end - 2) {

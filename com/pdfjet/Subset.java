@@ -43,6 +43,30 @@ class Subset {
         // outline, as the space.
         GlyphOutline outline;
         Map<Integer, Stamp> glyphStamps;
+        // The text first drawn with each ligature's glyph, for the ToUnicode
+        // map: "fi" of the glyph of the fi ligature
+        Map<Integer, String> ligatureTexts;
+
+        // Records the text as the one drawn with the ligature's glyph, unless
+        // one was, and returns true if the glyph is copied as another text:
+        // one drawn with it first, or a character, as U+FB01 of the glyph of
+        // fi, which the glyph is then copied as.
+        boolean useLigature(int gid, String text) {
+            if (ligatureTexts != null) {
+                String first = ligatureTexts.get(gid);
+                if (first != null) {
+                    return !first.equals(text);
+                }
+            }
+            if (firstChar(gid) >= 0) {
+                return true;
+            }
+            if (ligatureTexts == null) {
+                ligatureTexts = new HashMap<Integer, String>();
+            }
+            ligatureTexts.put(gid, text);
+            return false;
+        }
 
         // Returns the character first drawn with the glyph, or -1.
         int firstChar(int gid) {

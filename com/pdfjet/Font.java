@@ -116,6 +116,12 @@ final public class Font {
      * read when the kerning is turned on, or null.
      */
     Kerning kernTables;
+    /**
+     * The standard ligatures of the font, from its GSUB table, read when the
+     * ligatures are turned on, or null.
+     */
+    Ligatures ligatureTables;
+    private boolean ligaturesOn = false;
     /** True if the glyph outlines are in CFF format. */
     protected boolean cff;
     /** The character metrics of a core font. */
@@ -588,6 +594,62 @@ final public class Font {
         return this;
     }
 
+    /**
+     * Turns the standard ligatures of the font on or off: fi, fl, ffi and the
+     * others of the liga feature of its GSUB table, drawn as one glyph each
+     * where the font has one. Off by default, as text that does not ask for
+     * them is as fast as it was. A font with ligatures measures its text as
+     * it draws it: stringWidth, getFitChars, the wrapping and the alignment
+     * of TextLine, TextBlock and the table cells count the ligatures'
+     * advances. Text copied or searched in the PDF is its letters, as a
+     * ligature's glyph maps to them. Latin, Greek and Cyrillic text is drawn
+     * with ligatures; the text of other scripts, and of marks the font
+     * places, is drawn as it was.
+     *
+     * @param ligatures true to draw the ligatures of the font.
+     * @return this Font object.
+     */
+    public Font setLigatures(boolean ligatures) {
+        // The ligatures are read now, so that measuring text does not change the font
+        if (ligatures && ligatureTables != null) {
+            ligatureTables.read();
+        }
+        this.ligaturesOn = ligatures;
+        return this;
+    }
+
+    // Returns true if the font is an embedded font whose ligatures are on and
+    // that has ligatures, from its GSUB table.
+    boolean ligates() {
+        return ligaturesOn && ligatureTables != null && !isCoreFont && !isCJK
+                && !ligatureTables.read().lookups.isEmpty();
+    }
+
+    // Returns the glyphs the text is drawn with, its ligatures drawn, when
+    // the font's ligatures are on and the text needs no shaping, which places
+    // its glyphs as they are; null when no ligature is drawn in it.
+    List<Ligatures.Glyph> ligatedText(String text) {
+        if (!ligates() || Page.needsShaping(this, text)) {
+            return null;
+        }
+        return ligatureTables.read().ligated(this, text);
+    }
+
+    // Returns the advance of the glyphs, with their kerning, in font units,
+    // as stringWidth measures text drawn with ligatures.
+    int ligatedAdvance(List<Ligatures.Glyph> glyphs) {
+        int advance = 0;
+        boolean kerns = kerns();
+        for (int i = 0; i < glyphs.size(); i++) {
+            int gid = glyphs.get(i).gid;
+            advance += glyphAdvance(gid);
+            if (kerns && i > 0) {
+                advance += glyphKerning(glyphs.get(i - 1).gid, gid);
+            }
+        }
+        return advance;
+    }
+
     // Returns true if the font is an embedded font whose kerning is on and
     // that has pairs to kern with, from its GPOS table.
     boolean kerns() {
@@ -599,7 +661,20 @@ final public class Font {
     // right to left letter, which shaping places, and for a glyph of no
     // character, as .notdef.
     int glyphKerning(int first, int second) {
-        return kernTables.read(this).glyphPair(first, second);
+        Kerning k = kernTables.read(this);
+        if (ligatureTables != null && ligaturesOn) {
+            // A ligature's glyph has no character of its own, and is kerned
+            // as the letters it is drawn for are
+            Ligatures l = ligatureTables.read();
+            if (l.isLigature(first) || l.isLigature(second)) {
+                if ((k.isKernable(first) || l.isLigature(first))
+                        && (k.isKernable(second) || l.isLigature(second))) {
+                    return k.pair(first, second);
+                }
+                return 0;
+            }
+        }
+        return k.glyphPair(first, second);
     }
 
     // Returns the glyph the character is drawn with, or -1 when it is not
@@ -639,9 +714,10 @@ final public class Font {
     }
 
     // Returns true if stringWidth of this font sums whole font units, so that
-    // a width can be made of runs: a font read from a .ttf or an .otf.
+    // a width can be made of runs: a font read from a .ttf or an .otf, with
+    // no ligatures, which a run joined to another could make.
     boolean measuresByRuns() {
-        return !isCoreFont && !isCJK;
+        return !isCoreFont && !isCJK && !ligates();
     }
 
     // Returns the run of the text, what stringWidth sums of it.
@@ -832,6 +908,7 @@ final public class Font {
      */
     public float stringWidth(float fontSize, String str) {
         float width = 0f;
+        List<Ligatures.Glyph> glyphs;
 
         if (str == null) {
             return width;
@@ -853,6 +930,8 @@ final public class Font {
                     width += kerning(c1, coreFontCode(str.codePointAt(i)));
                 }
             }
+        } else if ((glyphs = ligatedText(str)) != null) {
+            width = ligatedAdvance(glyphs);
         } else {
             for (int i = 0; i < str.length(); ) {
                 int cp = str.codePointAt(i);
@@ -1110,6 +1189,24 @@ final public class Font {
 
         if (isCoreFont) {
             return getCoreFontFitChars(str, w);
+        }
+
+        List<Ligatures.Glyph> glyphs = ligatedText(str);
+        if (glyphs != null) {
+            // A ligature fits whole or not at all, with the characters not
+            // drawn after it
+            for (int i = 0; i < glyphs.size(); i++) {
+                Ligatures.Glyph g = glyphs.get(i);
+                int advance = glyphAdvance(g.gid);
+                if (i > 0 && kerns()) {
+                    advance += glyphKerning(glyphs.get(i - 1).gid, g.gid);
+                }
+                w -= advance;
+                if (w < 0) {
+                    return g.start;
+                }
+            }
+            return str.length();
         }
 
         boolean kerned = kerns();

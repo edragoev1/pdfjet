@@ -95,6 +95,10 @@ class OpenTypeFont {
         }
         // The kerning reads the GPOS table from the font's own copy of it.
         font.kernTables = Kerning.of(font.gpos);
+        if (otf.gsub != null) {
+            // A CFF font keeps its CFF table alone, so a copy of the GSUB table.
+            font.ligatureTables = Ligatures.of(otf.buf, otf.gsub.offset, otf.gsub.length, otf.numGlyphs, otf.cff);
+        }
         font.info = otf.fontInfo;
         font.capHeight = otf.capHeight;
         font.cff = otf.cff;

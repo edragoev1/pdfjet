@@ -223,8 +223,13 @@ class FontWriter {
             int c = unicodeOf[gid];
             if (font.program != null) {
                 int drawn = font.program.firstChar(gid);
+                String text = ligatureText(font, gid);
                 if (drawn >= 0) {
                     c = drawn;
+                } else if (text != null) {
+                    // The glyph of a ligature, drawn for its letters: with no
+                    // character of its own, or one not drawn, as U+FB01 of fi
+                    c = text.codePointAt(0);
                 }
             }
             if (c >= 0) {
@@ -241,7 +246,14 @@ class FontWriter {
             buf.append("> <");
             // A presentation form that the Bidi class puts in maps to the letters it stands for.
             String letters = Bidi.lettersOf(cid);
-            if (letters == null) {
+            String text = ligatureText(font, gid);
+            if (text != null) {
+                for (int j = 0; j < text.length(); ) {
+                    int letter = text.codePointAt(j);
+                    j += Character.charCount(letter);
+                    buf.append(unicodeHex(letter));
+                }
+            } else if (letters == null) {
                 buf.append(unicodeHex(cid));
             } else {
                 for (int j = 0; j < letters.length(); j++) {
@@ -325,6 +337,16 @@ class FontWriter {
     // Returns the character as the ToUnicode map writes it, in UTF-16: four
     // hexadecimal digits, or eight, the two halves of a surrogate pair, for a
     // character past U+FFFF.
+    // Returns the text of the ligature the glyph was drawn for, or null: the
+    // text first drawn with a glyph that no character was drawn with.
+    private static String ligatureText(Font font, int gid) {
+        Subset.Program program = font.program;
+        if (program == null || program.ligatureTexts == null || program.firstChar(gid) >= 0) {
+            return null;
+        }
+        return program.ligatureTexts.get(gid);
+    }
+
     static String unicodeHex(int c) {
         if (c <= 0xFFFF) {
             return toHexString(c);
