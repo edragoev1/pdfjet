@@ -214,13 +214,21 @@ class FontWriter {
         // it walked them. An entry is the character in the high 32 bits and
         // the glyph in the low ones, so that the entries sort by character.
         int[] unicodeOf = font.unicodeOf;
-        long[] entries = new long[unicodeOf.length];
+        // The glyphs of characters, and those of ligatures, which a font
+        // often puts after all of them
+        int glyphs = unicodeOf.length;
+        if (font.program != null && font.program.ligatureTexts != null) {
+            for (int gid : font.program.ligatureTexts.keySet()) {
+                glyphs = Math.max(glyphs, gid + 1);
+            }
+        }
+        long[] entries = new long[glyphs];
         int count = 0;
-        for (int gid = 1; gid < unicodeOf.length; gid++) {
+        for (int gid = 1; gid < glyphs; gid++) {
             if (kept != null && (gid >= kept.length || !kept[gid])) {
                 continue;
             }
-            int c = unicodeOf[gid];
+            int c = gid < unicodeOf.length ? unicodeOf[gid] : -1;
             if (font.program != null) {
                 int drawn = font.program.firstChar(gid);
                 String text = ligatureText(font, gid);

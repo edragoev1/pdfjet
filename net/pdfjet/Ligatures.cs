@@ -172,10 +172,10 @@ internal class Ligatures {
     }
 
     // Reads a LigatureSubst subtable, format 1, into the lookup's ligatures:
-    // of each glyph of its coverage table, its ligature set. A first glyph
-    // that an earlier subtable of the lookup covers keeps that subtable's
-    // ligatures, as a lookup applies the first subtable that covers the
-    // glyph.
+    // of each glyph of its coverage table, its ligature set, after those of
+    // the earlier subtables of the lookup that cover the glyph, as a lookup
+    // tries its subtables in their order until one applies: fi in one and ffi
+    // in the next, both are drawn.
     private void ReadLigatureSubst(int subTable, Dictionary<int, Ligature[]> lookup) {
         GPOS g = gsub;
         int[] firstGlyphs = g.Coverage(subTable + g.GetUInt16(subTable + 2));
@@ -185,7 +185,7 @@ internal class Ligatures {
                 return;
             }
             int first = firstGlyphs[i];
-            if (lookup.ContainsKey(first) || !g.IsGlyph(first)) {
+            if (!g.IsGlyph(first)) {
                 continue;
             }
             int set = subTable + g.GetUInt16(subTable + 6 + 2*i);
@@ -212,6 +212,9 @@ internal class Ligatures {
                 list.Add(new Ligature { glyph = glyph, components = components });
             }
             if (list.Count > 0 && Mark(ref firsts, first)) {
+                if (lookup.TryGetValue(first, out Ligature[] earlier)) {
+                    list.InsertRange(0, earlier);
+                }
                 lookup[first] = list.ToArray();
             }
         }

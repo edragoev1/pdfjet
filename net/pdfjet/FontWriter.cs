@@ -209,11 +209,19 @@ class FontWriter {
         // several, in the order of the characters, as the map was written when
         // it walked them.
         List<long> entries = new List<long>();
-        for (int gid = 1; gid < font.unicodeOf.Length; gid++) {
+        // The glyphs of characters, and those of ligatures, which a font
+        // often puts after all of them
+        int glyphs = font.unicodeOf.Length;
+        if (font.program != null && font.program.ligatureTexts != null) {
+            foreach (int ligature in font.program.ligatureTexts.Keys) {
+                glyphs = Math.Max(glyphs, ligature + 1);
+            }
+        }
+        for (int gid = 1; gid < glyphs; gid++) {
             if (kept != null && (gid >= kept.Length || !kept[gid])) {
                 continue;
             }
-            int c = font.unicodeOf[gid];
+            int c = gid < font.unicodeOf.Length ? font.unicodeOf[gid] : -1;
             if (font.program != null) {
                 int drawn = font.program.FirstChar(gid);
                 if (drawn >= 0) {

@@ -152,5 +152,19 @@ public class LigatureTest {
         // the fi of fifty is in a span of its own text
         Assert.Contains("/actualtext <feff00660069>", TestSupport.Content(page).ToLowerInvariant());
     }
+
+    // The glyph of a ligature past the glyphs of the character map, where
+    // fonts often put them, is copied as its letters too
+    [Fact]
+    public void LigaturesPastTheCharacterMap() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = OpenFont(pdf, SerifFont).SetLigatures(true);
+        font.SetSize(12f);
+        System.Array.Resize(ref font.unicodeOf, 400); // The ligatures are glyphs 417 to 425
+        TextLine line = new TextLine(font, "office");
+        line.SetLocation(50f, 50f);
+        line.DrawOn(new Page(pdf, Letter.PORTRAIT));
+        Assert.Contains("<01a6> <006600660069>", FontWriter.ToUnicodeCMap(font, null).ToLowerInvariant());
+    }
 }
 }   // End of namespace PDFjet.NET

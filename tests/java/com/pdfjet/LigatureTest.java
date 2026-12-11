@@ -213,4 +213,21 @@ class LigatureTest {
         // the fi of fifty is in a span of its own text
         assertTrue(streams.contains("/actualtext <feff00660069>"), "no span of fi");
     }
+
+    // The glyph of a ligature past the glyphs of the character map, where
+    // fonts often put them, is copied as its letters too
+    @Test
+    void ligaturesPastTheCharacterMap() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        PDF pdf = new PDF(bos);
+        Font font = font(pdf, SERIF).setLigatures(true);
+        font.setSize(12f);
+        font.unicodeOf = java.util.Arrays.copyOf(font.unicodeOf, 400); // The ligatures are glyphs 417 to 425
+        TextLine line = new TextLine(font, "office");
+        line.setLocation(50f, 50f);
+        line.drawOn(new Page(pdf, Letter.PORTRAIT));
+        pdf.complete();
+        String streams = inflated(bos.toByteArray()).toLowerCase(Locale.ROOT);
+        assertTrue(streams.contains("<01a6> <006600660069>"), "the ffi past the character map not in the map");
+    }
 }   // End of LigatureTest.java

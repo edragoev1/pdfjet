@@ -192,9 +192,10 @@ class Ligatures {
     }
 
     // Reads a LigatureSubst subtable, format 1, into the lookup's ligatures:
-    // of each glyph of its coverage table, its ligature set. A first glyph
-    // that an earlier subtable of the lookup covers keeps that subtable's
-    // ligatures, as a lookup applies the first subtable that covers the glyph.
+    // of each glyph of its coverage table, its ligature set, after those of
+    // the earlier subtables of the lookup that cover the glyph, as a lookup
+    // tries its subtables in their order until one applies: fi in one and ffi
+    // in the next, both are drawn.
     private void readLigatureSubst(int subTable, Map<Integer, Ligature[]> lookup) {
         GPOS g = gsub;
         int[] firstGlyphs = g.coverage(subTable + g.getUInt16(subTable + 2));
@@ -204,7 +205,7 @@ class Ligatures {
                 return;
             }
             int first = firstGlyphs[i];
-            if (lookup.containsKey(first) || !g.isGlyph(first)) {
+            if (!g.isGlyph(first)) {
                 continue;
             }
             int set = subTable + g.getUInt16(subTable + 6 + 2*i);
@@ -239,6 +240,10 @@ class Ligatures {
                 long[] marked = mark(firsts, first);
                 if (marked != null) {
                     firsts = marked;
+                    Ligature[] earlier = lookup.get(first);
+                    if (earlier != null) {
+                        list.addAll(0, Arrays.asList(earlier));
+                    }
                     lookup.put(first, list.toArray(new Ligature[list.size()]));
                 }
             }

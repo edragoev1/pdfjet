@@ -200,3 +200,60 @@ func TestLigaturesCopiedAsTheirLetters(t *testing.T) {
 		t.Error("no span of fi")
 	}
 }
+
+// testGSUB returns a GSUB table of one liga lookup of LigatureSubst
+// subtables, each of a ligature of its first glyph and its components.
+func testGSUB(subtables ...[]int) []byte {
+	u16 := func(b []byte, v int) []byte { return append(b, byte(v>>8), byte(v)) }
+	var b []byte
+	b = u16(u16(u16(u16(u16(b, 1), 0), 10), 30), 44) // Version, ScriptList, FeatureList, LookupList
+	b = append(u16(b, 1), "DFLT"...)                 // ScriptList at 10
+	b = u16(u16(u16(b, 8), 4), 0)                    // Its Script at 18, its default LangSys at 22
+	b = u16(u16(u16(u16(b, 0), 0xFFFF), 1), 0)       // LangSys: feature 0
+	b = append(u16(b, 1), "liga"...)                 // FeatureList at 30
+	b = u16(u16(u16(u16(b, 8), 0), 1), 0)            // Its Feature at 38: lookup 0
+	b = u16(u16(b, 1), 4)                            // LookupList at 44, its Lookup at 48
+	b = u16(u16(u16(b, 4), 0), len(subtables))       // Type 4
+	at := 6 + 2*len(subtables)
+	for _, s := range subtables {
+		b = u16(b, at)
+		at += 22 + 2*(len(s)-2)
+	}
+	for _, s := range subtables { // First glyph, ligature glyph, components after the first
+		b = u16(u16(u16(u16(b, 1), 8), 1), 14) // Format 1, coverage at 8, one set at 14
+		b = u16(u16(u16(b, 1), 1), s[0])       // Coverage: the first glyph
+		b = u16(u16(b, 1), 4)                  // The set: one ligature, at 4
+		b = u16(u16(b, s[1]), len(s)-1)        // The ligature glyph, its components
+		for _, c := range s[2:] {
+			b = u16(b, c)
+		}
+	}
+	return b
+}
+
+// A lookup tries its subtables in their order until one applies: fi in the
+// first and ffi in the second, both are read, fi first
+func TestLigaturesOfTwoSubtables(t *testing.T) {
+	gsub := testGSUB([]int{1, 10, 2}, []int{1, 11, 1, 2}) // f=1, i=2: fi=10, ffi=11
+	l := newLigatures(gsub, &fontTable{offset: 0, length: len(gsub)}, 20).read()
+	if len(l.lookups) != 1 {
+		t.Fatalf("%d lookups, want 1", len(l.lookups))
+	}
+	got := l.lookups[0][1]
+	if len(got) != 2 || got[0].glyph != 10 || got[1].glyph != 11 || !slicesEqual(got[1].components, []int{1, 2}) {
+		t.Errorf("the ligatures of f: %+v", got)
+	}
+}
+
+// The glyph of a ligature past the glyphs of the character map, where fonts
+// often put them, is copied as its letters too
+func TestLigaturesPastTheCharacterMap(t *testing.T) {
+	doc := testNewDoc()
+	font := NewFont(doc.pdf, bytes.NewReader(testFontBytes(t, testSerifFont))).SetLigatures(true)
+	font.SetSize(12)
+	font.unicodeOf = font.unicodeOf[:400] // The ligatures are glyphs 417 to 425
+	NewTextLine(font, "office").SetLocation(50, 50).DrawOn(NewPage(doc.pdf, testLetterPortrait()))
+	if streams := strings.ToLower(testInflated(doc.complete())); !strings.Contains(streams, "<01a6> <006600660069>") {
+		t.Error("the ffi past the character map not in the ToUnicode map")
+	}
+}

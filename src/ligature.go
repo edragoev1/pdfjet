@@ -156,10 +156,10 @@ func (l *ligatures) readLigaFeature() {
 }
 
 // readLigatureSubst reads a LigatureSubst subtable, format 1, into the
-// lookup's ligatures: of each glyph of its coverage table, its ligature set.
-// A first glyph that an earlier subtable of the lookup covers keeps that
-// subtable's ligatures, as a lookup applies the first subtable that covers
-// the glyph.
+// lookup's ligatures: of each glyph of its coverage table, its ligature set,
+// after those of the earlier subtables of the lookup that cover the glyph, as
+// a lookup tries its subtables in their order until one applies: fi in one
+// and ffi in the next, both are drawn.
 func (l *ligatures) readLigatureSubst(subTable int, lookup ligatureLookup) {
 	g := &l.gsub
 	firsts := g.coverageGlyphs(subTable + g.uint16At(subTable+2))
@@ -168,7 +168,7 @@ func (l *ligatures) readLigatureSubst(subTable int, lookup ligatureLookup) {
 		if i >= setCount || g.gposWork <= 0 {
 			return
 		}
-		if _, covered := lookup[first]; covered || !g.isGlyph(first) {
+		if !g.isGlyph(first) {
 			continue
 		}
 		set := subTable + g.uint16At(subTable+6+2*i)
@@ -195,7 +195,7 @@ func (l *ligatures) readLigatureSubst(subTable int, lookup ligatureLookup) {
 			list = append(list, ligature{glyph: glyph, components: components})
 		}
 		if len(list) > 0 && l.mark(&l.firsts, first) {
-			lookup[first] = list
+			lookup[first] = append(lookup[first], list...)
 		}
 	}
 }

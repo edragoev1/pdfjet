@@ -261,11 +261,22 @@ func toUnicodeCMap(font *Font, kept []bool) string {
 		text string // The text of a ligature's glyph, or ""
 	}
 	var entries []entry
-	for gid := 1; gid < len(font.unicodeOf); gid++ {
+	// The glyphs of characters, and those of ligatures, which a font often
+	// puts after all of them
+	glyphs := len(font.unicodeOf)
+	if font.program != nil {
+		for gid := range font.program.ligatureTexts {
+			glyphs = max(glyphs, gid+1)
+		}
+	}
+	for gid := 1; gid < glyphs; gid++ {
 		if kept != nil && (gid >= len(kept) || !kept[gid]) {
 			continue
 		}
-		c := int(font.unicodeOf[gid])
+		c := -1
+		if gid < len(font.unicodeOf) {
+			c = int(font.unicodeOf[gid])
+		}
 		if font.program != nil {
 			if drawn := font.program.firstChar(gid); drawn >= 0 {
 				c = int(drawn)
