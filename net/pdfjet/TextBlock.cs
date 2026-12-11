@@ -766,6 +766,11 @@ public class TextBlock : IDrawable {
         if (!font.MeasuresByRuns()) {
             return false;
         }
+        // Words joined at a zero width space, with no space between them, may
+        // make a ligature of the end of one and the start of the next
+        if (font.Ligates() && line.IndexOf('​') >= 0) {
+            return false;
+        }
         if (fallbackFont == null || fallbackFont.isCJK || fallbackFont == font) {
             return true;
         }

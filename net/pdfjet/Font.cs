@@ -591,45 +591,70 @@ public class Font {
             i = next;
         }
         bool ligated = false;
+        // Each lookup in one pass over the glyphs, a ligature written in place
+        // of the glyphs it is drawn of: the glyphs taken out of the lists for
+        // each ligature made the text's time the square of its length
+        // (11 December 2026)
         foreach (Dictionary<int, Ligatures.Ligature[]> lookup in l.lookups) {
-            for (int i = 0; i < glyphs.Count; i++) {
-                if (!IsLigatable(chars[i])) {
-                    continue;
-                }
-                if (!lookup.TryGetValue(glyphs[i].gid, out Ligatures.Ligature[] set)) {
-                    continue;
-                }
-                foreach (Ligatures.Ligature lig in set) {
-                    int n = lig.components.Length;
-                    if (i + n >= glyphs.Count) {
+            int w = 0;
+            for (int i = 0; i < glyphs.Count; ) {
+                LigatedGlyph g = glyphs[i];
+                // Most glyphs begin no ligature: the bit of the glyph, before
+                // the lookup's dictionary is looked in
+                if (l.Begins(g.gid) && IsLigatable(chars[i]) &&
+                        lookup.TryGetValue(g.gid, out Ligatures.Ligature[] set)) {
+                    Ligatures.Ligature lig = LigatureAt(set, glyphs, breaks, i);
+                    if (lig != null) {
+                        int n = lig.components.Length;
+                        glyphs[w] = new LigatedGlyph {
+                            gid = lig.glyph, start = g.start, end = glyphs[i + n].end, ligature = true
+                        };
+                        breaks[w] = breaks[i];
+                        chars[w] = chars[i];
+                        w++;
+                        i += n + 1;
+                        ligated = true;
                         continue;
                     }
-                    bool match = true;
-                    for (int k = 0; k < n; k++) {
-                        if (breaks[i + 1 + k] || glyphs[i + 1 + k].gid != lig.components[k]) {
-                            match = false;
-                            break;
-                        }
-                    }
-                    if (!match) {
-                        continue;
-                    }
-                    glyphs[i] = new LigatedGlyph {
-                        gid = lig.glyph, start = glyphs[i].start, end = glyphs[i + n].end, ligature = true
-                    };
-                    glyphs.RemoveRange(i + 1, n);
-                    breaks.RemoveRange(i + 1, n);
-                    chars.RemoveRange(i + 1, n);
-                    ligated = true;
-                    break;
                 }
+                glyphs[w] = g;
+                breaks[w] = breaks[i];
+                chars[w] = chars[i];
+                w++;
+                i++;
             }
+            glyphs.RemoveRange(w, glyphs.Count - w);
+            breaks.RemoveRange(w, breaks.Count - w);
+            chars.RemoveRange(w, chars.Count - w);
         }
         if (!ligated) {
             return false;
         }
         result = glyphs.ToArray();
         return true;
+    }
+
+    // Returns the first of the ligatures that the glyphs from i are drawn of:
+    // its glyphs after the first, with no break before any of them; or null.
+    private static Ligatures.Ligature LigatureAt(
+            Ligatures.Ligature[] ligatures, List<LigatedGlyph> glyphs, List<bool> breaks, int i) {
+        foreach (Ligatures.Ligature lig in ligatures) {
+            int n = lig.components.Length;
+            if (i + n >= glyphs.Count) {
+                continue;
+            }
+            bool match = true;
+            for (int k = 0; k < n; k++) {
+                if (breaks[i + 1 + k] || glyphs[i + 1 + k].gid != lig.components[k]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                return lig;
+            }
+        }
+        return null;
     }
 
     // Ligated of the text drawn by Page with the font, when the font's
@@ -690,14 +715,27 @@ public class Font {
     }
 
     // Returns true if StringWidth of this font sums whole font units, so that
-    // a width can be made of runs: a font read from a .ttf or an .otf, with no
-    // ligatures, which a run joined to another could make.
+    // a width can be made of runs: a font read from a .ttf or an .otf, and,
+    // with its ligatures on, one whose space no ligature takes in, so that none
+    // is drawn across the space where two runs of words are joined. TextBlock
+    // measured the whole line again for each word with them, five times the
+    // time of a text block without (11 December 2026).
     internal bool MeasuresByRuns() {
-        return !isCoreFont && !isCJK && !Ligates();
+        if (isCoreFont || isCJK) {
+            return false;
+        }
+        if (!Ligates()) {
+            return true;
+        }
+        DrawnGlyph(' ', out int space);
+        return !ligatureTables.Read().TakesIn(space);
     }
 
     // Returns the run of the text, what StringWidth sums of it.
     internal Run TextRun(String str) {
+        if (LigatedText(str, out LigatedGlyph[] glyphs)) {
+            return LigatedRun(glyphs);
+        }
         Run r = new Run { first = -1, last = -1 };
         for (int i = 0; i < str.Length; ) {
             int codePoint = Util.CodePointAt(str, i);
@@ -722,6 +760,23 @@ public class Font {
                 r.kerning += GlyphKerning(r.last, gid);
             }
             r.last = gid;
+        }
+        return r;
+    }
+
+    // Returns the run of the glyphs of a text with its ligatures, what
+    // LigatedAdvance sums of them.
+    internal Run LigatedRun(LigatedGlyph[] glyphs) {
+        Run r = new Run { first = -1, last = -1 };
+        bool kerns = Kerns();
+        foreach (LigatedGlyph g in glyphs) {
+            r.advance += GlyphAdvance(g.gid);
+            if (r.first < 0) {
+                r.first = g.gid;
+            } else if (kerns) {
+                r.kerning += GlyphKerning(r.last, g.gid);
+            }
+            r.last = g.gid;
         }
         return r;
     }

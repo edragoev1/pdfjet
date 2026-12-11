@@ -166,5 +166,72 @@ public class LigatureTest {
         line.DrawOn(new Page(pdf, Letter.PORTRAIT));
         Assert.Contains("<01a6> <006600660069>", FontWriter.ToUnicodeCMap(font, null).ToLowerInvariant());
     }
+
+    // With ligatures on, TextBlock and BigTable measure a line a word at a
+    // time, by runs, when no ligature takes in the space: the same lines, to
+    // the bit, as the line measured whole again for each word, which the space
+    // taken in makes them do. Random paragraphs of words with and without
+    // ligatures, kerned and not, at widths where a word decides by a hair.
+    [Fact]
+    public void LigaturesMeasuredByRunsAsWhole() {
+        string[] pieces = {"office", "ff", "fi", "fl", "ffi", "ffl", "ft", "fj", "AV", "To", "Wa", "y.", "f", "i",
+            "word", "Ünïcödé", "Ж", "€12.50", "a", "W", "—", "\u00ADfi", "f\u00ADf", "supercalifragilistic", ""};
+        Random rng = new Random(925);
+        foreach (string file in new string[] {SerifFont, PlexFont}) {
+            foreach (bool kern in new bool[] {true, false}) {
+                PDF pdf = TestSupport.NewPDF();
+                Font font = OpenFont(pdf, file).SetKernPairs(kern).SetLigatures(true);
+                font.SetSize(9.5f);
+                Assert.True(font.MeasuresByRuns(), file + ": not measured by runs with ligatures");
+                List<(string text, float width)> samples = new List<(string, float)>();
+                for (int i = 0; i < 1500; i++) {
+                    string[] words = new string[1 + rng.Next(30)];
+                    for (int j = 0; j < words.Length; j++) {
+                        words[j] = pieces[rng.Next(pieces.Length)] + pieces[rng.Next(pieces.Length)];
+                    }
+                    string text = string.Join(" ", words);
+                    float width = 0f;
+                    int count = Util.CodePointCount(text);
+                    if (count > 0) {
+                        // The first 1 to count characters of the text
+                        int end = 0;
+                        for (int n = 1 + rng.Next(count); n > 0; n--) {
+                            end += Util.CharCount(text, end);
+                        }
+                        width = font.StringWidth(9.5f, text.Substring(0, end));
+                    }
+                    if (rng.Next(3) == 0) {
+                        width = 20 + rng.Next(300);
+                    }
+                    samples.Add((text, width));
+                }
+                List<string> Lines() {
+                    List<string> all = new List<string>();
+                    foreach (var sample in samples) {
+                        TextBlock block = new TextBlock(font, sample.text).SetFontSize(9.5f).SetWidth(sample.width);
+                        foreach (TextLine line in block.GetTextLines()) {
+                            all.Add(line.GetText());
+                        }
+                        all.Add("|");
+                        BigTable.TextMeasure measure = new BigTable.TextMeasure(font, null);
+                        all.Add(string.Join("\n", BigTable.Wrap(sample.text, measure, sample.width)));
+                    }
+                    return all;
+                }
+                List<string> byRuns = Lines();
+                // The space taken in by a ligature, though none is drawn of it
+                font.DrawnGlyph(' ', out int space);
+                Ligatures l = font.ligatureTables.Read();
+                l.Mark(ref l.parts, space);
+                Assert.False(font.MeasuresByRuns(), "measured by runs with the space taken in");
+                List<string> whole = Lines();
+                Assert.Equal(whole.Count, byRuns.Count);
+                for (int i = 0; i < whole.Count; i++) {
+                    Assert.True(byRuns[i] == whole[i], file + " kern " + kern + " line " + i +
+                            ":\n by runs " + byRuns[i] + "\n whole   " + whole[i]);
+                }
+            }
+        }
+    }
 }
 }   // End of namespace PDFjet.NET

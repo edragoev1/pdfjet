@@ -37,6 +37,9 @@ internal class Ligatures {
     private ulong[] firsts = new ulong[0];
     // A bit for each glyph a ligature is drawn with
     private ulong[] glyphs = new ulong[0];
+    // A bit for each glyph after the first of a ligature, so that a text can
+    // be measured a word at a time when no ligature takes in the space
+    internal ulong[] parts = new ulong[0];
 
     // A ligature glyph and the glyphs after the first it stands for.
     internal sealed class Ligature {
@@ -83,6 +86,12 @@ internal class Ligatures {
         return HasBit(firsts, gid);
     }
 
+    // Returns true if a ligature is drawn of the glyph: it begins one, or is
+    // one of the glyphs after the first.
+    internal bool TakesIn(int gid) {
+        return Begins(gid) || HasBit(parts, gid);
+    }
+
     // Returns true if the glyph is drawn for a ligature.
     internal bool IsLigature(int gid) {
         return HasBit(glyphs, gid);
@@ -90,7 +99,7 @@ internal class Ligatures {
 
     // Sets the bit of the glyph, and returns false, with nothing set, when
     // there is not the work left for the words it adds to the bits.
-    private bool Mark(ref ulong[] bits, int gid) {
+    internal bool Mark(ref ulong[] bits, int gid) {
         if ((gid >> 6) >= bits.Length) {
             if (!gsub.Grow(bits.Length, (gid >> 6) + 1, 1)) {
                 return false;
@@ -204,7 +213,7 @@ internal class Ligatures {
                 bool valid = true;
                 for (int k = 0; k < components.Length; k++) {
                     components[k] = g.GetUInt16(at + 4 + 2*k);
-                    valid = valid && g.IsGlyph(components[k]);
+                    valid = valid && g.IsGlyph(components[k]) && Mark(ref parts, components[k]);
                 }
                 if (!valid || !Mark(ref glyphs, glyph)) {
                     continue;
