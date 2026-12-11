@@ -39,6 +39,31 @@ import Testing
         TestSupport.expectNear(13.872, font.getBodyHeight(12), 0.001)
     }
 
+    // The text stringWidth measures fits whole in its width, and not in the
+    // width one float below it: getFitChars scaled the width into font units,
+    // where it was rounded below their sum at times, and the last character
+    // did not fit, one string in a hundred (the ligature fuzzing of 11
+    // December 2026). Each of these did not, in a font of each kind.
+    @Test func theTextFitsWholeInTheWidthStringWidthMeasures() throws {
+        let pdf = TestSupport.newPDF()
+        let serif = try Font(pdf, TestSupport.open("tests/fonts/SourceSerif4-Regular.ttf")).setLigatures(true)
+        serif.setSize(9.5)
+        let plex = try Font(pdf, TestSupport.open("tests/fonts/IBMPlexSans-Regular.otf"))
+        plex.setSize(9.5)
+        let helvetica = TestSupport.helvetica(pdf)
+        helvetica.setSize(10.3)
+        let cjk = TestSupport.cjkFont(pdf, CJKFont.ADOBE_MING_STD_LIGHT)
+        cjk.setSize(1.11)
+        let cases: [(Font, String)] = [(serif, "aj"), (serif, "TAt"), (plex, "Vi"), (plex, "Tl"),
+            (helvetica, " AA"), (cjk, "一一一一一一一一一一一一一一一")]
+        for (font, text) in cases {
+            let n = text.unicodeScalars.count
+            let width = font.stringWidth(text)
+            #expect(font.getFitChars(text, width) == n, "\(text)")
+            #expect(font.getFitChars(text, width.nextDown) == n - 1, "\(text)")
+        }
+    }
+
     @Test func getFitCharsCountsTheCharactersThatFit() {
         #expect(TestSupport.helvetica(TestSupport.newPDF()).getFitChars("Hello world", 30) == 5)
     }

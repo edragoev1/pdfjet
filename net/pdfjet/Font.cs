@@ -1172,50 +1172,52 @@ public class Font {
         if (size <= 0f) {
             return (width < 0f) ? 0 : str.Length;
         }
-        float w = width * unitsPerEm / size;
+        // In no room nothing fits, not even a character not drawn
+        if (width < 0f) {
+            return 0;
+        }
+        // The characters fit while their width, measured as StringWidth
+        // measures it, in font units summed and then scaled, is no more than
+        // the width: so the text StringWidth measures fits whole in its width.
+        // The width scaled into font units instead was rounded below their sum
+        // at times, and the last character did not fit (the ligature fuzzing of
+        // 11 December 2026: one string in a hundred).
         if (isCJK) {
             // Every glyph of a CJK font is as wide as the font size, and the
-            // characters not drawn take no width. A width of more characters
-            // than the text has fits all of it: (int) of 1e30 or of an
-            // infinity is not a number of characters, and none fit (review of
-            // 12 October 2026, T6).
-            float room = width / size;
-            if (!(room > 0f)) {
+            // characters not drawn take no width. In no width, or a width
+            // that is not a number, none fit; a width of 1e30 or an infinity
+            // fits all, counted with no int of it (review of 12 October 2026,
+            // T6).
+            if (!(width > 0f)) {
                 return 0;
             }
-            if (room >= str.Length) {
-                return str.Length;
-            }
-            int fit = (int) room;
+            long drawn = 0;
             int k = 0;
             while (k < str.Length) {
                 int codePoint = Util.CodePointAt(str, k);
                 if (!IsNotDrawn(codePoint)) {
-                    if (fit == 0) {
+                    if ((drawn + 1) * size > width) {
                         break;
                     }
-                    fit--;
+                    drawn++;
                 }
                 k += (codePoint > 0xFFFF) ? 2 : 1;
             }
             return k;
         }
         if (isCoreFont) {
-            return GetCoreFontFitChars(str, w);
+            return GetCoreFontFitChars(str, width);
         }
         if (LigatedText(str, out LigatedGlyph[] glyphs)) {
             // A ligature fits whole or not at all, with the characters not
-            // drawn after it; in no room, nothing fits, as without ligatures
-            if (w < 0) {
-                return 0;
-            }
+            // drawn after it
+            long units = 0;
             for (int g = 0; g < glyphs.Length; g++) {
-                int advance = GlyphAdvance(glyphs[g].gid);
+                units += GlyphAdvance(glyphs[g].gid);
                 if (g > 0 && Kerns()) {
-                    advance += GlyphKerning(glyphs[g - 1].gid, glyphs[g].gid);
+                    units += GlyphKerning(glyphs[g - 1].gid, glyphs[g].gid);
                 }
-                w -= advance;
-                if (w < 0) {
+                if (Wider(units, width)) {
                     return glyphs[g].start;
                 }
             }
@@ -1223,6 +1225,7 @@ public class Font {
         }
         bool kerned = Kerns();
         int previous = -1;
+        long sum = 0;
         int i = 0;
         while (i < str.Length) {
             int codePoint = Util.CodePointAt(str, i);
@@ -1237,8 +1240,8 @@ public class Font {
                 }
                 previous = gid;
             }
-            w -= advance;
-            if (w < 0) {
+            sum += advance;
+            if (Wider(sum, width)) {
                 break;
             }
             i += (codePoint > 0xFFFF) ? 2 : 1;
@@ -1246,8 +1249,15 @@ public class Font {
         return i;
     }
 
+    // Returns true if so many font units are wider than the width at the
+    // size, scaled as StringWidth scales them, so that the text StringWidth
+    // measures fits in its width.
+    private bool Wider(long units, float width) {
+        return (float) units * size / unitsPerEm > width;
+    }
+
     private int GetCoreFontFitChars(String str, float width) {
-        float w = width;
+        long units = 0;
         int previous = -1;
 
         int i = 0;
@@ -1259,15 +1269,14 @@ public class Font {
                 continue;
             }
             int c1 = CoreFontCode(cp);
-            float advance = metrics[c1 - 32][1];
+            units += metrics[c1 - 32][1];
             // The kerning is with the character drawn before, as
             // StringWidth's is, and takes its room only when this one is there.
             if (kernPairs && previous >= 0) {
-                advance += Kerning(previous, c1);
+                units += Kerning(previous, c1);
             }
             previous = c1;
-            w -= advance;
-            if (w < 0) {
+            if (Wider(units, width)) {
                 return i;
             }
 

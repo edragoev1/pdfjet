@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/edragoev1/pdfjet/v9/src/compliance"
 	"io/fs"
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -49,6 +50,36 @@ func TestFontCoreFontVerticalMetrics(t *testing.T) {
 	testNear(t, "ascent", 11.172, font.GetAscent(12), 0.001)
 	testNear(t, "descent", 2.7, font.GetDescent(12), 0.001)
 	testNear(t, "body height", 13.872, font.GetBodyHeight(12), 0.001)
+}
+
+// The text StringWidth measures fits whole in its width, and not in the width
+// one float below it: GetFitChars scaled the width into font units, where it
+// was rounded below their sum at times, and the last character did not fit,
+// one string in a hundred (the ligature fuzzing of 11 December 2026). Each of
+// these did not, in a font of each kind.
+func TestFontTheTextFitsWholeInTheWidthStringWidthMeasures(t *testing.T) {
+	pdf := testNewPDF()
+	serif := NewFont(pdf, bytes.NewReader(testFontBytes(t, testSerifFont))).SetLigatures(true)
+	serif.SetSize(9.5)
+	plex := NewFont(pdf, bytes.NewReader(testFontBytes(t, testPlexFont)))
+	plex.SetSize(9.5)
+	helvetica := testHelvetica(pdf)
+	helvetica.SetSize(10.3)
+	cjk := NewCJKFont(pdf, cjkfont.AdobeMingStdLight)
+	cjk.SetSize(1.11)
+	fonts := []*Font{serif, serif, plex, plex, helvetica, cjk}
+	texts := []string{"aj", "TAt", "Vi", "Tl", " AA", "一一一一一一一一一一一一一一一"}
+	for i, text := range texts {
+		n := len([]rune(text))
+		width := fonts[i].StringWidth(fonts[i].size, text)
+		if got := fonts[i].GetFitChars(text, width); got != n {
+			t.Errorf("%q at its width %v: %d fit, not %d", text, width, got, n)
+		}
+		less := math.Nextafter32(width, float32(math.Inf(-1)))
+		if got := fonts[i].GetFitChars(text, less); got != n-1 {
+			t.Errorf("%q at %v: %d fit, not %d", text, less, got, n-1)
+		}
+	}
 }
 
 func TestFontGetFitCharsCountsTheCharactersThatFit(t *testing.T) {

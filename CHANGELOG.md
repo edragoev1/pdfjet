@@ -130,6 +130,23 @@ This is the first entry in this file; earlier releases were not tracked here.
   the word is broken as Java breaks it. Found by fuzzing the ligatures of the
   Java and C# ports (11 December 2026).
 
+- **Fixed, in the five ports: `getFitChars` fits the text `stringWidth`
+  measures.** `font.getFitChars(text, font.stringWidth(text))` was one
+  character short for about one string in a hundred, as "aj" in Source
+  Serif 4 at 9.5 points, "Vi" in IBM Plex Sans and " AA" in Helvetica:
+  `getFitChars` scaled the width into font units, rounded at times just
+  below the sum of the characters' units. It now sums the units and scales
+  them as `stringWidth` does, so a text fits whole in its own width, and in
+  no width below it. A CJK font counts its characters the same way, and in
+  a negative width no character fits, not even a soft hyphen. Wrapping and
+  the PDFs the library writes are unchanged: they never called it. Found by
+  fuzzing the ligatures of the Java and C# ports (11 December 2026).
+
+  Behavior change: `getFitChars` returns one character more at a width
+  exactly that of the text; and 0, not the count of the characters not drawn
+  that the text begins with, for a negative width in a core font, and for a
+  width of 0 or less, or NaN, in a CJK font in Java, as the other ports did.
+
 ## v9.2.4 — customer builds, not released
 
 The faults found after 9.2.3, given to the customers who need them before

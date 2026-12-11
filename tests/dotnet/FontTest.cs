@@ -48,6 +48,32 @@ public class FontTest {
     }
 
     [Fact]
+    public void TheTextFitsWholeInTheWidthStringWidthMeasures() {
+        // The text StringWidth measures fits whole in its width, and not in
+        // the width one float below it: GetFitChars scaled the width into font
+        // units, where it was rounded below their sum at times, and the last
+        // character did not fit, one string in a hundred (the ligature fuzzing
+        // of 11 December 2026). Each of these did not, in a font of each kind.
+        PDF pdf = TestSupport.NewPDF();
+        Font serif = new Font(pdf, TestSupport.Open("tests/fonts/SourceSerif4-Regular.ttf"));
+        serif.SetSize(9.5f);
+        serif.SetLigatures(true);
+        Font plex = new Font(pdf, TestSupport.Open("tests/fonts/IBMPlexSans-Regular.otf"));
+        plex.SetSize(9.5f);
+        Font helvetica = TestSupport.Helvetica(pdf);
+        helvetica.SetSize(10.3f);
+        Font cjk = new Font(pdf, CJKFont.ADOBE_MING_STD_LIGHT);
+        cjk.SetSize(1.11f);
+        Font[] fonts = {serif, serif, plex, plex, helvetica, cjk};
+        string[] texts = {"aj", "TAt", "Vi", "Tl", " AA", "一一一一一一一一一一一一一一一"};
+        for (int i = 0; i < texts.Length; i++) {
+            float width = fonts[i].StringWidth(texts[i]);
+            Assert.True(texts[i].Length == fonts[i].GetFitChars(texts[i], width), texts[i]);
+            Assert.True(texts[i].Length - 1 == fonts[i].GetFitChars(texts[i], MathF.BitDecrement(width)), texts[i]);
+        }
+    }
+
+    [Fact]
     public void GetFitCharsCountsTheCharactersThatFit() {
         Assert.Equal(5, TestSupport.Helvetica(TestSupport.NewPDF()).GetFitChars("Hello world", 30f));
     }

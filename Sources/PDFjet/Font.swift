@@ -1131,52 +1131,55 @@ public class Font {
         if size <= 0 {
             return width < 0 ? 0 : str.unicodeScalars.count
         }
-        var w = width * Float(unitsPerEm) / size
+        // In no room nothing fits, not even a character not drawn
+        if width < 0 {
+            return 0
+        }
+        // The characters fit while their width, measured as stringWidth
+        // measures it, in font units summed and then scaled, is no more than
+        // the width: so the text stringWidth measures fits whole in its width.
+        // The width scaled into font units instead was rounded below their sum
+        // at times, and the last character did not fit (the ligature fuzzing of
+        // 11 December 2026: one string in a hundred).
         if isCJK {
-            // Every glyph of a CJK font is as wide as the font size. Int() of a
-            // NaN or infinite width stopped the program (review of 12 October
-            // 2026, R12).
-            // The characters not drawn take no width.
-            let fit = width / size
-            if !(fit > 0) {
+            // Every glyph of a CJK font is as wide as the font size, and the
+            // characters not drawn take no width. In no width, or a width that
+            // is not a number, none fit; a width of 1e30 or an infinity fits
+            // all, counted with no Int() of it, which stopped the program
+            // (review of 12 October 2026, R12).
+            if !(width > 0) {
                 return 0
             }
             let scalars = Array(str.unicodeScalars)
-            if fit >= Float(scalars.count) {
-                return scalars.count
-            }
-            var room = Int(fit)
+            var drawn = 0
             var i = 0
             while i < scalars.count {
                 if !Font.isNotDrawn(scalars[i].value) {
-                    if room == 0 {
+                    if Float(drawn + 1) * size > width {
                         break
                     }
-                    room -= 1
+                    drawn += 1
                 }
                 i += 1
             }
             return i
         }
         if isCoreFont {
-            return getCoreFontFitChars(str, w)
+            return getCoreFontFitChars(str, width)
         }
         if ligates() {
             let scalars = Array(str.unicodeScalars)
             if let glyphs = ligatedScalars(scalars) {
                 // A ligature fits whole or not at all, with the characters not
-                // drawn after it; in no room, nothing fits, as without ligatures
-                if w < 0 {
-                    return 0
-                }
+                // drawn after it
                 let kerned = kerns()
+                var units = 0
                 for (i, g) in glyphs.enumerated() {
-                    var advance = glyphAdvance(g.gid)
+                    units += glyphAdvance(g.gid)
                     if i > 0 && kerned {
-                        advance += glyphKerning(glyphs[i - 1].gid, g.gid)
+                        units += glyphKerning(glyphs[i - 1].gid, g.gid)
                     }
-                    w -= Float(advance)
-                    if w < 0 {
+                    if wider(units, width) {
                         return g.start
                     }
                 }
@@ -1184,12 +1187,13 @@ public class Font {
             }
         }
         if kerns() {
-            return getKernedFitChars(str, w)
+            return getKernedFitChars(str, width)
         }
+        var units = 0
         var i = 0
         for scalar in str.unicodeScalars {
-            w -= Float(advanceWidthOf(Int(scalar.value)))
-            if w < 0 {
+            units += advanceWidthOf(Int(scalar.value))
+            if wider(units, width) {
                 break
             }
             i += 1
@@ -1197,12 +1201,19 @@ public class Font {
         return i
     }
 
-    // Returns the number of characters that fit in the width, in font units,
-    // of a kerned font: each with its kerning with the character drawn before
-    // it, as stringWidth measures it. A pair kerned wider takes its room only
-    // when its second character is there.
+    // Returns true if so many font units are wider than the width at the
+    // size, scaled as stringWidth scales them, so that the text stringWidth
+    // measures fits in its width.
+    private func wider(_ units: Int, _ width: Float) -> Bool {
+        return Float(units) * size / Float(unitsPerEm) > width
+    }
+
+    // Returns the number of characters that fit in the width of a kerned
+    // font: each with its kerning with the character drawn before it, as
+    // stringWidth measures it. A pair kerned wider takes its room only when
+    // its second character is there.
     private func getKernedFitChars(_ str: String, _ width: Float) -> Int {
-        var w = width
+        var units = 0
         var previous = -1
         var i = 0
         for scalar in str.unicodeScalars {
@@ -1214,8 +1225,8 @@ public class Font {
                 }
                 previous = gid
             }
-            w -= Float(advance)
-            if w < 0 {
+            units += advance
+            if wider(units, width) {
                 break
             }
             i += 1
@@ -1226,7 +1237,7 @@ public class Font {
     private func getCoreFontFitChars(
             _ str: String,
             _ width: Float) -> Int {
-        var w: Float = width
+        var units = 0
         let scalars = Array(str.unicodeScalars)
         var previous = -1
         var i: Int = 0
@@ -1236,15 +1247,14 @@ public class Font {
                 continue
             }
             let c1 = coreFontCode(scalars[i].value)
-            var advance = Float(metrics![c1 - 32][1])
+            units += Int(metrics![c1 - 32][1])
             // The kerning is with the character drawn before, as
             // stringWidth's is, and takes its room only when this one is there.
             if kernPairs && previous >= 0 {
-                advance += Float(kerning(previous, c1))
+                units += kerning(previous, c1)
             }
             previous = c1
-            w -= advance
-            if w < 0 {
+            if wider(units, width) {
                 return i
             }
             i += 1

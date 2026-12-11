@@ -1217,20 +1217,33 @@ final public class Font {
         if (size <= 0f) {
             return (width < 0f) ? 0 : str.length();
         }
-        float w = width * unitsPerEm / size;
+        // In no room nothing fits, not even a character not drawn
+        if (width < 0f) {
+            return 0;
+        }
+        // The characters fit while their width, measured as stringWidth
+        // measures it, in font units summed and then scaled, is no more than
+        // the width: so the text stringWidth measures fits whole in its width.
+        // The width scaled into font units instead was rounded below their sum
+        // at times, and the last character did not fit (the ligature fuzzing of
+        // 11 December 2026: one string in a hundred).
 
         if (isCJK) {
             // Every glyph of a CJK font is as wide as the font size, and the
-            // characters not drawn take no width.
-            int room = Math.max(0, (int) (width / size));
+            // characters not drawn take no width. In no width, or a width
+            // that is not a number, none fit.
+            if (!(width > 0f)) {
+                return 0;
+            }
+            long drawn = 0;
             int i = 0;
             while (i < str.length()) {
                 int cp = str.codePointAt(i);
                 if (!isNotDrawn(cp)) {
-                    if (room == 0) {
+                    if ((drawn + 1) * size > width) {
                         break;
                     }
-                    room--;
+                    drawn++;
                 }
                 i += Character.charCount(cp);
             }
@@ -1238,24 +1251,21 @@ final public class Font {
         }
 
         if (isCoreFont) {
-            return getCoreFontFitChars(str, w);
+            return getCoreFontFitChars(str, width);
         }
 
         List<Ligatures.Glyph> glyphs = ligatedText(str);
         if (glyphs != null) {
             // A ligature fits whole or not at all, with the characters not
-            // drawn after it; in no room, nothing fits, as without ligatures
-            if (w < 0) {
-                return 0;
-            }
+            // drawn after it
+            long units = 0;
             for (int i = 0; i < glyphs.size(); i++) {
                 Ligatures.Glyph g = glyphs.get(i);
-                int advance = glyphAdvance(g.gid);
+                units += glyphAdvance(g.gid);
                 if (i > 0 && kerns()) {
-                    advance += glyphKerning(glyphs.get(i - 1).gid, g.gid);
+                    units += glyphKerning(glyphs.get(i - 1).gid, g.gid);
                 }
-                w -= advance;
-                if (w < 0) {
+                if (wider(units, width)) {
                     return g.start;
                 }
             }
@@ -1264,6 +1274,7 @@ final public class Font {
 
         boolean kerned = kerns();
         int previous = -1;
+        long units = 0;
         int i = 0;
         while (i < str.length()) {
             int cp = str.codePointAt(i);
@@ -1280,8 +1291,8 @@ final public class Font {
                     previous = gid;
                 }
             }
-            w -= advance;
-            if (w < 0) {
+            units += advance;
+            if (wider(units, width)) {
                 break;
             }
             i += Character.charCount(cp);
@@ -1290,8 +1301,15 @@ final public class Font {
         return i;
     }
 
+    // Returns true if so many font units are wider than the width at the
+    // size, scaled as stringWidth scales them, so that the text stringWidth
+    // measures fits in its width.
+    private boolean wider(long units, float width) {
+        return (float) units * size / unitsPerEm > width;
+    }
+
     private int getCoreFontFitChars(String str, float width) {
-        float w = width;
+        long units = 0;
         int previous = -1;
 
         int i = 0;
@@ -1302,15 +1320,15 @@ final public class Font {
                 continue;
             }
             int c1 = coreFontCode(cp);
-            float advance = metrics[c1 - 32][1];
+            int advance = metrics[c1 - 32][1];
             // The kerning is with the character drawn before, as
             // stringWidth's is, and takes its room only when this one is there.
             if (kernPairs && previous >= 0) {
                 advance += kerning(previous, c1);
             }
             previous = c1;
-            w -= advance;
-            if (w < 0) {
+            units += advance;
+            if (wider(units, width)) {
                 return i;
             }
 

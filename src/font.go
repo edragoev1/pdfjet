@@ -787,28 +787,32 @@ func (font *Font) GetFitChars(text string, width float32) int {
 		}
 		return len(runes)
 	}
-	w := float32(width*float32(font.unitsPerEm)) / font.size
+	// In no room nothing fits, not even a character not drawn
+	if width < 0 {
+		return 0
+	}
+	// The characters fit while their width, measured as StringWidth measures
+	// it, in font units summed and then scaled, is no more than the width: so
+	// the text StringWidth measures fits whole in its width. The width scaled
+	// into font units instead was rounded below their sum at times, and the
+	// last character did not fit (the ligature fuzzing of 11 December 2026:
+	// one string in a hundred).
 	if font.isCJK {
 		// Every glyph of a CJK font is as wide as the font size, and the
-		// characters not drawn take no width. A width of more characters
-		// than the text has fits all of it: int of 1e30 or of an infinity is
-		// not a number of characters, and none fit (review of 12 October
-		// 2026, T6).
-		fit := width / font.size
-		if !(fit > 0) {
+		// characters not drawn take no width. In no width, or a width that is
+		// not a number, none fit; a width of 1e30 or an infinity fits all,
+		// counted with no int of it (review of 12 October 2026, T6).
+		if !(width > 0) {
 			return 0
 		}
-		if fit >= float32(len(runes)) {
-			return len(runes)
-		}
-		room := int(fit)
+		drawn := 0
 		i := 0
 		for i < len(runes) {
 			if !isNotDrawn(runes[i]) {
-				if room == 0 {
+				if float32(float32(drawn+1)*font.size) > width {
 					break
 				}
-				room--
+				drawn++
 			}
 			i++
 		}
@@ -816,22 +820,19 @@ func (font *Font) GetFitChars(text string, width float32) int {
 	}
 
 	if font.isCoreFont {
-		return font.getCoreFontFitChars(text, w)
+		return font.getCoreFontFitChars(text, width)
 	}
 
 	if glyphs, ok := font.ligatedRunes(runes); ok {
 		// A ligature fits whole or not at all, with the characters not drawn
-		// after it; in no room, nothing fits, as without ligatures
-		if w < 0 {
-			return 0
-		}
+		// after it
+		units := 0
 		for i, g := range glyphs {
-			advance := font.glyphAdvance(g.gid)
+			units += font.glyphAdvance(g.gid)
 			if i > 0 && font.kerns() {
-				advance += font.glyphKerning(glyphs[i-1].gid, g.gid)
+				units += font.glyphKerning(glyphs[i-1].gid, g.gid)
 			}
-			w -= float32(advance)
-			if w < 0 {
+			if font.wider(units, width) {
 				return g.start
 			}
 		}
@@ -840,6 +841,7 @@ func (font *Font) GetFitChars(text string, width float32) int {
 
 	kerned := font.kerns()
 	previous := -1
+	units := 0
 	i := 0
 	for i < len(runes) {
 		advance := font.advanceWidthOf(runes[i])
@@ -854,8 +856,8 @@ func (font *Font) GetFitChars(text string, width float32) int {
 				previous = gid
 			}
 		}
-		w -= float32(advance)
-		if w < 0 {
+		units += advance
+		if font.wider(units, width) {
 			break
 		}
 		i++
@@ -864,8 +866,15 @@ func (font *Font) GetFitChars(text string, width float32) int {
 	return i
 }
 
+// wider returns true if so many font units are wider than the width at the
+// font's size, scaled as StringWidth scales them, so that the text StringWidth
+// measures fits in its width.
+func (font *Font) wider(units int, width float32) bool {
+	return float32(float32(units)*font.size)/float32(font.unitsPerEm) > width
+}
+
 func (font *Font) getCoreFontFitChars(text string, width float32) int {
-	w := width
+	units := 0
 	previous := -1
 
 	runes := []rune(text)
@@ -876,15 +885,14 @@ func (font *Font) getCoreFontFitChars(text string, width float32) int {
 			continue
 		}
 		c1 := font.coreFontCode(runes[i])
-		advance := float32(font.metrics[c1-32][1])
+		units += int(font.metrics[c1-32][1])
 		// The kerning is with the character drawn before, as StringWidth's
 		// is, and takes its room only when this one is there.
 		if font.kernPairs && previous >= 0 {
-			advance += float32(font.kerning(previous, c1))
+			units += int(font.kerning(previous, c1))
 		}
 		previous = c1
-		w -= advance
-		if w < 0 {
+		if font.wider(units, width) {
 			return i
 		}
 		i++

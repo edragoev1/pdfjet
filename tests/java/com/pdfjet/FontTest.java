@@ -65,6 +65,32 @@ class FontTest {
         assertEquals(5, TestSupport.helvetica(TestSupport.newPDF()).getFitChars("Hello world", 30f));
     }
 
+    // The text stringWidth measures fits whole in its width, and not in the
+    // width one float below it: getFitChars scaled the width into font units,
+    // where it was rounded below their sum at times, and the last character
+    // did not fit, one string in a hundred (the ligature fuzzing of 11
+    // December 2026). Each of these did not, in a font of each kind.
+    @Test
+    void theTextFitsWholeInTheWidthStringWidthMeasures() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font serif = new Font(pdf, TestSupport.open("tests/fonts/SourceSerif4-Regular.ttf"));
+        serif.setSize(9.5f);
+        serif.setLigatures(true);
+        Font plex = new Font(pdf, TestSupport.open("tests/fonts/IBMPlexSans-Regular.otf"));
+        plex.setSize(9.5f);
+        Font helvetica = TestSupport.helvetica(pdf);
+        helvetica.setSize(10.3f);
+        Font cjk = new Font(pdf, CJKFont.ADOBE_MING_STD_LIGHT);
+        cjk.setSize(1.11f);
+        Font[] fonts = {serif, serif, plex, plex, helvetica, cjk};
+        String[] texts = {"aj", "TAt", "Vi", "Tl", " AA", "一一一一一一一一一一一一一一一"};
+        for (int i = 0; i < texts.length; i++) {
+            float width = fonts[i].stringWidth(texts[i]);
+            assertEquals(texts[i].length(), fonts[i].getFitChars(texts[i], width), texts[i]);
+            assertEquals(texts[i].length() - 1, fonts[i].getFitChars(texts[i], Math.nextDown(width)), texts[i]);
+        }
+    }
+
     @Test
     void everyCjkCharacterIsOneEmWideAndSurrogatePairsCountOnce() throws Exception {
         Font font = new Font(TestSupport.newPDF(), CJKFont.ADOBE_MING_STD_LIGHT);
