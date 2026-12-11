@@ -25,6 +25,7 @@ public final class PDF {
     var states = [String : Int]()
     var shadings = [String : Int]()   // The shadings of the gradients of SVG images, by their entries
     var softMasks = [String : Int]()  // The graphics states of the fades of SVG images, by their masks
+    var readSoftMasks = [String : Page.ReadSoftMask]()  // The fades drawn on pages that were read, by their masks
     var stamps = [Stamp]()
     var compliance = Compliance.PDF_1_7
 

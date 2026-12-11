@@ -1444,11 +1444,13 @@ public final class PDFobj {
         return maxGSNumber
     }
 
-    // Returns the largest number of the /GS, /Fm and /OC names in the resources
-    // of this page, or 0, so that the names of what is drawn on it are not
-    // those of what it holds. They are all read from the objects of the PDF, in
-    // the resources or in an /ExtGState, /XObject or /Properties dictionary
-    // that is an object of its own.
+    // Returns the largest number of the /GS, /Fm, /OC, /Sh and /SM names in the
+    // resources of this page, or 0, so that the names of what is drawn on it are
+    // not those of what it holds. They are all read from the objects of the PDF,
+    // in the resources or in an /ExtGState, /XObject, /Properties or /Shading
+    // dictionary that is an object of its own. A page with a /Sh1, as one PDFjet
+    // drew a gradient on, had the name of a gradient drawn on it taken, and the
+    // gradient drew the page's own shading.
     final func maxResourceNumber() -> Int {
         guard let readObjects = readObjects else {
             return 0
@@ -1471,7 +1473,7 @@ public final class PDFobj {
         }
         var maximum = PDFobj.maxNameNumber(tokens)
         for (i, token) in tokens.enumerated()
-                where (token == "/ExtGState" || token == "/XObject" || token == "/Properties")
+                where (token == "/ExtGState" || token == "/XObject" || token == "/Properties" || token == "/Shading")
                     && PDF.isReference(tokens, i + 1) {
             if let entries = readObjects.object(Int(tokens[i + 1])!) {
                 maximum = max(maximum, PDFobj.maxNameNumber(entries.dict))
@@ -1480,12 +1482,13 @@ public final class PDFobj {
         return maximum
     }
 
-    // Returns the largest number of the names in the tokens that are /GS, /Fm
-    // or /OC and one to nine digits, or 0.
+    // Returns the largest number of the names in the tokens that are /GS, /Fm,
+    // /OC, /Sh or /SM and one to nine digits, or 0.
     private static func maxNameNumber(_ tokens: [String]) -> Int {
         var maximum = 0
         for token in tokens
-                where (token.hasPrefix("/GS") || token.hasPrefix("/Fm") || token.hasPrefix("/OC"))
+                where (token.hasPrefix("/GS") || token.hasPrefix("/Fm") || token.hasPrefix("/OC")
+                    || token.hasPrefix("/Sh") || token.hasPrefix("/SM"))
                     && isGSName("/GS" + token.dropFirst(3)) {
             maximum = max(maximum, Int(token.dropFirst(3))!)
         }

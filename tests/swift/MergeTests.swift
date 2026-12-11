@@ -388,7 +388,7 @@ import Testing
 
     // Returns a PDF of one page with the entries, a content stream as its
     // object 4, and the other objects after it.
-    private func onePagePDF(_ entries: String, _ others: String...) -> [UInt8] {
+    func onePagePDF(_ entries: String, _ others: String...) -> [UInt8] {
         return TestSupport.pdfWithObjects([
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -399,7 +399,7 @@ import Testing
     // Returns the value of the name in the dictionary of the resources of the
     // first page of the PDF, the tokens of the object it refers to when it is
     // a reference, or nothing.
-    private func resource(_ buf: [UInt8], _ category: String, _ name: String) throws -> [String] {
+    func resource(_ buf: [UInt8], _ category: String, _ name: String) throws -> [String] {
         let objects = try TestSupport.read(buf)
         let page = MemoryPDF().pdf.getPageObjects(from: objects)[0]
         var dict = page.getResourcesObject(objects)!.dict

@@ -213,6 +213,97 @@ import Testing
                 "page \(dict)")
     }
 
+    // Draws two shapes of a fade on the page of the PDF with the entries, and
+    // adds the objects to a new PDF, merged or as they are: returns the PDF
+    // written and the content drawn.
+    private func fadeOnAReadPage(_ entries: String, _ merge: Bool) throws -> ([UInt8], String) {
+        var objects = try TestSupport.read(MergeTests().onePagePDF(entries))
+        let memory = MemoryPDF()
+        let page = Page(memory.pdf, memory.pdf.getPageObjects(from: objects)[0])
+        let svgImage = try image("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                + SVGGradientTests.fade + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/>"
+                + "<rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>")
+        _ = svgImage.setLocation(0, 0)
+        _ = svgImage.drawOn(page)
+        let content = TestSupport.content(page)
+        page.complete(&objects)
+        if merge {
+            try memory.pdf.merge(objects)
+        } else {
+            try memory.pdf.addObjects(objects)
+        }
+        try memory.pdf.complete()
+        return (memory.bytes, content)
+    }
+
+    // Returns how many of the objects have a soft mask.
+    private func masks(_ objects: [PDFobj]) -> Int {
+        return objects.filter { $0.dict.contains("/SMask") }.count
+    }
+
+    @Test func aFadeOnAPageThatWasReadIsWrittenAfterTheObjectsOfThePDF() throws {
+        // The mask was written when it was drawn, so the objects of the PDF
+        // that was read, which keep their numbers, could no longer be added:
+        // "object 1 is already taken".
+        for merge in [false, true] {
+            let (buf, content) = try fadeOnAReadPage("/Resources << >>", merge)
+            #expect(count(content, "/SM1 gs\n") == 2, "merge \(merge): \(content)")
+            let state = try MergeTests().resource(buf, "/ExtGState", "/SM1")
+            guard let i = state.firstIndex(of: "/G"), state.contains("/Luminosity") else {
+                Issue.record("merge \(merge): /SM1 is \(state)")
+                continue
+            }
+            let objects = try TestSupport.read(buf)
+            let group = objects[Int(state[i + 1])! - 1]
+            let dict = group.dict.joined(separator: " ")
+            #expect(dict.contains("/Subtype /Form") && dict.contains("/S /Transparency"),
+                    "merge \(merge): the group is \(dict)")
+            #expect(TestSupport.latin1(group.getData()) == "10 0 0 -10 0 792 cm\n/Sh1 sh\n")
+            #expect(masks(objects) == 1, "merge \(merge)")
+        }
+    }
+
+    @Test func aFadeOnPagesThatWereReadIsAddedOnceForTheirObjects() throws {
+        let read = TestSupport.pdfWithObjects([
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"])
+        let memory = MemoryPDF()
+        // The second objects, read again, get objects of their own.
+        for _ in 0..<2 {
+            var objects = try TestSupport.read(read)
+            for pageObj in memory.pdf.getPageObjects(from: objects) {
+                let page = Page(memory.pdf, pageObj)
+                _ = try image("<svg width=\"100\" height=\"100\"><linearGradient id=\"g\">"
+                        + SVGGradientTests.fade
+                        + "</linearGradient><rect width=\"10\" height=\"10\" fill=\"url(#g)\"/></svg>")
+                        .drawOn(page)
+                page.complete(&objects)
+            }
+            let pages = memory.pdf.getPageObjects(from: objects)
+            let i = pages[0].dict.firstIndex(of: "/SM1")
+            let j = pages[1].dict.firstIndex(of: "/SM1")
+            #expect(masks(objects) == 1 && i != nil && j != nil && pages[0].dict[i! + 1] == pages[1].dict[j! + 1],
+                    "\(masks(objects)) masks, pages \(pages[0].dict) and \(pages[1].dict)")
+        }
+    }
+
+    @Test func theShadingAndMaskOfAReadPageAreNotThoseItHas() throws {
+        // A page that had /Sh1 and /SM1, as one that PDFjet drew a fade on, had
+        // the new names taken: the fade drew the page's own shading.
+        for merge in [false, true] {
+            let (buf, content) = try fadeOnAReadPage("/Resources << /Shading << /Sh1 << /ShadingType 2 /ColorSpace "
+                    + "/DeviceRGB /Coords [ 0 0 1 0 ] /Function << /FunctionType 2 /Domain [ 0 1 ] /C0 [ 0 0 0 ] "
+                    + "/C1 [ 1 1 1 ] /N 1 >> >> >> /ExtGState << /SM2 << /ca 0.5 >> >> >>", merge)
+            #expect(content.contains("/SM3 gs\n") && content.contains("/Sh3 sh\n"), "merge \(merge): \(content)")
+            #expect(try MergeTests().resource(buf, "/Shading", "/Sh1").contains("/Function"), "merge \(merge)")
+            #expect(try MergeTests().resource(buf, "/Shading", "/Sh3").contains("/Extend"), "merge \(merge)")
+            #expect(try MergeTests().resource(buf, "/ExtGState", "/SM2").contains("/ca"), "merge \(merge)")
+            #expect(try MergeTests().resource(buf, "/ExtGState", "/SM3").contains("/SMask"), "merge \(merge)")
+        }
+    }
+
     @Test func anImageOfManyCopiesDrawsTheGradientsPastItsBudgetPadded() throws {
         // 7 stops reflected 511 times, 4088 pieces a rect: 8 rects spend 32704
         var svg = "<svg width=\"200\" height=\"100\"><linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\""

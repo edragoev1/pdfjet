@@ -288,7 +288,9 @@ public class Page {
         checkBalanced()
         for resource in readResources {
             var value = resource.value
-            if resource.number != 0 {
+            if let mask = resource.mask {
+                value = addSoftMaskObjects(mask, &objects)
+            } else if resource.number != 0 {
                 let written = PDFobj()
                 written.setNumber(objects.count + 1)
                 written.writtenNumber = resource.number
@@ -337,12 +339,20 @@ public class Page {
     // (review of 30 October 2026, B2).
     final func resourceName(
             _ category: String, _ prefix: String, _ n: Int, _ value: [String], _ number: Int) -> String {
+        return readResourceName(category, prefix, n, value, number, nil)
+    }
+
+    // Returns the name of the resource, the prefix and the number, and keeps
+    // the resource under it on a page that was read.
+    private func readResourceName(_ category: String, _ prefix: String, _ n: Int, _ value: [String],
+            _ number: Int, _ mask: ReadSoftMask?) -> String {
         if pageObj == nil {
             return prefix + String(n)
         }
         let name = prefix + String(resourceBase + n)
         if !readResources.contains(where: { $0.name == name }) {
-            readResources.append(ReadResource(category: category, name: name, value: value, number: number))
+            readResources.append(
+                    ReadResource(category: category, name: name, value: value, number: number, mask: mask))
         }
         return name
     }
@@ -1586,7 +1596,9 @@ public class Page {
     // opacity changes from stop to stop. The mask is a transparency group, a
     // form XObject of its own, and the graphics state another object, which
     // refers to it; one of each for each mask however often it is drawn, /SM
-    // and the number of the graphics state.
+    // and the number of the graphics state. On a page that was read they are
+    // added to the objects at complete, and the name is past those the page
+    // holds.
     func softMaskName(_ shading: String, _ content: String, _ box: [Float]) -> String {
         var buf = [UInt8]()
         buf.reserveCapacity(64)
@@ -1598,6 +1610,14 @@ public class Page {
         }
         let bbox = String(decoding: buf, as: UTF8.self)
         let key = bbox + "\n" + content + "\n" + shading
+        if pageObj != nil {
+            var mask = pdf.readSoftMasks[key]
+            if mask == nil {
+                mask = ReadSoftMask(pdf.readSoftMasks.count + 1, bbox, content, shading)
+                pdf.readSoftMasks[key] = mask
+            }
+            return readResourceName("/ExtGState", "/SM", mask!.n, [], 0, mask)
+        }
         var n = pdf.softMasks[key]
         if n == nil {
             var stream = Array(content.utf8)
@@ -1632,6 +1652,40 @@ public class Page {
             pdf.softMasks[key] = n
         }
         return resourceName("/ExtGState", "/SM", n!, [], n!)
+    }
+
+    // Adds the transparency group and the graphics state of the fade to the
+    // objects, once for all the pages drawn on of the same objects, and returns
+    // a reference to the graphics state.
+    private func addSoftMaskObjects(_ mask: ReadSoftMask, _ objects: inout [PDFobj]) -> [String] {
+        if let state = mask.state, state.number <= objects.count, objects[state.number - 1] === state {
+            return [String(state.number), "0", "R"]
+        }
+        var stream = Array(mask.content.utf8)
+        let group = PDFobj()
+        group.number = objects.count + 1
+        group.dict = ["<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "["]
+        group.dict += mask.bbox.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        group.dict += ["]", "/Group", "<<", "/S", "/Transparency", "/CS", "/DeviceGray", ">>",
+                "/Resources", "<<", "/Shading", "<<", "/Sh1", "<<"]
+        group.dict += mask.shading.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        group.dict += [">>", ">>", ">>"]
+        if pdf.contentStreamsCompression {
+            var compressed = [UInt8]()
+            FlateEncode(&compressed, stream, pdf.flateMemory)
+            stream = compressed
+            group.dict += ["/Filter", "/FlateDecode"]
+        }
+        group.dict += ["/Length", String(stream.count), ">>"]
+        group.stream = stream
+        objects.append(group)
+        let state = PDFobj()
+        state.number = objects.count + 1
+        state.dict = ["<<", "/Type", "/ExtGState", "/SMask", "<<", "/Type", "/Mask", "/S", "/Luminosity",
+                "/G", String(group.number), "0", "R", ">>", ">>"]
+        objects.append(state)
+        mask.state = state
+        return [String(state.number), "0", "R"]
     }
 
     /// Restores the last saved graphics state. Please see Example_30.
@@ -4371,5 +4425,25 @@ public class Page {
         let name: String
         let value: [String]
         let number: Int
+        let mask: ReadSoftMask?  // A fade, whose objects complete adds to the objects
+    }
+
+    // The fade of a gradient of an SVG image drawn on pages that were read. Its
+    // transparency group and its graphics state are added to the objects at
+    // complete, after those of the PDF that was read, which keep their numbers:
+    // written when it was drawn, the objects could no longer be added.
+    final class ReadSoftMask {
+        let n: Int  // The number of its name, past those the page holds
+        let bbox: String
+        let content: String
+        let shading: String
+        var state: PDFobj?  // The graphics state, once it is added to the objects
+
+        init(_ n: Int, _ bbox: String, _ content: String, _ shading: String) {
+            self.n = n
+            self.bbox = bbox
+            self.content = content
+            self.shading = shading
+        }
     }
 }   // End of Page.swift
