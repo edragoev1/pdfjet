@@ -170,6 +170,9 @@ func (font *Font) useChar(c rune, gid int) {
 	if font.program == nil || gid <= 0 || font.unicodeToGID.get(c) != gid {
 		return
 	}
+	if _, ok := font.program.ligatureTexts[gid]; ok {
+		return // The glyph copies as the ligature's letters, see useCharDrawnAsAnother
+	}
 	font.program.useFirstChar(gid, c)
 }
 
@@ -185,7 +188,11 @@ func (font *Font) drawnAsAnother(c rune) bool {
 	if font.program == nil {
 		return false
 	}
-	return isAnother(font.program.firstChar(font.unicodeToGID.get(c)), c)
+	own := font.unicodeToGID.get(c)
+	if text, ok := font.program.ligatureTexts[own]; ok {
+		return text != string(c)
+	}
+	return isAnother(font.program.firstChar(own), c)
 }
 
 // useCharDrawnAsAnother is useChar, then drawnAsAnother, with one lookup of
@@ -197,6 +204,13 @@ func (font *Font) useCharDrawnAsAnother(c rune, gid int) bool {
 		return false
 	}
 	own := font.unicodeToGID.get(c)
+	// The glyph of a ligature drawn first for its letters, which the ToUnicode
+	// map gives it: U+FB01 drawn after "fi" was is drawn as itself, in a span,
+	// and not recorded, or every "fi" drawn copied as U+FB01 (review of 11
+	// December 2026)
+	if text, ok := font.program.ligatureTexts[own]; ok {
+		return text != string(c)
+	}
 	if gid > 0 && own == gid {
 		return isAnother(font.program.useFirstChar(gid, c), c)
 	}

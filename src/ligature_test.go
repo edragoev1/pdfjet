@@ -6,6 +6,7 @@
 package pdfjet
 
 import (
+	"bufio"
 	"bytes"
 	"compress/zlib"
 	"fmt"
@@ -327,5 +328,29 @@ func TestLigaturesMeasuredByRunsAsWhole(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// U+FB01 drawn after "fi" was drawn as the ligature's glyph is drawn in a span
+// of its own: the glyph copies as the letters it was first drawn for, and
+// every "fi" before is not copied as U+FB01 (review of 11 December 2026)
+func TestLigaturesTheirFormDrawnAfterThem(t *testing.T) {
+	var buf bytes.Buffer
+	w := bufio.NewWriter(&buf)
+	pdf := NewPDF(w)
+	font := NewFont(pdf, bytes.NewReader(testFontBytes(t, testPlexFont))).SetLigatures(true)
+	page := NewPage(pdf, testLetterPortrait())
+	NewTextLine(font, "final figure").SetLocation(50, 100).DrawOn(page)
+	NewTextLine(font, "ﬁ").SetLocation(50, 200).DrawOn(page)
+	if err := pdf.Complete(); err != nil {
+		t.Fatal(err)
+	}
+	w.Flush()
+	text := testInflated(buf.Bytes())
+	if !strings.Contains(text, "<00c2> <00660069>") {
+		t.Error("the glyph of fi not copied as f, i")
+	}
+	if !strings.Contains(text, "/Span <</ActualText <FEFFFB01>>> BDC") {
+		t.Error("U+FB01 not drawn in a span of its own")
 	}
 }
