@@ -183,6 +183,12 @@ func TestLigaturesCopiedAsTheirLetters(t *testing.T) {
 			t.Errorf("no %s in the ToUnicode map", want)
 		}
 	}
+	// The glyphs of the ligatures that begin with f, in glyph order, so that
+	// the map is the same each time: ft, ffi, ffl
+	ft, ffi, ffl := strings.Index(streams, "<01a4>"), strings.Index(streams, "<01a6>"), strings.Index(streams, "<01a8>")
+	if ft < 0 || ffi < ft || ffl < ffi {
+		t.Error("the map not in the order of the characters, then of the glyphs")
+	}
 	// U+FB01 was drawn first with the glyph of fi, which is copied as it: the
 	// fi of fifty is in a span of its own text
 	if !strings.Contains(streams, "/actualtext <feff00660069>") {

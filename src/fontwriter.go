@@ -280,7 +280,14 @@ func toUnicodeCMap(font *Font, kept []bool) string {
 			entries = append(entries, entry{c, gid, ""})
 		}
 	}
-	slices.SortFunc(entries, func(a, b entry) int { return a.c - b.c })
+	// By the character, and by the glyph of the same one: the glyphs of the
+	// ligatures that begin with f sort with that of f, in glyph order
+	slices.SortFunc(entries, func(a, b entry) int {
+		if a.c != b.c {
+			return a.c - b.c
+		}
+		return a.gid - b.gid
+	})
 	var buf strings.Builder
 	for _, e := range entries {
 		buf.WriteString("<")
