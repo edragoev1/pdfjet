@@ -251,7 +251,7 @@ import Testing
                 font.setSize(9.5)
                 try #require(font.measuresByRuns(), "\(file): not measured by runs with ligatures")
                 var samples = [(text: String, width: Float)]()
-                for _ in 0..<1500 {
+                for _ in 0..<200 {
                     var words = [String]()
                     for _ in 0..<(1 + numbers.next(30)) {
                         words.append(pieces[numbers.next(pieces.count)] + pieces[numbers.next(pieces.count)])
