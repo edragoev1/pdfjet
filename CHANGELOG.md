@@ -7,7 +7,7 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
-## Not released yet
+## v9.2.5 — 2026-12-12
 
 - **TextFrame: the lines on a grid.** The lines of a TextFrame are on a
   grid of its main text, the font and size most of its characters are in,
@@ -216,11 +216,6 @@ This is the first entry in this file; earlier releases were not tracked here.
   outlines, the ligatures and the grid of this release in one example. It
   was 745 A5 pages of IBM Plex Serif. The four ports draw the same content,
   and the PDF passes veraPDF as PDF/A-3a and PDF/UA-1.
-
-## v9.2.4 — customer builds, not released
-
-The faults found after 9.2.3, given to the customers who need them before
-9.2.5 (TODO.md, "The numbers").
 
 - **Korean wraps at U+3000 IDEOGRAPHIC SPACE.** Some Korean input methods
   type U+3000 between words. A paragraph or a table cell written so was one

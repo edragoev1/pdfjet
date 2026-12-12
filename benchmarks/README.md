@@ -76,6 +76,34 @@ go run ./src/examples/example24 $EV                                # Go: 7 times
 
 Each prints the time of the document in milliseconds; the PDF is checked
 too: 2,546 pages, the last footer "Page 2546 of 2546". The figures of
+12 December 2026, the day of 9.2.5, for main at 41663cfb1 (the TextFrame
+grid redesigned) and v9.2.3 from its tag, on the same machine with nothing
+else running, the two alternated run by run, 7 runs of each, the median.
+Java here is Example_24 itself, its own time, not BigTableBench as on 11
+December, so its figures are not those of the table below:
+
+| Port | v9.2.3 | 9.2.5 | |
+|---|---|---|---|
+| Go | 891 ms | 922 ms | +3.5% |
+| Java | 1,534 ms | 1,534 ms | 0.0% |
+| C# | 2,142 ms | 2,226 ms | +3.9% |
+| Swift | 2,233 ms | 2,293 ms | +2.7% |
+
+Every port within the 5%, both PDFs 2,546 pages. Go's figure was looked
+into: 15 runs of each, alternated, gave v9.2.3 899 ms, 1a5871318 910 ms and
+main 923 ms, +2.7%, steady (main's fastest 913, v9.2.3's slowest 913). Its
+PDF is the same size to the byte, and main takes less memory (14.4 MB peak
+against 15.6 MB, 155 collections against 163). In the CPU profiles no
+function is slower in its own code; the time is in splitDelimitedRecord,
+which reads the CSV fields and is the same as in v9.2.3, and which takes
+the same time in both on its own (a benchmark of it alone, 25.4 to 26.5 ms
+in each). A layout effect of a binary 47 KB larger (the ligatures, the
+variable fonts, CFF2, the SVG gradients), not a change of the code, and not
+looked into further. Example_17, the 712 pages of TextFrame text, against
+f0a52ea79, just before the grid was redesigned, the median of 5: Go 424
+to 427 ms (+0.7%), Java 998 to 1,016 ms (+1.8%), wall time.
+
+The figures of
 11 December 2026, before 9.2.5, for main at 1a5871318 and v9.2.3 from its
 tag, run the same hour on the same machine with nothing else running, the
 two alternated run by run, 7 runs of each, the median (Java: the median of

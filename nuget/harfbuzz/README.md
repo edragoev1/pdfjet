@@ -13,8 +13,8 @@ dotnet add package PDFjet.HarfBuzz
 Or in the project file:
 
 ```xml
-<PackageReference Include="PDFjet" Version="9.2.3" />
-<PackageReference Include="PDFjet.HarfBuzz" Version="9.2.3" />
+<PackageReference Include="PDFjet" Version="9.2.5" />
+<PackageReference Include="PDFjet.HarfBuzz" Version="9.2.5" />
 ```
 
 Then `TextBlock` shapes with HarfBuzz, the text engine of Chrome and
