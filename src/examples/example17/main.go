@@ -32,8 +32,8 @@ var (
 // landscape Letter pages of two columns that a TextFrame flows into: a title
 // page, each part on a new page and each chapter at the top of a column, with
 // the words in italics and a number on every page. The fonts are made from two
-// variable fonts, Source Serif 4 Roman and Italic, at weight 350, a little
-// lighter than Regular, and at the optical size of the 15 points they are set
+// variable fonts, Source Serif 4 Roman and Italic, at weight 375, a little
+// lighter than Regular, and at the optical size of the 14 points they are set
 // at, with the font's ligatures and kerning. The time it prints is the time
 // PDFjet takes to set the 241,527 words of resources/data/the-idiot.txt.
 func Example17() {
@@ -49,11 +49,11 @@ func Example17() {
 	// asked for, static fonts, from one file of CFF2 outlines.
 	roman := variableFont("examples/fonts/SourceSerif4/SourceSerif4Variable-Roman.otf")
 	italics := variableFont("examples/fonts/SourceSerif4/SourceSerif4Variable-Italic.otf")
-	regular := newFont(pdf, roman, 350.0, 15.0)
-	italic := newFont(pdf, italics, 350.0, 15.0)
+	regular := newFont(pdf, roman, 375.0, 14.0)
+	italic := newFont(pdf, italics, 375.0, 14.0)
 	semiBold := newFont(pdf, roman, 600.0, 24.0)
-	regular.SetSize(15.0)
-	italic.SetSize(15.0)
+	regular.SetSize(14.0)
+	italic.SetSize(14.0)
 
 	pages := make([]*pdfjet.Page, 0)
 
@@ -151,7 +151,7 @@ func (c *columns) draw(chapter []*pdfjet.Paragraph, newPage bool) {
 		c.page = nil
 	}
 	frame := pdfjet.NewTextFrameFromParagraphs(chapter)
-	frame.SetWidth(324.0).SetHeight(494.0)
+	frame.SetWidth(324.0).SetHeight(500.0)
 	for frame.HasMoreText() {
 		c.column++
 		if c.page == nil || c.column == 2 {

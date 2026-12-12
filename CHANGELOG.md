@@ -191,13 +191,13 @@ This is the first entry in this file; earlier releases were not tracked here.
   calls itself: the same SVG now draws on a thread of 128 KB, and the PDF is
   the same.
 
-- **Example_17: the novel in the new fonts.** "The Idiot" is now set on 808
+- **Example_17: the novel in the new fonts.** "The Idiot" is now set on 712
   landscape Letter pages of two columns, each part on a new page and each
-  chapter at the top of a column, in Source Serif 4 at weight 350 and the
-  optical size of its 15 points, made from two variable fonts of CFF2
+  chapter at the top of a column, in Source Serif 4 at weight 375 and the
+  optical size of its 14 points, made from two variable fonts of CFF2
   outlines, Roman and Italic, in examples/fonts, with ligatures and kerning,
-  aligned left, as justified lines of about 43 characters in a column of 324
-  opened wide gaps between the words. Its columns, of 24 lines each, line up
+  aligned left, as justified lines of about 46 characters in a column of 324
+  opened wide gaps between the words. Its columns, of 26 lines each, line up
   on the grid of the TextFrame. The variable fonts, the instances of CFF2
   outlines, the ligatures and the grid of this release in one example. It
   was 745 A5 pages of IBM Plex Serif. The four ports draw the same content,

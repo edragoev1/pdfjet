@@ -19,8 +19,8 @@ using PDFjet.NET;
  * pages of two columns that a TextFrame flows into: a title page, each part
  * on a new page and each chapter at the top of a column, with the words in
  * italics and a number on every page. The fonts are made from two variable
- * fonts, Source Serif 4 Roman and Italic, at weight 350, a little lighter
- * than Regular, and at the optical size of the 15 points they are set at,
+ * fonts, Source Serif 4 Roman and Italic, at weight 375, a little lighter
+ * than Regular, and at the optical size of the 14 points they are set at,
  * with the font's ligatures and kerning. The time it prints is the time
  * PDFjet takes to set the 241,527 words of resources/data/the-idiot.txt.
  */
@@ -43,11 +43,11 @@ public class Example_17 {
                 File.ReadAllBytes("examples/fonts/SourceSerif4/SourceSerif4Variable-Roman.otf"));
         VariableFont italics = new VariableFont(
                 File.ReadAllBytes("examples/fonts/SourceSerif4/SourceSerif4Variable-Italic.otf"));
-        Font regular = NewFont(roman, 350f, 15f);
-        Font italic = NewFont(italics, 350f, 15f);
+        Font regular = NewFont(roman, 375f, 14f);
+        Font italic = NewFont(italics, 375f, 14f);
         Font semiBold = NewFont(roman, 600f, 24f);
-        regular.SetSize(15f);
-        italic.SetSize(15f);
+        regular.SetSize(14f);
+        italic.SetSize(14f);
 
         // The title page.
         List<Paragraph> title = new List<Paragraph>();
@@ -113,7 +113,7 @@ public class Example_17 {
         if (newPage) {
             page = null;
         }
-        TextFrame frame = new TextFrame(chapter).SetWidth(324f).SetHeight(494f);
+        TextFrame frame = new TextFrame(chapter).SetWidth(324f).SetHeight(500f);
         while (frame.HasMoreText()) {
             column++;
             if (page == null || column == 2) {

@@ -13,8 +13,8 @@ import PDFjet
  * pages of two columns that a TextFrame flows into: a title page, each part
  * on a new page and each chapter at the top of a column, with the words in
  * italics and a number on every page. The fonts are made from two variable
- * fonts, Source Serif 4 Roman and Italic, at weight 350, a little lighter
- * than Regular, and at the optical size of the 15 points they are set at,
+ * fonts, Source Serif 4 Roman and Italic, at weight 375, a little lighter
+ * than Regular, and at the optical size of the 14 points they are set at,
  * with the font's ligatures and kerning. The time it prints is the time
  * PDFjet takes to set the 241,527 words of resources/data/the-idiot.txt.
  */
@@ -29,11 +29,11 @@ public class Example_17 {
         // asked for, static fonts, from one file of CFF2 outlines.
         let roman = try Example_17.variableFont("examples/fonts/SourceSerif4/SourceSerif4Variable-Roman.otf")
         let italics = try Example_17.variableFont("examples/fonts/SourceSerif4/SourceSerif4Variable-Italic.otf")
-        let regular = try Example_17.newFont(pdf, roman, 350.0, 15.0)
-        let italic = try Example_17.newFont(pdf, italics, 350.0, 15.0)
+        let regular = try Example_17.newFont(pdf, roman, 375.0, 14.0)
+        let italic = try Example_17.newFont(pdf, italics, 375.0, 14.0)
         let semiBold = try Example_17.newFont(pdf, roman, 600.0, 24.0)
-        regular.setSize(15.0)
-        italic.setSize(15.0)
+        regular.setSize(14.0)
+        italic.setSize(14.0)
 
         var pages = [Page]()
 
@@ -146,7 +146,7 @@ public class Example_17 {
             if newPage {
                 page = nil
             }
-            let frame = TextFrame(chapter).setWidth(324.0).setHeight(494.0)
+            let frame = TextFrame(chapter).setWidth(324.0).setHeight(500.0)
             while frame.hasMoreText() {
                 column += 1
                 if page == nil || column == 2 {

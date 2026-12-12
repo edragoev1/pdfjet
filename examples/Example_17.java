@@ -18,8 +18,8 @@ import com.pdfjet.fonts.*;
  * pages of two columns that a TextFrame flows into: a title page, each part
  * on a new page and each chapter at the top of a column, with the words in
  * italics and a number on every page. The fonts are made from two variable
- * fonts, Source Serif 4 Roman and Italic, at weight 350, a little lighter
- * than Regular, and at the optical size of the 15 points they are set at,
+ * fonts, Source Serif 4 Roman and Italic, at weight 375, a little lighter
+ * than Regular, and at the optical size of the 14 points they are set at,
  * with the font's ligatures and kerning. The time it prints is the time
  * PDFjet takes to set the 241,527 words of resources/data/the-idiot.txt.
  */
@@ -40,11 +40,11 @@ public class Example_17 {
         // asked for, static fonts, from one file of CFF2 outlines.
         VariableFont roman = variableFont("examples/fonts/SourceSerif4/SourceSerif4Variable-Roman.otf");
         VariableFont italics = variableFont("examples/fonts/SourceSerif4/SourceSerif4Variable-Italic.otf");
-        Font regular = newFont(roman, 350f, 15f);
-        Font italic = newFont(italics, 350f, 15f);
+        Font regular = newFont(roman, 375f, 14f);
+        Font italic = newFont(italics, 375f, 14f);
         Font semiBold = newFont(roman, 600f, 24f);
-        regular.setSize(15f);
-        italic.setSize(15f);
+        regular.setSize(14f);
+        italic.setSize(14f);
 
         // The title page.
         List<Paragraph> title = new ArrayList<Paragraph>();
@@ -116,7 +116,7 @@ public class Example_17 {
         if (newPage) {
             page = null;
         }
-        TextFrame frame = new TextFrame(chapter).setWidth(324f).setHeight(494f);
+        TextFrame frame = new TextFrame(chapter).setWidth(324f).setHeight(500f);
         while (frame.hasMoreText()) {
             column++;
             if (page == null || column == 2) {
