@@ -87,6 +87,165 @@ func testOnGrid(t *testing.T, name string, font *Font, top, baseline float32) {
 	}
 }
 
+// testRows draws the frame and returns the baselines of its rows, and the
+// deepest descent of the text drawn on each.
+func testFrameRows(tf *TextFrame, page *Page) (rows, descents []float32) {
+	tf.SetListener(func(line *TextLine, x, y float32, source *TextLine) {
+		descent := line.font.GetDescent(line.fontSize)
+		if len(rows) == 0 || rows[len(rows)-1] != y {
+			rows = append(rows, y)
+			descents = append(descents, descent)
+		}
+		descents[len(descents)-1] = max(descents[len(descents)-1], descent)
+	})
+	tf.DrawOn(page)
+	return rows, descents
+}
+
+// The rows of a paragraph of mostly inline code are one line of its text
+// apart: the code, at 0.9 of the size, counts for the text, which sets the
+// grid. With the grid of the code every row of the larger text took two
+// lines (the review of 11 December 2026).
+func TestTextFrameTheRowsOfMostlyCodeAreOneLineApart(t *testing.T) {
+	pdf := testNewPDF()
+	font := testHelvetica(pdf)
+	code := NewCoreFont(pdf, corefont.Courier())
+	paragraph := NewParagraph().
+		Add(NewTextLine(code, "TextFrame.setParagraphGap(float) and TextFrame.setLineSpacing(float)").
+			SetFontSize(10.8)).
+		Add(NewTextLine(font, " are two of the setters"))
+	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph}).SetWidth(120)
+	frame.SetLocation(10, 10)
+	rows, _ := testFrameRows(frame, NewPage(pdf, testLetterPortrait()))
+	step := font.GetBodyHeight(12) + font.GetLineGap(12)
+	if len(rows) < 4 {
+		t.Fatalf("%d rows", len(rows))
+	}
+	for i := 1; i < len(rows); i++ {
+		testNear(t, fmt.Sprintf("rows %d and %d", i-1, i), step, rows[i]-rows[i-1], testDelta)
+	}
+	testNear(t, "the first row", 10+font.GetAscent(12), rows[0], testDelta)
+}
+
+// A paragraph that starts with a long code span, longer than the text after
+// it, is one empty line below the one before (the review of 11 December
+// 2026: two).
+func TestTextFrameAParagraphThatStartsWithLongCodeIsOneLineBelow(t *testing.T) {
+	pdf := testNewPDF()
+	font := testHelvetica(pdf)
+	code := NewCoreFont(pdf, corefont.Courier())
+	first := NewParagraph().Add(NewTextLine(font, "one"))
+	second := NewParagraph().Add(NewTextLine(code, "someLongFunctionName()").SetFontSize(10.8)).
+		Add(NewTextLine(font, " is it"))
+	frame := NewTextFrameFromParagraphs([]*Paragraph{first, second}).SetWidth(300)
+	frame.SetLocation(10, 10)
+	frame.DrawOn(NewPage(pdf, testLetterPortrait()))
+	step := font.GetBodyHeight(12) + font.GetLineGap(12)
+	testNear(t, "two lines", 2*step, second.GetTextY()-first.GetTextY(), testDelta)
+	// The top of the paragraph is the top of its text, not of the code
+	testNear(t, "the top", second.GetTextY()-font.GetAscent(12), second.GetY1(), testDelta)
+}
+
+// At a line spacing below 1 one empty line of that spacing separates two
+// paragraphs: two lines of the grid, not three (the review of 11 December
+// 2026).
+func TestTextFrameALineSpacingBelowOneKeepsOneEmptyLine(t *testing.T) {
+	for _, spacing := range []float32{0.8, 0.9, 0.99, 1, 1.5} {
+		pdf := testNewPDF()
+		font := testHelvetica(pdf)
+		frame := NewTextFrameFromParagraphs([]*Paragraph{
+			NewParagraph().Add(NewTextLine(font, "one")),
+			NewParagraph().Add(NewTextLine(font, "two")),
+		}).SetWidth(300).SetLineSpacing(spacing)
+		frame.SetLocation(10, 10)
+		rows, _ := testFrameRows(frame, NewPage(pdf, testLetterPortrait()))
+		step := float32((font.GetBodyHeight(12) + font.GetLineGap(12)) * spacing)
+		testNear(t, fmt.Sprintf("spacing %v", spacing), 2*step, rows[1]-rows[0], testDelta)
+	}
+}
+
+// A larger text that wraps takes the lines it needs on each row once: 20
+// point rows in a frame of 10 point text are two lines apart, not three (the
+// fuzz of 11 December 2026: the row was put on the grid twice).
+func TestTextFrameALargerTextThatWrapsTakesItsLinesOnce(t *testing.T) {
+	pdf := testNewPDF()
+	font := testHelvetica(pdf)
+	paragraph := NewParagraph().
+		Add(NewTextLine(font, strings.Repeat("one two three four five ", 6)).SetFontSize(10)).
+		Add(NewTextLine(font, "Big words wrap onto several rows here").SetFontSize(20))
+	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph}).SetWidth(200)
+	frame.SetLocation(10, 10)
+	rows, _ := testFrameRows(frame, NewPage(pdf, testLetterPortrait()))
+	step := font.GetBodyHeight(10) + font.GetLineGap(10)
+	last := len(rows) - 1
+	testNear(t, "the last two rows", 2*step, rows[last]-rows[last-1], testDelta)
+}
+
+// No row is drawn past the bottom of a frame of a height, also a row that a
+// larger text wraps onto, or that a joined word of a deeper descent goes on
+// (the fuzz of 11 December 2026: up to 172 points past it).
+func TestTextFrameNoRowIsDrawnPastTheBottom(t *testing.T) {
+	for height := float32(40); height <= 160; height += 7 {
+		pdf := testNewPDF()
+		font := testHelvetica(pdf)
+		paragraph := NewParagraph().
+			Add(NewTextLine(font, strings.Repeat("one two three four five ", 6)).SetFontSize(10)).
+			Add(NewTextLine(font, "Big words wrap onto several rows here and more").SetFontSize(20))
+		frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph}).SetWidth(200).SetHeight(height)
+		page := NewPage(pdf, testLetterPortrait())
+		for i := 0; frame.HasMoreText() && i < 20; i++ {
+			frame.SetLocation(10, 10)
+			rows, descents := testFrameRows(frame, page)
+			for r := 1; r < len(rows); r++ {
+				if rows[r]+descents[r] > 10+height {
+					t.Errorf("height %v, frame %d: row %d ends at %v, past %v", height, i, r,
+						rows[r]+descents[r], 10+height)
+				}
+			}
+		}
+	}
+}
+
+// The baselines of a long text in a frame of no height are on the grid to
+// the last: found from the number of the line, not added up row by row.
+func TestTextFrameTheLinesOfALongTextAreOnTheGrid(t *testing.T) {
+	pdf := testNewPDF()
+	font := testHelvetica(pdf)
+	paragraph := NewParagraph().Add(NewTextLine(font, strings.Repeat("word ", 20000)))
+	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph}).SetWidth(30)
+	frame.SetLocation(0, 0)
+	rows, _ := testFrameRows(frame, NewPage(pdf, testLetterPortrait()))
+	step := font.GetBodyHeight(12) + font.GetLineGap(12)
+	for i, y := range rows {
+		if want := font.GetAscent(12) + float32(float32(i)*step); y != want {
+			t.Fatalf("row %d of %d at %v, want %v", i, len(rows), y, want)
+		}
+	}
+}
+
+// Text in Japanese that ends in spaces is drawn as it is without them: no
+// row of spaces after it (the fuzz of 11 December 2026).
+func TestTextFrameJapaneseTextEndingInSpaces(t *testing.T) {
+	pdf := testNewPDF()
+	font := NewFontFromFile(pdf, testRepoPath(t, "resources/fonts/world/IBMPlexSansJP/IBMPlexSansJP-Regular.otf"))
+	var drawn []string
+	for _, text := range []string{"日本語のテキスト", "日本語のテキスト  ", "日本語の  テキスト"} {
+		frame := NewTextFrameFromParagraphs([]*Paragraph{
+			NewParagraph().Add(NewTextLine(font, text).SetFontSize(10)),
+		}).SetWidth(22.5)
+		frame.SetLocation(10, 10)
+		var pieces []string
+		frame.SetListener(func(line *TextLine, x, y float32, source *TextLine) {
+			pieces = append(pieces, line.text)
+		})
+		frame.DrawOn(NewPage(pdf, testLetterPortrait()))
+		drawn = append(drawn, strings.Join(pieces, "|"))
+	}
+	if drawn[1] != drawn[0] || drawn[2] != drawn[0] {
+		t.Errorf("drawn %q, with spaces at the end %q, in the middle %q", drawn[0], drawn[1], drawn[2])
+	}
+}
+
 // A paragraph that starts with smaller inline code is one empty line below
 // the one before, as any other: its row was placed for the code and lowered
 // a whole line of the grid for the text after it (11 December 2026,

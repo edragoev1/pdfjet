@@ -52,11 +52,6 @@ public class TextFrame : IDrawable {
     // frame places a row, and whether it was looked for
     private TextLine gridLine = null;
     private bool gridFound = false;
-    // The main text of the paragraph a row was last opened in, found once for
-    // each paragraph: counting the characters of a long text line for each
-    // frame it flows into made the time grow with its square
-    private Paragraph leadOf = null;
-    private TextLine leadMain = null;
     private bool border = false;
     private float[] borderColor = {0f, 0f, 0f};
     private float borderWidth = 0.5f;
@@ -78,20 +73,22 @@ public class TextFrame : IDrawable {
     private bool rowPlaced;
     // True while the open row is the first of the frame.
     private bool firstRow;
-    // The text line the row has room for: the row's first text line in the
-    // first row of a frame or of a paragraph, whose ascent placed it; in the
-    // rows after, the tallest text line of the row before, whose height set
-    // the row's baseline. LowerRow and RisesOutOfFrame measure a larger text
-    // against it, so that rows of text with smaller inline code in it, at 0.9
-    // of the size, are evenly apart wherever the code falls, and a larger word
-    // still has its room.
-    private TextLine rowLine;
-    private TextLine spacingLine;   // The text line that set nextBaseline, for rowLine
-    private TextLine rowTallest;    // The tallest text line of the row drawn last
-    private TextLine baseLine;      // The paragraph's main text: its text line of the most characters
-    private Paragraph baseOf;       // The paragraph of baseLine
-    private float nextBaseline;
-    private bool startsParagraph;   // The next row starts a paragraph
+    // The rows are on the lines of the grid, counted from 0 at the top of the
+    // frame. The open row, or the row drawn last, is on line rowIndex, and the
+    // next row goes on line nextIndex or lower: one line under the row before,
+    // two lines after a paragraph, with the empty line between. A row of text
+    // larger than the grid's goes lower, by whole lines, for what its larger
+    // text rises above the ascent of the grid's text (rowAbove) and what the
+    // larger text of the row before reaches below its descent (belowExtra).
+    // The row's base and the extra below it, which its line is counted from,
+    // are kept while it is open.
+    private int rowIndex;
+    private int nextIndex;
+    private int rowBase;
+    private float rowBelow;         // The extra below the row before the open one
+    private float belowExtra;       // The extra below the row drawn last
+    private float rowAbove;         // The extra above of the text lines on the open row
+    private float rowDescent;       // The deepest descent of the text lines on the open row
     private float rowBottom;        // The bottom of the last row drawn
     // True when the row has room for the first word of the next text line,
     // which goes on from the last word of this one: see Paragraph.AddJoined.
@@ -210,8 +207,8 @@ public class TextFrame : IDrawable {
     /// <summary>
     /// Sets the space between the lines of a paragraph, as a factor of the
     /// font's own: 1 as the font has it, 1.5 half again as much, from 0.8 to 3;
-    /// NaN is taken as 1. The gap between paragraphs is SetParagraphGap's, and
-    /// stays as it is.
+    /// NaN is taken as 1. The empty line between paragraphs is one line of the
+    /// same spacing.
     /// </summary>
     public TextFrame SetLineSpacing(float lineSpacing) {
         if (float.IsNaN(lineSpacing)) {
@@ -241,54 +238,85 @@ public class TextFrame : IDrawable {
         return this;
     }
 
-    // Returns the baseline of the first line of the grid at or below the
-    // baseline: the grid of the frame's main text, whose first baseline is its
-    // ascent below the top of the frame, and the next ones its line advance
-    // apart. A baseline within a thousandth of a line below a line of the grid
-    // is on it.
-    private float OnGrid(float baseline) {
-        TextLine line = Grid(null);
-        if (line == null) {
-            return baseline;
-        }
-        float step = LineAdvance(line);
-        if (!(step > 0f)) {
-            return baseline;
-        }
-        float origin = y + line.font.GetAscent(line.fontSize);
-        float q = (float) ((float) (baseline - origin) / step) - 0.001f;
-        float lines = (float) Math.Ceiling(q);
-        if (!(lines > 0f)) {
-            return origin;
-        }
-        return origin + (float) (lines * step);
-    }
-
-    // Returns the text line of the grid, found the first time, or the text line
-    // given when the frame has no text.
-    private TextLine Grid(TextLine textLine) {
+    // Returns the text line of the grid, found the first time: the frame's
+    // main text, whose ascent below the top of the frame is the baseline of
+    // the grid's first line, and whose line advance the distance between its
+    // lines.
+    private TextLine Grid() {
         if (!gridFound) {
             gridLine = GridText(paragraphs);
             gridFound = true;
         }
-        return gridLine ?? textLine;
+        return gridLine;
+    }
+
+    // Returns the baseline of the line of the grid at the index. Found from
+    // the index each time, and not by adding a line to the baseline before,
+    // so that the baselines of a long text do not drift.
+    private float BaselineAt(int index) {
+        TextLine line = Grid();
+        float origin = y + line.font.GetAscent(line.fontSize);
+        return origin + (float) ((float) index * LineAdvance(line));
+    }
+
+    // Returns how many lines of the grid the extra height takes: none for
+    // none, and a whole line for a part of one. An extra within a thousandth
+    // of a line of whole lines takes those lines.
+    private int LinesFor(float extra) {
+        float step = LineAdvance(Grid());
+        if (!(extra > 0f) || !(step > 0f)) {
+            return 0;
+        }
+        float q = (float) ((float) (extra / step) - 0.001f);
+        return (int) Math.Ceiling(q);
+    }
+
+    // Returns how far the text line rises above the ascent of the grid's text,
+    // when it is larger than that text: what it needs above its row besides a
+    // line of the grid. Text of the grid's size or smaller, inline code or a
+    // word in another font, never moves a row.
+    private float ExtraAbove(TextLine textLine) {
+        TextLine g = Grid();
+        if (textLine.fontSize <= g.fontSize) {
+            return 0f;
+        }
+        return Math.Max(0f, textLine.font.GetAscent(textLine.fontSize) - g.font.GetAscent(g.fontSize));
+    }
+
+    // Returns how far the text line reaches below the descent of the grid's
+    // text, when it is larger than that text.
+    private float ExtraBelow(TextLine textLine) {
+        TextLine g = Grid();
+        if (textLine.fontSize <= g.fontSize) {
+            return 0f;
+        }
+        return Math.Max(0f, textLine.font.GetDescent(textLine.fontSize) - g.font.GetDescent(g.fontSize));
     }
 
     // Returns the frame's main text: the first of its text lines in the font and
     // the size that most of its characters (code points) are in, or null for a
-    // frame of no text.
+    // frame of no text. The characters of smaller text in a paragraph, inline
+    // code at 0.9 of the size, count for the text around it: for the text of
+    // the next larger size in the paragraph, when they are at least 0.8 of that
+    // size. A paragraph of mostly code then has the grid of its text, and the
+    // rows of that text, taller than the code's, one line apart.
     private static TextLine GridText(List<Paragraph> paragraphs) {
         List<TextLine> first = new List<TextLine>();
         List<int> counts = new List<int>();
+        List<TextLine> styles = new List<TextLine>();   // Those of the paragraph, in the order they come
+        List<int> counted = new List<int>();            // The characters of each in the paragraph
         foreach (Paragraph paragraph in paragraphs) {
+            styles.Clear();
+            counted.Clear();
             foreach (TextLine line in paragraph.lines) {
-                int i = 0;
-                while (i < first.Count && (first[i].font != line.font || first[i].fontSize != line.fontSize)) {
-                    i++;
-                }
-                if (i == first.Count) {
+                if (IndexOfStyle(first, line) == first.Count) {
                     first.Add(line);
                     counts.Add(0);
+                }
+                int i = IndexOfStyle(styles, line);
+                if (i == styles.Count) {
+                    styles.Add(line);
+                    counted.Add(0);
                 }
                 int n = 0;
                 foreach (char c in line.text) {
@@ -296,7 +324,18 @@ public class TextFrame : IDrawable {
                         n++;
                     }
                 }
-                counts[i] += n;
+                counted[i] += n;
+            }
+            for (int i = 0; i < styles.Count; i++) {
+                TextLine key = styles[i];
+                TextLine target = key;
+                foreach (TextLine other in styles) {
+                    if (other.fontSize > key.fontSize && (float) (other.fontSize * 0.8f) <= key.fontSize
+                            && (target == key || other.fontSize < target.fontSize)) {
+                        target = other;
+                    }
+                }
+                counts[IndexOfStyle(first, target)] += counted[i];
             }
         }
         TextLine best = null;
@@ -308,6 +347,16 @@ public class TextFrame : IDrawable {
             }
         }
         return best;
+    }
+
+    // Returns the index of the first text line of the list in the font and the
+    // size of the text line, or the size of the list when it has none.
+    private static int IndexOfStyle(List<TextLine> lines, TextLine line) {
+        int i = 0;
+        while (i < lines.Count && (lines[i].font != line.font || lines[i].fontSize != line.fontSize)) {
+            i++;
+        }
+        return i;
     }
 
     /// <summary>Sets whether a border is drawn around this text frame.</summary>
@@ -491,7 +540,9 @@ public class TextFrame : IDrawable {
         rowOpen = false;
         rowPlaced = false;
         firstRow = false;
-        startsParagraph = false;
+        rowIndex = 0;
+        nextIndex = 0;
+        belowExtra = 0f;
         joinReserved = false;
         leadingSpace = false;
         rowEndSpace = false;
@@ -505,10 +556,6 @@ public class TextFrame : IDrawable {
                 if (!rowOpen && !OpenRow(textLine)) {
                     DrawRow(page, false);
                     return Math.Max(bottom, rowBottom);
-                }
-                if (lineIndex == 0 && baseOf != paragraph) {
-                    baseLine = MainText(paragraph);
-                    baseOf = paragraph;
                 }
                 if (tokens == null) {
                     if (lineIndex == 0) {
@@ -538,30 +585,16 @@ public class TextFrame : IDrawable {
                     DrawRow(page, true);
                     xText = x;
                     rowOpen = false;
-                    SpaceAfterRow(textLine);
-                    if (textLine.lineBreaks > 1) {
-                        // Each empty row as far apart as the rows of text,
-                        // with the line spacing: without it an empty row was
-                        // a row at spacing 1, half the others' at spacing 2
-                        nextBaseline += (textLine.lineBreaks - 1) * LineAdvance(textLine);
-                    }
+                    // An empty row, a line of the grid, for each more break
+                    nextIndex = rowIndex + textLine.lineBreaks;
                 }
             }
             DrawRow(page, true);
             xText = x;
             rowOpen = false;
             if (paragraph.lines.Count > 0) {
-                // The next paragraph starts below the descent of this one, after the gap.
-                TextLine lastLine = paragraph.lines[paragraph.lines.Count - 1];
-                float descent = lastLine.font.GetDescent(lastLine.fontSize);
-                // A larger text in the last row: the next paragraph under its
-                // descent, the deeper
-                TextLine tallest = TallerThanBase();
-                if (tallest != null) {
-                    descent = Math.Max(descent, tallest.font.GetDescent(tallest.fontSize));
-                }
-                nextBaseline = yText + descent;
-                startsParagraph = true;
+                // The next paragraph after an empty line of the grid
+                nextIndex = rowIndex + 2;
             }
             paragraphIndex++;
             lineIndex = 0;
@@ -569,58 +602,60 @@ public class TextFrame : IDrawable {
         return Math.Max(bottom, rowBottom);
     }
 
-    // Starts a row of text for the text line, below the previous row or at the
-    // top of the frame. Returns false when the row does not fit in the height of
-    // the frame. The first row of a frame always fits, so the text keeps flowing.
+    // Starts a row of text for the text line, on the next line of the grid, or
+    // lower for a text line larger than the grid's text, or at the top of the
+    // frame. Returns false when the row does not fit in the height of the
+    // frame. The first row of a frame always fits, so the text keeps flowing.
     private bool OpenRow(TextLine textLine) {
-        // The first row of a paragraph, or of the frame, is placed for the
-        // paragraph's main text when it is larger than the text the row starts
-        // with, inline code: placed for the code, the row was lowered for the
-        // text after it, by a whole line of the grid.
-        TextLine lead = textLine;
-        if ((!rowPlaced || startsParagraph) && paragraphIndex < paragraphs.Count) {
-            Paragraph paragraph = paragraphs[paragraphIndex];
-            if (leadOf != paragraph) {
-                leadOf = paragraph;
-                leadMain = MainText(paragraph);
-            }
-            TextLine main = leadMain;
-            if (main != null && main.fontSize > textLine.fontSize) {
-                lead = main;
-            }
-        }
-        float baseline = y + lead.font.GetAscent(lead.fontSize);
-        if (rowPlaced) {
-            baseline = nextBaseline;
-            if (startsParagraph) {
-                // The empty line, one line of the grid, then the ascent.
-                baseline += LineAdvance(Grid(textLine)) + lead.font.GetAscent(lead.fontSize);
-            }
-        }
-        baseline = OnGrid(baseline);
-        if (h > 0f && rowPlaced &&
-                (baseline + lead.font.GetDescent(lead.fontSize)) > (y + h)) {
+        bool first = !rowPlaced;
+        rowBase = first ? 0 : nextIndex;
+        rowBelow = first ? 0f : belowExtra;
+        if (!first && !Fits(ExtraAbove(textLine), textLine.font.GetDescent(textLine.fontSize))) {
             return false;
         }
+        rowAbove = ExtraAbove(textLine);
+        rowDescent = textLine.font.GetDescent(textLine.fontSize);
+        rowIndex = rowBase + LinesFor(rowBelow);
         xText = x;
-        yText = baseline;
+        yText = BaselineAt(rowIndex);
         rowOpen = true;
-        rowLine = lead;
-        if (rowPlaced && !startsParagraph && spacingLine != null) {
-            rowLine = spacingLine;
-        }
-        firstRow = !rowPlaced;
+        firstRow = first;
         rowPlaced = true;
-        startsParagraph = false;
         return true;
+    }
+
+    // Whether the open row, or the row about to open, fits in the height of the
+    // frame with text that rises the extra above the grid's text and reaches
+    // the descent below its baseline, and the text it has: the line of the
+    // grid it goes on for them, and the bottom of its deepest text.
+    private bool Fits(float above, float descent) {
+        if (h <= 0f) {
+            return true;
+        }
+        if (rowOpen) {
+            above = Math.Max(above, rowAbove);
+            descent = Math.Max(descent, rowDescent);
+        }
+        int index = rowBase + LinesFor(rowBelow + above);
+        return BaselineAt(index) + descent <= y + h;
     }
 
     // Draws the tokens of the text line that are left, wrapping them at the width
     // of the frame. Returns false when a row does not fit in the height of the
     // frame; the tokens that are left stay for the next frame.
     private bool DrawTokens(Page page, Paragraph paragraph, TextLine textLine) {
-        if (RisesOutOfFrame(textLine)) {
+        // A text line of no words, of spaces only, draws nothing and does not
+        // move the row
+        bool words = tokenIndex < tokens.Count;
+        if (words && rowOpen && !firstRow
+                && !Fits(ExtraAbove(textLine), textLine.font.GetDescent(textLine.fontSize))) {
+            // The text line would lower the open row past the bottom of the
+            // frame, so it stays for the next one
             return false;
+        }
+        if (words && rowOpen) {
+            rowAbove = Math.Max(rowAbove, ExtraAbove(textLine));
+            rowDescent = Math.Max(rowDescent, textLine.font.GetDescent(textLine.fontSize));
         }
         StringBuilder buf = new StringBuilder();
         float runLength = 0f;
@@ -735,7 +770,7 @@ public class TextFrame : IDrawable {
             runLength = 0f;
             xText = x;
             rowOpen = false;
-            SpaceAfterRow(textLine);
+            nextIndex = rowIndex + 1;
         }
         AddToRow(paragraph, textLine, buf.ToString(), true);
         xText += textLine.WidthOf(buf.ToString());
@@ -917,70 +952,16 @@ public class TextFrame : IDrawable {
         }
     }
 
-    // Returns true when the text line, which goes on the open row, is larger
-    // than the row was placed for, and LowerRow would then move the row past
-    // the height of the frame, where nothing would hold it back. The text line
-    // stays for the next frame. The first row of a frame always fits, as
-    // OpenRow says.
-    private bool RisesOutOfFrame(TextLine textLine) {
-        if (h <= 0f || firstRow || !rowOpen || textLine.fontSize <= rowLine.fontSize) {
-            return false;
-        }
-        float rise = textLine.font.GetAscent(textLine.fontSize) - rowLine.font.GetAscent(rowLine.fontSize);
-        return OnGrid(yText + rise) + textLine.font.GetDescent(textLine.fontSize) > y + h;
-    }
-
-    // Sets the baseline of the next row in the paragraph: below the row drawn
-    // last by its tallest text, as a row is as tall as its tallest text, or by
-    // the text line when the row had no text. When the tallest text is larger
-    // than the paragraph's main text, only the part of its advance under the
-    // baseline counts, and then the main text's ascent: a large word makes
-    // its own row taller, not the rows after it.
-    private void SpaceAfterRow(TextLine textLine) {
-        TextLine taller = TallerThanBase();
-        if (taller != null) {
-            // Never less than the main text's own: a word a little taller
-            // in a font of less descent does not bring the next row closer
-            float below = Math.Max(
-                    LineAdvance(taller) - taller.font.GetAscent(taller.fontSize),
-                    LineAdvance(baseLine) - baseLine.font.GetAscent(baseLine.fontSize));
-            nextBaseline = yText + (below + baseLine.font.GetAscent(baseLine.fontSize));
-            spacingLine = baseLine;
-            return;
-        }
-        TextLine tallest = rowTallest ?? textLine;
-        nextBaseline = yText + LineAdvance(tallest);
-        spacingLine = tallest;
-    }
-
-    // The row's tallest text line when its ascent is above that of the
-    // paragraph's main text, or null.
-    private TextLine TallerThanBase() {
-        TextLine t = rowTallest;
-        if (t == null || baseLine == null || !baseOf.lines.Exists(l => ReferenceEquals(l, t))) {
-            return null;
-        }
-        return t.font.GetAscent(t.fontSize) > baseLine.font.GetAscent(baseLine.fontSize) ? t : null;
-    }
-
-    // The paragraph's text line of the most characters (code points), the
-    // first of them.
-    private static TextLine MainText(Paragraph paragraph) {
-        TextLine best = null;
-        int most = 0;
-        foreach (TextLine line in paragraph.lines) {
-            int n = 0;
-            foreach (char c in line.text) {
-                if (!char.IsLowSurrogate(c)) {
-                    n++;
-                }
-            }
-            if (best == null || n > most) {
-                best = line;
-                most = n;
-            }
-        }
-        return best;
+    // Returns the height of the first row of the paragraphs in a frame of the
+    // width, from the top of the frame to the bottom of the row: what has to
+    // fit for the frame to start, with the lines of the grid its larger text
+    // goes down by. 0 when the paragraphs have no text lines.
+    internal static float FirstRowHeight(List<Paragraph> paragraphs, float width) {
+        TextFrame frame = new TextFrame(paragraphs).SetWidth(width);
+        frame.SetLocation(0f, 0f);
+        frame.SetHeight(0.001f);    // No row after the first fits
+        frame.DrawOn(null);         // With no page the text is measured and kept
+        return frame.GetTextBottom();
     }
 
     // How far the baseline of the next row is below the text line's: its height
@@ -989,31 +970,39 @@ public class TextFrame : IDrawable {
         return (textLine.GetHeight() + textLine.font.GetLineGap(textLine.fontSize)) * lineSpacing;
     }
 
-    // Moves the row down so that its tallest text is below the row before it,
-    // or the top of the frame: the row was placed for its first text line, and
-    // a larger word after that one rose out of it. Fonts of one size stay on
-    // the baseline they have, or the rows of a paragraph with a word in another
-    // font would not be evenly apart.
-    private void LowerRow() {
-        float ascent = rowLine.font.GetAscent(rowLine.fontSize);
-        float rise = 0f;
+    // Puts the row on its line of the grid, once its text is known: lower than
+    // the line it opened on by whole lines when its larger text needs them,
+    // with the extra of the row before. Sets the coordinates of the paragraphs
+    // that start or end a text line in it, and what the next row needs below
+    // this one.
+    private void PlaceRow() {
+        float above = 0f;
+        float below = 0f;
+        float ascent = 0f;
         foreach (RowPart part in row) {
-            if (part.text.Length > 0 && part.textLine.fontSize > rowLine.fontSize) {
-                rise = Math.Max(rise, part.textLine.font.GetAscent(part.textLine.fontSize) - ascent);
+            if (part.text.Length > 0) {
+                TextLine line = part.textLine;
+                above = Math.Max(above, ExtraAbove(line));
+                below = Math.Max(below, ExtraBelow(line));
+                ascent = Math.Max(ascent, line.font.GetAscent(line.fontSize));
             }
         }
-        if (rise == 0f) {
-            return;
-        }
-        // Lowered to the next line of the grid that leaves it room
-        rise = OnGrid(yText + rise) - yText;
-        yText += rise;
+        rowIndex = rowBase + LinesFor(rowBelow + above);
+        belowExtra = below;
+        yText = BaselineAt(rowIndex);
         foreach (RowPart part in row) {
+            TextLine line = part.textLine;
+            if (part.text.Length > 0) {
+                rowBottom = Math.Max(rowBottom, yText + line.font.GetDescent(line.fontSize));
+            }
             if (part.startsParagraph) {
-                part.paragraph.yText += rise;
+                // The top of the paragraph is the top of its first row, of the
+                // tallest text in it
+                part.paragraph.yText = yText;
+                part.paragraph.y1 = yText - Math.Max(ascent, line.font.GetAscent(line.fontSize));
             }
             if (part.endsTextLine) {
-                part.paragraph.y2 = yText + part.textLine.font.GetDescent(part.textLine.fontSize);
+                part.paragraph.y2 = yText + line.font.GetDescent(line.fontSize);
             }
         }
     }
@@ -1023,21 +1012,12 @@ public class TextFrame : IDrawable {
         leadingSpace = false;
         bool endSpace = rowEndSpace;
         rowEndSpace = false;
-        if (row.Count == 0) {
+        if (!rowOpen) {
             return;
         }
-        LowerRow();
-        rowTallest = null;
-        foreach (RowPart part in row) {
-            if (part.text.Length > 0 && (rowTallest == null
-                    || LineAdvance(part.textLine) > LineAdvance(rowTallest))) {
-                rowTallest = part.textLine;
-            }
-        }
-        foreach (RowPart part in row) {
-            if (part.text.Length > 0) {
-                rowBottom = Math.Max(rowBottom, yText + part.textLine.font.GetDescent(part.textLine.fontSize));
-            }
+        PlaceRow();
+        if (row.Count == 0) {
+            return;
         }
         Paragraph paragraph = row[0].paragraph;
         Alignment alignment = paragraph.explicitAlignment ? paragraph.alignment : Alignment.LEFT;
@@ -1236,7 +1216,11 @@ public class TextFrame : IDrawable {
             return list;
         }
         StringBuilder buf = new StringBuilder();
-        String text = textLine.text;
+        // The spaces at the end are left out, as SplitOnWhitespace leaves them
+        // out of other text: each token is drawn with a space after it, and the
+        // spaces in the last one were drawn as well, two or more of them on a
+        // row of their own (the fuzz of 11 December 2026)
+        String text = TrimEnd(textLine.text);
         for (int i = 0; i < text.Length; i += Util.CharCount(text, i)) {
             String ch = text.Substring(i, Util.CharCount(text, i));
             if (textLine.font.StringWidth(textLine.fallbackFont, textLine.fontSize, buf.ToString() + ch) <= w) {
@@ -1244,18 +1228,41 @@ public class TextFrame : IDrawable {
             } else {
                 String full = buf.ToString();
                 int end = Util.CjkLineEnd(full, ch);
-                if (end > 0) {
-                    list.Add(full.Substring(0, end));
+                // The spaces where the row breaks are left out, at the end of
+                // the token and at the start of the next: each token is drawn
+                // with a space after it, the next row started with the spaces
+                // after the first, and a token of spaces only took a row of
+                // its own
+                String token = TrimEnd(full.Substring(0, end));
+                if (token.Length > 0) {
+                    list.Add(token);
                 }
                 buf.Length = 0;
-                buf.Append(full, end, full.Length - end);
-                buf.Append(ch);
+                buf.Append(TrimStart(full.Substring(end) + ch));
             }
         }
-        if (buf.Length > 0) {
+        if (TrimEnd(buf.ToString()).Length > 0) {
             list.Add(buf.ToString());
         }
         return list;
+    }
+
+    // The text without the ASCII whitespace at its end.
+    private static String TrimEnd(String text) {
+        int end = text.Length;
+        while (end > 0 && Util.IsASCIIWhitespace(text[end - 1])) {
+            end--;
+        }
+        return text.Substring(0, end);
+    }
+
+    // The text without the ASCII whitespace at its start.
+    private static String TrimStart(String text) {
+        int start = 0;
+        while (start < text.Length && Util.IsASCIIWhitespace(text[start])) {
+            start++;
+        }
+        return text.Substring(start);
     }
 
     internal static bool Finite(float value) {

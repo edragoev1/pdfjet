@@ -559,7 +559,7 @@ public class Markdown {
         if (paragraph.lines.isEmpty()) {
             return;
         }
-        ensure(firstLineHeight(paragraph));
+        ensure(TextFrame.firstRowHeight(Arrays.asList(paragraph), width));
         TextFrame frame = new TextFrame(Arrays.asList(paragraph));
         frame.setLocation(x, y).setWidth(width).setHeight(bottom - y);
         frame.drawOn(page);
@@ -570,14 +570,6 @@ public class Markdown {
         }
         y = paragraph.getY2();
         atTop = false;
-    }
-
-    private static float firstLineHeight(Paragraph paragraph) {
-        float height = 0f;
-        for (TextLine line : paragraph.lines) {
-            height = Math.max(height, line.font.getBodyHeight(line.fontSize));
-        }
-        return height;
     }
 
     // A heading, larger than the text, which keeps a line of the text after

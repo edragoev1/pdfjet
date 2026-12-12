@@ -73,6 +73,165 @@ public class TextFrameTest {
                 name + ": baseline " + baseline + " is " + lines + " lines of the grid below the first");
     }
 
+    // Draws the frame and returns the baselines of its rows, and the deepest
+    // descent of the text drawn on each.
+    private static List<float[]> RowsOf(TextFrame frame, Page page) {
+        List<float[]> rows = new List<float[]>();
+        frame.SetListener((line, x, y, source) => {
+            float descent = line.font.GetDescent(line.fontSize);
+            if (rows.Count == 0 || rows[rows.Count - 1][0] != y) {
+                rows.Add(new float[] {y, descent});
+            }
+            float[] row = rows[rows.Count - 1];
+            row[1] = Math.Max(row[1], descent);
+        });
+        frame.DrawOn(page);
+        return rows;
+    }
+
+    // The rows of a paragraph of mostly inline code are one line of its text
+    // apart: the code, at 0.9 of the size, counts for the text, which sets the
+    // grid. With the grid of the code every row of the larger text took two
+    // lines (the review of 11 December 2026).
+    [Fact]
+    public void TheRowsOfMostlyCodeAreOneLineApart() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = TestSupport.Helvetica(pdf);
+        Font code = new Font(pdf, CoreFont.COURIER);
+        Paragraph paragraph = new Paragraph()
+                .Add(new TextLine(code, "TextFrame.setParagraphGap(float) and TextFrame.setLineSpacing(float)")
+                        .SetFontSize(10.8f))
+                .Add(new TextLine(font, " are two of the setters"));
+        TextFrame frame = new TextFrame(new List<Paragraph> {paragraph}).SetLocation(10f, 10f).SetWidth(120f);
+        List<float[]> rows = RowsOf(frame, new Page(pdf, Letter.PORTRAIT));
+        float step = font.GetBodyHeight(12f) + font.GetLineGap(12f);
+        Assert.True(rows.Count >= 4, rows.Count + " rows");
+        for (int i = 1; i < rows.Count; i++) {
+            TestSupport.AssertNear(step, rows[i][0] - rows[i - 1][0], TestSupport.DELTA, "rows " + i);
+        }
+        TestSupport.AssertNear(10f + font.GetAscent(12f), rows[0][0], TestSupport.DELTA);
+    }
+
+    // A paragraph that starts with a long code span, longer than the text after
+    // it, is one empty line below the one before (the review of 11 December
+    // 2026: two).
+    [Fact]
+    public void AParagraphThatStartsWithLongCodeIsOneLineBelow() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = TestSupport.Helvetica(pdf);
+        Font code = new Font(pdf, CoreFont.COURIER);
+        Paragraph first = new Paragraph(new TextLine(font, "one"));
+        Paragraph second = new Paragraph().Add(new TextLine(code, "someLongFunctionName()").SetFontSize(10.8f))
+                .Add(new TextLine(font, " is it"));
+        new TextFrame(new List<Paragraph> {first, second}).SetLocation(10f, 10f).SetWidth(300f)
+                .DrawOn(new Page(pdf, Letter.PORTRAIT));
+        float step = font.GetBodyHeight(12f) + font.GetLineGap(12f);
+        TestSupport.AssertNear(2f * step, second.GetTextY() - first.GetTextY(), TestSupport.DELTA);
+        // The top of the paragraph is the top of its text, not of the code
+        TestSupport.AssertNear(second.GetTextY() - font.GetAscent(12f), second.GetY1(), TestSupport.DELTA);
+    }
+
+    // At a line spacing below 1 one empty line of that spacing separates two
+    // paragraphs: two lines of the grid, not three (the review of 11 December
+    // 2026).
+    [Fact]
+    public void ALineSpacingBelowOneKeepsOneEmptyLine() {
+        foreach (float spacing in new float[] {0.8f, 0.9f, 0.99f, 1f, 1.5f}) {
+            PDF pdf = TestSupport.NewPDF();
+            Font font = TestSupport.Helvetica(pdf);
+            TextFrame frame = new TextFrame(new List<Paragraph> {new Paragraph(new TextLine(font, "one")),
+                    new Paragraph(new TextLine(font, "two"))}).SetLocation(10f, 10f).SetWidth(300f)
+                    .SetLineSpacing(spacing);
+            List<float[]> rows = RowsOf(frame, new Page(pdf, Letter.PORTRAIT));
+            float step = (float) ((font.GetBodyHeight(12f) + font.GetLineGap(12f)) * spacing);
+            TestSupport.AssertNear(2f * step, rows[1][0] - rows[0][0], TestSupport.DELTA, "spacing " + spacing);
+        }
+    }
+
+    // A larger text that wraps takes the lines it needs on each row once: 20
+    // point rows in a frame of 10 point text are two lines apart, not three
+    // (the fuzz of 11 December 2026: the row was put on the grid twice).
+    [Fact]
+    public void ALargerTextThatWrapsTakesItsLinesOnce() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = TestSupport.Helvetica(pdf);
+        Paragraph paragraph = new Paragraph()
+                .Add(new TextLine(font, Repeat("one two three four five ", 6)).SetFontSize(10f))
+                .Add(new TextLine(font, "Big words wrap onto several rows here").SetFontSize(20f));
+        TextFrame frame = new TextFrame(new List<Paragraph> {paragraph}).SetLocation(10f, 10f).SetWidth(200f);
+        List<float[]> rows = RowsOf(frame, new Page(pdf, Letter.PORTRAIT));
+        float step = font.GetBodyHeight(10f) + font.GetLineGap(10f);
+        int last = rows.Count - 1;
+        TestSupport.AssertNear(2f * step, rows[last][0] - rows[last - 1][0], TestSupport.DELTA);
+    }
+
+    // No row is drawn past the bottom of a frame of a height, also a row that a
+    // larger text wraps onto, or that a joined word of a deeper descent goes
+    // on (the fuzz of 11 December 2026: up to 172 points past it).
+    [Fact]
+    public void NoRowIsDrawnPastTheBottom() {
+        for (float height = 40f; height <= 160f; height += 7f) {
+            PDF pdf = TestSupport.NewPDF();
+            Font font = TestSupport.Helvetica(pdf);
+            Paragraph paragraph = new Paragraph()
+                    .Add(new TextLine(font, Repeat("one two three four five ", 6)).SetFontSize(10f))
+                    .Add(new TextLine(font, "Big words wrap onto several rows here and more").SetFontSize(20f));
+            TextFrame frame = new TextFrame(new List<Paragraph> {paragraph}).SetWidth(200f).SetHeight(height);
+            Page page = new Page(pdf, Letter.PORTRAIT);
+            for (int i = 0; frame.HasMoreText() && i < 20; i++) {
+                frame.SetLocation(10f, 10f);
+                List<float[]> rows = RowsOf(frame, page);
+                for (int r = 1; r < rows.Count; r++) {
+                    float bottom = rows[r][0] + rows[r][1];
+                    Assert.True(bottom <= 10f + height, "height " + height + ", row " + r + " ends at " + bottom);
+                }
+            }
+        }
+    }
+
+    // The baselines of a long text in a frame of no height are on the grid to
+    // the last: found from the number of the line, not added up row by row.
+    [Fact]
+    public void TheLinesOfALongTextAreOnTheGrid() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = TestSupport.Helvetica(pdf);
+        Paragraph paragraph = new Paragraph(new TextLine(font, Repeat("word ", 20000)));
+        TextFrame frame = new TextFrame(new List<Paragraph> {paragraph}).SetLocation(0f, 0f).SetWidth(30f);
+        List<float[]> rows = RowsOf(frame, new Page(pdf, Letter.PORTRAIT));
+        float step = font.GetBodyHeight(12f) + font.GetLineGap(12f);
+        for (int i = 0; i < rows.Count; i++) {
+            float want = font.GetAscent(12f) + (float) ((float) i * step);
+            Assert.True(want == rows[i][0], "row " + i + " at " + rows[i][0] + ", want " + want);
+        }
+    }
+
+    // Text in Japanese that ends in spaces is drawn as it is without them: no
+    // row of spaces after it (the fuzz of 11 December 2026).
+    [Fact]
+    public void JapaneseTextEndingInSpaces() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = new Font(pdf, TestSupport.Open("resources/fonts/world/IBMPlexSansJP/IBMPlexSansJP-Regular.otf"));
+        List<string> drawn = new List<string>();
+        foreach (string text in new string[] {"日本語のテキスト", "日本語のテキスト  ", "日本語の  テキスト"}) {
+            TextFrame frame = new TextFrame(new List<Paragraph> {
+                    new Paragraph(new TextLine(font, text).SetFontSize(10f))}).SetLocation(10f, 10f).SetWidth(22.5f);
+            System.Text.StringBuilder pieces = new System.Text.StringBuilder();
+            frame.SetListener((line, x, y, source) => pieces.Append(line.text).Append('|'));
+            frame.DrawOn(new Page(pdf, Letter.PORTRAIT));
+            drawn.Add(pieces.ToString());
+        }
+        Assert.Equal(drawn[0], drawn[1]);
+        Assert.Equal(drawn[0], drawn[2]);
+    }
+
+    private static string Repeat(string text, int count) {
+        System.Text.StringBuilder buf = new System.Text.StringBuilder();
+        for (int i = 0; i < count; i++) {
+            buf.Append(text);
+        }
+        return buf.ToString();
+    }
+
     // A paragraph that starts with smaller inline code is one empty line below
     // the one before, as any other: its row was placed for the code and
     // lowered a whole line of the grid for the text after it (11 December

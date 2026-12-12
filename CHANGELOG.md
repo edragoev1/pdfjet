@@ -10,24 +10,37 @@ This is the first entry in this file; earlier releases were not tracked here.
 ## Not released yet
 
 - **TextFrame: the lines on a grid.** The lines of a TextFrame are on a
-  grid of its main text, the font and size most of its characters are in:
-  each row one line of it below the one before, one empty line of it
-  between two paragraphs, and a row of larger text, a heading or a large
-  word, lowered to the next line of the grid that has room for it, so that
-  it takes whole lines; the first row of a paragraph that starts with
-  smaller text, inline code, is placed for the paragraph's main text. The
+  grid of its main text, the font and size most of its characters are in,
+  with the characters of smaller text in a paragraph, inline code at 0.9 of
+  the size, counted for the next larger text in it when they are at least
+  0.8 of its size: a paragraph of mostly code has the grid of its text. Each
+  row is one line of the grid below the one before, one empty line of it
+  between two paragraphs, at any line spacing, also below 1. A row of text
+  larger than the grid's, a heading or a large word, goes lower by the whole
+  lines it needs for how far it rises above the ascent of the grid's text,
+  and the row after it by those it reaches below its descent; text of the
+  grid's size or smaller never moves a row. The baselines are found from
+  the number of the line, so the lines of a long text do not drift. The
   lines of frames side by side, the columns of a page, line up, and so does
-  each frame that a text flows into from the top.
+  each frame that a text flows into from the top. No row is drawn past the
+  bottom of a frame, also not one that a larger word lowers. TextFlow and
+  Markdown keep a paragraph with the next page by the height of its first
+  row as the frame places it, on the line of the grid with room for it.
   `setParagraphGap` does nothing and is deprecated in the four ports, and so
   is the gap of TextFlow's `addParagraphs` (`add` in Java, C# and Swift);
   the line spacing spaces the empty line too. In the five ports, with
-  Markdown, whose blocks are frames of one paragraph each.
+  Markdown, whose blocks are frames of one paragraph each. In Rust,
+  `set_line_spacing` keeps the spacing from 0.8 to 3, as the other ports do.
+  Text in Chinese or Japanese that ends in spaces, or has spaces where a row
+  breaks, no longer draws a row of spaces or starts a row with them.
 
   Behavior change: the rows of a TextFrame of more than one size of text
   are lower than before, by up to a line for each larger row, and a frame
   given a paragraph gap has one empty line between its paragraphs instead,
   as has one of a line spacing other than 1, at that spacing. A frame of
   one font at one size, no gap and a line spacing of 1 is drawn as before.
+  A heading's paragraph in TextFlow or Markdown that fit at the bottom of
+  a page before, but whose row on the grid does not, starts the next page.
 
 - **Ligatures.** `font.setLigatures(true)` (`SetLigatures` in Go and C#)
   draws the standard ligatures of an OpenType or TrueType font, fi, fl,

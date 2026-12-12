@@ -236,7 +236,7 @@ public class TextFlow {
                 y += image.GetHeight();
                 atTop = false;
             } else {
-                float needed = FirstLineHeight(item.paragraphs);
+                float needed = TextFrame.FirstRowHeight(item.paragraphs, width);
                 if (needed == 0f) {
                     continue;   // No text to draw
                 }
@@ -321,7 +321,7 @@ public class TextFlow {
                 }
                 return total + h;
             } else {
-                float line = FirstLineHeight(item.paragraphs);
+                float line = TextFrame.FirstRowHeight(item.paragraphs, width);
                 if (line > 0f && whole && item.paragraphs.Count == 1 && IsHeading(item.paragraphs[0])) {
                     total += TextHeight(item, width);
                 } else if (line > 0f) {
@@ -362,18 +362,6 @@ public class TextFlow {
         if (image.GetHeight() > height) {
             image.ResizeHeight(height);
         }
-    }
-
-    // The height of the first line of the paragraphs, its ascent and descent,
-    // which a TextFrame places at its top; 0 when they have no text.
-    private static float FirstLineHeight(List<Paragraph> paragraphs) {
-        foreach (Paragraph paragraph in paragraphs) {
-            if (paragraph.lines != null && paragraph.lines.Count > 0) {
-                TextLine line = paragraph.lines[0];
-                return line.font.GetAscent(line.fontSize) + line.font.GetDescent(line.fontSize);
-            }
-        }
-        return 0f;
     }
 
     // Whether the paragraph is a heading, StructElem.H1 to H6.

@@ -220,4 +220,26 @@ import Testing
         #expect(pdf.error != nil)
         #expect(pages.isEmpty)
     }
+
+    // A heading and its text in one item go to the next page when the heading's
+    // row does not fit: the row is lowered to a line of the grid of the text,
+    // lower than the heading's ascent and descent alone (the review of 11
+    // December 2026: it was drawn into the margin).
+    @Test func aHeadingLoweredToTheGridGoesToTheNextPage() throws {
+        let pdf = TestSupport.newPDF()
+        let font = TestSupport.helvetica(pdf)
+        let heading = Paragraph(TextLine(font, "A heading").setFontSize(18)).setStructureType(StructElem.H1)
+        let item = [heading, paragraph(font, String(repeating: "The text under the heading. ", count: 8))]
+        let row = TextFrame.firstRowHeight(item, width)
+        let alone = font.getAscent(18) + font.getDescent(18)
+        #expect(row > alone + 2, "the heading's row \(row), its text alone \(alone)")
+        // Room below the image for the heading's text, but not for its row
+        let filler = try image(pdf, height - alone - 1)
+        var pages = [Page]()
+        flow(pdf).add(filler).add(item, 0).drawOn(&pages)
+        #expect(pages.count == 2)
+        // At the top of the next page, its row on the line of the grid that
+        // has room for it, as it is placed at the top of any frame
+        TestSupport.expectNear(margin + row, heading.getY2())
+    }
 }

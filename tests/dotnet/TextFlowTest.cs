@@ -236,5 +236,33 @@ public class TextFlowTest {
         Assert.Throws<ArgumentException>(() => flow.DrawOn(pages));
         Assert.Empty(pages);
     }
+
+    // A heading and its text in one item go to the next page when the heading's
+    // row does not fit: the row is lowered to a line of the grid of the text,
+    // lower than the heading's ascent and descent alone (the review of 11
+    // December 2026: it was drawn into the margin).
+    [Fact]
+    public void AHeadingLoweredToTheGridGoesToTheNextPage() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = TestSupport.Helvetica(pdf);
+        Paragraph heading = new Paragraph(new TextLine(font, "A heading").SetFontSize(18f))
+                .SetStructureType(StructElem.H1);
+        string text = "";
+        for (int i = 0; i < 8; i++) {
+            text += "The text under the heading. ";
+        }
+        List<Paragraph> item = new List<Paragraph> {heading, NewParagraph(font, text)};
+        float row = TextFrame.FirstRowHeight(item, WIDTH);
+        float alone = font.GetAscent(18f) + font.GetDescent(18f);
+        Assert.True(row > alone + 2f, "the heading's row " + row + ", its text alone " + alone);
+        // Room below the image for the heading's text, but not for its row
+        Image filler = NewImage(pdf, HEIGHT - alone - 1f);
+        List<Page> pages = new List<Page>();
+        Flow(pdf).Add(filler).Add(item, 0f).DrawOn(pages);
+        Assert.Equal(2, pages.Count);
+        // At the top of the next page, its row on the line of the grid that
+        // has room for it, as it is placed at the top of any frame
+        TestSupport.AssertNear(MARGIN + row, heading.GetY2(), TestSupport.DELTA);
+    }
 }
 }   // End of namespace PDFjet.NET

@@ -65,11 +65,6 @@ type TextFrame struct {
 	// the frame places a row, and whether it was looked for
 	gridLine  *TextLine
 	gridFound bool
-	// The main text of the paragraph a row was last opened in, found once
-	// for each paragraph: counting the characters of a long text line for
-	// each frame it flows into made the time grow with its square
-	leadOf   *Paragraph
-	leadMain *TextLine
 
 	// The text that is not drawn yet starts at this paragraph, at this text
 	// line of the paragraph and at this token of the text line. The tokens are
@@ -101,21 +96,23 @@ type TextFrame struct {
 	rowPlaced    bool
 	// firstRow is true while the open row is the first of the frame.
 	firstRow bool
-	// The text line the row has room for: the row's first text line in the
-	// first row of a frame or of a paragraph, whose ascent placed it; in the
-	// rows after, the tallest text line of the row before, whose height set
-	// the row's baseline. lowerRow and risesOutOfFrame measure a larger text
-	// against it, so that rows of text with smaller inline code in it, at 0.9
-	// of the size, are evenly apart wherever the code falls, and a larger word
-	// still has its room.
-	rowLine         *TextLine
-	spacingLine     *TextLine  // The text line that set nextBaseline, for rowLine
-	rowTallest      *TextLine  // The tallest text line of the row drawn last
-	baseLine        *TextLine  // The paragraph's main text: its text line of the most characters
-	baseOf          *Paragraph // The paragraph of baseLine
-	nextBaseline    float32
-	startsParagraph bool    // The next row starts a paragraph
-	rowBottom       float32 // The bottom of the last row drawn
+	// The rows are on the lines of the grid, counted from 0 at the top of
+	// the frame. The open row, or the row drawn last, is on line rowIndex,
+	// and the next row goes on line nextIndex or lower: one line under the
+	// row before, two lines after a paragraph, with the empty line between.
+	// A row of text larger than the grid's goes lower, by whole lines, for
+	// what its larger text rises above the ascent of the grid's text
+	// (rowAbove) and what the larger text of the row before reaches below
+	// its descent (belowExtra). The row's base and the extra below it, which
+	// its line is counted from, are kept while it is open.
+	rowIndex   int
+	nextIndex  int
+	rowBase    int
+	rowBelow   float32 // The extra below the row before the open one
+	belowExtra float32 // The extra below the row drawn last
+	rowAbove   float32 // The extra above of the text lines on the open row
+	rowDescent float32 // The deepest descent of the text lines on the open row
+	rowBottom  float32 // The bottom of the last row drawn
 	// True when the row has room for the first word of the next text line,
 	// which goes on from the last word of this one: see Paragraph.AddJoined.
 	joinReserved bool
@@ -236,43 +233,67 @@ func (tf *TextFrame) SetParagraphGap(paragraphGap float32) *TextFrame {
 	return tf
 }
 
-// onGrid returns the baseline of the first line of the grid at or below the
-// baseline: the grid of the frame's main text, whose first baseline is its
-// ascent below the top of the frame, and the next ones its line advance apart.
-// A baseline within a thousandth of a line below a line of the grid is on it.
-func (tf *TextFrame) onGrid(baseline float32) float32 {
-	line := tf.grid(nil)
-	if line == nil {
-		return baseline
-	}
-	step := tf.lineAdvance(line)
-	if !(step > 0) {
-		return baseline
-	}
-	origin := tf.y + line.font.GetAscent(line.fontSize)
-	lines := float32(math.Ceil(float64(float32((baseline-origin)/step) - 0.001)))
-	if !(lines > 0) {
-		return origin
-	}
-	return origin + float32(lines*step)
-}
-
-// grid returns the text line of the grid, found the first time, or the text
-// line given when the frame has no text.
-func (tf *TextFrame) grid(textLine *TextLine) *TextLine {
+// grid returns the text line of the grid, found the first time: the
+// frame's main text, whose ascent below the top of the frame is the
+// baseline of the grid's first line, and whose line advance the distance
+// between its lines.
+func (tf *TextFrame) grid() *TextLine {
 	if !tf.gridFound {
 		tf.gridLine = gridText(tf.paragraphs)
 		tf.gridFound = true
 	}
-	if tf.gridLine == nil {
-		return textLine
-	}
 	return tf.gridLine
 }
 
-// gridText returns the frame's main text: the first of its text lines in
-// the font and the size that most of its characters are in, or nil for a
-// frame of no text.
+// baselineAt returns the baseline of the line of the grid at the index.
+// Found from the index each time, and not by adding a line to the baseline
+// before, so that the baselines of a long text do not drift.
+func (tf *TextFrame) baselineAt(index int) float32 {
+	line := tf.grid()
+	origin := tf.y + line.font.GetAscent(line.fontSize)
+	return origin + float32(float32(index)*tf.lineAdvance(line))
+}
+
+// linesFor returns how many lines of the grid the extra height takes: none
+// for none, and a whole line for a part of one. An extra within a thousandth
+// of a line of whole lines takes those lines.
+func (tf *TextFrame) linesFor(extra float32) int {
+	step := tf.lineAdvance(tf.grid())
+	if !(extra > 0) || !(step > 0) {
+		return 0
+	}
+	return int(math.Ceil(float64(float32(extra/step) - 0.001)))
+}
+
+// extraAbove returns how far the text line rises above the ascent of the
+// grid's text, when it is larger than that text: what it needs above its row
+// besides a line of the grid. Text of the grid's size or smaller, inline
+// code or a word in another font, never moves a row.
+func (tf *TextFrame) extraAbove(textLine *TextLine) float32 {
+	g := tf.grid()
+	if textLine.fontSize <= g.fontSize {
+		return 0
+	}
+	return max(0, textLine.font.GetAscent(textLine.fontSize)-g.font.GetAscent(g.fontSize))
+}
+
+// extraBelow returns how far the text line reaches below the descent of the
+// grid's text, when it is larger than that text.
+func (tf *TextFrame) extraBelow(textLine *TextLine) float32 {
+	g := tf.grid()
+	if textLine.fontSize <= g.fontSize {
+		return 0
+	}
+	return max(0, textLine.font.GetDescent(textLine.fontSize)-g.font.GetDescent(g.fontSize))
+}
+
+// gridText returns the frame's main text: the first of its text lines in the
+// font and the size that most of its characters are in, or nil for a frame of
+// no text. The characters of smaller text in a paragraph, inline code at 0.9
+// of the size, count for the text around it: for the text of the next larger
+// size in the paragraph, when they are at least 0.8 of that size. A paragraph
+// of mostly code then has the grid of its text, and the rows of that text,
+// taller than the code's, one line apart.
 func gridText(paragraphs []*Paragraph) *TextLine {
 	type style struct {
 		font *Font
@@ -280,13 +301,34 @@ func gridText(paragraphs []*Paragraph) *TextLine {
 	}
 	counts := make(map[style]int)
 	var first []*TextLine
+	var styles []style // Those of the paragraph, in the order they come
+	var counted []int  // The characters of each in the paragraph
 	for _, paragraph := range paragraphs {
+		styles = styles[:0]
+		counted = counted[:0]
 		for _, line := range paragraph.lines {
 			key := style{line.font, line.fontSize}
 			if _, seen := counts[key]; !seen {
+				counts[key] = 0
 				first = append(first, line)
 			}
-			counts[key] += utf8.RuneCountInString(line.text)
+			i := slices.Index(styles, key)
+			if i < 0 {
+				styles = append(styles, key)
+				counted = append(counted, 0)
+				i = len(styles) - 1
+			}
+			counted[i] += utf8.RuneCountInString(line.text)
+		}
+		for i, key := range styles {
+			target := key
+			for _, other := range styles {
+				if other.size > key.size && float32(other.size*0.8) <= key.size &&
+					(target == key || other.size < target.size) {
+					target = other
+				}
+			}
+			counts[target] += counted[i]
 		}
 	}
 	var best *TextLine
@@ -473,7 +515,9 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 	tf.rowOpen = false
 	tf.rowPlaced = false
 	tf.firstRow = false
-	tf.startsParagraph = false
+	tf.rowIndex = 0
+	tf.nextIndex = 0
+	tf.belowExtra = 0
 	tf.joinReserved = false
 	tf.leadingSpace = false
 	tf.rowEndSpace = false
@@ -487,10 +531,6 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 			if !tf.rowOpen && !tf.openRow(textLine) {
 				tf.drawRow(page, false)
 				return max(bottom, tf.rowBottom)
-			}
-			if tf.lineIndex == 0 && tf.baseOf != paragraph {
-				tf.baseLine = mainText(paragraph)
-				tf.baseOf = paragraph
 			}
 			if tf.tokens == nil {
 				if tf.lineIndex == 0 {
@@ -520,29 +560,16 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 				tf.drawRow(page, true)
 				tf.xText = tf.x
 				tf.rowOpen = false
-				tf.spaceAfterRow(textLine)
-				if textLine.lineBreaks > 1 {
-					// Each empty row as far apart as the rows of text, with
-					// the line spacing: without it an empty row was a row
-					// at spacing 1, half the others' at spacing 2
-					tf.nextBaseline += float32(float32(textLine.lineBreaks-1) * tf.lineAdvance(textLine))
-				}
+				// An empty row, a line of the grid, for each more break
+				tf.nextIndex = tf.rowIndex + textLine.lineBreaks
 			}
 		}
 		tf.drawRow(page, true)
 		tf.xText = tf.x
 		tf.rowOpen = false
 		if len(paragraph.lines) > 0 {
-			// The next paragraph starts below the descent of this one, after the gap.
-			lastLine := paragraph.lines[len(paragraph.lines)-1]
-			descent := lastLine.font.GetDescent(lastLine.fontSize)
-			// A larger text in the last row: the next paragraph under its
-			// descent, the deeper
-			if tallest := tf.tallerThanBase(); tallest != nil {
-				descent = max(descent, tallest.font.GetDescent(tallest.fontSize))
-			}
-			tf.nextBaseline = tf.yText + descent
-			tf.startsParagraph = true
+			// The next paragraph after an empty line of the grid
+			tf.nextIndex = tf.rowIndex + 2
 		}
 		tf.paragraphIndex++
 		tf.lineIndex = 0
@@ -550,57 +577,62 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 	return max(bottom, tf.rowBottom)
 }
 
-// openRow starts a row of text for the text line, below the previous row or at
-// the top of the frame. It returns false when the row does not fit in the
-// height of the frame. The first row of a frame always fits, so the text keeps
-// flowing.
+// openRow starts a row of text for the text line, on the next line of the
+// grid, or lower for a text line larger than the grid's text, or at the top of
+// the frame. It returns false when the row does not fit in the height of the
+// frame. The first row of a frame always fits, so the text keeps flowing.
 func (tf *TextFrame) openRow(textLine *TextLine) bool {
-	// The first row of a paragraph, or of the frame, is placed for the
-	// paragraph's main text when it is larger than the text the row starts
-	// with, inline code: placed for the code, the row was lowered for the
-	// text after it, by a whole line of the grid.
-	lead := textLine
-	if (!tf.rowPlaced || tf.startsParagraph) && tf.paragraphIndex < len(tf.paragraphs) {
-		if paragraph := tf.paragraphs[tf.paragraphIndex]; tf.leadOf != paragraph {
-			tf.leadOf = paragraph
-			tf.leadMain = mainText(paragraph)
-		}
-		if main := tf.leadMain; main != nil && main.fontSize > textLine.fontSize {
-			lead = main
-		}
+	first := !tf.rowPlaced
+	tf.rowBase, tf.rowBelow = tf.nextIndex, tf.belowExtra
+	if first {
+		tf.rowBase, tf.rowBelow = 0, 0
 	}
-	baseline := tf.y + lead.font.GetAscent(lead.fontSize)
-	if tf.rowPlaced {
-		baseline = tf.nextBaseline
-		if tf.startsParagraph {
-			// The empty line, one line of the grid, then the ascent.
-			baseline += tf.lineAdvance(tf.grid(textLine)) + lead.font.GetAscent(lead.fontSize)
-		}
-	}
-	baseline = tf.onGrid(baseline)
-	if tf.h > 0 && tf.rowPlaced &&
-		(baseline+lead.font.GetDescent(lead.fontSize)) > (tf.y+tf.h) {
+	if !first && !tf.fits(tf.extraAbove(textLine), textLine.font.GetDescent(textLine.fontSize)) {
 		return false
 	}
+	tf.rowAbove = tf.extraAbove(textLine)
+	tf.rowDescent = textLine.font.GetDescent(textLine.fontSize)
+	tf.rowIndex = tf.rowBase + tf.linesFor(tf.rowBelow)
 	tf.xText = tf.x
-	tf.yText = baseline
-	tf.rowLine = lead
-	if tf.rowPlaced && !tf.startsParagraph && tf.spacingLine != nil {
-		tf.rowLine = tf.spacingLine
-	}
+	tf.yText = tf.baselineAt(tf.rowIndex)
 	tf.rowOpen = true
-	tf.firstRow = !tf.rowPlaced
+	tf.firstRow = first
 	tf.rowPlaced = true
-	tf.startsParagraph = false
 	return true
+}
+
+// fits reports whether the open row, or the row about to open, fits in the
+// height of the frame with text that rises the extra above the grid's text
+// and reaches the descent below its baseline, and the text it has: the line
+// of the grid it goes on for them, and the bottom of its deepest text.
+func (tf *TextFrame) fits(above, descent float32) bool {
+	if tf.h <= 0 {
+		return true
+	}
+	if tf.rowOpen {
+		above = max(above, tf.rowAbove)
+		descent = max(descent, tf.rowDescent)
+	}
+	index := tf.rowBase + tf.linesFor(tf.rowBelow+above)
+	return tf.baselineAt(index)+descent <= tf.y+tf.h
 }
 
 // drawTokens draws the tokens of the text line that are left, wrapping them at
 // the width of the frame. It returns false when a row does not fit in the
 // height of the frame; the tokens that are left stay for the next frame.
 func (tf *TextFrame) drawTokens(page *Page, paragraph *Paragraph, textLine *TextLine) bool {
-	if tf.risesOutOfFrame(textLine) {
+	// A text line of no words, of spaces only, draws nothing and does not
+	// move the row
+	words := tf.tokenIndex < len(tf.tokens)
+	if words && tf.rowOpen && !tf.firstRow &&
+		!tf.fits(tf.extraAbove(textLine), textLine.font.GetDescent(textLine.fontSize)) {
+		// The text line would lower the open row past the bottom of the
+		// frame, so it stays for the next one
 		return false
+	}
+	if words && tf.rowOpen {
+		tf.rowAbove = max(tf.rowAbove, tf.extraAbove(textLine))
+		tf.rowDescent = max(tf.rowDescent, textLine.font.GetDescent(textLine.fontSize))
 	}
 	var buf strings.Builder
 	var runLength float32
@@ -708,7 +740,7 @@ func (tf *TextFrame) drawTokens(page *Page, paragraph *Paragraph, textLine *Text
 		runLength = 0
 		tf.xText = tf.x
 		tf.rowOpen = false
-		tf.spaceAfterRow(textLine)
+		tf.nextIndex = tf.rowIndex + 1
 	}
 	tf.addToRow(paragraph, textLine, buf.String(), true)
 	tf.xText += textLine.widthOf(buf.String())
@@ -798,19 +830,6 @@ func nextCharacterBreakIn(text string, i int) int {
 	return i
 }
 
-// risesOutOfFrame returns true when the text line, which goes on the open row,
-// is larger than the row was placed for, and lowerRow would then move the row
-// past the height of the frame, where nothing would hold it back. The text
-// line stays for the next frame. The first row of a frame always fits, as
-// openRow says.
-func (tf *TextFrame) risesOutOfFrame(textLine *TextLine) bool {
-	if tf.h <= 0 || tf.firstRow || !tf.rowOpen || textLine.fontSize <= tf.rowLine.fontSize {
-		return false
-	}
-	rise := textLine.font.GetAscent(textLine.fontSize) - tf.rowLine.font.GetAscent(tf.rowLine.fontSize)
-	return tf.onGrid(tf.yText+rise)+textLine.font.GetDescent(textLine.fontSize) > tf.y+tf.h
-}
-
 // addToRow adds the string to the row, at the current text position.
 func (tf *TextFrame) addToRow(paragraph *Paragraph, textLine *TextLine, str string, endsTextLine bool) {
 	first := len(tf.row) == 0 && tf.lineIndex == 0 && tf.xText == paragraph.xText &&
@@ -827,21 +846,12 @@ func (tf *TextFrame) drawRow(page *Page, lastRowOfParagraph bool) {
 	tf.leadingSpace = false
 	endSpace := tf.rowEndSpace
 	tf.rowEndSpace = false
-	if len(tf.row) == 0 {
+	if !tf.rowOpen {
 		return
 	}
-	tf.lowerRow()
-	tf.rowTallest = nil
-	for _, part := range tf.row {
-		if part.text != "" && (tf.rowTallest == nil ||
-			tf.lineAdvance(part.textLine) > tf.lineAdvance(tf.rowTallest)) {
-			tf.rowTallest = part.textLine
-		}
-	}
-	for _, part := range tf.row {
-		if part.text != "" {
-			tf.rowBottom = max(tf.rowBottom, tf.yText+part.textLine.font.GetDescent(part.textLine.fontSize))
-		}
+	tf.placeRow()
+	if len(tf.row) == 0 {
+		return
 	}
 	paragraph := tf.row[0].paragraph
 	textAlignment := alignment.Left
@@ -897,54 +907,16 @@ func (tf *TextFrame) drawRow(page *Page, lastRowOfParagraph bool) {
 	tf.row = tf.row[:0]
 }
 
-// spaceAfterRow sets the baseline of the next row in the paragraph: below the
-// row drawn last by its tallest text, as a row is as tall as its tallest
-// text, or by the text line when the row had no text. When the tallest text
-// is larger than the paragraph's main text, only the part of its advance
-// under the baseline counts, and then the main text's ascent: a large word
-// makes its own row taller, not the rows after it.
-func (tf *TextFrame) spaceAfterRow(textLine *TextLine) {
-	if tallest := tf.tallerThanBase(); tallest != nil {
-		// Never less than the main text's own: a word a little taller in
-		// a font of less descent does not bring the next row closer
-		below := max(float32(tf.lineAdvance(tallest)-tallest.font.GetAscent(tallest.fontSize)),
-			float32(tf.lineAdvance(tf.baseLine)-tf.baseLine.font.GetAscent(tf.baseLine.fontSize)))
-		tf.nextBaseline = tf.yText + float32(below+tf.baseLine.font.GetAscent(tf.baseLine.fontSize))
-		tf.spacingLine = tf.baseLine
-		return
-	}
-	tallest := textLine
-	if tf.rowTallest != nil {
-		tallest = tf.rowTallest
-	}
-	tf.nextBaseline = tf.yText + tf.lineAdvance(tallest)
-	tf.spacingLine = tallest
-}
-
-// tallerThanBase is the row's tallest text line when its ascent is above
-// that of the paragraph's main text, or nil.
-func (tf *TextFrame) tallerThanBase() *TextLine {
-	t, b := tf.rowTallest, tf.baseLine
-	if t == nil || b == nil || !slices.Contains(tf.baseOf.lines, t) {
-		return nil
-	}
-	if t.font.GetAscent(t.fontSize) > b.font.GetAscent(b.fontSize) {
-		return t
-	}
-	return nil
-}
-
-// mainText is the paragraph's text line of the most characters, the first
-// of them.
-func mainText(paragraph *Paragraph) *TextLine {
-	var best *TextLine
-	most := 0
-	for _, line := range paragraph.lines {
-		if n := utf8.RuneCountInString(line.text); best == nil || n > most {
-			best, most = line, n
-		}
-	}
-	return best
+// firstRowHeight returns the height of the first row of the paragraphs in a
+// frame of the width, from the top of the frame to the bottom of the row:
+// what has to fit for the frame to start, with the lines of the grid its
+// larger text goes down by. 0 when the paragraphs have no text lines.
+func firstRowHeight(paragraphs []*Paragraph, width float32) float32 {
+	frame := NewTextFrameFromParagraphs(paragraphs).SetWidth(width)
+	frame.SetLocation(0, 0)
+	frame.SetHeight(0.001) // No row after the first fits
+	frame.DrawOn(nil)      // With no page the text is measured and kept
+	return frame.GetTextBottom()
 }
 
 // lineAdvance is how far the baseline of the next row is below the text
@@ -955,31 +927,37 @@ func (tf *TextFrame) lineAdvance(textLine *TextLine) float32 {
 	return float32((textLine.GetHeight() + textLine.font.GetLineGap(textLine.fontSize)) * tf.lineSpacing)
 }
 
-// lowerRow moves the row down so that its tallest text is below the row before
-// it, or the top of the frame: the row was placed for its first text line, and
-// a larger word after that one rose out of it. Fonts of one size stay on the
-// baseline they have, or the rows of a paragraph with a word in another font
-// would not be evenly apart.
-func (tf *TextFrame) lowerRow() {
-	ascent := tf.rowLine.font.GetAscent(tf.rowLine.fontSize)
-	var rise float32
+// placeRow puts the row on its line of the grid, once its text is known:
+// lower than the line it opened on by whole lines when its larger text needs
+// them, with the extra of the row before. It sets the coordinates of the
+// paragraphs that start or end a text line in it, and what the next row
+// needs below this one.
+func (tf *TextFrame) placeRow() {
+	var above, below, ascent float32
 	for _, part := range tf.row {
-		if part.text != "" && part.textLine.fontSize > tf.rowLine.fontSize {
-			rise = max(rise, part.textLine.font.GetAscent(part.textLine.fontSize)-ascent)
+		if part.text != "" {
+			line := part.textLine
+			above = max(above, tf.extraAbove(line))
+			below = max(below, tf.extraBelow(line))
+			ascent = max(ascent, line.font.GetAscent(line.fontSize))
 		}
 	}
-	if rise == 0 {
-		return
-	}
-	// Lowered to the next line of the grid that leaves it room
-	rise = tf.onGrid(tf.yText+rise) - tf.yText
-	tf.yText += rise
+	tf.rowIndex = tf.rowBase + tf.linesFor(tf.rowBelow+above)
+	tf.belowExtra = below
+	tf.yText = tf.baselineAt(tf.rowIndex)
 	for _, part := range tf.row {
+		line := part.textLine
+		if part.text != "" {
+			tf.rowBottom = max(tf.rowBottom, tf.yText+line.font.GetDescent(line.fontSize))
+		}
 		if part.startsParagraph {
-			part.paragraph.yText += rise
+			// The top of the paragraph is the top of its first row, of
+			// the tallest text in it
+			part.paragraph.yText = tf.yText
+			part.paragraph.y1 = tf.yText - max(ascent, line.font.GetAscent(line.fontSize))
 		}
 		if part.endsTextLine {
-			part.paragraph.y2 = tf.yText + part.textLine.font.GetDescent(part.textLine.fontSize)
+			part.paragraph.y2 = tf.yText + line.font.GetDescent(line.fontSize)
 		}
 	}
 }
@@ -1199,22 +1177,31 @@ func (tf *TextFrame) tokenize(textLine *TextLine) []string {
 		return append(list, splitOnWhitespace(textLine.text)...)
 	}
 	var buf strings.Builder
-	for _, ch := range textLine.text {
+	// The spaces at the end are left out, as splitOnWhitespace leaves them
+	// out of other text: each token is drawn with a space after it, and the
+	// spaces in the last one were drawn as well, two or more of them on a row
+	// of their own (the fuzz of 11 December 2026)
+	text := strings.TrimRightFunc(textLine.text, isASCIIWhitespace)
+	for _, ch := range text {
 		if textLine.font.StringWidthUsingFallbackFont(textLine.fallbackFont, textLine.fontSize,
 			buf.String()+string(ch)) <= tf.w {
 			buf.WriteRune(ch)
 		} else {
 			full := []rune(buf.String())
 			end := cjkLineEnd(full, ch)
-			if end > 0 {
-				list = append(list, string(full[:end]))
+			// The spaces where the row breaks are left out, at the end of
+			// the token and at the start of the next: each token is drawn
+			// with a space after it, the next row started with the spaces
+			// after the first, and a token of spaces only took a row of its
+			// own
+			if token := strings.TrimRightFunc(string(full[:end]), isASCIIWhitespace); token != "" {
+				list = append(list, token)
 			}
 			buf.Reset()
-			buf.WriteString(string(full[end:]))
-			buf.WriteRune(ch)
+			buf.WriteString(strings.TrimLeftFunc(string(full[end:])+string(ch), isASCIIWhitespace))
 		}
 	}
-	if buf.Len() > 0 {
+	if strings.TrimFunc(buf.String(), isASCIIWhitespace) != "" {
 		list = append(list, buf.String())
 	}
 	return list

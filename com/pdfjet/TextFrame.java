@@ -64,8 +64,8 @@ public class TextFrame implements Drawable {
 
     /**
      * Sets the space between the lines of a paragraph, as a factor of the
-     * font's own: 1 as the font has it, 1.5 half again as much. The gap
-     * between paragraphs is setParagraphGap's, and stays as it is.
+     * font's own: 1 as the font has it, 1.5 half again as much. The empty
+     * line between paragraphs is one line of the same spacing.
      *
      * @param lineSpacing the factor, from 0.8 to 3; NaN is taken as 1.
      * @return this TextFrame.
@@ -99,11 +99,6 @@ public class TextFrame implements Drawable {
     // frame places a row, and whether it was looked for
     private TextLine gridLine = null;
     private boolean gridFound = false;
-    // The main text of the paragraph a row was last opened in, found once for
-    // each paragraph: counting the characters of a long text line for each
-    // frame it flows into made the time grow with its square
-    private Paragraph leadOf = null;
-    private TextLine leadMain = null;
     private boolean border = false;
     private float[] borderColor = {0f, 0f, 0f};
     private float borderWidth = 0.5f;
@@ -125,20 +120,22 @@ public class TextFrame implements Drawable {
     private boolean rowPlaced;
     // True while the open row is the first of the frame.
     private boolean firstRow;
-    // The text line the row has room for: the row's first text line in the
-    // first row of a frame or of a paragraph, whose ascent placed it; in the
-    // rows after, the tallest text line of the row before, whose height set
-    // the row's baseline. lowerRow and risesOutOfFrame measure a larger text
-    // against it, so that rows of text with smaller inline code in it, at 0.9
-    // of the size, are evenly apart wherever the code falls, and a larger word
-    // still has its room.
-    private TextLine rowLine;
-    private TextLine spacingLine;   // The text line that set nextBaseline, for rowLine
-    private TextLine rowTallest;    // The tallest text line of the row drawn last
-    private TextLine baseLine;      // The paragraph's main text: its text line of the most characters
-    private Paragraph baseOf;       // The paragraph of baseLine
-    private float nextBaseline;
-    private boolean startsParagraph;    // The next row starts a paragraph
+    // The rows are on the lines of the grid, counted from 0 at the top of the
+    // frame. The open row, or the row drawn last, is on line rowIndex, and the
+    // next row goes on line nextIndex or lower: one line under the row before,
+    // two lines after a paragraph, with the empty line between. A row of text
+    // larger than the grid's goes lower, by whole lines, for what its larger
+    // text rises above the ascent of the grid's text (rowAbove) and what the
+    // larger text of the row before reaches below its descent (belowExtra).
+    // The row's base and the extra below it, which its line is counted from,
+    // are kept while it is open.
+    private int rowIndex;
+    private int nextIndex;
+    private int rowBase;
+    private float rowBelow;             // The extra below the row before the open one
+    private float belowExtra;           // The extra below the row drawn last
+    private float rowAbove;             // The extra above of the text lines on the open row
+    private float rowDescent;           // The deepest descent of the text lines on the open row
     private float rowBottom;            // The bottom of the last row drawn
     // True when the row has room for the first word of the next text line,
     // which goes on from the last word of this one: see Paragraph.addJoined.
@@ -282,56 +279,98 @@ public class TextFrame implements Drawable {
         return this;
     }
 
-    // Returns the baseline of the first line of the grid at or below the
-    // baseline: the grid of the frame's main text, whose first baseline is its
-    // ascent below the top of the frame, and the next ones its line advance
-    // apart. A baseline within a thousandth of a line below a line of the grid
-    // is on it.
-    private float onGrid(float baseline) {
-        TextLine line = grid(null);
-        if (line == null) {
-            return baseline;
-        }
-        float step = lineAdvance(line);
-        if (!(step > 0f)) {
-            return baseline;
-        }
-        float origin = y + line.font.getAscent(line.fontSize);
-        float lines = (float) Math.ceil((baseline - origin) / step - 0.001f);
-        if (!(lines > 0f)) {
-            return origin;
-        }
-        return origin + lines * step;
-    }
-
-    // Returns the text line of the grid, found the first time, or the text line
-    // given when the frame has no text.
-    private TextLine grid(TextLine textLine) {
+    // Returns the text line of the grid, found the first time: the frame's
+    // main text, whose ascent below the top of the frame is the baseline of
+    // the grid's first line, and whose line advance the distance between its
+    // lines.
+    private TextLine grid() {
         if (!gridFound) {
             gridLine = gridText(paragraphs);
             gridFound = true;
         }
-        return gridLine == null ? textLine : gridLine;
+        return gridLine;
+    }
+
+    // Returns the baseline of the line of the grid at the index. Found from
+    // the index each time, and not by adding a line to the baseline before,
+    // so that the baselines of a long text do not drift.
+    private float baselineAt(int index) {
+        TextLine line = grid();
+        float origin = y + line.font.getAscent(line.fontSize);
+        return origin + (float) index * lineAdvance(line);
+    }
+
+    // Returns how many lines of the grid the extra height takes: none for
+    // none, and a whole line for a part of one. An extra within a thousandth
+    // of a line of whole lines takes those lines.
+    private int linesFor(float extra) {
+        float step = lineAdvance(grid());
+        if (!(extra > 0f) || !(step > 0f)) {
+            return 0;
+        }
+        return (int) Math.ceil(extra / step - 0.001f);
+    }
+
+    // Returns how far the text line rises above the ascent of the grid's text,
+    // when it is larger than that text: what it needs above its row besides a
+    // line of the grid. Text of the grid's size or smaller, inline code or a
+    // word in another font, never moves a row.
+    private float extraAbove(TextLine textLine) {
+        TextLine g = grid();
+        if (textLine.fontSize <= g.fontSize) {
+            return 0f;
+        }
+        return Math.max(0f, textLine.font.getAscent(textLine.fontSize) - g.font.getAscent(g.fontSize));
+    }
+
+    // Returns how far the text line reaches below the descent of the grid's
+    // text, when it is larger than that text.
+    private float extraBelow(TextLine textLine) {
+        TextLine g = grid();
+        if (textLine.fontSize <= g.fontSize) {
+            return 0f;
+        }
+        return Math.max(0f, textLine.font.getDescent(textLine.fontSize) - g.font.getDescent(g.fontSize));
     }
 
     // Returns the frame's main text: the first of its text lines in the font and
     // the size that most of its characters are in, or null for a frame of no
-    // text.
+    // text. The characters of smaller text in a paragraph, inline code at 0.9
+    // of the size, count for the text around it: for the text of the next
+    // larger size in the paragraph, when they are at least 0.8 of that size. A
+    // paragraph of mostly code then has the grid of its text, and the rows of
+    // that text, taller than the code's, one line apart.
     private static TextLine gridText(List<Paragraph> paragraphs) {
         List<TextLine> first = new ArrayList<TextLine>();
         List<Integer> counts = new ArrayList<Integer>();
+        List<TextLine> styles = new ArrayList<TextLine>();  // Those of the paragraph, in the order they come
+        List<Integer> counted = new ArrayList<Integer>();   // The characters of each in the paragraph
         for (Paragraph paragraph : paragraphs) {
+            styles.clear();
+            counted.clear();
             for (TextLine line : paragraph.lines) {
-                int i = 0;
-                while (i < first.size() && (first.get(i).font != line.font
-                        || first.get(i).fontSize != line.fontSize)) {
-                    i++;
-                }
-                if (i == first.size()) {
+                if (indexOfStyle(first, line) == first.size()) {
                     first.add(line);
                     counts.add(0);
                 }
-                counts.set(i, counts.get(i) + line.text.codePointCount(0, line.text.length()));
+                int i = indexOfStyle(styles, line);
+                if (i == styles.size()) {
+                    styles.add(line);
+                    counted.add(0);
+                }
+                counted.set(i, counted.get(i) + line.text.codePointCount(0, line.text.length()));
+            }
+            for (int i = 0; i < styles.size(); i++) {
+                TextLine key = styles.get(i);
+                TextLine target = key;
+                for (TextLine other : styles) {
+                    if (other.fontSize > key.fontSize && other.fontSize * 0.8f <= key.fontSize
+                            && (target == key || other.fontSize < target.fontSize)) {
+                        target = other;
+                    }
+                }
+                int t = indexOfStyle(first, target);
+                counts.set(t, counts.get(t) + counted.get(i));
             }
         }
         TextLine best = null;
@@ -343,6 +382,16 @@ public class TextFrame implements Drawable {
             }
         }
         return best;
+    }
+
+    // Returns the index of the first text line of the list in the font and the
+    // size of the text line, or the size of the list when it has none.
+    private static int indexOfStyle(List<TextLine> lines, TextLine line) {
+        int i = 0;
+        while (i < lines.size() && (lines.get(i).font != line.font || lines.get(i).fontSize != line.fontSize)) {
+            i++;
+        }
+        return i;
     }
 
     /**
@@ -570,7 +619,9 @@ public class TextFrame implements Drawable {
         rowOpen = false;
         rowPlaced = false;
         firstRow = false;
-        startsParagraph = false;
+        rowIndex = 0;
+        nextIndex = 0;
+        belowExtra = 0f;
         joinReserved = false;
         leadingSpace = false;
         rowEndSpace = false;
@@ -584,10 +635,6 @@ public class TextFrame implements Drawable {
                 if (!rowOpen && !openRow(textLine)) {
                     drawRow(page, false);
                     return Math.max(bottom, rowBottom);
-                }
-                if (lineIndex == 0 && baseOf != paragraph) {
-                    baseLine = mainText(paragraph);
-                    baseOf = paragraph;
                 }
                 if (tokens == null) {
                     if (lineIndex == 0) {
@@ -617,30 +664,16 @@ public class TextFrame implements Drawable {
                     drawRow(page, true);
                     xText = x;
                     rowOpen = false;
-                    spaceAfterRow(textLine);
-                    if (textLine.lineBreaks > 1) {
-                        // Each empty row as far apart as the rows of text,
-                        // with the line spacing: without it an empty row was
-                        // a row at spacing 1, half the others' at spacing 2
-                        nextBaseline += (textLine.lineBreaks - 1) * lineAdvance(textLine);
-                    }
+                    // An empty row, a line of the grid, for each more break
+                    nextIndex = rowIndex + textLine.lineBreaks;
                 }
             }
             drawRow(page, true);
             xText = x;
             rowOpen = false;
             if (!paragraph.lines.isEmpty()) {
-                // The next paragraph starts below the descent of this one, after the gap.
-                TextLine lastLine = paragraph.lines.get(paragraph.lines.size() - 1);
-                float descent = lastLine.font.getDescent(lastLine.fontSize);
-                // A larger text in the last row: the next paragraph under its
-                // descent, the deeper
-                TextLine tallest = tallerThanBase();
-                if (tallest != null) {
-                    descent = Math.max(descent, tallest.font.getDescent(tallest.fontSize));
-                }
-                nextBaseline = yText + descent;
-                startsParagraph = true;
+                // The next paragraph after an empty line of the grid
+                nextIndex = rowIndex + 2;
             }
             paragraphIndex++;
             lineIndex = 0;
@@ -648,58 +681,60 @@ public class TextFrame implements Drawable {
         return Math.max(bottom, rowBottom);
     }
 
-    // Starts a row of text for the text line, below the previous row or at the
-    // top of the frame. Returns false when the row does not fit in the height of
-    // the frame. The first row of a frame always fits, so the text keeps flowing.
+    // Starts a row of text for the text line, on the next line of the grid, or
+    // lower for a text line larger than the grid's text, or at the top of the
+    // frame. Returns false when the row does not fit in the height of the
+    // frame. The first row of a frame always fits, so the text keeps flowing.
     private boolean openRow(TextLine textLine) {
-        // The first row of a paragraph, or of the frame, is placed for the
-        // paragraph's main text when it is larger than the text the row starts
-        // with, inline code: placed for the code, the row was lowered for the
-        // text after it, by a whole line of the grid.
-        TextLine lead = textLine;
-        if ((!rowPlaced || startsParagraph) && paragraphIndex < paragraphs.size()) {
-            Paragraph paragraph = paragraphs.get(paragraphIndex);
-            if (leadOf != paragraph) {
-                leadOf = paragraph;
-                leadMain = mainText(paragraph);
-            }
-            TextLine main = leadMain;
-            if (main != null && main.fontSize > textLine.fontSize) {
-                lead = main;
-            }
-        }
-        float baseline = y + lead.font.getAscent(lead.fontSize);
-        if (rowPlaced) {
-            baseline = nextBaseline;
-            if (startsParagraph) {
-                // The empty line, one line of the grid, then the ascent.
-                baseline += lineAdvance(grid(textLine)) + lead.font.getAscent(lead.fontSize);
-            }
-        }
-        baseline = onGrid(baseline);
-        if (h > 0f && rowPlaced &&
-                (baseline + lead.font.getDescent(lead.fontSize)) > (y + h)) {
+        boolean first = !rowPlaced;
+        rowBase = first ? 0 : nextIndex;
+        rowBelow = first ? 0f : belowExtra;
+        if (!first && !fits(extraAbove(textLine), textLine.font.getDescent(textLine.fontSize))) {
             return false;
         }
+        rowAbove = extraAbove(textLine);
+        rowDescent = textLine.font.getDescent(textLine.fontSize);
+        rowIndex = rowBase + linesFor(rowBelow);
         xText = x;
-        yText = baseline;
+        yText = baselineAt(rowIndex);
         rowOpen = true;
-        rowLine = lead;
-        if (rowPlaced && !startsParagraph && spacingLine != null) {
-            rowLine = spacingLine;
-        }
-        firstRow = !rowPlaced;
+        firstRow = first;
         rowPlaced = true;
-        startsParagraph = false;
         return true;
+    }
+
+    // Whether the open row, or the row about to open, fits in the height of the
+    // frame with text that rises the extra above the grid's text and reaches
+    // the descent below its baseline, and the text it has: the line of the
+    // grid it goes on for them, and the bottom of its deepest text.
+    private boolean fits(float above, float descent) {
+        if (h <= 0f) {
+            return true;
+        }
+        if (rowOpen) {
+            above = Math.max(above, rowAbove);
+            descent = Math.max(descent, rowDescent);
+        }
+        int index = rowBase + linesFor(rowBelow + above);
+        return baselineAt(index) + descent <= y + h;
     }
 
     // Draws the tokens of the text line that are left, wrapping them at the width
     // of the frame. Returns false when a row does not fit in the height of the
     // frame; the tokens that are left stay for the next frame.
     private boolean drawTokens(Page page, Paragraph paragraph, TextLine textLine) throws Exception {
-        if (risesOutOfFrame(textLine)) {
+        // A text line of no words, of spaces only, draws nothing and does not
+        // move the row
+        boolean words = tokenIndex < tokens.size();
+        if (words && rowOpen && !firstRow
+                && !fits(extraAbove(textLine), textLine.font.getDescent(textLine.fontSize))) {
+            // The text line would lower the open row past the bottom of the
+            // frame, so it stays for the next one
             return false;
+        }
+        if (words && rowOpen) {
+            rowAbove = Math.max(rowAbove, extraAbove(textLine));
+            rowDescent = Math.max(rowDescent, textLine.font.getDescent(textLine.fontSize));
         }
         StringBuilder buf = new StringBuilder();
         float runLength = 0f;
@@ -815,7 +850,7 @@ public class TextFrame implements Drawable {
             runLength = 0f;
             xText = x;
             rowOpen = false;
-            spaceAfterRow(textLine);
+            nextIndex = rowIndex + 1;
         }
         addToRow(paragraph, textLine, buf.toString(), true);
         xText += textLine.widthOf(buf.toString());
@@ -911,18 +946,6 @@ public class TextFrame implements Drawable {
         return token.substring(0, end);
     }
 
-    // Returns true when the text line, which goes on the open row, is larger
-    // than the row was placed for, and lowerRow would then move the row past the
-    // height of the frame, where nothing would hold it back. The text line stays
-    // for the next frame. The first row of a frame always fits, as openRow says.
-    private boolean risesOutOfFrame(TextLine textLine) {
-        if (h <= 0f || firstRow || !rowOpen || textLine.fontSize <= rowLine.fontSize) {
-            return false;
-        }
-        float rise = textLine.font.getAscent(textLine.fontSize) - rowLine.font.getAscent(rowLine.fontSize);
-        return onGrid(yText + rise) + textLine.font.getDescent(textLine.fontSize) > y + h;
-    }
-
     // Adds the string to the row, at the current text position.
     private void addToRow(Paragraph paragraph, TextLine textLine, String str, boolean endsTextLine) {
         boolean first = row.isEmpty() && lineIndex == 0 && xText == paragraph.xText
@@ -1012,51 +1035,16 @@ public class TextFrame implements Drawable {
         }
     }
 
-    // Sets the baseline of the next row in the paragraph: below the row drawn
-    // last by its tallest text, as a row is as tall as its tallest text, or by
-    // the text line when the row had no text. When the tallest text is larger
-    // than the paragraph's main text, only the part of its advance under the
-    // baseline counts, and then the main text's ascent: a large word makes
-    // its own row taller, not the rows after it.
-    private void spaceAfterRow(TextLine textLine) {
-        TextLine taller = tallerThanBase();
-        if (taller != null) {
-            // Never less than the main text's own: a word a little taller
-            // in a font of less descent does not bring the next row closer
-            float below = Math.max(
-                    lineAdvance(taller) - taller.font.getAscent(taller.fontSize),
-                    lineAdvance(baseLine) - baseLine.font.getAscent(baseLine.fontSize));
-            nextBaseline = yText + (below + baseLine.font.getAscent(baseLine.fontSize));
-            spacingLine = baseLine;
-            return;
-        }
-        TextLine tallest = (rowTallest != null) ? rowTallest : textLine;
-        nextBaseline = yText + lineAdvance(tallest);
-        spacingLine = tallest;
-    }
-
-    // The row's tallest text line when its ascent is above that of the
-    // paragraph's main text, or null.
-    private TextLine tallerThanBase() {
-        if (rowTallest == null || baseLine == null || !baseOf.lines.contains(rowTallest)) {
-            return null;
-        }
-        return rowTallest.font.getAscent(rowTallest.fontSize) > baseLine.font.getAscent(baseLine.fontSize)
-                ? rowTallest : null;
-    }
-
-    // The paragraph's text line of the most characters, the first of them.
-    private static TextLine mainText(Paragraph paragraph) {
-        TextLine best = null;
-        int most = 0;
-        for (TextLine line : paragraph.lines) {
-            int n = line.text.codePointCount(0, line.text.length());
-            if (best == null || n > most) {
-                best = line;
-                most = n;
-            }
-        }
-        return best;
+    // Returns the height of the first row of the paragraphs in a frame of the
+    // width, from the top of the frame to the bottom of the row: what has to
+    // fit for the frame to start, with the lines of the grid its larger text
+    // goes down by. 0 when the paragraphs have no text lines.
+    static float firstRowHeight(List<Paragraph> paragraphs, float width) throws Exception {
+        TextFrame frame = new TextFrame(paragraphs).setWidth(width);
+        frame.setLocation(0f, 0f);
+        frame.setHeight(0.001f);    // No row after the first fits
+        frame.drawOn(null);         // With no page the text is measured and kept
+        return frame.getTextBottom();
     }
 
     // How far the baseline of the next row is below the text line's: its height
@@ -1065,31 +1053,39 @@ public class TextFrame implements Drawable {
         return (textLine.getHeight() + textLine.font.getLineGap(textLine.fontSize)) * lineSpacing;
     }
 
-    // Moves the row down so that its tallest text is below the row before it,
-    // or the top of the frame: the row was placed for its first text line, and
-    // a larger word after that one rose out of it. Fonts of one size stay on
-    // the baseline they have, or the rows of a paragraph with a word in another
-    // font would not be evenly apart.
-    private void lowerRow() {
-        float ascent = rowLine.font.getAscent(rowLine.fontSize);
-        float rise = 0f;
+    // Puts the row on its line of the grid, once its text is known: lower than
+    // the line it opened on by whole lines when its larger text needs them,
+    // with the extra of the row before. Sets the coordinates of the paragraphs
+    // that start or end a text line in it, and what the next row needs below
+    // this one.
+    private void placeRow() {
+        float above = 0f;
+        float below = 0f;
+        float ascent = 0f;
         for (RowPart part : row) {
-            if (!part.text.isEmpty() && part.textLine.fontSize > rowLine.fontSize) {
-                rise = Math.max(rise, part.textLine.font.getAscent(part.textLine.fontSize) - ascent);
+            if (!part.text.isEmpty()) {
+                TextLine line = part.textLine;
+                above = Math.max(above, extraAbove(line));
+                below = Math.max(below, extraBelow(line));
+                ascent = Math.max(ascent, line.font.getAscent(line.fontSize));
             }
         }
-        if (rise == 0f) {
-            return;
-        }
-        // Lowered to the next line of the grid that leaves it room
-        rise = onGrid(yText + rise) - yText;
-        yText += rise;
+        rowIndex = rowBase + linesFor(rowBelow + above);
+        belowExtra = below;
+        yText = baselineAt(rowIndex);
         for (RowPart part : row) {
+            TextLine line = part.textLine;
+            if (!part.text.isEmpty()) {
+                rowBottom = Math.max(rowBottom, yText + line.font.getDescent(line.fontSize));
+            }
             if (part.startsParagraph) {
-                part.paragraph.yText += rise;
+                // The top of the paragraph is the top of its first row, of the
+                // tallest text in it
+                part.paragraph.yText = yText;
+                part.paragraph.y1 = yText - Math.max(ascent, line.font.getAscent(line.fontSize));
             }
             if (part.endsTextLine) {
-                part.paragraph.y2 = yText + part.textLine.font.getDescent(part.textLine.fontSize);
+                part.paragraph.y2 = yText + line.font.getDescent(line.fontSize);
             }
         }
     }
@@ -1099,21 +1095,12 @@ public class TextFrame implements Drawable {
         leadingSpace = false;
         boolean endSpace = rowEndSpace;
         rowEndSpace = false;
-        if (row.isEmpty()) {
+        if (!rowOpen) {
             return;
         }
-        lowerRow();
-        rowTallest = null;
-        for (RowPart part : row) {
-            if (!part.text.isEmpty() && (rowTallest == null
-                    || lineAdvance(part.textLine) > lineAdvance(rowTallest))) {
-                rowTallest = part.textLine;
-            }
-        }
-        for (RowPart part : row) {
-            if (!part.text.isEmpty()) {
-                rowBottom = Math.max(rowBottom, yText + part.textLine.font.getDescent(part.textLine.fontSize));
-            }
+        placeRow();
+        if (row.isEmpty()) {
+            return;
         }
         Paragraph paragraph = row.get(0).paragraph;
         Alignment alignment = paragraph.explicitAlignment ? paragraph.alignment : Alignment.LEFT;
@@ -1324,7 +1311,11 @@ public class TextFrame implements Drawable {
             return list;
         }
         StringBuilder buf = new StringBuilder();
-        String text = textLine.text;
+        // The spaces at the end are left out, as splitOnWhitespace leaves them
+        // out of other text: each token is drawn with a space after it, and the
+        // spaces in the last one were drawn as well, two or more of them on a
+        // row of their own (the fuzz of 11 December 2026)
+        String text = trimEnd(textLine.text);
         int i = 0;
         while (i < text.length()) {
             int ch = text.codePointAt(i);
@@ -1335,18 +1326,41 @@ public class TextFrame implements Drawable {
             } else {
                 String full = buf.toString();
                 int end = Util.cjkLineEnd(full, ch);
-                if (end > 0) {
-                    list.add(full.substring(0, end));
+                // The spaces where the row breaks are left out, at the end of
+                // the token and at the start of the next: each token is drawn
+                // with a space after it, the next row started with the spaces
+                // after the first, and a token of spaces only took a row of
+                // its own
+                String token = trimEnd(full.substring(0, end));
+                if (!token.isEmpty()) {
+                    list.add(token);
                 }
                 buf.setLength(0);
-                buf.append(full, end, full.length());
-                buf.appendCodePoint(ch);
+                buf.append(trimStart(full.substring(end) + str));
             }
         }
-        if (buf.length() > 0) {
+        if (!trimEnd(buf.toString()).isEmpty()) {
             list.add(buf.toString());
         }
         return list;
+    }
+
+    // The text without the ASCII whitespace at its end.
+    private static String trimEnd(String text) {
+        int end = text.length();
+        while (end > 0 && Util.isASCIIWhitespace(text.charAt(end - 1))) {
+            end--;
+        }
+        return text.substring(0, end);
+    }
+
+    // The text without the ASCII whitespace at its start.
+    private static String trimStart(String text) {
+        int start = 0;
+        while (start < text.length() && Util.isASCIIWhitespace(text.charAt(start))) {
+            start++;
+        }
+        return text.substring(start);
     }
 
     static boolean finite(float value) {

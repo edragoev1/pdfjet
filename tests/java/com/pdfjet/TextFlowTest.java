@@ -247,4 +247,33 @@ class TextFlowTest {
         assertThrows(IllegalArgumentException.class, () -> flow.drawOn(pages));
         assertEquals(0, pages.size());
     }
+
+    // A heading and its text in one item go to the next page when the heading's
+    // row does not fit: the row is lowered to a line of the grid of the text,
+    // lower than the heading's ascent and descent alone (the review of 11
+    // December 2026: it was drawn into the margin).
+    @Test
+    void aHeadingLoweredToTheGridGoesToTheNextPage() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = TestSupport.helvetica(pdf);
+        Paragraph heading = new Paragraph(new TextLine(font, "A heading").setFontSize(18f))
+                .setStructureType(StructElem.H1);
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            text.append("The text under the heading. ");
+        }
+        Paragraph body = paragraph(font, text.toString());
+        List<Paragraph> item = java.util.Arrays.asList(heading, body);
+        float row = TextFrame.firstRowHeight(item, WIDTH);
+        float alone = font.getAscent(18f) + font.getDescent(18f);
+        assertTrue(row > alone + 2f, "the heading's row " + row + ", its text alone " + alone);
+        // Room below the image for the heading's text, but not for its row
+        Image filler = image(pdf, HEIGHT - alone - 1f);
+        List<Page> pages = new ArrayList<Page>();
+        flow(pdf).add(filler).add(item, 0f).drawOn(pages);
+        assertEquals(2, pages.size());
+        // At the top of the next page, its row on the line of the grid that
+        // has room for it, as it is placed at the top of any frame
+        assertEquals(MARGIN + row, heading.getY2(), TestSupport.DELTA);
+    }
 }

@@ -584,7 +584,7 @@ public class Markdown {
         if (paragraph.lines.Count == 0) {
             return;
         }
-        Ensure(FirstLineHeight(paragraph));
+        Ensure(TextFrame.FirstRowHeight(new List<Paragraph> {paragraph}, width));
         TextFrame frame = new TextFrame(new List<Paragraph> {paragraph});
         frame.SetLocation(x, y).SetWidth(width).SetHeight(bottom - y);
         frame.DrawOn(page);
@@ -595,14 +595,6 @@ public class Markdown {
         }
         y = paragraph.GetY2();
         atTop = false;
-    }
-
-    private static float FirstLineHeight(Paragraph paragraph) {
-        float height = 0f;
-        foreach (TextLine line in paragraph.lines) {
-            height = Math.Max(height, line.font.GetBodyHeight(line.fontSize));
-        }
-        return height;
     }
 
     // A heading, larger than the text, which keeps a line of the text after

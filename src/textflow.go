@@ -181,10 +181,10 @@ func (flow *TextFlow) DrawOnPagesFrom(first *Page, pages *[]*Page) [2]float32 {
 			y += item.image.GetHeight()
 			atTop = false
 		default:
-			if firstLineHeight(item.paragraphs) == 0 {
+			needed := firstRowHeight(item.paragraphs, width)
+			if needed == 0 {
 				continue // No text to draw
 			}
-			needed := firstLineHeight(item.paragraphs)
 			if isHeading(item.paragraphs[len(item.paragraphs)-1]) {
 				// The heading and what it keeps after it, when the two fit on
 				// a page, or else the heading and the first line or the image
@@ -264,7 +264,7 @@ func (flow *TextFlow) nextHeight(index int, width, height float32, whole bool) f
 			}
 			return total + h
 		default:
-			line := firstLineHeight(item.paragraphs)
+			line := firstRowHeight(item.paragraphs, width)
 			if line > 0 && whole && len(item.paragraphs) == 1 && isHeading(item.paragraphs[0]) {
 				total += flow.textHeight(item, width)
 			} else if line > 0 {
@@ -305,19 +305,6 @@ func fitImage(image *Image, width, height float32) {
 	if image.GetHeight() > height {
 		image.ResizeHeight(height)
 	}
-}
-
-// firstLineHeight returns the height of the first line of the paragraphs, its
-// ascent and descent, which a TextFrame places at its top; 0 when they have no
-// text.
-func firstLineHeight(paragraphs []*Paragraph) float32 {
-	for _, paragraph := range paragraphs {
-		if len(paragraph.lines) > 0 {
-			line := paragraph.lines[0]
-			return line.font.GetAscent(line.fontSize) + line.font.GetDescent(line.fontSize)
-		}
-	}
-	return 0
 }
 
 // isHeading reports whether the paragraph is a heading, structelem.H1 to H6.

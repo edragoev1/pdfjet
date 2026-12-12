@@ -591,7 +591,7 @@ public class Markdown {
         if paragraph.lines.isEmpty {
             return
         }
-        ensure(Markdown.firstLineHeight(paragraph))
+        ensure(TextFrame.firstRowHeight([paragraph], width))
         let frame = TextFrame([paragraph])
         frame.setLocation(x, y).setWidth(width).setHeight(bottom - y)
         frame.drawOn(page)
@@ -602,16 +602,6 @@ public class Markdown {
         }
         y = paragraph.getY2()
         atTop = false
-    }
-
-    private static func firstLineHeight(_ paragraph: Paragraph) -> Float {
-        var height: Float = 0.0
-        for line in paragraph.lines {
-            if let font = line.font {
-                height = max(height, font.getBodyHeight(line.fontSize))
-            }
-        }
-        return height
     }
 
     // A heading, larger than the text, which keeps a line of the text after

@@ -599,7 +599,7 @@ func (markdown *Markdown) drawParagraph(paragraph *Paragraph, x, width float32) 
 	if len(paragraph.lines) == 0 {
 		return
 	}
-	markdown.ensure(markdownFirstLineHeight(paragraph))
+	markdown.ensure(firstRowHeight([]*Paragraph{paragraph}, width))
 	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph})
 	frame.SetLocation(x, markdown.y)
 	frame.SetWidth(width).SetHeight(markdown.bottom - markdown.y)
@@ -612,14 +612,6 @@ func (markdown *Markdown) drawParagraph(paragraph *Paragraph, x, width float32) 
 	}
 	markdown.y = paragraph.GetY2()
 	markdown.atTop = false
-}
-
-func markdownFirstLineHeight(paragraph *Paragraph) float32 {
-	var height float32
-	for _, line := range paragraph.lines {
-		height = max(height, line.font.GetBodyHeight(line.fontSize))
-	}
-	return height
 }
 
 // drawHeading draws a heading, larger than the text, which keeps a line of

@@ -249,7 +249,7 @@ public class TextFlow {
                 y += image.getHeight();
                 atTop = false;
             } else {
-                float needed = firstLineHeight(item.paragraphs);
+                float needed = TextFrame.firstRowHeight(item.paragraphs, width);
                 if (needed == 0f) {
                     continue;   // No text to draw
                 }
@@ -334,7 +334,7 @@ public class TextFlow {
                 }
                 return total + h;
             } else {
-                float line = firstLineHeight(item.paragraphs);
+                float line = TextFrame.firstRowHeight(item.paragraphs, width);
                 if (line > 0f && whole && item.paragraphs.size() == 1 && isHeading(item.paragraphs.get(0))) {
                     total += textHeight(item, width);
                 } else if (line > 0f) {
@@ -374,18 +374,6 @@ public class TextFlow {
         if (image.getHeight() > height) {
             image.resizeHeight(height);
         }
-    }
-
-    // The height of the first line of the paragraphs, its ascent and descent,
-    // which a TextFrame places at its top; 0 when they have no text.
-    private static float firstLineHeight(List<Paragraph> paragraphs) {
-        for (Paragraph paragraph : paragraphs) {
-            if (paragraph.lines != null && !paragraph.lines.isEmpty()) {
-                TextLine line = paragraph.lines.get(0);
-                return line.font.getAscent(line.fontSize) + line.font.getDescent(line.fontSize);
-            }
-        }
-        return 0f;
     }
 
     // Whether the paragraph is a heading, StructElem.H1 to H6.

@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/edragoev1/pdfjet/v9/src/alignment"
@@ -96,7 +97,7 @@ func TestTextFlowAnImageKeepsWithItsCaption(t *testing.T) {
 		}
 		// Room for the image below the text, but not for its caption too
 		text := testFlowParagraph(font, "Above the image")
-		image := testFlowImage(t, pdf, testFlowHeight-firstLineHeight([]*Paragraph{text})-4)
+		image := testFlowImage(t, pdf, testFlowHeight-firstRowHeight([]*Paragraph{text}, testFlowWidth)-4)
 		pages := make([]*Page, 0)
 		testFlow(pdf).Add(text).AddImage(image).AddSpace(2).Add(caption).DrawOnPages(&pages)
 		if len(pages) != 2 {
@@ -152,7 +153,7 @@ func TestTextFlowAHeadingKeepsWithTheFirstLineAfterIt(t *testing.T) {
 		font := testHelvetica(pdf)
 		heading := NewParagraph().Add(NewTextLine(font, "A heading").SetFontSize(16)).
 			SetStructureType(structelem.H1)
-		headingHeight := firstLineHeight([]*Paragraph{heading})
+		headingHeight := firstRowHeight([]*Paragraph{heading}, testFlowWidth)
 		// Room for the heading below the image, 2 points more, but not for a
 		// line after it too
 		filler := testFlowImage(t, pdf, testFlowHeight-headingHeight-2)
@@ -188,8 +189,8 @@ func TestTextFlowAHeadingKeepsTheHeadingOrTheCaptionedImageAfterIt(t *testing.T)
 	h1 := NewParagraph().Add(NewTextLine(font, "Chapter").SetFontSize(22)).SetStructureType(structelem.H1)
 	h2 := NewParagraph().Add(NewTextLine(font, "Section").SetFontSize(16)).SetStructureType(structelem.H2)
 	text := testFlowParagraph(font, "The text under the headings")
-	h1Height := firstLineHeight([]*Paragraph{h1})
-	h2Height := firstLineHeight([]*Paragraph{h2})
+	h1Height := firstRowHeight([]*Paragraph{h1}, testFlowWidth)
+	h2Height := firstRowHeight([]*Paragraph{h2}, testFlowWidth)
 	// Room below the image for the two headings, 2 points more, but not for a
 	// line after them too
 	filler := testFlowImage(t, pdf, testFlowHeight-h1Height-6-h2Height-6-2)
@@ -202,7 +203,7 @@ func TestTextFlowAHeadingKeepsTheHeadingOrTheCaptionedImageAfterIt(t *testing.T)
 	pdf = testNewPDF()
 	font = testHelvetica(pdf)
 	h1 = NewParagraph().Add(NewTextLine(font, "Figures").SetFontSize(22)).SetStructureType(structelem.H1)
-	h1Height = firstLineHeight([]*Paragraph{h1})
+	h1Height = firstRowHeight([]*Paragraph{h1}, testFlowWidth)
 	caption := testFlowParagraph(font, "Figure 1: the image above").SetStructureType(structelem.Caption)
 	image := testFlowImage(t, pdf, 300)
 	// Room below the filler for the heading and the image, 2 points more, but
@@ -263,4 +264,32 @@ func TestTextFlowMarginsThatLeaveNoRoomAreRefused(t *testing.T) {
 	if pdf.err == nil || len(pages) != 0 {
 		t.Errorf("margins of 400 points: error %v, %d pages", pdf.err, len(pages))
 	}
+}
+
+// A heading and its text in one item go to the next page when the heading's
+// row does not fit: the row is lowered to a line of the grid of the text,
+// lower than the heading's ascent and descent alone (the review of 11
+// December 2026: it was drawn into the margin).
+func TestTextFlowAHeadingLoweredToTheGridGoesToTheNextPage(t *testing.T) {
+	pdf := testNewPDF()
+	font := testHelvetica(pdf)
+	heading := NewParagraph().Add(NewTextLine(font, "A heading").SetFontSize(18)).
+		SetStructureType(structelem.H1)
+	text := testFlowParagraph(font, strings.Repeat("The text under the heading. ", 8))
+	row := firstRowHeight([]*Paragraph{heading, text}, testFlowWidth)
+	alone := font.GetAscent(18) + font.GetDescent(18)
+	if !(row > alone+2) {
+		t.Fatalf("the heading's row %v, its text alone %v", row, alone)
+	}
+	// Room below the image for the heading's text, but not for its row
+	filler := testFlowImage(t, pdf, testFlowHeight-alone-1)
+	pages := make([]*Page, 0)
+	testFlow(pdf).AddImage(filler).AddParagraphs([]*Paragraph{heading, text}, 0).DrawOnPages(&pages)
+	if len(pages) != 2 {
+		t.Fatalf("%d pages", len(pages))
+	}
+	// At the top of the next page, its row on the line of the grid that
+	// has room for it, as it is placed at the top of any frame
+	testNear(t, "the heading's row, at the top of the next page", testFlowMargin+row,
+		heading.GetY2(), testDelta)
 }

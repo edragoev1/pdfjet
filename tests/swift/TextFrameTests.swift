@@ -58,6 +58,166 @@ import Testing
                 "\(name): baseline \(baseline) is \(lines) lines of the grid below the first")
     }
 
+    // The baselines of the rows of a frame, and the deepest descent of the text
+    // drawn on each.
+    final class Rows {
+        var baselines = [Float]()
+        var descents = [Float]()
+    }
+
+    // Draws the frame and returns its rows.
+    private func rowsOf(_ frame: TextFrame, _ page: Page) -> Rows {
+        let rows = Rows()
+        frame.setListener { line, _, y, _ in
+            let descent = line.font!.getDescent(line.fontSize)
+            if rows.baselines.last != y {
+                rows.baselines.append(y)
+                rows.descents.append(descent)
+            }
+            rows.descents[rows.descents.count - 1] = max(rows.descents[rows.descents.count - 1], descent)
+        }
+        frame.drawOn(page)
+        return rows
+    }
+
+    // The rows of a paragraph of mostly inline code are one line of its text
+    // apart: the code, at 0.9 of the size, counts for the text, which sets the
+    // grid. With the grid of the code every row of the larger text took two
+    // lines (the review of 11 December 2026).
+    @Test func theRowsOfMostlyCodeAreOneLineApart() throws {
+        let pdf = TestSupport.newPDF()
+        let font = TestSupport.helvetica(pdf)
+        let code = try Font(pdf, CoreFont.COURIER)
+        let paragraph = Paragraph()
+            .add(TextLine(code, "TextFrame.setParagraphGap(float) and TextFrame.setLineSpacing(float)")
+                .setFontSize(10.8))
+            .add(TextLine(font, " are two of the setters"))
+        let frame = TextFrame([paragraph]).setLocation(10, 10).setWidth(120)
+        let rows = rowsOf(frame, Page(pdf, Letter.PORTRAIT)).baselines
+        let step = font.getBodyHeight(12) + font.getLineGap(12)
+        #expect(rows.count >= 4, "\(rows.count) rows")
+        for i in 1..<rows.count {
+            TestSupport.expectNear(step, rows[i] - rows[i - 1], TestSupport.delta, "rows \(i)")
+        }
+        TestSupport.expectNear(10 + font.getAscent(12), rows[0])
+    }
+
+    // A paragraph that starts with a long code span, longer than the text after
+    // it, is one empty line below the one before (the review of 11 December
+    // 2026: two).
+    @Test func aParagraphThatStartsWithLongCodeIsOneLineBelow() throws {
+        let pdf = TestSupport.newPDF()
+        let font = TestSupport.helvetica(pdf)
+        let code = try Font(pdf, CoreFont.COURIER)
+        let first = Paragraph(TextLine(font, "one"))
+        let second = Paragraph().add(TextLine(code, "someLongFunctionName()").setFontSize(10.8))
+            .add(TextLine(font, " is it"))
+        TextFrame([first, second]).setLocation(10, 10).setWidth(300).drawOn(Page(pdf, Letter.PORTRAIT))
+        let step = font.getBodyHeight(12) + font.getLineGap(12)
+        TestSupport.expectNear(2 * step, second.getTextY() - first.getTextY())
+        // The top of the paragraph is the top of its text, not of the code
+        TestSupport.expectNear(second.getTextY() - font.getAscent(12), second.getY1())
+    }
+
+    // At a line spacing below 1 one empty line of that spacing separates two
+    // paragraphs: two lines of the grid, not three (the review of 11 December
+    // 2026).
+    @Test func aLineSpacingBelowOneKeepsOneEmptyLine() {
+        for spacing: Float in [0.8, 0.9, 0.99, 1, 1.5] {
+            let pdf = TestSupport.newPDF()
+            let font = TestSupport.helvetica(pdf)
+            let frame = TextFrame([Paragraph(TextLine(font, "one")), Paragraph(TextLine(font, "two"))])
+                .setLocation(10, 10).setWidth(300).setLineSpacing(spacing)
+            let rows = rowsOf(frame, Page(pdf, Letter.PORTRAIT)).baselines
+            let step = (font.getBodyHeight(12) + font.getLineGap(12)) * spacing
+            TestSupport.expectNear(2 * step, rows[1] - rows[0], TestSupport.delta, "spacing \(spacing)")
+        }
+    }
+
+    // A larger text that wraps takes the lines it needs on each row once: 20
+    // point rows in a frame of 10 point text are two lines apart, not three
+    // (the fuzz of 11 December 2026: the row was put on the grid twice).
+    @Test func aLargerTextThatWrapsTakesItsLinesOnce() {
+        let pdf = TestSupport.newPDF()
+        let font = TestSupport.helvetica(pdf)
+        let paragraph = Paragraph()
+            .add(TextLine(font, String(repeating: "one two three four five ", count: 6)).setFontSize(10))
+            .add(TextLine(font, "Big words wrap onto several rows here").setFontSize(20))
+        let frame = TextFrame([paragraph]).setLocation(10, 10).setWidth(200)
+        let rows = rowsOf(frame, Page(pdf, Letter.PORTRAIT)).baselines
+        let step = font.getBodyHeight(10) + font.getLineGap(10)
+        let last = rows.count - 1
+        TestSupport.expectNear(2 * step, rows[last] - rows[last - 1])
+    }
+
+    // No row is drawn past the bottom of a frame of a height, also a row that a
+    // larger text wraps onto, or that a joined word of a deeper descent goes
+    // on (the fuzz of 11 December 2026: up to 172 points past it).
+    @Test func noRowIsDrawnPastTheBottom() {
+        var height: Float = 40
+        while height <= 160 {
+            let pdf = TestSupport.newPDF()
+            let font = TestSupport.helvetica(pdf)
+            let paragraph = Paragraph()
+                .add(TextLine(font, String(repeating: "one two three four five ", count: 6)).setFontSize(10))
+                .add(TextLine(font, "Big words wrap onto several rows here and more").setFontSize(20))
+            let frame = TextFrame([paragraph]).setWidth(200).setHeight(height)
+            let page = Page(pdf, Letter.PORTRAIT)
+            var i = 0
+            while frame.hasMoreText() && i < 20 {
+                frame.setLocation(10, 10)
+                let rows = rowsOf(frame, page)
+                for r in 1..<max(1, rows.baselines.count) {
+                    let bottom = rows.baselines[r] + rows.descents[r]
+                    #expect(bottom <= 10 + height, "height \(height), row \(r) ends at \(bottom)")
+                }
+                i += 1
+            }
+            height += 7
+        }
+    }
+
+    // The baselines of a long text in a frame of no height are on the grid to
+    // the last: found from the number of the line, not added up row by row.
+    @Test func theLinesOfALongTextAreOnTheGrid() {
+        let pdf = TestSupport.newPDF()
+        let font = TestSupport.helvetica(pdf)
+        let paragraph = Paragraph(TextLine(font, String(repeating: "word ", count: 20000)))
+        let frame = TextFrame([paragraph]).setLocation(0, 0).setWidth(30)
+        let rows = rowsOf(frame, Page(pdf, Letter.PORTRAIT)).baselines
+        let step = font.getBodyHeight(12) + font.getLineGap(12)
+        for (i, y) in rows.enumerated() {
+            let want = font.getAscent(12) + Float(i) * step
+            #expect(y == want, "row \(i) at \(y), want \(want)")
+            if y != want {
+                break
+            }
+        }
+    }
+
+    // Text in Japanese that ends in spaces is drawn as it is without them: no
+    // row of spaces after it (the fuzz of 11 December 2026).
+    @Test func japaneseTextEndingInSpaces() throws {
+        let pdf = TestSupport.newPDF()
+        let font = try Font(pdf, TestSupport.path("resources/fonts/world/IBMPlexSansJP/IBMPlexSansJP-Regular.otf"))
+        var drawn = [String]()
+        for text in ["日本語のテキスト", "日本語のテキスト  ", "日本語の  テキスト"] {
+            let frame = TextFrame([Paragraph(TextLine(font, text).setFontSize(10))]).setLocation(10, 10)
+                .setWidth(22.5)
+            final class Pieces {
+                var text = ""
+            }
+            let pieces = Pieces()
+            frame.setListener { line, _, _, _ in
+                pieces.text += (line.text ?? "") + "|"
+            }
+            frame.drawOn(Page(pdf, Letter.PORTRAIT))
+            drawn.append(pieces.text)
+        }
+        #expect(drawn[1] == drawn[0])
+        #expect(drawn[2] == drawn[0])
+    }
+
     // A paragraph that starts with smaller inline code is one empty line below
     // the one before, as any other: its row was placed for the code and
     // lowered a whole line of the grid for the text after it (11 December

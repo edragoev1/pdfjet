@@ -232,7 +232,7 @@ public class TextFlow {
                 y += image.getHeight()
                 atTop = false
             } else {
-                var needed = firstLineHeight(item.paragraphs)
+                var needed = TextFrame.firstRowHeight(item.paragraphs, width)
                 if needed == 0.0 {
                     continue    // No text to draw
                 }
@@ -318,7 +318,7 @@ public class TextFlow {
                 }
                 return total + h
             } else {
-                let line = firstLineHeight(item.paragraphs)
+                let line = TextFrame.firstRowHeight(item.paragraphs, width)
                 if line > 0.0 && whole && item.paragraphs.count == 1 && isHeading(item.paragraphs[0]) {
                     total += textHeight(item, width)
                 } else if line > 0.0 {
@@ -359,17 +359,6 @@ public class TextFlow {
         if image.getHeight() > height {
             image.resizeHeight(height)
         }
-    }
-
-    // The height of the first line of the paragraphs, its ascent and descent,
-    // which a TextFrame places at its top; 0 when they have no text.
-    private func firstLineHeight(_ paragraphs: [Paragraph]) -> Float {
-        for paragraph in paragraphs {
-            if let line = paragraph.lines.first, let font = line.font {
-                return font.getAscent(line.fontSize) + font.getDescent(line.fontSize)
-            }
-        }
-        return 0.0
     }
 
     // Whether the paragraph is a heading, StructElem.H1 to H6.

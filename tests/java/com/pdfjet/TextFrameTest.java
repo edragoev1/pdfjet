@@ -85,6 +85,164 @@ class TextFrameTest {
                 name + ": baseline " + baseline + " is " + lines + " lines of the grid below the first");
     }
 
+    // Draws the frame and returns the baselines of its rows, and the deepest
+    // descent of the text drawn on each.
+    private static List<float[]> rowsOf(TextFrame frame, Page page) throws Exception {
+        final List<float[]> rows = new ArrayList<float[]>();
+        frame.setListener((line, x, y, source) -> {
+            float descent = line.font.getDescent(line.fontSize);
+            if (rows.isEmpty() || rows.get(rows.size() - 1)[0] != y) {
+                rows.add(new float[] {y, descent});
+            }
+            float[] row = rows.get(rows.size() - 1);
+            row[1] = Math.max(row[1], descent);
+        });
+        frame.drawOn(page);
+        return rows;
+    }
+
+    // The rows of a paragraph of mostly inline code are one line of its text
+    // apart: the code, at 0.9 of the size, counts for the text, which sets the
+    // grid. With the grid of the code every row of the larger text took two
+    // lines (the review of 11 December 2026).
+    @Test
+    void theRowsOfMostlyCodeAreOneLineApart() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = TestSupport.helvetica(pdf);
+        Font code = new Font(pdf, CoreFont.COURIER);
+        Paragraph paragraph = new Paragraph()
+                .add(new TextLine(code, "TextFrame.setParagraphGap(float) and TextFrame.setLineSpacing(float)")
+                        .setFontSize(10.8f))
+                .add(new TextLine(font, " are two of the setters"));
+        TextFrame frame = new TextFrame(Arrays.asList(paragraph)).setLocation(10f, 10f).setWidth(120f);
+        List<float[]> rows = rowsOf(frame, new Page(pdf, Letter.PORTRAIT));
+        float step = font.getBodyHeight(12f) + font.getLineGap(12f);
+        assertTrue(rows.size() >= 4, rows.size() + " rows");
+        for (int i = 1; i < rows.size(); i++) {
+            assertEquals(step, rows.get(i)[0] - rows.get(i - 1)[0], TestSupport.DELTA, "rows " + i);
+        }
+        assertEquals(10f + font.getAscent(12f), rows.get(0)[0], TestSupport.DELTA);
+    }
+
+    // A paragraph that starts with a long code span, longer than the text after
+    // it, is one empty line below the one before (the review of 11 December
+    // 2026: two).
+    @Test
+    void aParagraphThatStartsWithLongCodeIsOneLineBelow() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = TestSupport.helvetica(pdf);
+        Font code = new Font(pdf, CoreFont.COURIER);
+        Paragraph first = new Paragraph(new TextLine(font, "one"));
+        Paragraph second = new Paragraph().add(new TextLine(code, "someLongFunctionName()").setFontSize(10.8f))
+                .add(new TextLine(font, " is it"));
+        new TextFrame(Arrays.asList(first, second)).setLocation(10f, 10f).setWidth(300f)
+                .drawOn(new Page(pdf, Letter.PORTRAIT));
+        float step = font.getBodyHeight(12f) + font.getLineGap(12f);
+        assertEquals(2f * step, second.getTextY() - first.getTextY(), TestSupport.DELTA);
+        // The top of the paragraph is the top of its text, not of the code
+        assertEquals(second.getTextY() - font.getAscent(12f), second.getY1(), TestSupport.DELTA);
+    }
+
+    // At a line spacing below 1 one empty line of that spacing separates two
+    // paragraphs: two lines of the grid, not three (the review of 11 December
+    // 2026).
+    @Test
+    void aLineSpacingBelowOneKeepsOneEmptyLine() throws Exception {
+        for (float spacing : new float[] {0.8f, 0.9f, 0.99f, 1f, 1.5f}) {
+            PDF pdf = TestSupport.newPDF();
+            Font font = TestSupport.helvetica(pdf);
+            TextFrame frame = new TextFrame(Arrays.asList(new Paragraph(new TextLine(font, "one")),
+                    new Paragraph(new TextLine(font, "two")))).setLocation(10f, 10f).setWidth(300f)
+                    .setLineSpacing(spacing);
+            List<float[]> rows = rowsOf(frame, new Page(pdf, Letter.PORTRAIT));
+            float step = (font.getBodyHeight(12f) + font.getLineGap(12f)) * spacing;
+            assertEquals(2f * step, rows.get(1)[0] - rows.get(0)[0], TestSupport.DELTA, "spacing " + spacing);
+        }
+    }
+
+    // A larger text that wraps takes the lines it needs on each row once: 20
+    // point rows in a frame of 10 point text are two lines apart, not three
+    // (the fuzz of 11 December 2026: the row was put on the grid twice).
+    @Test
+    void aLargerTextThatWrapsTakesItsLinesOnce() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = TestSupport.helvetica(pdf);
+        Paragraph paragraph = new Paragraph()
+                .add(new TextLine(font, repeat("one two three four five ", 6)).setFontSize(10f))
+                .add(new TextLine(font, "Big words wrap onto several rows here").setFontSize(20f));
+        TextFrame frame = new TextFrame(Arrays.asList(paragraph)).setLocation(10f, 10f).setWidth(200f);
+        List<float[]> rows = rowsOf(frame, new Page(pdf, Letter.PORTRAIT));
+        float step = font.getBodyHeight(10f) + font.getLineGap(10f);
+        int last = rows.size() - 1;
+        assertEquals(2f * step, rows.get(last)[0] - rows.get(last - 1)[0], TestSupport.DELTA);
+    }
+
+    // No row is drawn past the bottom of a frame of a height, also a row that a
+    // larger text wraps onto, or that a joined word of a deeper descent goes
+    // on (the fuzz of 11 December 2026: up to 172 points past it).
+    @Test
+    void noRowIsDrawnPastTheBottom() throws Exception {
+        for (float height = 40f; height <= 160f; height += 7f) {
+            PDF pdf = TestSupport.newPDF();
+            Font font = TestSupport.helvetica(pdf);
+            Paragraph paragraph = new Paragraph()
+                    .add(new TextLine(font, repeat("one two three four five ", 6)).setFontSize(10f))
+                    .add(new TextLine(font, "Big words wrap onto several rows here and more").setFontSize(20f));
+            TextFrame frame = new TextFrame(Arrays.asList(paragraph)).setWidth(200f).setHeight(height);
+            Page page = new Page(pdf, Letter.PORTRAIT);
+            for (int i = 0; frame.hasMoreText() && i < 20; i++) {
+                frame.setLocation(10f, 10f);
+                List<float[]> rows = rowsOf(frame, page);
+                for (int r = 1; r < rows.size(); r++) {
+                    float bottom = rows.get(r)[0] + rows.get(r)[1];
+                    assertTrue(bottom <= 10f + height, "height " + height + ", row " + r + " ends at " + bottom);
+                }
+            }
+        }
+    }
+
+    // The baselines of a long text in a frame of no height are on the grid to
+    // the last: found from the number of the line, not added up row by row.
+    @Test
+    void theLinesOfALongTextAreOnTheGrid() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = TestSupport.helvetica(pdf);
+        Paragraph paragraph = new Paragraph(new TextLine(font, repeat("word ", 20000)));
+        TextFrame frame = new TextFrame(Arrays.asList(paragraph)).setLocation(0f, 0f).setWidth(30f);
+        List<float[]> rows = rowsOf(frame, new Page(pdf, Letter.PORTRAIT));
+        float step = font.getBodyHeight(12f) + font.getLineGap(12f);
+        for (int i = 0; i < rows.size(); i++) {
+            assertEquals(font.getAscent(12f) + (float) i * step, rows.get(i)[0], 0f, "row " + i);
+        }
+    }
+
+    // Text in Japanese that ends in spaces is drawn as it is without them: no
+    // row of spaces after it (the fuzz of 11 December 2026).
+    @Test
+    void japaneseTextEndingInSpaces() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = new Font(pdf, TestSupport.open("resources/fonts/world/IBMPlexSansJP/IBMPlexSansJP-Regular.otf"));
+        List<String> drawn = new ArrayList<String>();
+        for (String text : new String[] {"日本語のテキスト", "日本語のテキスト  ", "日本語の  テキスト"}) {
+            TextFrame frame = new TextFrame(Arrays.asList(new Paragraph(new TextLine(font, text).setFontSize(10f))))
+                    .setLocation(10f, 10f).setWidth(22.5f);
+            final StringBuilder pieces = new StringBuilder();
+            frame.setListener((line, x, y, source) -> pieces.append(line.text).append('|'));
+            frame.drawOn(new Page(pdf, Letter.PORTRAIT));
+            drawn.add(pieces.toString());
+        }
+        assertEquals(drawn.get(0), drawn.get(1));
+        assertEquals(drawn.get(0), drawn.get(2));
+    }
+
+    private static String repeat(String text, int count) {
+        StringBuilder buf = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            buf.append(text);
+        }
+        return buf.toString();
+    }
+
     // A paragraph that starts with smaller inline code is one empty line below
     // the one before, as any other: its row was placed for the code and
     // lowered a whole line of the grid for the text after it (11 December
