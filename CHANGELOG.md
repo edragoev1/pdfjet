@@ -161,6 +161,16 @@ This is the first entry in this file; earlier releases were not tracked here.
   taller. A table that fits the text, and `setFullWidthTables(true)` on one,
   are drawn as before.
 
+- **Fixed, in Swift: a deeply nested SVG on a thread of 512 KB.** SVGImage
+  draws an element in another by calling itself, and each call took 10 KB of
+  stack in a debug build, so an SVG of 45 nested elements, under the limit of
+  48, ran out of stack on a thread of 512 KB, the size of the threads other
+  than the main one on macOS, and stopped the program. The unit tests stopped
+  so on macOS since 10 December 2026. The state of each element and the work
+  done with it are now in functions of their own, out of the frame that
+  calls itself: the same SVG now draws on a thread of 128 KB, and the PDF is
+  the same.
+
 ## v9.2.4 — customer builds, not released
 
 The faults found after 9.2.3, given to the customers who need them before

@@ -386,6 +386,12 @@ public class SVGImage : Drawable {
     // the rules of a <style> element apply from its end. An element that is
     // used, by a use element or as a marker, is drawn even where it is a
     // template, as a symbol or a marker is.
+    // draw calls itself for each element in another, up to MAX_DEPTH deep, so
+    // the state of an element and the work done with it are in the functions
+    // it calls, whose frames are gone when it goes on to the children. A frame
+    // of draw that held them took 10 KB of stack in a debug build, and an SVG
+    // of 45 nested elements stopped a debug build on a thread of 512 KB, the
+    // size of the threads other than the main one on macOS (11 December 2026).
     private func draw(_ node: PDFjetXMLNode, _ used: Bool) throws {
         if stack.count > SVGImage.MAX_DEPTH {
             throw SVGImage.depthError()
@@ -395,6 +401,39 @@ public class SVGImage : Drawable {
             drawing.remove(ObjectIdentifier(node))
         }
         let name = node.getLocalName()
+        let values = try enter(node, name, used)
+        defer {
+            stack.removeLast()
+        }
+
+        if name == "text" {
+            if !stack[stack.count - 1].hidden {
+                try addText(node, stack[stack.count - 1], values)
+            }
+            return
+        }
+        if name == "use" {
+            try drawUse(node, values)
+            return
+        }
+        try drawShape(name, values)
+
+        if name == "switch" {
+            try drawSwitch(node)
+        } else {
+            for child in node.getChildren() {
+                try draw(child, false)
+            }
+        }
+        if name == "style" {
+            rules.addElement(node)
+        }
+    }
+
+    // Puts the state of the element, from its parent's and its attributes, on
+    // the stack, and returns its attributes.
+    @inline(never)
+    private func enter(_ node: PDFjetXMLNode, _ name: String, _ used: Bool) throws -> [String: String] {
         if !reusing.isEmpty {
             try countReused()
             try countAttributes(node)
@@ -445,36 +484,34 @@ public class SVGImage : Drawable {
             }
         }
         stack.append(state)
-        defer {
+        return values
+    }
+
+    @inline(never)
+    private func drawUse(_ node: PDFjetXMLNode, _ values: [String: String]) throws {
+        let state = stack[stack.count - 1]
+        // A use of an element being drawn, one the use is in, is a
+        // circular reference, which SVG 1.1 section 5.6 makes an error,
+        // and is not drawn.
+        if let target = SVGImage.href(node).flatMap({ ids[Array($0.utf8)] }), !state.hidden,
+                !reusing.contains(ObjectIdentifier(target)), !drawing.contains(ObjectIdentifier(target)) {
+            // The element is drawn as a child of the use element, moved
+            // by its x and y.
+            var parent = state
+            parent.matrix = SVGState.multiply(state.matrix, [
+                    1.0, 0.0, 0.0, 1.0, SVGImage.number(values, "x"), SVGImage.number(values, "y")])
+            stack.append(parent)
+            reusing.insert(ObjectIdentifier(target))
+            useSize = (values["width"] ?? "", values["height"] ?? "")
+            try draw(target, true)
+            reusing.remove(ObjectIdentifier(target))
             stack.removeLast()
         }
+    }
 
-        if name == "text" {
-            if !state.hidden {
-                try addText(node, state, values)
-            }
-            return
-        }
-        if name == "use" {
-            // A use of an element being drawn, one the use is in, is a
-            // circular reference, which SVG 1.1 section 5.6 makes an error,
-            // and is not drawn.
-            if let target = SVGImage.href(node).flatMap({ ids[Array($0.utf8)] }), !state.hidden,
-                    !reusing.contains(ObjectIdentifier(target)), !drawing.contains(ObjectIdentifier(target)) {
-                // The element is drawn as a child of the use element, moved
-                // by its x and y.
-                var parent = state
-                parent.matrix = SVGState.multiply(state.matrix, [
-                        1.0, 0.0, 0.0, 1.0, SVGImage.number(values, "x"), SVGImage.number(values, "y")])
-                stack.append(parent)
-                reusing.insert(ObjectIdentifier(target))
-                useSize = (values["width"] ?? "", values["height"] ?? "")
-                try draw(target, true)
-                reusing.remove(ObjectIdentifier(target))
-                stack.removeLast()
-            }
-            return
-        }
+    @inline(never)
+    private func drawShape(_ name: String, _ values: [String: String]) throws {
+        var state = stack[stack.count - 1]
         let operations = try SVGImage.shapeOperations(name, values)
         var count = reusing.isEmpty ? 0 : operations.count
         if !state.hidden && !operations.isEmpty {
@@ -494,17 +531,6 @@ public class SVGImage : Drawable {
         addPath(state, operations)
         if let vertices = vertices {
             try drawMarkers(state, vertices)
-        }
-
-        if name == "switch" {
-            try drawSwitch(node)
-        } else {
-            for child in node.getChildren() {
-                try draw(child, false)
-            }
-        }
-        if name == "style" {
-            rules.addElement(node)
         }
     }
 
