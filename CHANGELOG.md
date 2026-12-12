@@ -171,6 +171,18 @@ This is the first entry in this file; earlier releases were not tracked here.
   calls itself: the same SVG now draws on a thread of 128 KB, and the PDF is
   the same.
 
+- **Example_17: the novel in the new fonts.** "The Idiot" is now set on 829
+  landscape Letter pages of two columns, each part on a new page and each
+  chapter at the top of a column, in Source Serif 4 at weight 350 and the
+  optical size of its 16 points, made from two variable fonts of CFF2
+  outlines, Roman and Italic, in examples/fonts, with ligatures and kerning,
+  aligned left, as justified lines of 16 points in a column of 324 opened
+  wide gaps between the words:
+  the variable fonts, the instances of CFF2 outlines and the ligatures of
+  this release in one example. It was 745 A5 pages of IBM Plex Serif. The
+  four ports draw the same content, and the PDF passes veraPDF as PDF/A-3a
+  and PDF/UA-1.
+
 ## v9.2.4 — customer builds, not released
 
 The faults found after 9.2.3, given to the customers who need them before

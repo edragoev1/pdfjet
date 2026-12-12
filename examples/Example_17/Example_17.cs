@@ -15,80 +15,114 @@ using PDFjet.NET;
 
 /**
  * Example_17.cs
- * A whole novel, "The Idiot" by Fyodor Dostoyevsky, set as a book: a title
- * page, and each chapter on new A5 pages that a TextFrame flows onto, with
- * the words in italics and a number on every page. The time it prints is the
- * time PDFjet takes to set the 241,527 words of resources/data/the-idiot.txt.
+ * A whole novel, "The Idiot" by Fyodor Dostoyevsky, set on landscape Letter
+ * pages of two columns that a TextFrame flows into: a title page, each part
+ * on a new page and each chapter at the top of a column, with the words in
+ * italics and a number on every page. The fonts are made from two variable
+ * fonts, Source Serif 4 Roman and Italic, at weight 350, a little lighter
+ * than Regular, and at the optical size of the 16 points they are set at,
+ * with the font's ligatures and kerning. The time it prints is the time
+ * PDFjet takes to set the 241,527 words of resources/data/the-idiot.txt.
  */
 public class Example_17 {
+    private readonly PDF pdf;
+    private readonly List<Page> pages = new List<Page>();
+    private Page page = null;
+    private int column = 0;
+
     public Example_17() {
-        PDF pdf = new PDF(new BufferedStream(
+        pdf = new PDF(new BufferedStream(
                 new FileStream("Example_17.pdf", FileMode.Create)));
         pdf.SetCompliance(Compliance.PDF_A_3A_UA_1);
         pdf.SetTitle("The Idiot");
         pdf.SetAuthor("Fyodor Dostoyevsky");
 
-        Font regular = new Font(pdf, IBMPlexSerif.Regular);
-        Font italic = new Font(pdf, IBMPlexSerif.Italic);
-        Font semiBold = new Font(pdf, IBMPlexSerif.SemiBold);
-        regular.SetSize(10f);
-        italic.SetSize(10f);
-
-        // Kerning, from the GPOS table of IBM Plex Serif: pairs such as "Te", "Yo"
-        // and "r." drawn closer, as the font's designers spaced them. The novel
-        // sets on 694 pages kerned, 696 not.
-        regular.SetKernPairs(true);
-        italic.SetKernPairs(true);
-        semiBold.SetKernPairs(true);
-
-        List<Page> pages = new List<Page>();
+        // A PDF holds static fonts only: each VariableFont makes the instances
+        // asked for, static fonts, from one file of CFF2 outlines.
+        VariableFont roman = new VariableFont(
+                File.ReadAllBytes("examples/fonts/SourceSerif4/SourceSerif4Variable-Roman.otf"));
+        VariableFont italics = new VariableFont(
+                File.ReadAllBytes("examples/fonts/SourceSerif4/SourceSerif4Variable-Italic.otf"));
+        Font regular = NewFont(roman, 350f, 16f);
+        Font italic = NewFont(italics, 350f, 16f);
+        Font semiBold = NewFont(roman, 600f, 24f);
+        regular.SetSize(16f);
+        italic.SetSize(16f);
 
         // The title page.
         List<Paragraph> title = new List<Paragraph>();
-        title.Add(Centered(new TextLine(semiBold, "The Idiot").SetFontSize(28f), StructElem.H1));
-        title.Add(Centered(new TextLine(regular, "Fyodor Dostoyevsky").SetFontSize(14f), StructElem.P));
+        title.Add(Centered(new TextLine(semiBold, "The Idiot").SetFontSize(48f), StructElem.H1));
+        title.Add(Centered(new TextLine(regular, "Fyodor Dostoyevsky").SetFontSize(24f), StructElem.P));
         title.Add(Centered(new TextLine(italic, "Translated by Eva Martin"), StructElem.P));
-        new TextFrame(title).SetLocation(54f, 200f).SetWidth(312f).SetParagraphGap(16f)
-                .DrawOn(pdf, pages, A5.PORTRAIT);
+        new TextFrame(title).SetLocation(54f, 200f).SetWidth(684f).SetParagraphGap(24f)
+                .DrawOn(pdf, pages, Letter.LANDSCAPE);
         int titlePages = pages.Count;
 
         // The novel: parts begin with "PART I" and chapters with their number,
         // "I.", and the paragraphs are separated by an empty line.
         String[] blocks = Regex.Split(Content.OfTextFile("resources/data/the-idiot.txt"), "\\n\\s*\\n");
         List<Paragraph> chapter = null;
+        bool part = false;
         foreach (String block in blocks) {
             String text = Regex.Replace(block.Trim(), "\\s+", " ");
             if (Regex.IsMatch(text, "^PART [IVX]+$")) {
-                DrawChapter(pdf, pages, chapter);
+                DrawChapter(chapter, part);
                 chapter = new List<Paragraph>();
-                chapter.Add(Centered(new TextLine(semiBold, text).SetFontSize(16f), StructElem.H1));
+                chapter.Add(Centered(new TextLine(semiBold, text).SetFontSize(24f), StructElem.H1));
+                part = true;
             } else if (Regex.IsMatch(text, "^[IVXL]+\\.$")) {
                 if (chapter != null && chapter.Count > 1) {
-                    DrawChapter(pdf, pages, chapter);
+                    DrawChapter(chapter, part);
                     chapter = new List<Paragraph>();
+                    part = false;
                 }
-                chapter.Add(Centered(new TextLine(semiBold, text).SetFontSize(14f), StructElem.H2));
+                chapter.Add(Centered(new TextLine(semiBold, text).SetFontSize(20f), StructElem.H2));
             } else if (text.Length > 0) {
                 chapter.Add(NewParagraph(text, regular, italic));
             }
         }
-        DrawChapter(pdf, pages, chapter);
+        DrawChapter(chapter, part);
 
         // A number at the foot of every page but the title page.
         for (int i = titlePages; i < pages.Count; i++) {
             TextLine number = new TextLine(regular, (i - titlePages + 1).ToString());
-            number.SetFontSize(9f);
+            number.SetFontSize(12f);
             pages[i].AddFooter(number, 30f);
         }
         pdf.AddPages(pages);
         pdf.Complete();
     }
 
-    // Draws a chapter on new pages, which it starts at the top of.
-    private static void DrawChapter(PDF pdf, List<Page> pages, List<Paragraph> chapter) {
-        if (chapter != null) {
-            new TextFrame(chapter).SetLocation(54f, 54f).SetWidth(312f).SetParagraphGap(4f)
-                    .DrawOn(pdf, pages, A5.PORTRAIT);
+    // The instance of the variable font at the weight and the optical size,
+    // with its ligatures, fi, fl, ffi and the others, and kerning, pairs such
+    // as "Te", "Yo" and "r." drawn closer, as the designer spaced them.
+    private Font NewFont(VariableFont vf, float weight, float opticalSize) {
+        Font font = vf.NewFont(pdf, new Dictionary<string, float> {
+            ["wght"] = weight, ["opsz"] = opticalSize });
+        font.SetLigatures(true);
+        font.SetKernPairs(true);
+        return font;
+    }
+
+    // Draws a chapter into the two columns of the pages, from the top of the
+    // next column, or of a new page for a part.
+    private void DrawChapter(List<Paragraph> chapter, bool newPage) {
+        if (chapter == null) {
+            return;
+        }
+        if (newPage) {
+            page = null;
+        }
+        TextFrame frame = new TextFrame(chapter).SetWidth(324f).SetHeight(504f).SetParagraphGap(8f);
+        while (frame.HasMoreText()) {
+            column++;
+            if (page == null || column == 2) {
+                page = new Page(pdf, Letter.LANDSCAPE, false);
+                pages.Add(page);
+                column = 0;
+            }
+            frame.SetLocation(54f + 360f * column, 54f);
+            frame.DrawOn(page);
         }
     }
 
@@ -97,12 +131,12 @@ public class Example_17 {
                 .SetStructureType(structureType);
     }
 
-    // A justified paragraph of the text, in which _underscores_ mark the
+    // A left-aligned paragraph of the text, in which _underscores_ mark the
     // words in italics. A word in italics is set in italics whole, with the
     // punctuation around it, since a paragraph puts a space between its text
     // lines.
     private static Paragraph NewParagraph(String text, Font regular, Font italic) {
-        Paragraph paragraph = new Paragraph().SetTextAlignment(Alignment.JUSTIFY);
+        Paragraph paragraph = new Paragraph().SetTextAlignment(Alignment.LEFT);
         StringBuilder run = new StringBuilder();
         bool runItalic = false;
         bool inItalic = false;
