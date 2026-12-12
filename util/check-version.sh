@@ -70,8 +70,9 @@ done
 # numbers"): its CHANGELOG heading says so, and README.md's install lines
 # keep naming the last release, which is what the public installs
 if [ -z "$DRAFT" ] && [ $(( ${NUMBER##*.} % 2 )) -eq 0 ]; then
-    if ! content CHANGELOG.md | grep -qxF "## $VERSION — customer builds, not released"; then
-        echo "CHANGELOG.md has no \"## $VERSION — customer builds, not released\"" >&2
+    # or, for a pre-release such as 9.2.6, its date and "pre-release"
+    if ! content CHANGELOG.md | grep -qxE "## $VERSION — (customer builds, not released|[0-9]{4}-[0-9]{2}-[0-9]{2}, pre-release)"; then
+        echo "CHANGELOG.md has no \"## $VERSION — customer builds, not released\" or \"— YYYY-MM-DD, pre-release\"" >&2
         failed=1
     fi
 elif [ -z "$DRAFT" ]; then

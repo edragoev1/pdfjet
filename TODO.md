@@ -22,6 +22,10 @@ their tests.
    so a PDF tells it was made by a customer build. README.md's install
    lines name the last release; CHANGELOG.md has "## v9.2.6 — customer
    builds, not released" over the changes.
+   The exception: 9.2.6, a pre-release (the owner, 12 December 2026), for
+   the fix of 9.2.5's grid: the tag, a GitHub release marked pre-release
+   with the zips, nothing on Maven Central or NuGet; its CHANGELOG heading
+   "## v9.2.6 — 2026-12-12, pre-release".
 2. The even number is released as the next odd one: its CHANGELOG section
    becomes "v9.2.7 — the date", the version moves to 9.2.7, and the release
    goes out as any release does; then main becomes 9.2.8.

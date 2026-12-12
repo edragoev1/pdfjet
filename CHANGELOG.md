@@ -7,7 +7,14 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
-## Unreleased (9.2.7)
+## v9.2.6 — 2026-12-12, pre-release
+
+A pre-release, the owner's choice of 12 December 2026, for the fix of the
+grid of 9.2.5 and the paragraph gap that 9.2.5 removed: the tag v9.2.6 and a
+GitHub release marked as a pre-release, with the zips; not on Maven Central
+or NuGet, whose newest stays 9.2.5. Go's `go get -u` takes it, as any tag.
+9.2.7 is the next release.
+
 
 - **TextFrame: a larger paragraph takes no more lines than it needs.** In
   9.2.5 a row of text larger than the grid's went lower by a whole line for

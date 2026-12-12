@@ -8,6 +8,10 @@
 go: pdfjet func NewFontStream1(pdf *PDF, reader io.Reader) *Font
 go: pdfjet func NewFontStream2(objects *[]*PDFobj, reader io.Reader) *Font
 
+# 9.2.6: TextFlow's AddParagraphs takes its gap again, as an optional
+# argument, so that calls of 9.2.3 and of 9.2.5 both compile (CHANGELOG.md)
+go: pdfjet func (flow *TextFlow) AddParagraphs(paragraphs []*Paragraph) *TextFlow
+
 # 9.1.1: PDF's constructors and complete() declare IOException, not
 # Exception (the owner, 17 October 2026; Changed in CHANGELOG.md): the same
 # members, their throws narrower, which javap lists as gone and added
