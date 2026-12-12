@@ -116,7 +116,7 @@ public class Example_17 {
         if (newPage) {
             page = null;
         }
-        TextFrame frame = new TextFrame(chapter).setWidth(324f).setHeight(504f).setParagraphGap(8f);
+        TextFrame frame = new TextFrame(chapter).setWidth(324f).setHeight(506f).setParagraphGap(8f);
         while (frame.hasMoreText()) {
             column++;
             if (page == null || column == 2) {

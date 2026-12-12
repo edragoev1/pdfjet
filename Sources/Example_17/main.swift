@@ -146,7 +146,7 @@ public class Example_17 {
             if newPage {
                 page = nil
             }
-            let frame = TextFrame(chapter).setWidth(324.0).setHeight(504.0).setParagraphGap(8.0)
+            let frame = TextFrame(chapter).setWidth(324.0).setHeight(506.0).setParagraphGap(8.0)
             while frame.hasMoreText() {
                 column += 1
                 if page == nil || column == 2 {

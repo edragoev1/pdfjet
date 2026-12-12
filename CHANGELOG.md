@@ -171,7 +171,7 @@ This is the first entry in this file; earlier releases were not tracked here.
   calls itself: the same SVG now draws on a thread of 128 KB, and the PDF is
   the same.
 
-- **Example_17: the novel in the new fonts.** "The Idiot" is now set on 829
+- **Example_17: the novel in the new fonts.** "The Idiot" is now set on 825
   landscape Letter pages of two columns, each part on a new page and each
   chapter at the top of a column, in Source Serif 4 at weight 350 and the
   optical size of its 16 points, made from two variable fonts of CFF2

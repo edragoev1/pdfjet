@@ -113,7 +113,7 @@ public class Example_17 {
         if (newPage) {
             page = null;
         }
-        TextFrame frame = new TextFrame(chapter).SetWidth(324f).SetHeight(504f).SetParagraphGap(8f);
+        TextFrame frame = new TextFrame(chapter).SetWidth(324f).SetHeight(506f).SetParagraphGap(8f);
         while (frame.HasMoreText()) {
             column++;
             if (page == null || column == 2) {

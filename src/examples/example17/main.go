@@ -151,7 +151,7 @@ func (c *columns) draw(chapter []*pdfjet.Paragraph, newPage bool) {
 		c.page = nil
 	}
 	frame := pdfjet.NewTextFrameFromParagraphs(chapter)
-	frame.SetWidth(324.0).SetHeight(504.0).SetParagraphGap(8.0)
+	frame.SetWidth(324.0).SetHeight(506.0).SetParagraphGap(8.0)
 	for frame.HasMoreText() {
 		c.column++
 		if c.page == nil || c.column == 2 {
