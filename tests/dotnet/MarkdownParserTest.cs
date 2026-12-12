@@ -189,25 +189,20 @@ public class MarkdownParserTest {
         Assert.Equal(MarkdownParser.MAX_DEPTH, quotes);
     }
 
-    // Eight times as long a text is read in about eight times the time, not
-    // sixty-four; the two times are measured in the same run, the shortest of
-    // three each, so that a busy computer slows both (a limit of 3 s failed
-    // under a fuzzer's load, 9 October 2026, and a limit of 10 for four times
-    // the text, too near both, failed in CI at 10.1 on 12 October). The shorter
-    // text is 5000 repeats, not 2500, and the limit 32: four times linear, 8,
-    // and half of quadratic, 64. In CI's Arabic locale of .NET, 2500 repeats
-    // took 17 ms, short enough for a pause to count, and 20000 took 28 times
-    // as long, over the limit of 24 (15 October).
+    // Sixteen times as long a text is read in about sixteen times the time,
+    // not 256; the two times are measured in the same run, the shortest of
+    // three each, so that a busy computer slows both, and all again up to
+    // three times (a limit of 3 s failed under a fuzzer's load, 9 October
+    // 2026). The limit is 96: six times linear and well under quadratic. The
+    // texts are 10000 and 160000 repeats: at 8 times the text under 32,
+    // GitHub's runners failed it at 44 (16 November, net8.0 and net10.0
+    // alike), the larger text paying for memory and collections on a small
+    // machine, and at 2500 against 40000 repeats under 96 at 105 (12 December):
+    // 2500 repeats took 3 ms, short enough for a pause to count.
     [Fact]
     public void LongInputsAreReadQuickly() {
-        // 2500 against 40000 repeats, 16 times the text, under 96 times the
-        // time, each the shortest of three runs, and all again up to three
-        // times: linear is 16, quadratic 256. At 8 times the text under 32,
-        // GitHub's runners failed it at 44 (16 November 2026, net8.0 and
-        // net10.0 alike), where the parser is linear (7 times here): the
-        // larger text pays for memory and collections on a small machine.
         var texts = new Dictionary<int, string>();
-        foreach (int n in new int[] {2500, 40000}) {
+        foreach (int n in new int[] {10000, 160000}) {
             texts[n] = Repeated(n);
         }
         long small = 0, large = 0;
@@ -216,10 +211,10 @@ public class MarkdownParserTest {
             large = long.MaxValue;
             for (int run = 0; run < 3; run++) {
                 Stopwatch watch = Stopwatch.StartNew();
-                Assert.True(MarkdownParser.Parse(texts[2500]).Count > 0);
+                Assert.True(MarkdownParser.Parse(texts[10000]).Count > 0);
                 small = Math.Min(small, watch.ElapsedTicks);
                 watch.Restart();
-                Assert.True(MarkdownParser.Parse(texts[40000]).Count > 0);
+                Assert.True(MarkdownParser.Parse(texts[160000]).Count > 0);
                 large = Math.Min(large, watch.ElapsedTicks);
             }
             if (large < 96L * small) {
@@ -227,7 +222,8 @@ public class MarkdownParserTest {
             }
         }
         long perMillisecond = Stopwatch.Frequency / 1000L;
-        Assert.Fail("40000 repeats took " + large / perMillisecond + " ms, and 2500 " + small / perMillisecond + " ms");
+        Assert.Fail("160000 repeats took " + large / perMillisecond + " ms, and 10000 "
+                + small / perMillisecond + " ms");
     }
 
     // A table of more than 64 columns is marked too wide, and its rows are not
