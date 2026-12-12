@@ -95,8 +95,15 @@ public class TextFrame implements Drawable {
     private float w;
     private float h;
     private float textBottom = 0f;      // The bottom of the text drawn by the last drawOn
-    private float paragraphGap = 0f;
-    private boolean hasParagraphGap = false;
+    // The text line that sets the grid of the lines, found the first time the
+    // frame places a row, and whether it was looked for
+    private TextLine gridLine = null;
+    private boolean gridFound = false;
+    // The main text of the paragraph a row was last opened in, found once for
+    // each paragraph: counting the characters of a long text line for each
+    // frame it flows into made the time grow with its square
+    private Paragraph leadOf = null;
+    private TextLine leadMain = null;
     private boolean border = false;
     private float[] borderColor = {0f, 0f, 0f};
     private float borderWidth = 0.5f;
@@ -181,8 +188,11 @@ public class TextFrame implements Drawable {
     }
 
     /**
-     * Creates a text frame from paragraphs of text lines. An empty line separates
-     * the paragraphs unless setParagraphGap sets another gap.
+     * Creates a text frame from paragraphs of text lines. The lines of the frame
+     * are on a grid: each is one line of the main text of the frame lower than
+     * the one before, a line in a larger size, a heading, takes as many whole
+     * lines as it needs, and one empty line separates the paragraphs. So the
+     * lines of frames side by side line up, as the columns of a page.
      *
      * @param paragraphs the paragraphs.
      */
@@ -259,19 +269,80 @@ public class TextFrame implements Drawable {
     }
 
     /**
-     * Sets the space between paragraphs, in points: from the bottom of the text
-     * of a paragraph to the top of the text of the next, so paragraphs never
-     * overlap. The default is one empty line in the size of the next paragraph,
-     * so a heading is not followed by an empty line of its own size.
+     * Does nothing: one empty line separates the paragraphs, as the lines of a
+     * frame are on a grid of lines of its main text.
      *
-     * @param paragraphGap the space between paragraphs, 0 or more; a negative
-     *     gap is taken as 0.
+     * @param paragraphGap not used.
      * @return this TextFrame object.
+     * @deprecated the gap between paragraphs is one line, so that the lines of
+     *     frames side by side line up.
      */
+    @Deprecated
     public TextFrame setParagraphGap(float paragraphGap) {
-        this.paragraphGap = Math.max(0f, paragraphGap);
-        this.hasParagraphGap = true;
         return this;
+    }
+
+    // Returns the baseline of the first line of the grid at or below the
+    // baseline: the grid of the frame's main text, whose first baseline is its
+    // ascent below the top of the frame, and the next ones its line advance
+    // apart. A baseline within a thousandth of a line below a line of the grid
+    // is on it.
+    private float onGrid(float baseline) {
+        TextLine line = grid(null);
+        if (line == null) {
+            return baseline;
+        }
+        float step = lineAdvance(line);
+        if (!(step > 0f)) {
+            return baseline;
+        }
+        float origin = y + line.font.getAscent(line.fontSize);
+        float lines = (float) Math.ceil((baseline - origin) / step - 0.001f);
+        if (!(lines > 0f)) {
+            return origin;
+        }
+        return origin + lines * step;
+    }
+
+    // Returns the text line of the grid, found the first time, or the text line
+    // given when the frame has no text.
+    private TextLine grid(TextLine textLine) {
+        if (!gridFound) {
+            gridLine = gridText(paragraphs);
+            gridFound = true;
+        }
+        return gridLine == null ? textLine : gridLine;
+    }
+
+    // Returns the frame's main text: the first of its text lines in the font and
+    // the size that most of its characters are in, or null for a frame of no
+    // text.
+    private static TextLine gridText(List<Paragraph> paragraphs) {
+        List<TextLine> first = new ArrayList<TextLine>();
+        List<Integer> counts = new ArrayList<Integer>();
+        for (Paragraph paragraph : paragraphs) {
+            for (TextLine line : paragraph.lines) {
+                int i = 0;
+                while (i < first.size() && (first.get(i).font != line.font
+                        || first.get(i).fontSize != line.fontSize)) {
+                    i++;
+                }
+                if (i == first.size()) {
+                    first.add(line);
+                    counts.add(0);
+                }
+                counts.set(i, counts.get(i) + line.text.codePointCount(0, line.text.length()));
+            }
+        }
+        TextLine best = null;
+        int most = -1;
+        for (int i = 0; i < first.size(); i++) {
+            if (counts.get(i) > most) {
+                best = first.get(i);
+                most = counts.get(i);
+            }
+        }
+        return best;
     }
 
     /**
@@ -581,24 +652,39 @@ public class TextFrame implements Drawable {
     // top of the frame. Returns false when the row does not fit in the height of
     // the frame. The first row of a frame always fits, so the text keeps flowing.
     private boolean openRow(TextLine textLine) {
-        float baseline = y + textLine.font.getAscent(textLine.fontSize);
+        // The first row of a paragraph, or of the frame, is placed for the
+        // paragraph's main text when it is larger than the text the row starts
+        // with, inline code: placed for the code, the row was lowered for the
+        // text after it, by a whole line of the grid.
+        TextLine lead = textLine;
+        if ((!rowPlaced || startsParagraph) && paragraphIndex < paragraphs.size()) {
+            Paragraph paragraph = paragraphs.get(paragraphIndex);
+            if (leadOf != paragraph) {
+                leadOf = paragraph;
+                leadMain = mainText(paragraph);
+            }
+            TextLine main = leadMain;
+            if (main != null && main.fontSize > textLine.fontSize) {
+                lead = main;
+            }
+        }
+        float baseline = y + lead.font.getAscent(lead.fontSize);
         if (rowPlaced) {
             baseline = nextBaseline;
             if (startsParagraph) {
-                // The gap, one empty line of this text by default, then its ascent.
-                float gap = hasParagraphGap ? paragraphGap :
-                        textLine.getHeight() + 2 * textLine.font.getLineGap(textLine.fontSize);
-                baseline += gap + textLine.font.getAscent(textLine.fontSize);
+                // The empty line, one line of the grid, then the ascent.
+                baseline += lineAdvance(grid(textLine)) + lead.font.getAscent(lead.fontSize);
             }
         }
+        baseline = onGrid(baseline);
         if (h > 0f && rowPlaced &&
-                (baseline + textLine.font.getDescent(textLine.fontSize)) > (y + h)) {
+                (baseline + lead.font.getDescent(lead.fontSize)) > (y + h)) {
             return false;
         }
         xText = x;
         yText = baseline;
         rowOpen = true;
-        rowLine = textLine;
+        rowLine = lead;
         if (rowPlaced && !startsParagraph && spacingLine != null) {
             rowLine = spacingLine;
         }
@@ -834,7 +920,7 @@ public class TextFrame implements Drawable {
             return false;
         }
         float rise = textLine.font.getAscent(textLine.fontSize) - rowLine.font.getAscent(rowLine.fontSize);
-        return yText + rise + textLine.font.getDescent(textLine.fontSize) > y + h;
+        return onGrid(yText + rise) + textLine.font.getDescent(textLine.fontSize) > y + h;
     }
 
     // Adds the string to the row, at the current text position.
@@ -995,6 +1081,8 @@ public class TextFrame implements Drawable {
         if (rise == 0f) {
             return;
         }
+        // Lowered to the next line of the grid that leaves it room
+        rise = onGrid(yText + rise) - yText;
         yText += rise;
         for (RowPart part : row) {
             if (part.startsParagraph) {

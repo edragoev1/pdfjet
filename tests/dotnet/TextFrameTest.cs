@@ -22,7 +22,9 @@ public class TextFrameTest {
         Paragraph second = new Paragraph(new TextLine(font, "two"));
         TextFrame frame = new TextFrame(new List<Paragraph> {first, second}).SetLocation(10f, 10f).SetWidth(300f);
         if (gap != null) {
+#pragma warning disable CS0618
             frame.SetParagraphGap(gap.Value);
+#pragma warning restore CS0618
         }
         frame.DrawOn(new Page(pdf, Letter.PORTRAIT));
         return second.GetY1() - first.GetY1();
@@ -51,30 +53,82 @@ public class TextFrameTest {
         TestSupport.AssertNear(third.GetY2(), frame.GetTextBottom(), TestSupport.DELTA);
     }
 
+    // One empty line, one line of the grid, separates two paragraphs, whatever
+    // gap SetParagraphGap was given: it does nothing.
     [Fact]
-    public void TheGapIsAddedToTheLineSoParagraphsNeverOverlap() {
+    public void TheGapBetweenParagraphsIsOneLine() {
         float line = TestSupport.Helvetica(TestSupport.NewPDF()).GetBodyHeight();
-        TestSupport.AssertNear(2f * line, ParagraphDistance(null), TestSupport.DELTA);  // one empty line
-        TestSupport.AssertNear(line, ParagraphDistance(0f), TestSupport.DELTA);
-        TestSupport.AssertNear(line + 10f, ParagraphDistance(10f), TestSupport.DELTA);
+        TestSupport.AssertNear(2f * line, ParagraphDistance(null), TestSupport.DELTA);
+        foreach (float gap in new float[] {0f, 10f, -5f, 100f}) {
+            TestSupport.AssertNear(2f * line, ParagraphDistance(gap), TestSupport.DELTA);
+        }
     }
 
-    [Fact]
-    public void ANegativeGapIsTakenAsZero() {
-        TestSupport.AssertNear(ParagraphDistance(0f), ParagraphDistance(-5f), TestSupport.DELTA);
+    // Asserts that the baseline is on the grid of the text of the font at its
+    // size in a frame at the top.
+    private static void AssertOnGrid(string name, Font font, float top, float baseline) {
+        double step = font.GetBodyHeight(font.GetSize()) + font.GetLineGap(font.GetSize());
+        double lines = ((double) baseline - (double) (top + font.GetAscent(font.GetSize()))) / step;
+        Assert.True(Math.Abs(lines - Math.Round(lines)) <= 0.001 && lines >= -0.001,
+                name + ": baseline " + baseline + " is " + lines + " lines of the grid below the first");
     }
 
+    // A paragraph that starts with smaller inline code is one empty line below
+    // the one before, as any other: its row was placed for the code and
+    // lowered a whole line of the grid for the text after it (11 December
+    // 2026, Example_18's list).
     [Fact]
-    public void TheDefaultGapIsAnEmptyLineOfTheNextParagraph() {
+    public void AParagraphThatStartsWithCodeIsOneLineBelow() {
         PDF pdf = TestSupport.NewPDF();
         Font font = TestSupport.Helvetica(pdf);
-        Paragraph heading = new Paragraph(new TextLine(font, "Heading").SetFontSize(24f));
-        Paragraph body = new Paragraph(new TextLine(font, "body"));
-        new TextFrame(new List<Paragraph> {heading, body}).SetLocation(10f, 10f).SetWidth(300f)
+        Font code = new Font(pdf, CoreFont.COURIER);
+        Paragraph first = new Paragraph(new TextLine(font, "one"));
+        Paragraph second = new Paragraph().Add(new TextLine(code, "code").SetFontSize(font.GetSize() * 0.9f))
+                .Add(new TextLine(font, " and text"));
+        new TextFrame(new List<Paragraph> {first, second}).SetLocation(10f, 10f).SetWidth(300f)
                 .DrawOn(new Page(pdf, Letter.PORTRAIT));
-        // The heading, then one empty line in the size of the body text
-        TestSupport.AssertNear(font.GetBodyHeight(24f) + font.GetBodyHeight(font.GetSize()),
-                body.GetY1() - heading.GetY1(), TestSupport.DELTA);
+        float line = font.GetBodyHeight(font.GetSize()) + font.GetLineGap(font.GetSize());
+        TestSupport.AssertNear(2f * line, second.GetTextY() - first.GetTextY(), TestSupport.DELTA);
+        AssertOnGrid("the second", font, 10f, second.GetTextY());
+    }
+
+    // A heading in a larger size takes whole lines of the grid of the main text,
+    // and so the rows of two frames side by side line up, the first starting
+    // with the heading, the second going on with the text (11 December 2026:
+    // the columns of Example_17 did not line up).
+    [Fact]
+    public void TheLinesOfFramesSideBySideLineUp() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = TestSupport.Helvetica(pdf);
+        string text = "The rows of the text are on the grid of its lines, so that the columns line up. ";
+        List<Paragraph> paragraphs = new List<Paragraph>();
+        paragraphs.Add(new Paragraph(new TextLine(font, "Heading").SetFontSize(24f)));
+        for (int i = 0; i < 6; i++) {
+            System.Text.StringBuilder repeated = new System.Text.StringBuilder();
+            for (int j = 0; j < i % 3 + 1; j++) {
+                repeated.Append(text);
+            }
+            paragraphs.Add(new Paragraph(new TextLine(font, repeated.ToString())));
+        }
+        List<float> baselines = new List<float>();
+        TextFrame frame = new TextFrame(paragraphs).SetWidth(150f).SetHeight(200f);
+        frame.SetListener((line, x, y, source) => {
+            if (baselines.Count == 0 || baselines[baselines.Count - 1] != y) {
+                baselines.Add(y);
+            }
+        });
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        foreach (float x in new float[] {10f, 200f}) {
+            frame.SetLocation(x, 50f);
+            frame.DrawOn(page);
+        }
+        Assert.True(baselines.Count >= 20 && frame.HasMoreText(), baselines.Count + " rows");
+        for (int i = 0; i < baselines.Count; i++) {
+            AssertOnGrid("row " + i, font, 50f, baselines[i]);
+        }
+        // The heading lower than the first line of the grid, as it is taller
+        TestSupport.AssertNear(50f + font.GetAscent(font.GetSize()) + font.GetBodyHeight(font.GetSize())
+                + font.GetLineGap(font.GetSize()), paragraphs[0].GetTextY(), TestSupport.DELTA);
     }
 
     // Draws one paragraph with the alignment in a frame 200 wide at x 10, and returns it.
@@ -788,7 +842,8 @@ public class TextFrameTest {
     }
 
     // A row is below the row before it, or the top of the frame, by its tallest
-    // text: a 48 point word after 12 point text rose out of the frame.
+    // text: a 48 point word after 12 point text rose out of the frame. It is
+    // lowered to the line of the grid that leaves it room.
     [Fact]
     public void ALargerWordLowersItsRow() {
         PDF pdf = TestSupport.NewPDF();
@@ -797,7 +852,10 @@ public class TextFrameTest {
                 .Add(new TextLine(font, "B").SetFontSize(48f));
         TextFrame frame = new TextFrame(new List<Paragraph> {paragraph}).SetLocation(10f, 100f).SetWidth(300f);
         frame.DrawOn(new Page(pdf, Letter.PORTRAIT));
-        float want = 100f + font.GetAscent(48f);
+        float step = font.GetBodyHeight(12f) + font.GetLineGap(12f);
+        float lines = (float) Math.Ceiling((font.GetAscent(48f) - font.GetAscent(12f)) / step);
+        float want = 100f + font.GetAscent(12f) + lines * step;
+        Assert.True(paragraph.GetTextY() >= 100f + font.GetAscent(48f));
         TestSupport.AssertNear(want, paragraph.GetTextY(), 0.01f);
         TestSupport.AssertNear(want + font.GetDescent(48f), paragraph.GetY2(), 0.01f);
         TestSupport.AssertNear(want + font.GetDescent(48f), frame.GetTextBottom(), 0.01f);
@@ -845,11 +903,10 @@ public class TextFrameTest {
         }
     }
 
-    // A larger word makes its own row taller, not the rows after it: the row
-    // after it is under it by the part of the word's advance below its
-    // baseline and the ascent of the paragraph's main text, the rows after
-    // that by the main text's advance (6 December 2026: a 24 pt word in 11 pt
-    // text left an empty line's room under its row).
+    // A larger word makes its own row taller, not the rows after it: its row
+    // and the row after it are whole lines of the grid apart, the rows after
+    // that one line (6 December 2026: a 24 pt word in 11 pt text left an empty
+    // line's room under its row).
     [Fact]
     public void ALargerWordMakesOnlyItsOwnRowTaller() {
         PDF pdf = TestSupport.NewPDF();
@@ -871,12 +928,12 @@ public class TextFrameTest {
         }
         Assert.True(rows.Count >= 5, rows.Count + " rows");
         double advance = font.GetBodyHeight(11f) + font.GetLineGap(11f);
-        double under = (big.GetBodyHeight(24f) + big.GetLineGap(24f) - big.GetAscent(24f)) + font.GetAscent(11f);
-        // The word on the second row: that row lowered for it, the third under
-        // it by its descent, the rest the main text's advance apart
-        Assert.True(rows[0] - rows[1] > advance + 5, "the large word's row lowered");
-        Assert.True(Math.Abs(rows[1] - rows[2] - under) <= 0.02,
-                "the row under the large word " + (rows[1] - rows[2]) + " below it, want " + under);
+        // The word on the second row: that row lowered for it by whole lines of
+        // the grid, the third under it by whole lines, the rest one line apart
+        double lowered = (rows[0] - rows[1]) / advance;
+        Assert.True(lowered > 1.99 && Math.Abs(lowered - Math.Round(lowered)) < 0.002, "lowered " + lowered);
+        double under = (rows[1] - rows[2]) / advance;
+        Assert.True(under > 0.99 && Math.Abs(under - Math.Round(under)) < 0.002, "under " + under);
         for (int i = 3; i < rows.Count; i++) {
             double gap = rows[i - 1] - rows[i];
             Assert.True(Math.Abs(gap - advance) <= 0.02, "rows " + (i - 1) + " and " + i + " " + gap + " apart");
@@ -1042,8 +1099,10 @@ public class TextFrameTest {
         Assert.Equal(before, Baselines(float.NaN));
     }
 
+    // The line spacing spaces the rows, and the empty line between two
+    // paragraphs is one line of the same spacing.
     [Fact]
-    public void LineSpacingSpacesTheRowsOfAParagraphAndNotTheParagraphs() {
+    public void LineSpacingSpacesTheRowsAndTheEmptyLine() {
         List<float> one = Baselines(null);
         List<float> two = Baselines(2f);
         TestSupport.AssertNear(2f * (one[1] - one[0]), two[1] - two[0], TestSupport.DELTA);
@@ -1055,7 +1114,7 @@ public class TextFrameTest {
         Paragraph second = new Paragraph(new TextLine(font, "two"));
         new TextFrame(new List<Paragraph> {first, second}).SetLocation(10f, 10f).SetWidth(300f).SetLineSpacing(2f)
                 .DrawOn(new Page(pdf, Letter.PORTRAIT));
-        TestSupport.AssertNear(ParagraphDistance(null), second.GetY1() - first.GetY1(), TestSupport.DELTA);
+        TestSupport.AssertNear(2f * (two[1] - two[0]), second.GetY1() - first.GetY1(), TestSupport.DELTA);
     }
 
     [Fact]

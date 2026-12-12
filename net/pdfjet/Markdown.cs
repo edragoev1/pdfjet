@@ -507,7 +507,7 @@ public class Markdown {
     // its page by its first, and without the space a heading and a table
     // that fit by less than it were measured together and drawn apart.
     private float HeadingHeight(MarkdownParser.Block block, float width) {
-        TextFrame frame = new TextFrame(new List<Paragraph> {HeadingParagraph(block)}).SetParagraphGap(0f);
+        TextFrame frame = new TextFrame(new List<Paragraph> {HeadingParagraph(block)});
         frame.SetLocation(0f, 0f).SetWidth(width).SetHeight(bottom - marginTop);
         frame.DrawOn(null);
         return frame.GetTextBottom() + Size() * 0.25f;
@@ -530,7 +530,7 @@ public class Markdown {
 
     // The height of a paragraph's text at the width.
     private float ParagraphHeight(String text, float width) {
-        TextFrame frame = new TextFrame(new List<Paragraph> {markup.Paragraph(text)}).SetParagraphGap(0f);
+        TextFrame frame = new TextFrame(new List<Paragraph> {markup.Paragraph(text)});
         frame.SetLocation(0f, 0f).SetWidth(width).SetHeight(bottom - marginTop);
         frame.DrawOn(null);
         return frame.GetTextBottom();
@@ -585,7 +585,7 @@ public class Markdown {
             return;
         }
         Ensure(FirstLineHeight(paragraph));
-        TextFrame frame = new TextFrame(new List<Paragraph> {paragraph}).SetParagraphGap(0f);
+        TextFrame frame = new TextFrame(new List<Paragraph> {paragraph});
         frame.SetLocation(x, y).SetWidth(width).SetHeight(bottom - y);
         frame.DrawOn(page);
         while (frame.HasMoreText()) {
@@ -896,7 +896,7 @@ public class Markdown {
             return;     // Its table starts under it, after a heading that keeps them
         }
         float room = bottom - marginTop;
-        TextFrame frame = new TextFrame(new List<Paragraph> {markup.Paragraph(paragraph.text)}).SetParagraphGap(0f);
+        TextFrame frame = new TextFrame(new List<Paragraph> {markup.Paragraph(paragraph.text)});
         frame.SetLocation(x, y + gap).SetWidth(width).SetHeight(room);
         frame.DrawOn(null);
         float needed = (frame.GetTextBottom() - y) + Size() * 0.75f + TableOf(table, width).GetTotalHeight();

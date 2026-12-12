@@ -58,7 +58,6 @@ public class Example_18 {
         let frame = TextFrame(paragraphs)
         frame.setLocation(70.0, 70.0)
         frame.setWidth(470.0)
-        frame.setParagraphGap(8.0)
         var pages = [Page]()
         frame.drawOn(pdf, &pages, Letter.PORTRAIT)
         pdf.addPages(pages)

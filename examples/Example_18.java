@@ -63,7 +63,6 @@ public class Example_18 {
         TextFrame frame = new TextFrame(paragraphs);
         frame.setLocation(70f, 70f);
         frame.setWidth(470f);
-        frame.setParagraphGap(8f);
         List<Page> pages = new ArrayList<Page>();
         frame.drawOn(pdf, pages, Letter.PORTRAIT);
         pdf.addPages(pages);

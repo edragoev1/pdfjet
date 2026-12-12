@@ -63,7 +63,6 @@ public class Example_18 {
         TextFrame frame = new TextFrame(paragraphs);
         frame.SetLocation(70f, 70f);
         frame.SetWidth(470f);
-        frame.SetParagraphGap(8f);
         List<Page> pages = new List<Page>();
         frame.DrawOn(pdf, pages, Letter.PORTRAIT);
         pdf.AddPages(pages);

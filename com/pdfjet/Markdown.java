@@ -490,7 +490,7 @@ public class Markdown {
     // its page by its first, and without the space a heading and a table
     // that fit by less than it were measured together and drawn apart.
     private float headingHeight(MarkdownParser.Block block, float width) throws Exception {
-        TextFrame frame = new TextFrame(Arrays.asList(headingParagraph(block))).setParagraphGap(0f);
+        TextFrame frame = new TextFrame(Arrays.asList(headingParagraph(block)));
         frame.setLocation(0f, 0f).setWidth(width).setHeight(bottom - marginTop).drawOn(null);
         return frame.getTextBottom() + size() * 0.25f;
     }
@@ -513,7 +513,7 @@ public class Markdown {
 
     // The height of a paragraph's text at the width.
     private float paragraphHeight(String text, float width) throws Exception {
-        TextFrame frame = new TextFrame(Arrays.asList(markup.paragraph(text))).setParagraphGap(0f);
+        TextFrame frame = new TextFrame(Arrays.asList(markup.paragraph(text)));
         frame.setLocation(0f, 0f).setWidth(width).setHeight(bottom - marginTop).drawOn(null);
         return frame.getTextBottom();
     }
@@ -560,7 +560,7 @@ public class Markdown {
             return;
         }
         ensure(firstLineHeight(paragraph));
-        TextFrame frame = new TextFrame(Arrays.asList(paragraph)).setParagraphGap(0f);
+        TextFrame frame = new TextFrame(Arrays.asList(paragraph));
         frame.setLocation(x, y).setWidth(width).setHeight(bottom - y);
         frame.drawOn(page);
         while (frame.hasMoreText()) {
@@ -821,7 +821,7 @@ public class Markdown {
             return;     // Its table starts under it, after a heading that keeps them
         }
         float room = bottom - marginTop;
-        TextFrame frame = new TextFrame(Arrays.asList(markup.paragraph(paragraph.text))).setParagraphGap(0f);
+        TextFrame frame = new TextFrame(Arrays.asList(markup.paragraph(paragraph.text)));
         frame.setLocation(x, y + gap).setWidth(width).setHeight(room).drawOn(null);
         float needed = (frame.getTextBottom() - y) + size() * 0.75f + tableOf(table, width).getTotalHeight();
         if (y + needed > bottom && needed - gap <= room) {

@@ -9,6 +9,26 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Not released yet
 
+- **TextFrame: the lines on a grid.** The lines of a TextFrame are on a
+  grid of its main text, the font and size most of its characters are in:
+  each row one line of it below the one before, one empty line of it
+  between two paragraphs, and a row of larger text, a heading or a large
+  word, lowered to the next line of the grid that has room for it, so that
+  it takes whole lines; the first row of a paragraph that starts with
+  smaller text, inline code, is placed for the paragraph's main text. The
+  lines of frames side by side, the columns of a page, line up, and so does
+  each frame that a text flows into from the top.
+  `setParagraphGap` does nothing and is deprecated in the four ports, and so
+  is the gap of TextFlow's `addParagraphs` (`add` in Java, C# and Swift);
+  the line spacing spaces the empty line too. In the five ports, with
+  Markdown, whose blocks are frames of one paragraph each.
+
+  Behavior change: the rows of a TextFrame of more than one size of text
+  are lower than before, by up to a line for each larger row, and a frame
+  given a paragraph gap has one empty line between its paragraphs instead,
+  as has one of a line spacing other than 1, at that spacing. A frame of
+  one font at one size, no gap and a line spacing of 1 is drawn as before.
+
 - **Ligatures.** `font.setLigatures(true)` (`SetLigatures` in Go and C#)
   draws the standard ligatures of an OpenType or TrueType font, fi, fl,
   ffi, ffl and the others its designer drew in the liga feature of its
@@ -171,17 +191,17 @@ This is the first entry in this file; earlier releases were not tracked here.
   calls itself: the same SVG now draws on a thread of 128 KB, and the PDF is
   the same.
 
-- **Example_17: the novel in the new fonts.** "The Idiot" is now set on 825
+- **Example_17: the novel in the new fonts.** "The Idiot" is now set on 879
   landscape Letter pages of two columns, each part on a new page and each
   chapter at the top of a column, in Source Serif 4 at weight 350 and the
   optical size of its 16 points, made from two variable fonts of CFF2
   outlines, Roman and Italic, in examples/fonts, with ligatures and kerning,
   aligned left, as justified lines of 16 points in a column of 324 opened
-  wide gaps between the words:
-  the variable fonts, the instances of CFF2 outlines and the ligatures of
-  this release in one example. It was 745 A5 pages of IBM Plex Serif. The
-  four ports draw the same content, and the PDF passes veraPDF as PDF/A-3a
-  and PDF/UA-1.
+  wide gaps between the words. Its columns, of 23 lines each, line up on the
+  grid of the TextFrame. The variable fonts, the instances of CFF2 outlines,
+  the ligatures and the grid of this release in one example. It was 745 A5
+  pages of IBM Plex Serif. The four ports draw the same content, and the PDF
+  passes veraPDF as PDF/A-3a and PDF/UA-1.
 
 ## v9.2.4 — customer builds, not released
 

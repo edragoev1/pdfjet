@@ -70,7 +70,7 @@ func Example18() {
 
 	frame := pdfjet.NewTextFrameFromParagraphs(paragraphs)
 	frame.SetLocation(70.0, 70.0)
-	frame.SetWidth(470.0).SetParagraphGap(8.0)
+	frame.SetWidth(470.0)
 	pages := make([]*pdfjet.Page, 0)
 	frame.DrawOnPages(pdf, &pages, letter.Portrait())
 	pdf.AddPages(pages)

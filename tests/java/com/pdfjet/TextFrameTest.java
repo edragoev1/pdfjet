@@ -28,6 +28,7 @@ class TextFrameTest {
     }
 
     // Draws two paragraphs of one line and returns how far below the first the second starts.
+    @SuppressWarnings("deprecation")
     private static float paragraphDistance(Float gap) throws Exception {
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);
@@ -64,30 +65,82 @@ class TextFrameTest {
         assertEquals(third.getY2(), frame.getTextBottom(), TestSupport.DELTA);
     }
 
+    // One empty line, one line of the grid, separates two paragraphs, whatever
+    // gap setParagraphGap was given: it does nothing.
     @Test
-    void theGapIsAddedToTheLineSoParagraphsNeverOverlap() throws Exception {
+    void theGapBetweenParagraphsIsOneLine() throws Exception {
         float line = TestSupport.helvetica(TestSupport.newPDF()).getBodyHeight();
-        assertEquals(2f * line, paragraphDistance(null), TestSupport.DELTA);    // one empty line
-        assertEquals(line, paragraphDistance(0f), TestSupport.DELTA);
-        assertEquals(line + 10f, paragraphDistance(10f), TestSupport.DELTA);
+        assertEquals(2f * line, paragraphDistance(null), TestSupport.DELTA);
+        for (float gap : new float[] {0f, 10f, -5f, 100f}) {
+            assertEquals(2f * line, paragraphDistance(gap), TestSupport.DELTA, "gap " + gap);
+        }
     }
 
-    @Test
-    void aNegativeGapIsTakenAsZero() throws Exception {
-        assertEquals(paragraphDistance(0f), paragraphDistance(-5f), TestSupport.DELTA);
+    // Asserts that the baseline is on the grid of the text of the font at its
+    // size in a frame at the top.
+    private static void assertOnGrid(String name, Font font, float top, float baseline) {
+        double step = font.getBodyHeight(font.getSize()) + font.getLineGap(font.getSize());
+        double lines = ((double) baseline - (double) (top + font.getAscent(font.getSize()))) / step;
+        assertTrue(Math.abs(lines - Math.rint(lines)) <= 0.001 && lines >= -0.001,
+                name + ": baseline " + baseline + " is " + lines + " lines of the grid below the first");
     }
 
+    // A paragraph that starts with smaller inline code is one empty line below
+    // the one before, as any other: its row was placed for the code and
+    // lowered a whole line of the grid for the text after it (11 December
+    // 2026, Example_18's list).
     @Test
-    void theDefaultGapIsAnEmptyLineOfTheNextParagraph() throws Exception {
+    void aParagraphThatStartsWithCodeIsOneLineBelow() throws Exception {
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);
-        Paragraph heading = new Paragraph(new TextLine(font, "Heading").setFontSize(24f));
-        Paragraph body = new Paragraph(new TextLine(font, "body"));
-        new TextFrame(Arrays.asList(heading, body)).setLocation(10f, 10f).setWidth(300f)
+        Font code = new Font(pdf, CoreFont.COURIER);
+        Paragraph first = new Paragraph(new TextLine(font, "one"));
+        Paragraph second = new Paragraph().add(new TextLine(code, "code").setFontSize(font.getSize() * 0.9f))
+                .add(new TextLine(font, " and text"));
+        new TextFrame(Arrays.asList(first, second)).setLocation(10f, 10f).setWidth(300f)
                 .drawOn(new Page(pdf, Letter.PORTRAIT));
-        // The heading, then one empty line in the size of the body text
-        assertEquals(font.getBodyHeight(24f) + font.getBodyHeight(font.getSize()),
-                body.getY1() - heading.getY1(), TestSupport.DELTA);
+        float line = font.getBodyHeight(font.getSize()) + font.getLineGap(font.getSize());
+        assertEquals(2f * line, second.getTextY() - first.getTextY(), TestSupport.DELTA);
+        assertOnGrid("the second", font, 10f, second.getTextY());
+    }
+
+    // A heading in a larger size takes whole lines of the grid of the main text,
+    // and so the rows of two frames side by side line up, the first starting
+    // with the heading, the second going on with the text (11 December 2026:
+    // the columns of Example_17 did not line up).
+    @Test
+    void theLinesOfFramesSideBySideLineUp() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = TestSupport.helvetica(pdf);
+        String text = "The rows of the text are on the grid of its lines, so that the columns line up. ";
+        List<Paragraph> paragraphs = new ArrayList<Paragraph>();
+        paragraphs.add(new Paragraph(new TextLine(font, "Heading").setFontSize(24f)));
+        for (int i = 0; i < 6; i++) {
+            StringBuilder repeated = new StringBuilder();
+            for (int j = 0; j < i % 3 + 1; j++) {
+                repeated.append(text);
+            }
+            paragraphs.add(new Paragraph(new TextLine(font, repeated.toString())));
+        }
+        final List<Float> baselines = new ArrayList<Float>();
+        TextFrame frame = new TextFrame(paragraphs).setWidth(150f).setHeight(200f);
+        frame.setListener((line, x, y, source) -> {
+            if (baselines.isEmpty() || baselines.get(baselines.size() - 1) != y) {
+                baselines.add(y);
+            }
+        });
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        for (float x : new float[] {10f, 200f}) {
+            frame.setLocation(x, 50f);
+            frame.drawOn(page);
+        }
+        assertTrue(baselines.size() >= 20 && frame.hasMoreText(), baselines.size() + " rows");
+        for (int i = 0; i < baselines.size(); i++) {
+            assertOnGrid("row " + i, font, 50f, baselines.get(i));
+        }
+        // The heading lower than the first line of the grid, as it is taller
+        assertEquals(50f + font.getAscent(font.getSize()) + font.getBodyHeight(font.getSize())
+                + font.getLineGap(font.getSize()), paragraphs.get(0).getTextY(), TestSupport.DELTA);
     }
 
     // Draws one paragraph with the alignment in a frame 200 wide at x 10, and returns it.
@@ -822,7 +875,8 @@ class TextFrameTest {
     }
 
     // A row is below the row before it, or the top of the frame, by its tallest
-    // text: a 48 point word after 12 point text rose out of the frame.
+    // text: a 48 point word after 12 point text rose out of the frame. It is
+    // lowered to the line of the grid that leaves it room.
     @Test
     void aLargerWordLowersItsRow() throws Exception {
         PDF pdf = TestSupport.newPDF();
@@ -831,7 +885,10 @@ class TextFrameTest {
                 .add(new TextLine(font, "B").setFontSize(48f));
         TextFrame frame = new TextFrame(Arrays.asList(paragraph)).setLocation(10f, 100f).setWidth(300f);
         frame.drawOn(new Page(pdf, Letter.PORTRAIT));
-        float want = 100f + font.getAscent(48f);
+        float step = font.getBodyHeight(12f) + font.getLineGap(12f);
+        float lines = (float) Math.ceil((font.getAscent(48f) - font.getAscent(12f)) / step);
+        float want = 100f + font.getAscent(12f) + lines * step;
+        assertTrue(paragraph.getTextY() >= 100f + font.getAscent(48f));
         assertEquals(want, paragraph.getTextY(), 0.01f);
         assertEquals(want + font.getDescent(48f), paragraph.getY2(), 0.01f);
         assertEquals(want + font.getDescent(48f), frame.getTextBottom(), 0.01f);
@@ -878,11 +935,10 @@ class TextFrameTest {
         }
     }
 
-    // A larger word makes its own row taller, not the rows after it: the row
-    // after it is under it by the part of the word's advance below its
-    // baseline and the ascent of the paragraph's main text, the rows after
-    // that by the main text's advance (6 December 2026: a 24 pt word in 11 pt
-    // text left an empty line's room under its row).
+    // A larger word makes its own row taller, not the rows after it: its row
+    // and the row after it are whole lines of the grid apart, the rows after
+    // that one line (6 December 2026: a 24 pt word in 11 pt text left an empty
+    // line's room under its row).
     @Test
     void aLargerWordMakesOnlyItsOwnRowTaller() throws Exception {
         PDF pdf = TestSupport.newPDF();
@@ -906,11 +962,12 @@ class TextFrameTest {
         }
         assertTrue(rows.size() >= 5, rows.size() + " rows");
         double advance = font.getBodyHeight(11f) + font.getLineGap(11f);
-        double under = (big.getBodyHeight(24f) + big.getLineGap(24f) - big.getAscent(24f)) + font.getAscent(11f);
-        // The word on the second row: that row lowered for it, the third under
-        // it by its descent, the rest the main text's advance apart
-        assertTrue(rows.get(0) - rows.get(1) > advance + 5, "the large word's row lowered");
-        assertEquals(under, rows.get(1) - rows.get(2), 0.02, "the row under the large word");
+        // The word on the second row: that row lowered for it by whole lines of
+        // the grid, the third under it by whole lines, the rest one line apart
+        double lowered = (rows.get(0) - rows.get(1)) / advance;
+        assertTrue(lowered > 1.99 && Math.abs(lowered - Math.rint(lowered)) < 0.002, "lowered " + lowered);
+        double under = (rows.get(1) - rows.get(2)) / advance;
+        assertTrue(under > 0.99 && Math.abs(under - Math.rint(under)) < 0.002, "under " + under);
         for (int i = 3; i < rows.size(); i++) {
             assertEquals(advance, rows.get(i - 1) - rows.get(i), 0.02, "rows " + (i - 1) + " and " + i);
         }
@@ -1067,8 +1124,10 @@ class TextFrameTest {
         assertEquals(before, baselines(Float.NaN));
     }
 
+    // The line spacing spaces the rows, and the empty line between two
+    // paragraphs is one line of the same spacing.
     @Test
-    void lineSpacingSpacesTheRowsOfAParagraphAndNotTheParagraphs() throws Exception {
+    void lineSpacingSpacesTheRowsAndTheEmptyLine() throws Exception {
         List<Float> one = baselines(null);
         List<Float> two = baselines(2f);
         assertEquals(2f * (one.get(1) - one.get(0)), two.get(1) - two.get(0), TestSupport.DELTA);
@@ -1080,7 +1139,7 @@ class TextFrameTest {
         Paragraph second = new Paragraph(new TextLine(font, "two"));
         new TextFrame(Arrays.asList(first, second)).setLocation(10f, 10f).setWidth(300f).setLineSpacing(2f)
                 .drawOn(new Page(pdf, Letter.PORTRAIT));
-        assertEquals(paragraphDistance(null), second.getY1() - first.getY1(), TestSupport.DELTA);
+        assertEquals(2f * (two.get(1) - two.get(0)), second.getY1() - first.getY1(), TestSupport.DELTA);
     }
 
     @Test

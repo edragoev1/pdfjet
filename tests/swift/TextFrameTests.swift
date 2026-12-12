@@ -10,15 +10,12 @@ import Testing
 
 @Suite struct TextFrameTests {
     // Draws two paragraphs of one line and returns how far below the first the second starts.
-    private func paragraphDistance(_ gap: Float?) -> Float {
+    private func paragraphDistance() -> Float {
         let pdf = TestSupport.newPDF()
         let font = TestSupport.helvetica(pdf)
         let first = Paragraph(TextLine(font, "one"))
         let second = Paragraph(TextLine(font, "two"))
         let frame = TextFrame([first, second]).setLocation(10, 10).setWidth(300)
-        if let gap {
-            frame.setParagraphGap(gap)
-        }
         frame.drawOn(Page(pdf, Letter.PORTRAIT))
         return second.getY1() - first.getY1()
     }
@@ -44,26 +41,74 @@ import Testing
         TestSupport.expectNear(third.getY2(), frame.getTextBottom())
     }
 
-    @Test func theGapIsAddedToTheLineSoParagraphsNeverOverlap() {
+    // One empty line, one line of the grid, separates two paragraphs.
+    // setParagraphGap does nothing, as the other ports' tests check: calling it
+    // here is a warning, which fails the build.
+    @Test func theGapBetweenParagraphsIsOneLine() {
         let line = TestSupport.helvetica(TestSupport.newPDF()).getBodyHeight()
-        TestSupport.expectNear(2 * line, paragraphDistance(nil))    // one empty line
-        TestSupport.expectNear(line, paragraphDistance(0))
-        TestSupport.expectNear(line + 10, paragraphDistance(10))
+        TestSupport.expectNear(2 * line, paragraphDistance())
     }
 
-    @Test func aNegativeGapIsTakenAsZero() {
-        TestSupport.expectNear(paragraphDistance(0), paragraphDistance(-5))
+    // Expects the baseline on the grid of the text of the font at its size in
+    // a frame at the top.
+    private func expectOnGrid(_ name: String, _ font: Font, _ top: Float, _ baseline: Float) {
+        let step = Double(font.getBodyHeight(font.getSize()) + font.getLineGap(font.getSize()))
+        let lines = (Double(baseline) - Double(top + font.getAscent(font.getSize()))) / step
+        #expect(abs(lines - lines.rounded()) <= 0.001 && lines >= -0.001,
+                "\(name): baseline \(baseline) is \(lines) lines of the grid below the first")
     }
 
-    @Test func theDefaultGapIsAnEmptyLineOfTheNextParagraph() {
+    // A paragraph that starts with smaller inline code is one empty line below
+    // the one before, as any other: its row was placed for the code and
+    // lowered a whole line of the grid for the text after it (11 December
+    // 2026, Example_18's list).
+    @Test func aParagraphThatStartsWithCodeIsOneLineBelow() throws {
         let pdf = TestSupport.newPDF()
         let font = TestSupport.helvetica(pdf)
-        let heading = Paragraph(TextLine(font, "Heading").setFontSize(24))
-        let body = Paragraph(TextLine(font, "body"))
-        TextFrame([heading, body]).setLocation(10, 10).setWidth(300).drawOn(Page(pdf, Letter.PORTRAIT))
-        // The heading, then one empty line in the size of the body text
-        TestSupport.expectNear(font.getBodyHeight(24) + font.getBodyHeight(font.getSize()),
-                body.getY1() - heading.getY1())
+        let code = try Font(pdf, CoreFont.COURIER)
+        let first = Paragraph(TextLine(font, "one"))
+        let second = Paragraph().add(TextLine(code, "code").setFontSize(font.getSize() * 0.9))
+            .add(TextLine(font, " and text"))
+        TextFrame([first, second]).setLocation(10, 10).setWidth(300).drawOn(Page(pdf, Letter.PORTRAIT))
+        let line = font.getBodyHeight(font.getSize()) + font.getLineGap(font.getSize())
+        TestSupport.expectNear(2 * line, second.getTextY() - first.getTextY())
+        expectOnGrid("the second", font, 10, second.getTextY())
+    }
+
+    // A heading in a larger size takes whole lines of the grid of the main text,
+    // and so the rows of two frames side by side line up, the first starting
+    // with the heading, the second going on with the text (11 December 2026:
+    // the columns of Example_17 did not line up).
+    @Test func theLinesOfFramesSideBySideLineUp() throws {
+        let pdf = TestSupport.newPDF()
+        let font = TestSupport.helvetica(pdf)
+        let text = "The rows of the text are on the grid of its lines, so that the columns line up. "
+        var paragraphs = [Paragraph(TextLine(font, "Heading").setFontSize(24))]
+        for i in 0..<6 {
+            paragraphs.append(Paragraph(TextLine(font, String(repeating: text, count: i % 3 + 1))))
+        }
+        final class Rows {
+            var baselines = [Float]()
+        }
+        let rows = Rows()
+        let frame = TextFrame(paragraphs).setWidth(150).setHeight(200)
+        frame.setListener { _, _, y, _ in
+            if rows.baselines.last != y {
+                rows.baselines.append(y)
+            }
+        }
+        let page = Page(pdf, Letter.PORTRAIT)
+        for x: Float in [10, 200] {
+            frame.setLocation(x, 50)
+            frame.drawOn(page)
+        }
+        try #require(rows.baselines.count >= 20 && frame.hasMoreText(), "\(rows.baselines.count) rows")
+        for (i, y) in rows.baselines.enumerated() {
+            expectOnGrid("row \(i)", font, 50, y)
+        }
+        // The heading lower than the first line of the grid, as it is taller
+        TestSupport.expectNear(50 + font.getAscent(font.getSize()) + font.getBodyHeight(font.getSize())
+                + font.getLineGap(font.getSize()), paragraphs[0].getTextY())
     }
 
     // Draws one paragraph with the alignment in a frame 200 wide at x 10, and returns it.
@@ -737,14 +782,18 @@ import Testing
     }
 
     // A row is below the row before it, or the top of the frame, by its tallest
-    // text: a 48 point word after 12 point text rose out of the frame.
+    // text: a 48 point word after 12 point text rose out of the frame. It is
+    // lowered to the line of the grid that leaves it room.
     @Test func aLargerWordLowersItsRow() throws {
         let pdf = TestSupport.newPDF()
         let font = TestSupport.helvetica(pdf)
         let paragraph = Paragraph().add(TextLine(font, "a").setFontSize(12)).add(TextLine(font, "B").setFontSize(48))
         let frame = TextFrame([paragraph]).setLocation(10, 100).setWidth(300)
         frame.drawOn(Page(pdf, Letter.PORTRAIT))
-        let want = 100 + font.getAscent(48)
+        let step = font.getBodyHeight(12) + font.getLineGap(12)
+        let lines = ((font.getAscent(48) - font.getAscent(12)) / step).rounded(.up)
+        let want = 100 + font.getAscent(12) + lines * step
+        #expect(paragraph.getTextY() >= 100 + font.getAscent(48))
         TestSupport.expectNear(want, paragraph.getTextY())
         TestSupport.expectNear(want + font.getDescent(48), paragraph.getY2())
         TestSupport.expectNear(want + font.getDescent(48), frame.getTextBottom())
@@ -790,11 +839,10 @@ import Testing
         }
     }
 
-    // A larger word makes its own row taller, not the rows after it: the row
-    // after it is under it by the part of the word's advance below its
-    // baseline and the ascent of the paragraph's main text, the rows after
-    // that by the main text's advance (6 December 2026: a 24 pt word in 11 pt
-    // text left an empty line's room under its row).
+    // A larger word makes its own row taller, not the rows after it: its row
+    // and the row after it are whole lines of the grid apart, the rows after
+    // that one line (6 December 2026: a 24 pt word in 11 pt text left an empty
+    // line's room under its row).
     @Test func aLargerWordMakesOnlyItsOwnRowTaller() throws {
         let pdf = TestSupport.newPDF()
         let font = TestSupport.helvetica(pdf)
@@ -817,12 +865,12 @@ import Testing
         }
         try #require(rows.count >= 5, "\(rows.count) rows")
         let advance = Double(font.getBodyHeight(11) + font.getLineGap(11))
-        let under = Double(big.getBodyHeight(24) + big.getLineGap(24) - big.getAscent(24)) + Double(font.getAscent(11))
-        // The word on the second row: that row lowered for it, the third under
-        // it by its descent, the rest the main text's advance apart
-        #expect(rows[0] - rows[1] > advance + 5, "the large word's row lowered")
-        #expect(abs(rows[1] - rows[2] - under) <= 0.02,
-                "the row under the large word \(rows[1] - rows[2]) below it, want \(under)")
+        // The word on the second row: that row lowered for it by whole lines of
+        // the grid, the third under it by whole lines, the rest one line apart
+        let lowered = (rows[0] - rows[1]) / advance
+        #expect(lowered > 1.99 && abs(lowered - lowered.rounded()) < 0.002, "lowered \(lowered)")
+        let under = (rows[1] - rows[2]) / advance
+        #expect(under > 0.99 && abs(under - under.rounded()) < 0.002, "under \(under)")
         for i in 3..<rows.count {
             let gap = rows[i - 1] - rows[i]
             #expect(abs(gap - advance) <= 0.02, "rows \(i - 1) and \(i) \(gap) apart, want \(advance)")
@@ -976,7 +1024,9 @@ import Testing
         #expect(baselines(Float.nan) == before)
     }
 
-    @Test func lineSpacingSpacesTheRowsOfAParagraphAndNotTheParagraphs() {
+    // The line spacing spaces the rows, and the empty line between two
+    // paragraphs is one line of the same spacing.
+    @Test func lineSpacingSpacesTheRowsAndTheEmptyLine() {
         let one = baselines(nil)
         let two = baselines(2)
         TestSupport.expectNear(2 * (one[1] - one[0]), two[1] - two[0])
@@ -988,7 +1038,7 @@ import Testing
         let second = Paragraph(TextLine(font, "two"))
         TextFrame([first, second]).setLocation(10, 10).setWidth(300).setLineSpacing(2)
             .drawOn(Page(pdf, Letter.PORTRAIT))
-        TestSupport.expectNear(paragraphDistance(nil), second.getY1() - first.getY1())
+        TestSupport.expectNear(2 * (two[1] - two[0]), second.getY1() - first.getY1())
     }
 
     @Test func theListenerIsToldOfEachPieceDrawnWithItsSourceAndNotOfMeasuring() {

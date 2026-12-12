@@ -54,7 +54,7 @@ public class Example_17 {
         title.Add(Centered(new TextLine(semiBold, "The Idiot").SetFontSize(48f), StructElem.H1));
         title.Add(Centered(new TextLine(regular, "Fyodor Dostoyevsky").SetFontSize(24f), StructElem.P));
         title.Add(Centered(new TextLine(italic, "Translated by Eva Martin"), StructElem.P));
-        new TextFrame(title).SetLocation(54f, 200f).SetWidth(684f).SetParagraphGap(24f)
+        new TextFrame(title).SetLocation(54f, 200f).SetWidth(684f)
                 .DrawOn(pdf, pages, Letter.LANDSCAPE);
         int titlePages = pages.Count;
 
@@ -113,7 +113,7 @@ public class Example_17 {
         if (newPage) {
             page = null;
         }
-        TextFrame frame = new TextFrame(chapter).SetWidth(324f).SetHeight(506f).SetParagraphGap(8f);
+        TextFrame frame = new TextFrame(chapter).SetWidth(324f).SetHeight(506f);
         while (frame.HasMoreText()) {
             column++;
             if (page == null || column == 2) {

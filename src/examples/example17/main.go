@@ -65,7 +65,7 @@ func Example17() {
 	}
 	titleFrame := pdfjet.NewTextFrameFromParagraphs(title)
 	titleFrame.SetLocation(54.0, 200.0)
-	titleFrame.SetWidth(684.0).SetParagraphGap(24.0)
+	titleFrame.SetWidth(684.0)
 	titleFrame.DrawOnPages(pdf, &pages, letter.Landscape())
 	titlePages := len(pages)
 
@@ -151,7 +151,7 @@ func (c *columns) draw(chapter []*pdfjet.Paragraph, newPage bool) {
 		c.page = nil
 	}
 	frame := pdfjet.NewTextFrameFromParagraphs(chapter)
-	frame.SetWidth(324.0).SetHeight(506.0).SetParagraphGap(8.0)
+	frame.SetWidth(324.0).SetHeight(506.0)
 	for frame.HasMoreText() {
 		c.column++
 		if c.page == nil || c.column == 2 {

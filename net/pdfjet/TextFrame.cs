@@ -48,8 +48,15 @@ public class TextFrame : IDrawable {
     private float w;
     private float h;
     private float textBottom = 0f;      // The bottom of the text drawn by the last DrawOn
-    private float paragraphGap = 0f;
-    private bool hasParagraphGap = false;
+    // The text line that sets the grid of the lines, found the first time the
+    // frame places a row, and whether it was looked for
+    private TextLine gridLine = null;
+    private bool gridFound = false;
+    // The main text of the paragraph a row was last opened in, found once for
+    // each paragraph: counting the characters of a long text line for each
+    // frame it flows into made the time grow with its square
+    private Paragraph leadOf = null;
+    private TextLine leadMain = null;
     private bool border = false;
     private float[] borderColor = {0f, 0f, 0f};
     private float borderWidth = 0.5f;
@@ -136,8 +143,11 @@ public class TextFrame : IDrawable {
     }
 
     /// <summary>
-    /// Creates a text frame from paragraphs of text lines. An empty line separates
-    /// the paragraphs unless SetParagraphGap sets another gap.
+    /// Creates a text frame from paragraphs of text lines. The lines of the frame
+    /// are on a grid: each is one line of the main text of the frame lower than
+    /// the one before, a line in a larger size, a heading, takes as many whole
+    /// lines as it needs, and one empty line separates the paragraphs. So the
+    /// lines of frames side by side line up, as the columns of a page.
     /// </summary>
     public TextFrame(List<Paragraph> paragraphs) {
         this.paragraphs = paragraphs;
@@ -223,16 +233,81 @@ public class TextFrame : IDrawable {
     }
 
     /// <summary>
-    /// Sets the space between paragraphs, in points, 0 or more: from the bottom of
-    /// the text of a paragraph to the top of the text of the next, so paragraphs
-    /// never overlap. The default is one empty line in the size of the next
-    /// paragraph, so a heading is not followed by an empty line of its own size.
-    /// A negative gap is taken as 0.
+    /// Does nothing: one empty line separates the paragraphs, as the lines of a
+    /// frame are on a grid of lines of its main text.
     /// </summary>
+    [Obsolete("The gap between paragraphs is one line, so that the lines of frames side by side line up.")]
     public TextFrame SetParagraphGap(float paragraphGap) {
-        this.paragraphGap = Math.Max(0f, paragraphGap);
-        this.hasParagraphGap = true;
         return this;
+    }
+
+    // Returns the baseline of the first line of the grid at or below the
+    // baseline: the grid of the frame's main text, whose first baseline is its
+    // ascent below the top of the frame, and the next ones its line advance
+    // apart. A baseline within a thousandth of a line below a line of the grid
+    // is on it.
+    private float OnGrid(float baseline) {
+        TextLine line = Grid(null);
+        if (line == null) {
+            return baseline;
+        }
+        float step = LineAdvance(line);
+        if (!(step > 0f)) {
+            return baseline;
+        }
+        float origin = y + line.font.GetAscent(line.fontSize);
+        float q = (float) ((float) (baseline - origin) / step) - 0.001f;
+        float lines = (float) Math.Ceiling(q);
+        if (!(lines > 0f)) {
+            return origin;
+        }
+        return origin + (float) (lines * step);
+    }
+
+    // Returns the text line of the grid, found the first time, or the text line
+    // given when the frame has no text.
+    private TextLine Grid(TextLine textLine) {
+        if (!gridFound) {
+            gridLine = GridText(paragraphs);
+            gridFound = true;
+        }
+        return gridLine ?? textLine;
+    }
+
+    // Returns the frame's main text: the first of its text lines in the font and
+    // the size that most of its characters (code points) are in, or null for a
+    // frame of no text.
+    private static TextLine GridText(List<Paragraph> paragraphs) {
+        List<TextLine> first = new List<TextLine>();
+        List<int> counts = new List<int>();
+        foreach (Paragraph paragraph in paragraphs) {
+            foreach (TextLine line in paragraph.lines) {
+                int i = 0;
+                while (i < first.Count && (first[i].font != line.font || first[i].fontSize != line.fontSize)) {
+                    i++;
+                }
+                if (i == first.Count) {
+                    first.Add(line);
+                    counts.Add(0);
+                }
+                int n = 0;
+                foreach (char c in line.text) {
+                    if (!char.IsLowSurrogate(c)) {
+                        n++;
+                    }
+                }
+                counts[i] += n;
+            }
+        }
+        TextLine best = null;
+        int most = -1;
+        for (int i = 0; i < first.Count; i++) {
+            if (counts[i] > most) {
+                best = first[i];
+                most = counts[i];
+            }
+        }
+        return best;
     }
 
     /// <summary>Sets whether a border is drawn around this text frame.</summary>
@@ -498,24 +573,39 @@ public class TextFrame : IDrawable {
     // top of the frame. Returns false when the row does not fit in the height of
     // the frame. The first row of a frame always fits, so the text keeps flowing.
     private bool OpenRow(TextLine textLine) {
-        float baseline = y + textLine.font.GetAscent(textLine.fontSize);
+        // The first row of a paragraph, or of the frame, is placed for the
+        // paragraph's main text when it is larger than the text the row starts
+        // with, inline code: placed for the code, the row was lowered for the
+        // text after it, by a whole line of the grid.
+        TextLine lead = textLine;
+        if ((!rowPlaced || startsParagraph) && paragraphIndex < paragraphs.Count) {
+            Paragraph paragraph = paragraphs[paragraphIndex];
+            if (leadOf != paragraph) {
+                leadOf = paragraph;
+                leadMain = MainText(paragraph);
+            }
+            TextLine main = leadMain;
+            if (main != null && main.fontSize > textLine.fontSize) {
+                lead = main;
+            }
+        }
+        float baseline = y + lead.font.GetAscent(lead.fontSize);
         if (rowPlaced) {
             baseline = nextBaseline;
             if (startsParagraph) {
-                // The gap, one empty line of this text by default, then its ascent.
-                float gap = hasParagraphGap ? paragraphGap :
-                        textLine.GetHeight() + 2 * textLine.font.GetLineGap(textLine.fontSize);
-                baseline += gap + textLine.font.GetAscent(textLine.fontSize);
+                // The empty line, one line of the grid, then the ascent.
+                baseline += LineAdvance(Grid(textLine)) + lead.font.GetAscent(lead.fontSize);
             }
         }
+        baseline = OnGrid(baseline);
         if (h > 0f && rowPlaced &&
-                (baseline + textLine.font.GetDescent(textLine.fontSize)) > (y + h)) {
+                (baseline + lead.font.GetDescent(lead.fontSize)) > (y + h)) {
             return false;
         }
         xText = x;
         yText = baseline;
         rowOpen = true;
-        rowLine = textLine;
+        rowLine = lead;
         if (rowPlaced && !startsParagraph && spacingLine != null) {
             rowLine = spacingLine;
         }
@@ -837,7 +927,7 @@ public class TextFrame : IDrawable {
             return false;
         }
         float rise = textLine.font.GetAscent(textLine.fontSize) - rowLine.font.GetAscent(rowLine.fontSize);
-        return yText + rise + textLine.font.GetDescent(textLine.fontSize) > y + h;
+        return OnGrid(yText + rise) + textLine.font.GetDescent(textLine.fontSize) > y + h;
     }
 
     // Sets the baseline of the next row in the paragraph: below the row drawn
@@ -915,6 +1005,8 @@ public class TextFrame : IDrawable {
         if (rise == 0f) {
             return;
         }
+        // Lowered to the next line of the grid that leaves it room
+        rise = OnGrid(yText + rise) - yText;
         yText += rise;
         foreach (RowPart part in row) {
             if (part.startsParagraph) {

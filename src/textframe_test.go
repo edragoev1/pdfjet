@@ -65,29 +65,80 @@ func TestTextFrameGetTextBottomIsTheBottomOfTheTextInAFrameWithAHeight(t *testin
 	testNear(t, "no height, the text's bottom", third.GetY2(), frame.GetTextBottom(), testDelta)
 }
 
-func TestTextFrameTheGapIsAddedToTheLineSoParagraphsNeverOverlap(t *testing.T) {
+// One empty line, one line of the grid, separates two paragraphs, whatever
+// gap SetParagraphGap was given: it does nothing.
+func TestTextFrameTheGapBetweenParagraphsIsOneLine(t *testing.T) {
 	helvetica := testHelvetica(testNewPDF())
 	line := helvetica.GetBodyHeight(helvetica.GetSize())
-	testNear(t, "default", 2*line, testParagraphDistance(), testDelta) // one empty line
-	testNear(t, "gap 0", line, testParagraphDistance(0), testDelta)
-	testNear(t, "gap 10", line+10, testParagraphDistance(10), testDelta)
+	testNear(t, "default", 2*line, testParagraphDistance(), testDelta)
+	for _, gap := range []float32{0, 10, -5, 100} {
+		testNear(t, fmt.Sprint("gap ", gap), 2*line, testParagraphDistance(gap), testDelta)
+	}
 }
 
-func TestTextFrameANegativeGapIsTakenAsZero(t *testing.T) {
-	testNear(t, "gap -5", testParagraphDistance(0), testParagraphDistance(-5), testDelta)
+// testOnGrid reports a baseline that is not on the grid of the text of the
+// font at its size in a frame at the top.
+func testOnGrid(t *testing.T, name string, font *Font, top, baseline float32) {
+	t.Helper()
+	step := float64(font.GetBodyHeight(font.GetSize()) + font.GetLineGap(font.GetSize()))
+	lines := (float64(baseline) - float64(top+font.GetAscent(font.GetSize()))) / step
+	if math.Abs(lines-math.Round(lines)) > 0.001 || lines < -0.001 {
+		t.Errorf("%s: baseline %v is %.4f lines of the grid below the first", name, baseline, lines)
+	}
 }
 
-func TestTextFrameTheDefaultGapIsAnEmptyLineOfTheNextParagraph(t *testing.T) {
+// A paragraph that starts with smaller inline code is one empty line below
+// the one before, as any other: its row was placed for the code and lowered
+// a whole line of the grid for the text after it (11 December 2026,
+// Example_18's list).
+func TestTextFrameAParagraphThatStartsWithCodeIsOneLineBelow(t *testing.T) {
 	pdf := testNewPDF()
 	font := testHelvetica(pdf)
-	heading := NewParagraph().Add(NewTextLine(font, "Heading").SetFontSize(24))
-	body := NewParagraph().Add(NewTextLine(font, "body"))
-	frame := NewTextFrameFromParagraphs([]*Paragraph{heading, body}).SetWidth(300)
+	code := NewCoreFont(pdf, corefont.Courier())
+	first := NewParagraph().Add(NewTextLine(font, "one"))
+	second := NewParagraph().Add(NewTextLine(code, "code").SetFontSize(font.GetSize() * 0.9)).
+		Add(NewTextLine(font, " and text"))
+	frame := NewTextFrameFromParagraphs([]*Paragraph{first, second}).SetWidth(300)
 	frame.SetLocation(10, 10)
 	frame.DrawOn(NewPage(pdf, testLetterPortrait()))
-	// The heading, then one empty line in the size of the body text
-	want := font.GetBodyHeight(24) + font.GetBodyHeight(font.GetSize())
-	testNear(t, "distance", want, body.GetY1()-heading.GetY1(), testDelta)
+	line := font.GetBodyHeight(font.GetSize()) + font.GetLineGap(font.GetSize())
+	testNear(t, "two lines", 2*line, second.GetTextY()-first.GetTextY(), testDelta)
+	testOnGrid(t, "the second", font, 10, second.GetTextY())
+}
+
+// A heading in a larger size takes whole lines of the grid of the main text,
+// and so the rows of two frames side by side line up, the first starting
+// with the heading, the second going on with the text (11 December 2026:
+// the columns of Example_17 did not line up).
+func TestTextFrameTheLinesOfFramesSideBySideLineUp(t *testing.T) {
+	pdf := testNewPDF()
+	font := testHelvetica(pdf)
+	text := "The rows of the text are on the grid of its lines, so that the columns line up. "
+	paragraphs := []*Paragraph{NewParagraph().Add(NewTextLine(font, "Heading").SetFontSize(24))}
+	for i := 0; i < 6; i++ {
+		paragraphs = append(paragraphs, NewParagraph().Add(NewTextLine(font, strings.Repeat(text, i%3+1))))
+	}
+	var baselines []float32
+	frame := NewTextFrameFromParagraphs(paragraphs).SetWidth(150).SetHeight(200)
+	frame.SetListener(func(line *TextLine, x, y float32, source *TextLine) {
+		if len(baselines) == 0 || baselines[len(baselines)-1] != y {
+			baselines = append(baselines, y)
+		}
+	})
+	page := NewPage(pdf, testLetterPortrait())
+	for _, x := range []float32{10, 200} {
+		frame.SetLocation(x, 50)
+		frame.DrawOn(page)
+	}
+	if len(baselines) < 20 || !frame.HasMoreText() {
+		t.Fatalf("%d rows, more text %v", len(baselines), frame.HasMoreText())
+	}
+	for i, y := range baselines {
+		testOnGrid(t, fmt.Sprint("row ", i), font, 50, y)
+	}
+	// The heading lower than the first line of the grid, as it is taller
+	testNear(t, "the heading", 50+font.GetAscent(font.GetSize())+
+		font.GetBodyHeight(font.GetSize())+font.GetLineGap(font.GetSize()), paragraphs[0].GetTextY(), testDelta)
 }
 
 // testDrawAligned draws one paragraph with the alignment in a frame 200 wide
@@ -898,7 +949,8 @@ func TestTextFrameMeasuringInsideATextLineKeepsItsWords(t *testing.T) {
 }
 
 // A row is below the row before it, or the top of the frame, by its tallest
-// text: a 48 point word after 12 point text rose out of the frame.
+// text: a 48 point word after 12 point text rose out of the frame. It is
+// lowered to the line of the grid that leaves it room.
 func TestTextFrameALargerWordLowersItsRow(t *testing.T) {
 	doc := testNewDoc()
 	font := testHelvetica(doc.pdf)
@@ -907,8 +959,10 @@ func TestTextFrameALargerWordLowersItsRow(t *testing.T) {
 	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph}).SetWidth(300)
 	frame.SetLocation(10, 100)
 	frame.DrawOn(NewPage(doc.pdf, letter.Portrait()))
-	want := 100 + font.GetAscent(48)
-	if math.Abs(float64(paragraph.GetTextY()-want)) > 0.01 {
+	step := font.GetBodyHeight(12) + font.GetLineGap(12)
+	lines := float32(math.Ceil(float64((font.GetAscent(48) - font.GetAscent(12)) / step)))
+	want := 100 + font.GetAscent(12) + lines*step
+	if paragraph.GetTextY() < 100+font.GetAscent(48) || math.Abs(float64(paragraph.GetTextY()-want)) > 0.01 {
 		t.Errorf("baseline %v, want %v", paragraph.GetTextY(), want)
 	}
 	if y2 := want + font.GetDescent(48); math.Abs(float64(paragraph.GetY2()-y2)) > 0.01 ||
@@ -964,12 +1018,10 @@ func TestTextFrameRowsWithSmallerCodeAreEvenlyApart(t *testing.T) {
 	}
 }
 
-// A larger word makes its own row taller, not the rows after it: the row
-// after it is under it by the part of the word's advance below its baseline
-// and the ascent of the paragraph's main text, the rows after that by the
-// main text's advance (6 December 2026: a 24 pt word in 11 pt text left an
-// empty line's room under its row). The paragraph after it starts under the
-// word's descent.
+// A larger word makes its own row taller, not the rows after it: its row
+// and the row after it are whole lines of the grid apart, the rows after
+// that one line (6 December 2026: a 24 pt word in 11 pt text left an empty
+// line's room under its row).
 func TestTextFrameALargerWordMakesOnlyItsOwnRowTaller(t *testing.T) {
 	doc := testNewDoc()
 	font := testHelvetica(doc.pdf)
@@ -994,14 +1046,13 @@ func TestTextFrameALargerWordMakesOnlyItsOwnRowTaller(t *testing.T) {
 		t.Fatalf("%d rows", len(rows))
 	}
 	advance := float64(font.GetBodyHeight(11) + font.GetLineGap(11))
-	under := float64(big.GetBodyHeight(24)+big.GetLineGap(24)-big.GetAscent(24)) + float64(font.GetAscent(11))
-	// The word on the second row: that row lowered for it, the third under
-	// it by its descent, the rest the main text's advance apart
-	if gap := rows[0] - rows[1]; gap < advance+5 {
-		t.Errorf("the large word's row %v below the first, want it lowered", gap)
+	// The word on the second row: that row lowered for it by whole lines of
+	// the grid, the third under it by whole lines, the rest one line apart
+	if gap := rows[0] - rows[1]; gap < 2*advance-0.02 || math.Abs(gap/advance-math.Round(gap/advance)) > 0.002 {
+		t.Errorf("the large word's row %v below the first, want it lowered by whole lines", gap)
 	}
-	if gap := rows[1] - rows[2]; math.Abs(gap-under) > 0.02 {
-		t.Errorf("the row under the large word %v below it, want %v", gap, under)
+	if gap := rows[1] - rows[2]; gap < advance-0.02 || math.Abs(gap/advance-math.Round(gap/advance)) > 0.002 {
+		t.Errorf("the row under the large word %v below it, want whole lines", gap)
 	}
 	for i := 3; i < len(rows); i++ {
 		if gap := rows[i-1] - rows[i]; math.Abs(gap-advance) > 0.02 {
@@ -1198,7 +1249,9 @@ func TestTextFrameLineSpacingOfOneIsTheLayoutAsItWas(t *testing.T) {
 	}
 }
 
-func TestTextFrameLineSpacingSpacesTheRowsOfAParagraphAndNotTheParagraphs(t *testing.T) {
+// The line spacing spaces the rows, and the empty line between two paragraphs
+// is one line of the same spacing.
+func TestTextFrameLineSpacingSpacesTheRowsAndTheEmptyLine(t *testing.T) {
 	one := testBaselines(-1)
 	two := testBaselines(2)
 	testNear(t, "double", 2*(one[1]-one[0]), two[1]-two[0], testDelta)
@@ -1211,7 +1264,7 @@ func TestTextFrameLineSpacingSpacesTheRowsOfAParagraphAndNotTheParagraphs(t *tes
 	frame := NewTextFrameFromParagraphs([]*Paragraph{first, second}).SetWidth(300).SetLineSpacing(2)
 	frame.SetLocation(10, 10)
 	frame.DrawOn(NewPage(pdf, testLetterPortrait()))
-	testNear(t, "the paragraphs' gap", testParagraphDistance(), second.GetY1()-first.GetY1(), testDelta)
+	testNear(t, "the paragraphs' gap", 2*(two[1]-two[0]), second.GetY1()-first.GetY1(), testDelta)
 }
 
 func TestTextFrameTheListenerIsToldOfEachPieceDrawnWithItsSourceAndNotOfMeasuring(t *testing.T) {

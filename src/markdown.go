@@ -522,7 +522,7 @@ func (markdown *Markdown) paragraphGap(tight bool) float32 {
 // and a table that fit by less than it were measured together and drawn
 // apart.
 func (markdown *Markdown) headingHeight(block *markdownBlock, width float32) float32 {
-	frame := NewTextFrameFromParagraphs([]*Paragraph{markdown.headingParagraph(block)}).SetParagraphGap(0)
+	frame := NewTextFrameFromParagraphs([]*Paragraph{markdown.headingParagraph(block)})
 	frame.SetLocation(0, 0)
 	frame.SetWidth(width).SetHeight(markdown.bottom - markdown.marginTop)
 	frame.DrawOn(nil)
@@ -546,7 +546,7 @@ func (markdown *Markdown) keptWithTable(paragraph, next *markdownBlock, width fl
 
 // paragraphHeight returns the height of a paragraph's text at the width.
 func (markdown *Markdown) paragraphHeight(text string, width float32) float32 {
-	frame := NewTextFrameFromParagraphs([]*Paragraph{markdown.markup.Paragraph(text)}).SetParagraphGap(0)
+	frame := NewTextFrameFromParagraphs([]*Paragraph{markdown.markup.Paragraph(text)})
 	frame.SetLocation(0, 0)
 	frame.SetWidth(width).SetHeight(markdown.bottom - markdown.marginTop)
 	frame.DrawOn(nil)
@@ -600,7 +600,7 @@ func (markdown *Markdown) drawParagraph(paragraph *Paragraph, x, width float32) 
 		return
 	}
 	markdown.ensure(markdownFirstLineHeight(paragraph))
-	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph}).SetParagraphGap(0)
+	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph})
 	frame.SetLocation(x, markdown.y)
 	frame.SetWidth(width).SetHeight(markdown.bottom - markdown.y)
 	frame.DrawOn(markdown.page)
@@ -896,7 +896,7 @@ func (markdown *Markdown) keepWithTable(paragraph, table *markdownBlock, gap, x,
 		return // Its table starts under it, after a heading that keeps them
 	}
 	room := markdown.bottom - markdown.marginTop
-	frame := NewTextFrameFromParagraphs([]*Paragraph{markdown.markup.Paragraph(paragraph.text)}).SetParagraphGap(0)
+	frame := NewTextFrameFromParagraphs([]*Paragraph{markdown.markup.Paragraph(paragraph.text)})
 	frame.SetLocation(x, markdown.y+gap)
 	frame.SetWidth(width).SetHeight(room)
 	frame.DrawOn(nil)

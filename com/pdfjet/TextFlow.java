@@ -38,8 +38,6 @@ public class TextFlow {
     // One thing added to the flow: paragraphs, an image or a space.
     private static final class Item {
         List<Paragraph> paragraphs;
-        float gap;
-        boolean hasGap;
         Image image;
         Alignment alignment = Alignment.LEFT;
         float space;
@@ -114,18 +112,17 @@ public class TextFlow {
     }
 
     /**
-     * Adds paragraphs with gap points between them, which flow across pages as
-     * the text of a TextFrame does.
+     * Adds paragraphs, which flow across pages as the text of a TextFrame does,
+     * one empty line between them. The gap is not used: the lines of a TextFrame
+     * are on a grid, and one line of it separates the paragraphs.
      *
      * @param paragraphs the paragraphs to add.
-     * @param gap the space between two paragraphs, in points.
+     * @param gap not used.
      * @return this flow.
      */
     public TextFlow add(List<Paragraph> paragraphs, float gap) {
         Item item = new Item();
         item.paragraphs = paragraphs;
-        item.gap = gap;
-        item.hasGap = true;
         items.add(item);
         return this;
     }
@@ -295,11 +292,7 @@ public class TextFlow {
 
     // A text frame of the paragraphs of the item, as wide as the text.
     private static TextFrame frame(Item item, float width) {
-        TextFrame frame = new TextFrame(item.paragraphs).setWidth(width);
-        if (item.hasGap) {
-            frame.setParagraphGap(item.gap);
-        }
-        return frame;
+        return new TextFrame(item.paragraphs).setWidth(width);
     }
 
     // The height of the paragraphs of the item, all of them drawn in one frame.

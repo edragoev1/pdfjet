@@ -43,7 +43,7 @@ public class Example_17 {
             Example_17.centered(TextLine(regular, "Fyodor Dostoyevsky").setFontSize(24.0), StructElem.P),
             Example_17.centered(TextLine(italic, "Translated by Eva Martin"), StructElem.P),
         ]
-        TextFrame(title).setLocation(54.0, 200.0).setWidth(684.0).setParagraphGap(24.0)
+        TextFrame(title).setLocation(54.0, 200.0).setWidth(684.0)
                 .drawOn(pdf, &pages, Letter.LANDSCAPE)
         let titlePages = pages.count
 
@@ -146,7 +146,7 @@ public class Example_17 {
             if newPage {
                 page = nil
             }
-            let frame = TextFrame(chapter).setWidth(324.0).setHeight(506.0).setParagraphGap(8.0)
+            let frame = TextFrame(chapter).setWidth(324.0).setHeight(506.0)
             while frame.hasMoreText() {
                 column += 1
                 if page == nil || column == 2 {

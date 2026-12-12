@@ -51,7 +51,7 @@ public class Example_17 {
         title.add(centered(new TextLine(semiBold, "The Idiot").setFontSize(48f), StructElem.H1));
         title.add(centered(new TextLine(regular, "Fyodor Dostoyevsky").setFontSize(24f), StructElem.P));
         title.add(centered(new TextLine(italic, "Translated by Eva Martin"), StructElem.P));
-        new TextFrame(title).setLocation(54f, 200f).setWidth(684f).setParagraphGap(24f)
+        new TextFrame(title).setLocation(54f, 200f).setWidth(684f)
                 .drawOn(pdf, pages, Letter.LANDSCAPE);
         int titlePages = pages.size();
 
@@ -116,7 +116,7 @@ public class Example_17 {
         if (newPage) {
             page = null;
         }
-        TextFrame frame = new TextFrame(chapter).setWidth(324f).setHeight(506f).setParagraphGap(8f);
+        TextFrame frame = new TextFrame(chapter).setWidth(324f).setHeight(506f);
         while (frame.hasMoreText()) {
             column++;
             if (page == null || column == 2) {

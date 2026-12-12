@@ -1219,5 +1219,7 @@ PDFjet page; a negative angle turns counterclockwise. That holds for shapes,
 images, pages, text (`setTextRotation`) and arcs (`Arc.setStartAngle` and
 `setSweep`) alike.
 A spacing setter that takes points is a gap, added to the space the text
-already takes (`TextFrame.setParagraphGap`), and one that takes a multiple of
-the line is a spacing (`setLineSpacing`, `TextColumn.setParagraphSpacing`).
+already takes, and one that takes a multiple of the line is a spacing
+(`setLineSpacing`, `TextColumn.setParagraphSpacing`). A TextFrame has no gap:
+its lines are on a grid of its main text, one empty line between paragraphs,
+so that frames side by side line up.
