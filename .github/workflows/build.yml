@@ -221,7 +221,15 @@ jobs:
 
             # The unit tests in tests/<port>, or next to the code in src for Go.
             # The Java script downloads the JUnit console launcher and checks
-            # its SHA-256; the C# tests restore xUnit from NuGet.
+            # its SHA-256; the C# tests restore xUnit from NuGet. The launcher
+            # is kept between runs: Maven Central refused it with 429, too many
+            # requests, and failed the job with no test run (11 December 2026).
+            - if: matrix.port == 'java'
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: build/junit
+                  key: junit-${{ hashFiles('test-java.sh') }}
+
             - name: Run the unit tests
               run: bash -e test-${{ matrix.port }}.sh
 

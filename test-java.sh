@@ -14,7 +14,7 @@ JUNIT_URL=https://repo1.maven.org/maven2/org/junit/platform/junit-platform-conso
 
 if [ ! -f "$JUNIT" ]; then
     mkdir -p build/junit
-    curl -fsSL --retry 3 -o "$JUNIT.part" "$JUNIT_URL" || exit 1
+    curl -fsSL --retry 6 -o "$JUNIT.part" "$JUNIT_URL" || exit 1
     mv "$JUNIT.part" "$JUNIT"
 fi
 if command -v sha256sum > /dev/null; then
