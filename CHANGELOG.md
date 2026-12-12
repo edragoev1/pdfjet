@@ -191,17 +191,17 @@ This is the first entry in this file; earlier releases were not tracked here.
   calls itself: the same SVG now draws on a thread of 128 KB, and the PDF is
   the same.
 
-- **Example_17: the novel in the new fonts.** "The Idiot" is now set on 879
+- **Example_17: the novel in the new fonts.** "The Idiot" is now set on 808
   landscape Letter pages of two columns, each part on a new page and each
   chapter at the top of a column, in Source Serif 4 at weight 350 and the
-  optical size of its 16 points, made from two variable fonts of CFF2
+  optical size of its 15 points, made from two variable fonts of CFF2
   outlines, Roman and Italic, in examples/fonts, with ligatures and kerning,
-  aligned left, as justified lines of 16 points in a column of 324 opened
-  wide gaps between the words. Its columns, of 23 lines each, line up on the
-  grid of the TextFrame. The variable fonts, the instances of CFF2 outlines,
-  the ligatures and the grid of this release in one example. It was 745 A5
-  pages of IBM Plex Serif. The four ports draw the same content, and the PDF
-  passes veraPDF as PDF/A-3a and PDF/UA-1.
+  aligned left, as justified lines of about 43 characters in a column of 324
+  opened wide gaps between the words. Its columns, of 24 lines each, line up
+  on the grid of the TextFrame. The variable fonts, the instances of CFF2
+  outlines, the ligatures and the grid of this release in one example. It
+  was 745 A5 pages of IBM Plex Serif. The four ports draw the same content,
+  and the PDF passes veraPDF as PDF/A-3a and PDF/UA-1.
 
 ## v9.2.4 — customer builds, not released
 
