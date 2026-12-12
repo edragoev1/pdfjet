@@ -1433,4 +1433,77 @@ class TextFrameTest {
         measured.skip();
         assertFalse(measured.hasMoreText());
     }
+
+    // Draws a paragraph of 10 pt text, one of the size, and one of 10 pt text
+    // again, each one line, and returns their baselines.
+    private static float[] threeRows(float size, Float gap) throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = TestSupport.helvetica(pdf);
+        String text = "The text of the paragraph, longer than the name";
+        Paragraph name = new Paragraph(new TextLine(font, "Name").setFontSize(size));
+        TextFrame frame = new TextFrame(Arrays.asList(new Paragraph(new TextLine(font, text).setFontSize(10f)),
+                name, new Paragraph(new TextLine(font, text).setFontSize(10f))))
+                .setLocation(10f, 10f).setWidth(400f);
+        if (gap != null) {
+            frame.setParagraphGap(gap);
+        }
+        List<float[]> rows = rowsOf(frame, new Page(pdf, Letter.PORTRAIT));
+        assertEquals(3, rows.size());
+        return new float[] {rows.get(0)[0], rows.get(1)[0], rows.get(2)[0]};
+    }
+
+    // A paragraph a little larger than the text, a name of 13 points among
+    // paragraphs of 10, is on the next line but one, as a paragraph of the
+    // text is: the empty lines above and below it take what it rises above the
+    // text and reaches below it. Each such paragraph took two lines more, so a
+    // notice of eight names ran past the bottom of the page (the benchmark of
+    // 12 December 2026).
+    @Test
+    void aSlightlyLargerParagraphTakesNoMoreLines() throws Exception {
+        Font font = TestSupport.helvetica(TestSupport.newPDF());
+        float step = font.getBodyHeight(10f) + font.getLineGap(10f);
+        float[] rows = threeRows(13f, null);
+        assertEquals(2f * step, rows[1] - rows[0], TestSupport.DELTA);
+        assertEquals(2f * step, rows[2] - rows[1], TestSupport.DELTA);
+    }
+
+    // A heading much larger than the text still goes lower by whole lines, for
+    // what it rises above the text past half the empty line, the rows on the
+    // grid; the text after it is on the next line but one, the empty line
+    // taking the little it reaches below the text.
+    @Test
+    void aMuchLargerParagraphTakesWholeLines() throws Exception {
+        Font font = TestSupport.helvetica(TestSupport.newPDF());
+        float step = font.getBodyHeight(10f) + font.getLineGap(10f);
+        float[] rows = threeRows(30f, null);
+        assertEquals(4f * step, rows[1] - rows[0], TestSupport.DELTA);
+        assertEquals(2f * step, rows[2] - rows[1], TestSupport.DELTA);
+    }
+
+    // setParagraphGap sets the space from the bottom of the text of a
+    // paragraph to the top of the text of the next, off the grid.
+    @Test
+    void setParagraphGapIsTheSpaceBetweenTheParagraphs() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = TestSupport.helvetica(pdf);
+        Paragraph first = new Paragraph(new TextLine(font, "one"));
+        Paragraph second = new Paragraph(new TextLine(font, "two"));
+        new TextFrame(Arrays.asList(first, second)).setLocation(10f, 10f).setWidth(300f).setParagraphGap(6f)
+                .drawOn(new Page(pdf, Letter.PORTRAIT));
+        assertEquals(6f, second.getY1() - first.getY2(), TestSupport.DELTA);
+
+        // A larger paragraph goes lower by as much as it rises above the
+        // text, not by whole lines
+        float[] rows = threeRows(13f, 6f);
+        float rise = font.getAscent(13f) - font.getAscent(10f);
+        float deeper = font.getDescent(13f) - font.getDescent(10f);
+        float apart = font.getDescent(10f) + 6f + font.getAscent(10f);
+        assertEquals(apart + rise, rows[1] - rows[0], TestSupport.DELTA);
+        assertEquals(apart + deeper, rows[2] - rows[1], TestSupport.DELTA);
+
+        // A negative gap is taken as 0
+        new TextFrame(Arrays.asList(first, second)).setLocation(10f, 10f).setWidth(300f).setParagraphGap(-5f)
+                .drawOn(new Page(pdf, Letter.PORTRAIT));
+        assertEquals(0f, second.getY1() - first.getY2(), TestSupport.DELTA);
+    }
 }

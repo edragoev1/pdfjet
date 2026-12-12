@@ -1405,5 +1405,78 @@ public class TextFrameTest {
         measured.Skip();
         Assert.False(measured.HasMoreText());
     }
+
+    // Draws a paragraph of 10 pt text, one of the size, and one of 10 pt text
+    // again, each one line, and returns their baselines.
+    private static float[] ThreeRows(float size, float? gap) {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = TestSupport.Helvetica(pdf);
+        string text = "The text of the paragraph, longer than the name";
+        Paragraph name = new Paragraph(new TextLine(font, "Name").SetFontSize(size));
+        TextFrame frame = new TextFrame(new List<Paragraph> {
+                new Paragraph(new TextLine(font, text).SetFontSize(10f)), name,
+                new Paragraph(new TextLine(font, text).SetFontSize(10f))}).SetLocation(10f, 10f).SetWidth(400f);
+        if (gap.HasValue) {
+            frame.SetParagraphGap(gap.Value);
+        }
+        List<float[]> rows = RowsOf(frame, new Page(pdf, Letter.PORTRAIT));
+        Assert.Equal(3, rows.Count);
+        return new float[] {rows[0][0], rows[1][0], rows[2][0]};
+    }
+
+    // A paragraph a little larger than the text, a name of 13 points among
+    // paragraphs of 10, is on the next line but one, as a paragraph of the
+    // text is: the empty lines above and below it take what it rises above the
+    // text and reaches below it. Each such paragraph took two lines more, so a
+    // notice of eight names ran past the bottom of the page (the benchmark of
+    // 12 December 2026).
+    [Fact]
+    public void ASlightlyLargerParagraphTakesNoMoreLines() {
+        Font font = TestSupport.Helvetica(TestSupport.NewPDF());
+        float step = font.GetBodyHeight(10f) + font.GetLineGap(10f);
+        float[] rows = ThreeRows(13f, null);
+        TestSupport.AssertNear(2f * step, rows[1] - rows[0], TestSupport.DELTA);
+        TestSupport.AssertNear(2f * step, rows[2] - rows[1], TestSupport.DELTA);
+    }
+
+    // A heading much larger than the text still goes lower by whole lines, for
+    // what it rises above the text past half the empty line, the rows on the
+    // grid; the text after it is on the next line but one, the empty line
+    // taking the little it reaches below the text.
+    [Fact]
+    public void AMuchLargerParagraphTakesWholeLines() {
+        Font font = TestSupport.Helvetica(TestSupport.NewPDF());
+        float step = font.GetBodyHeight(10f) + font.GetLineGap(10f);
+        float[] rows = ThreeRows(30f, null);
+        TestSupport.AssertNear(4f * step, rows[1] - rows[0], TestSupport.DELTA);
+        TestSupport.AssertNear(2f * step, rows[2] - rows[1], TestSupport.DELTA);
+    }
+
+    // SetParagraphGap sets the space from the bottom of the text of a
+    // paragraph to the top of the text of the next, off the grid.
+    [Fact]
+    public void SetParagraphGapIsTheSpaceBetweenTheParagraphs() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = TestSupport.Helvetica(pdf);
+        Paragraph first = new Paragraph(new TextLine(font, "one"));
+        Paragraph second = new Paragraph(new TextLine(font, "two"));
+        new TextFrame(new List<Paragraph> {first, second}).SetLocation(10f, 10f).SetWidth(300f)
+                .SetParagraphGap(6f).DrawOn(new Page(pdf, Letter.PORTRAIT));
+        TestSupport.AssertNear(6f, second.GetY1() - first.GetY2(), TestSupport.DELTA);
+
+        // A larger paragraph goes lower by as much as it rises above the
+        // text, not by whole lines
+        float[] rows = ThreeRows(13f, 6f);
+        float rise = font.GetAscent(13f) - font.GetAscent(10f);
+        float deeper = font.GetDescent(13f) - font.GetDescent(10f);
+        float apart = font.GetDescent(10f) + 6f + font.GetAscent(10f);
+        TestSupport.AssertNear(apart + rise, rows[1] - rows[0], TestSupport.DELTA);
+        TestSupport.AssertNear(apart + deeper, rows[2] - rows[1], TestSupport.DELTA);
+
+        // A negative gap is taken as 0
+        new TextFrame(new List<Paragraph> {first, second}).SetLocation(10f, 10f).SetWidth(300f)
+                .SetParagraphGap(-5f).DrawOn(new Page(pdf, Letter.PORTRAIT));
+        TestSupport.AssertNear(0f, second.GetY1() - first.GetY2(), TestSupport.DELTA);
+    }
 }
 }

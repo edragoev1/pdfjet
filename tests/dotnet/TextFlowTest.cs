@@ -264,5 +264,31 @@ public class TextFlowTest {
         // has room for it, as it is placed at the top of any frame
         TestSupport.AssertNear(MARGIN + row, heading.GetY2(), TestSupport.DELTA);
     }
+
+    // Add with a gap puts that space between the paragraphs, as TextFrame's
+    // SetParagraphGap does; without one, an empty line of the grid.
+    [Fact]
+    public void AddTakesAGap() {
+        foreach (float gap in new float[] {-1f, 6f}) {
+            PDF pdf = TestSupport.NewPDF();
+            Font font = TestSupport.Helvetica(pdf);
+            Paragraph first = NewParagraph(font, "one");
+            Paragraph second = NewParagraph(font, "two");
+            List<Paragraph> both = new List<Paragraph> {first, second};
+            TextFlow flow = Flow(pdf);
+            if (gap < 0f) {
+                flow.Add(both);
+            } else {
+                flow.Add(both, gap);
+            }
+            flow.DrawOn(new List<Page>());
+            float want = gap;
+            if (gap < 0f) {
+                float step = font.GetBodyHeight(font.GetSize()) + font.GetLineGap(font.GetSize());
+                want = step - font.GetBodyHeight(font.GetSize()) + step;  // An empty line, and the line gap
+            }
+            TestSupport.AssertNear(want, second.GetY1() - first.GetY2(), TestSupport.DELTA);
+        }
+    }
 }
-}   // End of namespace PDFjet.NET
+}

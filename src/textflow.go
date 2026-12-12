@@ -46,6 +46,9 @@ type flowItem struct {
 	image      *Image
 	align      alignment.Alignment
 	space      float32
+	// The gap between the paragraphs, when one was given
+	gap    float32
+	hasGap bool
 }
 
 // NewTextFlow creates a flow of text and images onto pages of the size, with
@@ -87,9 +90,15 @@ func (flow *TextFlow) Add(paragraph *Paragraph) *TextFlow {
 
 // AddParagraphs adds paragraphs, which flow across pages as the text of a
 // TextFrame does, one empty line between them: the lines of a TextFrame are on
-// a grid, and one line of it separates the paragraphs.
-func (flow *TextFlow) AddParagraphs(paragraphs []*Paragraph) *TextFlow {
-	flow.items = append(flow.items, flowItem{paragraphs: paragraphs})
+// a grid, and one line of it separates the paragraphs. A gap, in points, is
+// the space between them instead, as TextFrame's SetParagraphGap sets it, the
+// rows then off the grid.
+func (flow *TextFlow) AddParagraphs(paragraphs []*Paragraph, gap ...float32) *TextFlow {
+	item := flowItem{paragraphs: paragraphs}
+	if len(gap) > 0 {
+		item.gap, item.hasGap = gap[0], true
+	}
+	flow.items = append(flow.items, item)
 	return flow
 }
 
@@ -220,7 +229,11 @@ func (flow *TextFlow) DrawOnPagesFrom(first *Page, pages *[]*Page) [2]float32 {
 
 // frame returns a text frame of the paragraphs of the item, as wide as the text.
 func (flow *TextFlow) frame(item flowItem, width float32) *TextFrame {
-	return NewTextFrameFromParagraphs(item.paragraphs).SetWidth(width)
+	frame := NewTextFrameFromParagraphs(item.paragraphs).SetWidth(width)
+	if item.hasGap {
+		frame.SetParagraphGap(item.gap)
+	}
+	return frame
 }
 
 // textHeight returns the height of the paragraphs of the item, all of them

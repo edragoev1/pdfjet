@@ -276,4 +276,32 @@ class TextFlowTest {
         // has room for it, as it is placed at the top of any frame
         assertEquals(MARGIN + row, heading.getY2(), TestSupport.DELTA);
     }
+
+    // add with a gap puts that space between the paragraphs, as TextFrame's
+    // setParagraphGap does; without one, an empty line of the grid.
+    @Test
+    void addTakesAGap() throws Exception {
+        for (float gap : new float[] {-1f, 6f}) {
+            PDF pdf = TestSupport.newPDF();
+            Font font = TestSupport.helvetica(pdf);
+            Paragraph first = paragraph(font, "one");
+            Paragraph second = paragraph(font, "two");
+            List<Paragraph> both = new ArrayList<Paragraph>();
+            both.add(first);
+            both.add(second);
+            TextFlow flow = flow(pdf);
+            if (gap < 0f) {
+                flow.add(both);
+            } else {
+                flow.add(both, gap);
+            }
+            flow.drawOn(new ArrayList<Page>());
+            float want = gap;
+            if (gap < 0f) {
+                float step = font.getBodyHeight(font.getSize()) + font.getLineGap(font.getSize());
+                want = step - font.getBodyHeight(font.getSize()) + step;  // An empty line, and the line gap
+            }
+            assertEquals(want, second.getY1() - first.getY2(), TestSupport.DELTA, "the gap " + gap);
+        }
+    }
 }

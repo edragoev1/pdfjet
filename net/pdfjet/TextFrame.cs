@@ -42,6 +42,10 @@ public class TextFrame : IDrawable {
 
     private Listener listener;
     private float lineSpacing = 1f;
+    // The space between paragraphs that SetParagraphGap sets, in points, and
+    // whether it was set: the rows are then off the grid
+    private float paragraphGap;
+    private bool hasParagraphGap;
     private List<Paragraph> paragraphs;
     private float x;
     private float y;
@@ -87,6 +91,11 @@ public class TextFrame : IDrawable {
     private int rowBase;
     private float rowBelow;         // The extra below the row before the open one
     private float belowExtra;       // The extra below the row drawn last
+    private int rowEmpty;           // The empty lines of the grid above the open row
+    // With SetParagraphGap, how far the rows are below their lines of the
+    // grid, in points: of the rows from here on, and of the open row
+    private float shift;
+    private float rowShift;
     private float rowAbove;         // The extra above of the text lines on the open row
     private float rowDescent;       // The deepest descent of the text lines on the open row
     private float rowBottom;        // The bottom of the last row drawn
@@ -142,9 +151,11 @@ public class TextFrame : IDrawable {
     /// <summary>
     /// Creates a text frame from paragraphs of text lines. The lines of the frame
     /// are on a grid: each is one line of the main text of the frame lower than
-    /// the one before, a line in a larger size, a heading, takes as many whole
-    /// lines as it needs, and one empty line separates the paragraphs. So the
-    /// lines of frames side by side line up, as the columns of a page.
+    /// the one before, and one empty line separates the paragraphs. A line in a
+    /// larger size, a heading, takes up to half of the empty line above it and
+    /// below it, and as many whole lines more as it needs. So the lines of
+    /// frames side by side line up, as the columns of a page. SetParagraphGap
+    /// sets a gap of its own between the paragraphs, off the grid.
     /// </summary>
     public TextFrame(List<Paragraph> paragraphs) {
         this.paragraphs = paragraphs;
@@ -208,13 +219,27 @@ public class TextFrame : IDrawable {
     /// Sets the space between the lines of a paragraph, as a factor of the
     /// font's own: 1 as the font has it, 1.5 half again as much, from 0.8 to 3;
     /// NaN is taken as 1. The empty line between paragraphs is one line of the
-    /// same spacing.
+    /// same spacing, unless SetParagraphGap sets the gap.
     /// </summary>
     public TextFrame SetLineSpacing(float lineSpacing) {
         if (float.IsNaN(lineSpacing)) {
             lineSpacing = 1f;
         }
         this.lineSpacing = Math.Max(0.8f, Math.Min(3f, lineSpacing));
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the space between paragraphs, in points, 0 or more: from the bottom
+    /// of the text of a paragraph to the top of the text of the next, so
+    /// paragraphs never overlap; a negative gap or NaN is taken as 0. The rows
+    /// are then off the grid: a row of larger text goes lower by as much as it
+    /// needs, not by whole lines, and the lines of frames side by side may not
+    /// line up. Without it, one empty line of the grid separates the paragraphs.
+    /// </summary>
+    public TextFrame SetParagraphGap(float paragraphGap) {
+        this.paragraphGap = paragraphGap > 0f ? paragraphGap : 0f;
+        this.hasParagraphGap = true;
         return this;
     }
 
@@ -248,6 +273,20 @@ public class TextFrame : IDrawable {
         TextLine line = Grid();
         float origin = y + line.font.GetAscent(line.fontSize);
         return origin + (float) ((float) index * LineAdvance(line));
+    }
+
+    // The line of the grid of the open row, and how far below it the row
+    // goes, for text on it that rises the extra above the grid's text. On the
+    // grid, the empty lines above the row take up to half of each of them of
+    // the extra of the row before and of this row, and whole lines more the
+    // rest; with SetParagraphGap, the row goes lower by the extra.
+    private (int index, float shift) PlaceFor(float above) {
+        float extra = (float) (rowBelow + above);
+        if (hasParagraphGap) {
+            return (rowBase, (float) (rowShift + extra));
+        }
+        float room = (float) ((float) ((float) rowEmpty * LineAdvance(Grid())) / 2f);
+        return (rowBase + LinesFor((float) (extra - room)), rowShift);
     }
 
     // Returns how many lines of the grid the extra height takes: none for
@@ -534,6 +573,7 @@ public class TextFrame : IDrawable {
         rowIndex = 0;
         nextIndex = 0;
         belowExtra = 0f;
+        shift = 0f;
         joinReserved = false;
         leadingSpace = false;
         rowEndSpace = false;
@@ -584,8 +624,16 @@ public class TextFrame : IDrawable {
             xText = x;
             rowOpen = false;
             if (paragraph.lines.Count > 0) {
-                // The next paragraph after an empty line of the grid
+                // The next paragraph after an empty line of the grid, or
+                // after the gap: from the bottom of the grid's text to its top
                 nextIndex = rowIndex + 2;
+                if (hasParagraphGap) {
+                    TextLine g = Grid();
+                    nextIndex = rowIndex + 1;
+                    float apart = (float) ((float) ((float) (g.font.GetDescent(g.fontSize) + paragraphGap)
+                            + g.font.GetAscent(g.fontSize)) - LineAdvance(g));
+                    shift = (float) (shift + apart);
+                }
             }
             paragraphIndex++;
             lineIndex = 0;
@@ -601,14 +649,17 @@ public class TextFrame : IDrawable {
         bool first = !rowPlaced;
         rowBase = first ? 0 : nextIndex;
         rowBelow = first ? 0f : belowExtra;
+        rowShift = first ? 0f : shift;
+        rowEmpty = first ? 0 : nextIndex - rowIndex - 1;
         if (!first && !Fits(ExtraAbove(textLine), textLine.font.GetDescent(textLine.fontSize))) {
             return false;
         }
         rowAbove = ExtraAbove(textLine);
         rowDescent = textLine.font.GetDescent(textLine.fontSize);
-        rowIndex = rowBase + LinesFor(rowBelow);
+        var (index, placeShift) = PlaceFor(0f);
+        rowIndex = index;
         xText = x;
-        yText = BaselineAt(rowIndex);
+        yText = (float) (BaselineAt(index) + placeShift);
         rowOpen = true;
         firstRow = first;
         rowPlaced = true;
@@ -627,8 +678,8 @@ public class TextFrame : IDrawable {
             above = Math.Max(above, rowAbove);
             descent = Math.Max(descent, rowDescent);
         }
-        int index = rowBase + LinesFor(rowBelow + above);
-        return BaselineAt(index) + descent <= y + h;
+        var (index, placeShift) = PlaceFor(above);
+        return (float) ((float) (BaselineAt(index) + placeShift) + descent) <= (float) (y + h);
     }
 
     // Draws the tokens of the text line that are left, wrapping them at the width
@@ -978,9 +1029,11 @@ public class TextFrame : IDrawable {
                 ascent = Math.Max(ascent, line.font.GetAscent(line.fontSize));
             }
         }
-        rowIndex = rowBase + LinesFor(rowBelow + above);
+        var (index, placeShift) = PlaceFor(above);
+        rowIndex = index;
+        shift = placeShift;
         belowExtra = below;
-        yText = BaselineAt(rowIndex);
+        yText = (float) (BaselineAt(index) + placeShift);
         foreach (RowPart part in row) {
             TextLine line = part.textLine;
             if (part.text.Length > 0) {

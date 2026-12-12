@@ -1587,3 +1587,79 @@ func TestTextFrameAnIdeographicSpaceWhereTheyMeetKeepsJoinedTextLinesApart(t *te
 		t.Errorf("a joined text line of only U+3000: %s", message)
 	}
 }
+
+// testThreeRows draws a paragraph of 10 pt text, one of the size, and one of
+// 10 pt text again, each one line, and returns their baselines and the step
+// of the grid.
+func testThreeRows(size float32, gap ...float32) (rows []float32, step float32) {
+	pdf := testNewPDF()
+	font := testHelvetica(pdf)
+	body := func() *Paragraph {
+		return NewParagraph().Add(NewTextLine(font, "The text of the paragraph, longer than the name").SetFontSize(10))
+	}
+	name := NewParagraph().Add(NewTextLine(font, "Name").SetFontSize(size))
+	frame := NewTextFrameFromParagraphs([]*Paragraph{body(), name, body()}).SetWidth(400)
+	if len(gap) > 0 {
+		frame.SetParagraphGap(gap[0])
+	}
+	frame.SetLocation(10, 10)
+	rows, _ = testFrameRows(frame, NewPage(pdf, testLetterPortrait()))
+	return rows, font.GetBodyHeight(10) + font.GetLineGap(10)
+}
+
+// A paragraph a little larger than the text, a name of 13 points among
+// paragraphs of 10, is on the next line but one, as a paragraph of the text
+// is: the empty lines above and below it take what it rises above the text
+// and reaches below it. Each such paragraph took two lines more, so a notice
+// of eight names ran past the bottom of the page (the benchmark of 12
+// December 2026).
+func TestTextFrameASlightlyLargerParagraphTakesNoMoreLines(t *testing.T) {
+	rows, step := testThreeRows(13)
+	if len(rows) != 3 {
+		t.Fatalf("%d rows: %v", len(rows), rows)
+	}
+	testNear(t, "the name below the text", 2*step, rows[1]-rows[0], testDelta)
+	testNear(t, "the text below the name", 2*step, rows[2]-rows[1], testDelta)
+}
+
+// A heading much larger than the text still goes lower by whole lines, for
+// what it rises above the text past half the empty line, the rows on the
+// grid; the text after it is on the next line but one, the empty line taking
+// the little it reaches below the text.
+func TestTextFrameAMuchLargerParagraphTakesWholeLines(t *testing.T) {
+	rows, step := testThreeRows(30)
+	if len(rows) != 3 {
+		t.Fatalf("%d rows: %v", len(rows), rows)
+	}
+	testNear(t, "the heading below the text", 4*step, rows[1]-rows[0], testDelta)
+	testNear(t, "the text below the heading", 2*step, rows[2]-rows[1], testDelta)
+}
+
+// SetParagraphGap sets the space from the bottom of the text of a paragraph
+// to the top of the text of the next, off the grid.
+func TestTextFrameSetParagraphGapIsTheSpaceBetweenTheParagraphs(t *testing.T) {
+	pdf := testNewPDF()
+	font := testHelvetica(pdf)
+	first := NewParagraph().Add(NewTextLine(font, "one"))
+	second := NewParagraph().Add(NewTextLine(font, "two"))
+	frame := NewTextFrameFromParagraphs([]*Paragraph{first, second}).SetWidth(300).SetParagraphGap(6)
+	frame.SetLocation(10, 10)
+	frame.DrawOn(NewPage(pdf, testLetterPortrait()))
+	testNear(t, "the gap", 6, second.GetY1()-first.GetY2(), testDelta)
+
+	// A larger paragraph goes lower by as much as it rises above the text,
+	// not by whole lines
+	rows, _ := testThreeRows(13, 6)
+	rise := font.GetAscent(13) - font.GetAscent(10)
+	want := font.GetDescent(10) + 6 + font.GetAscent(10) + rise
+	testNear(t, "the name below the text", want, rows[1]-rows[0], testDelta)
+	deeper := font.GetDescent(13) - font.GetDescent(10)
+	want = font.GetDescent(10) + 6 + font.GetAscent(10) + deeper
+	testNear(t, "the text below the name", want, rows[2]-rows[1], testDelta)
+
+	// A negative gap is taken as 0
+	frame = NewTextFrameFromParagraphs([]*Paragraph{first, second}).SetWidth(300).SetParagraphGap(-5)
+	frame.SetLocation(10, 10)
+	frame.DrawOn(NewPage(pdf, testLetterPortrait()))
+	testNear(t, "a negative gap", 0, second.GetY1()-first.GetY2(), testDelta)
+}

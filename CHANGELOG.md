@@ -7,6 +7,37 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
+## Unreleased (9.2.7)
+
+- **TextFrame: a larger paragraph takes no more lines than it needs.** In
+  9.2.5 a row of text larger than the grid's went lower by a whole line for
+  the least it rose above the grid's text, and the row after it by a whole
+  line for the least it reached below: a name of 13 points among paragraphs
+  of 10 took two lines more than a paragraph, and a notice of eight names
+  ran past the bottom of a Letter page. The empty line between paragraphs
+  now takes up to half of its height of what the larger text rises above
+  and reaches below the grid's text, and a row goes lower by whole lines
+  only for the rest. The rows stay on the grid, so frames side by side
+  still line up. In IBM Plex Sans, a heading of up to 16 points among
+  paragraphs of 10 is on the next line but one, as a paragraph of the text
+  is. The same in Rust.
+
+  Behavior change: a paragraph larger than the main text of its frame,
+  after an empty line, is one or two lines higher than in 9.2.5, and the
+  text after it too; a frame of one size of text is drawn as before.
+
+- **TextFrame's `setParagraphGap` and TextFlow's gap are back.** 9.2.5
+  removed them, and code that called them did not compile. Back in the
+  four ports and in Rust (`set_paragraph_gap`), as an opt-out of the grid:
+  the gap is the space from the bottom of the text of a paragraph to the
+  top of the text of the next, and the rows are then off the grid, a row of
+  larger text lower by as much as it needs, not by whole lines; the lines
+  of frames side by side may not line up. TextFlow takes the gap again:
+  `add(paragraphs, gap)` in Java, C# and Swift, `AddParagraphs(paragraphs,
+  gap)` in Go, whose gap argument is now optional (`gap ...float32`), so
+  that code of 9.2.3 and of 9.2.5 both compile. Without them nothing
+  changes: one empty line of the grid between paragraphs.
+
 ## v9.2.5 — 2026-12-12
 
 - **TextFrame: the lines on a grid.** The lines of a TextFrame are on a

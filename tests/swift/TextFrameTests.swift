@@ -1327,4 +1327,73 @@ import Testing
         measured.skip()
         #expect(!measured.hasMoreText())
     }
+
+    // Draws a paragraph of 10 pt text, one of the size, and one of 10 pt text
+    // again, each one line, and returns their baselines.
+    private func threeRows(_ size: Float, _ gap: Float? = nil) -> [Float] {
+        let pdf = TestSupport.newPDF()
+        let font = TestSupport.helvetica(pdf)
+        let text = "The text of the paragraph, longer than the name"
+        let name = Paragraph(TextLine(font, "Name").setFontSize(size))
+        let frame = TextFrame([Paragraph(TextLine(font, text).setFontSize(10)), name,
+                               Paragraph(TextLine(font, text).setFontSize(10))]).setLocation(10, 10).setWidth(400)
+        if let gap = gap {
+            frame.setParagraphGap(gap)
+        }
+        let rows = rowsOf(frame, Page(pdf, Letter.PORTRAIT)).baselines
+        #expect(rows.count == 3)
+        return rows
+    }
+
+    // A paragraph a little larger than the text, a name of 13 points among
+    // paragraphs of 10, is on the next line but one, as a paragraph of the
+    // text is: the empty lines above and below it take what it rises above the
+    // text and reaches below it. Each such paragraph took two lines more, so a
+    // notice of eight names ran past the bottom of the page (the benchmark of
+    // 12 December 2026).
+    @Test func aSlightlyLargerParagraphTakesNoMoreLines() {
+        let font = TestSupport.helvetica(TestSupport.newPDF())
+        let step = font.getBodyHeight(10) + font.getLineGap(10)
+        let rows = threeRows(13)
+        TestSupport.expectNear(2 * step, rows[1] - rows[0])
+        TestSupport.expectNear(2 * step, rows[2] - rows[1])
+    }
+
+    // A heading much larger than the text still goes lower by whole lines, for
+    // what it rises above the text past half the empty line, the rows on the
+    // grid; the text after it is on the next line but one, the empty line
+    // taking the little it reaches below the text.
+    @Test func aMuchLargerParagraphTakesWholeLines() {
+        let font = TestSupport.helvetica(TestSupport.newPDF())
+        let step = font.getBodyHeight(10) + font.getLineGap(10)
+        let rows = threeRows(30)
+        TestSupport.expectNear(4 * step, rows[1] - rows[0])
+        TestSupport.expectNear(2 * step, rows[2] - rows[1])
+    }
+
+    // setParagraphGap sets the space from the bottom of the text of a
+    // paragraph to the top of the text of the next, off the grid.
+    @Test func setParagraphGapIsTheSpaceBetweenTheParagraphs() {
+        let pdf = TestSupport.newPDF()
+        let font = TestSupport.helvetica(pdf)
+        let first = Paragraph(TextLine(font, "one"))
+        let second = Paragraph(TextLine(font, "two"))
+        TextFrame([first, second]).setLocation(10, 10).setWidth(300).setParagraphGap(6)
+            .drawOn(Page(pdf, Letter.PORTRAIT))
+        TestSupport.expectNear(6, second.getY1() - first.getY2())
+
+        // A larger paragraph goes lower by as much as it rises above the
+        // text, not by whole lines
+        let rows = threeRows(13, 6)
+        let rise = font.getAscent(13) - font.getAscent(10)
+        let deeper = font.getDescent(13) - font.getDescent(10)
+        let apart = font.getDescent(10) + 6 + font.getAscent(10)
+        TestSupport.expectNear(apart + rise, rows[1] - rows[0])
+        TestSupport.expectNear(apart + deeper, rows[2] - rows[1])
+
+        // A negative gap is taken as 0
+        TextFrame([first, second]).setLocation(10, 10).setWidth(300).setParagraphGap(-5)
+            .drawOn(Page(pdf, Letter.PORTRAIT))
+        TestSupport.expectNear(0, second.getY1() - first.getY2())
+    }
 }

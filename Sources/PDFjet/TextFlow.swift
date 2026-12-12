@@ -39,6 +39,8 @@ public class TextFlow {
         var image: Image? = nil
         var alignment = Alignment.LEFT
         var space: Float = 0.0
+        // The gap between the paragraphs, when one was given
+        var gap: Float? = nil
     }
 
     ///
@@ -122,6 +124,21 @@ public class TextFlow {
     @discardableResult
     public func add(_ paragraphs: [Paragraph]) -> TextFlow {
         items.append(Item(paragraphs: paragraphs))
+        return self
+    }
+
+    ///
+    /// Adds paragraphs, which flow across pages as the text of a TextFrame does,
+    /// the gap between them, as TextFrame's setParagraphGap sets it: the rows
+    /// then off the grid.
+    ///
+    /// - Parameter paragraphs: the paragraphs to add.
+    /// - Parameter gap: the space between the paragraphs, in points.
+    /// - Returns: this flow.
+    ///
+    @discardableResult
+    public func add(_ paragraphs: [Paragraph], _ gap: Float) -> TextFlow {
+        items.append(Item(paragraphs: paragraphs, gap: gap))
         return self
     }
 
@@ -274,7 +291,11 @@ public class TextFlow {
 
     // A text frame of the paragraphs of the item, as wide as the text.
     private func frame(_ item: Item, _ width: Float) -> TextFrame {
-        return TextFrame(item.paragraphs).setWidth(width)
+        let frame = TextFrame(item.paragraphs).setWidth(width)
+        if let gap = item.gap {
+            frame.setParagraphGap(gap)
+        }
+        return frame
     }
 
     // The height of the paragraphs of the item, all of them drawn in one frame.

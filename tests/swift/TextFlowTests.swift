@@ -242,4 +242,29 @@ import Testing
         // has room for it, as it is placed at the top of any frame
         TestSupport.expectNear(margin + row, heading.getY2())
     }
+
+    // add with a gap puts that space between the paragraphs, as TextFrame's
+    // setParagraphGap does; without one, an empty line of the grid.
+    @Test func addTakesAGap() {
+        for gap: Float in [-1, 6] {
+            let pdf = TestSupport.newPDF()
+            let font = TestSupport.helvetica(pdf)
+            let first = paragraph(font, "one")
+            let second = paragraph(font, "two")
+            let flow = self.flow(pdf)
+            if gap < 0 {
+                flow.add([first, second])
+            } else {
+                flow.add([first, second], gap)
+            }
+            var pages = [Page]()
+            flow.drawOn(&pages)
+            var want = gap
+            if gap < 0 {
+                let step = font.getBodyHeight(font.getSize()) + font.getLineGap(font.getSize())
+                want = step - font.getBodyHeight(font.getSize()) + step  // An empty line, and the line gap
+            }
+            TestSupport.expectNear(want, second.getY1() - first.getY2())
+        }
+    }
 }

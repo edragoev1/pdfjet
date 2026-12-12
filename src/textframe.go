@@ -65,6 +65,10 @@ type TextFrame struct {
 	// the frame places a row, and whether it was looked for
 	gridLine  *TextLine
 	gridFound bool
+	// The space between paragraphs that SetParagraphGap sets, in points,
+	// and whether it was set: the rows are then off the grid
+	paragraphGap    float32
+	hasParagraphGap bool
 
 	// The text that is not drawn yet starts at this paragraph, at this text
 	// line of the paragraph and at this token of the text line. The tokens are
@@ -110,6 +114,11 @@ type TextFrame struct {
 	rowBase    int
 	rowBelow   float32 // The extra below the row before the open one
 	belowExtra float32 // The extra below the row drawn last
+	rowEmpty   int     // The empty lines of the grid above the open row
+	// With SetParagraphGap, how far the rows are below their lines of the
+	// grid, in points: of the rows from here on, and of the open row
+	shift      float32
+	rowShift   float32
 	rowAbove   float32 // The extra above of the text lines on the open row
 	rowDescent float32 // The deepest descent of the text lines on the open row
 	rowBottom  float32 // The bottom of the last row drawn
@@ -150,10 +159,11 @@ func NewTextFrame(f1 *Font, inputList []string) *TextFrame {
 
 // NewTextFrameFromParagraphs creates a text frame from paragraphs of text
 // lines. The lines of the frame are on a grid: each is one line of the main
-// text of the frame lower than the one before, a line in a larger size, a
-// heading, takes as many whole lines as it needs, and one empty line
-// separates the paragraphs. So the lines of frames side by side line up, as
-// the columns of a page.
+// text of the frame lower than the one before, and one empty line separates
+// the paragraphs. A line in a larger size, a heading, takes up to half of the
+// empty line above it and below it, and as many whole lines more as it needs.
+// So the lines of frames side by side line up, as the columns of a page.
+// SetParagraphGap sets a gap of its own between the paragraphs, off the grid.
 func NewTextFrameFromParagraphs(paragraphs []*Paragraph) *TextFrame {
 	return &TextFrame{
 		paragraphs:    paragraphs,
@@ -204,12 +214,28 @@ func (tf *TextFrame) SetListener(listener TextFrameListener) *TextFrame {
 // SetLineSpacing sets the space between the lines of a paragraph, as a
 // factor of the font's own: 1 as the font has it, 1.5 half again as much,
 // from 0.8 to 3; NaN is taken as 1. The empty line between paragraphs is
-// one line of the same spacing.
+// one line of the same spacing, unless SetParagraphGap sets the gap.
 func (tf *TextFrame) SetLineSpacing(lineSpacing float32) *TextFrame {
 	if lineSpacing != lineSpacing {
 		lineSpacing = 1
 	}
 	tf.lineSpacing = max(0.8, min(3, lineSpacing))
+	return tf
+}
+
+// SetParagraphGap sets the space between paragraphs, in points, 0 or more:
+// from the bottom of the text of a paragraph to the top of the text of the
+// next, so paragraphs never overlap; a negative gap or NaN is taken as 0.
+// The rows are then off the grid: a row of larger text goes lower by as much
+// as it needs, not by whole lines, and the lines of frames side by side may
+// not line up. Without it, one empty line of the grid separates the
+// paragraphs.
+func (tf *TextFrame) SetParagraphGap(paragraphGap float32) *TextFrame {
+	if !(paragraphGap > 0) {
+		paragraphGap = 0
+	}
+	tf.paragraphGap = paragraphGap
+	tf.hasParagraphGap = true
 	return tf
 }
 
@@ -243,6 +269,20 @@ func (tf *TextFrame) baselineAt(index int) float32 {
 	line := tf.grid()
 	origin := tf.y + line.font.GetAscent(line.fontSize)
 	return origin + float32(float32(index)*tf.lineAdvance(line))
+}
+
+// placeFor returns the line of the grid of the open row, and how far below
+// it the row goes, for text on it that rises the extra above the grid's
+// text. On the grid, the empty lines above the row take up to half of each
+// of them of the extra of the row before and of this row, and whole lines
+// more the rest; with SetParagraphGap, the row goes lower by the extra.
+func (tf *TextFrame) placeFor(above float32) (int, float32) {
+	extra := tf.rowBelow + above
+	if tf.hasParagraphGap {
+		return tf.rowBase, tf.rowShift + extra
+	}
+	room := float32(float32(tf.rowEmpty) * tf.lineAdvance(tf.grid()) / 2)
+	return tf.rowBase + tf.linesFor(extra-room), tf.rowShift
 }
 
 // linesFor returns how many lines of the grid the extra height takes: none
@@ -509,6 +549,7 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 	tf.rowIndex = 0
 	tf.nextIndex = 0
 	tf.belowExtra = 0
+	tf.shift = 0
 	tf.joinReserved = false
 	tf.leadingSpace = false
 	tf.rowEndSpace = false
@@ -559,8 +600,15 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 		tf.xText = tf.x
 		tf.rowOpen = false
 		if len(paragraph.lines) > 0 {
-			// The next paragraph after an empty line of the grid
+			// The next paragraph after an empty line of the grid, or after
+			// the gap: from the bottom of the grid's text to its top
 			tf.nextIndex = tf.rowIndex + 2
+			if tf.hasParagraphGap {
+				g := tf.grid()
+				tf.nextIndex = tf.rowIndex + 1
+				tf.shift += g.font.GetDescent(g.fontSize) + tf.paragraphGap + g.font.GetAscent(g.fontSize) -
+					tf.lineAdvance(g)
+			}
 		}
 		tf.paragraphIndex++
 		tf.lineIndex = 0
@@ -574,18 +622,20 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 // frame. The first row of a frame always fits, so the text keeps flowing.
 func (tf *TextFrame) openRow(textLine *TextLine) bool {
 	first := !tf.rowPlaced
-	tf.rowBase, tf.rowBelow = tf.nextIndex, tf.belowExtra
+	tf.rowBase, tf.rowBelow, tf.rowShift = tf.nextIndex, tf.belowExtra, tf.shift
+	tf.rowEmpty = tf.nextIndex - tf.rowIndex - 1
 	if first {
-		tf.rowBase, tf.rowBelow = 0, 0
+		tf.rowBase, tf.rowBelow, tf.rowShift, tf.rowEmpty = 0, 0, 0, 0
 	}
 	if !first && !tf.fits(tf.extraAbove(textLine), textLine.font.GetDescent(textLine.fontSize)) {
 		return false
 	}
 	tf.rowAbove = tf.extraAbove(textLine)
 	tf.rowDescent = textLine.font.GetDescent(textLine.fontSize)
-	tf.rowIndex = tf.rowBase + tf.linesFor(tf.rowBelow)
+	index, shift := tf.placeFor(0)
+	tf.rowIndex = index
 	tf.xText = tf.x
-	tf.yText = tf.baselineAt(tf.rowIndex)
+	tf.yText = tf.baselineAt(index) + shift
 	tf.rowOpen = true
 	tf.firstRow = first
 	tf.rowPlaced = true
@@ -604,8 +654,8 @@ func (tf *TextFrame) fits(above, descent float32) bool {
 		above = max(above, tf.rowAbove)
 		descent = max(descent, tf.rowDescent)
 	}
-	index := tf.rowBase + tf.linesFor(tf.rowBelow+above)
-	return tf.baselineAt(index)+descent <= tf.y+tf.h
+	index, shift := tf.placeFor(above)
+	return tf.baselineAt(index)+shift+descent <= tf.y+tf.h
 }
 
 // drawTokens draws the tokens of the text line that are left, wrapping them at
@@ -933,9 +983,11 @@ func (tf *TextFrame) placeRow() {
 			ascent = max(ascent, line.font.GetAscent(line.fontSize))
 		}
 	}
-	tf.rowIndex = tf.rowBase + tf.linesFor(tf.rowBelow+above)
+	index, shift := tf.placeFor(above)
+	tf.rowIndex = index
+	tf.shift = shift
 	tf.belowExtra = below
-	tf.yText = tf.baselineAt(tf.rowIndex)
+	tf.yText = tf.baselineAt(index) + shift
 	for _, part := range tf.row {
 		line := part.textLine
 		if part.text != "" {

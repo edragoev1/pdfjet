@@ -37,6 +37,10 @@ public class TextFrame : Drawable {
 
     private var listener: Listener?
     private var lineSpacing: Float = 1.0
+    // The space between paragraphs that setParagraphGap sets, in points, and
+    // whether it was set: the rows are then off the grid
+    private var paragraphGap: Float = 0.0
+    private var hasParagraphGap = false
     private var paragraphs: [Paragraph]
     private var x: Float = 0.0
     private var y: Float = 0.0
@@ -81,6 +85,11 @@ public class TextFrame : Drawable {
     private var rowBase = 0
     private var rowBelow: Float = 0.0       // The extra below the row before the open one
     private var belowExtra: Float = 0.0     // The extra below the row drawn last
+    private var rowEmpty = 0                // The empty lines of the grid above the open row
+    // With setParagraphGap, how far the rows are below their lines of the
+    // grid, in points: of the rows from here on, and of the open row
+    private var shift: Float = 0.0
+    private var rowShift: Float = 0.0
     private var rowAbove: Float = 0.0       // The extra above of the text lines on the open row
     private var rowDescent: Float = 0.0     // The deepest descent of the text lines on the open row
     private var rowBottom: Float = 0.0      // The bottom of the last row drawn
@@ -125,9 +134,11 @@ public class TextFrame : Drawable {
 
     /// Creates a text frame from paragraphs of text lines. The lines of the frame
     /// are on a grid: each is one line of the main text of the frame lower than
-    /// the one before, a line in a larger size, a heading, takes as many whole
-    /// lines as it needs, and one empty line separates the paragraphs. So the
-    /// lines of frames side by side line up, as the columns of a page.
+    /// the one before, and one empty line separates the paragraphs. A line in a
+    /// larger size, a heading, takes up to half of the empty line above it and
+    /// below it, and as many whole lines more as it needs. So the lines of
+    /// frames side by side line up, as the columns of a page. setParagraphGap
+    /// sets a gap of its own between the paragraphs, off the grid.
     public init(_ paragraphs: [Paragraph]) {
         self.paragraphs = paragraphs
     }
@@ -182,11 +193,24 @@ public class TextFrame : Drawable {
     /// Sets the space between the lines of a paragraph, as a factor of the
     /// font's own: 1 as the font has it, 1.5 half again as much, from 0.8 to 3;
     /// NaN is taken as 1. The empty line between paragraphs is one line of the
-    /// same spacing.
+    /// same spacing, unless setParagraphGap sets the gap.
     @discardableResult
     public func setLineSpacing(_ lineSpacing: Float) -> TextFrame {
         let spacing = lineSpacing.isNaN ? 1.0 : lineSpacing
         self.lineSpacing = max(0.8, min(3.0, spacing))
+        return self
+    }
+
+    /// Sets the space between paragraphs, in points, 0 or more: from the bottom
+    /// of the text of a paragraph to the top of the text of the next, so
+    /// paragraphs never overlap; a negative gap or NaN is taken as 0. The rows
+    /// are then off the grid: a row of larger text goes lower by as much as it
+    /// needs, not by whole lines, and the lines of frames side by side may not
+    /// line up. Without it, one empty line of the grid separates the paragraphs.
+    @discardableResult
+    public func setParagraphGap(_ paragraphGap: Float) -> TextFrame {
+        self.paragraphGap = paragraphGap > 0.0 ? paragraphGap : 0.0
+        self.hasParagraphGap = true
         return self
     }
 
@@ -220,6 +244,20 @@ public class TextFrame : Drawable {
         let line = grid()
         let origin = y + line.font!.getAscent(line.fontSize)
         return origin + Float(index) * lineAdvance(line)
+    }
+
+    // The line of the grid of the open row, and how far below it the row
+    // goes, for text on it that rises the extra above the grid's text. On the
+    // grid, the empty lines above the row take up to half of each of them of
+    // the extra of the row before and of this row, and whole lines more the
+    // rest; with setParagraphGap, the row goes lower by the extra.
+    private func placeFor(_ above: Float) -> (index: Int, shift: Float) {
+        let extra: Float = rowBelow + above
+        if hasParagraphGap {
+            return (rowBase, rowShift + extra)
+        }
+        let room: Float = Float(rowEmpty) * lineAdvance(grid()) / 2.0
+        return (rowBase + linesFor(extra - room), rowShift)
     }
 
     // Returns how many lines of the grid the extra height takes: none for
@@ -510,6 +548,7 @@ public class TextFrame : Drawable {
         rowIndex = 0
         nextIndex = 0
         belowExtra = 0.0
+        shift = 0.0
         joinReserved = false
         leadingSpace = false
         rowEndSpace = false
@@ -560,8 +599,16 @@ public class TextFrame : Drawable {
             xText = x
             rowOpen = false
             if !paragraph.lines.isEmpty {
-                // The next paragraph after an empty line of the grid
+                // The next paragraph after an empty line of the grid, or
+                // after the gap: from the bottom of the grid's text to its top
                 nextIndex = rowIndex + 2
+                if hasParagraphGap {
+                    let g = grid()
+                    nextIndex = rowIndex + 1
+                    let below: Float = g.font!.getDescent(g.fontSize) + paragraphGap
+                    let apart: Float = below + g.font!.getAscent(g.fontSize)
+                    shift += apart - lineAdvance(g)
+                }
             }
             paragraphIndex += 1
             lineIndex = 0
@@ -577,14 +624,17 @@ public class TextFrame : Drawable {
         let first = !rowPlaced
         rowBase = first ? 0 : nextIndex
         rowBelow = first ? 0.0 : belowExtra
+        rowShift = first ? 0.0 : shift
+        rowEmpty = first ? 0 : nextIndex - rowIndex - 1
         if !first && !fits(extraAbove(textLine), textLine.font!.getDescent(textLine.fontSize)) {
             return false
         }
         rowAbove = extraAbove(textLine)
         rowDescent = textLine.font!.getDescent(textLine.fontSize)
-        rowIndex = rowBase + linesFor(rowBelow)
+        let place = placeFor(0.0)
+        rowIndex = place.index
         xText = x
-        yText = baselineAt(rowIndex)
+        yText = baselineAt(place.index) + place.shift
         rowOpen = true
         firstRow = first
         rowPlaced = true
@@ -605,8 +655,8 @@ public class TextFrame : Drawable {
             above = max(above, rowAbove)
             descent = max(descent, rowDescent)
         }
-        let index = rowBase + linesFor(rowBelow + above)
-        return baselineAt(index) + descent <= y + h
+        let place = placeFor(above)
+        return baselineAt(place.index) + place.shift + descent <= y + h
     }
 
     // Draws the tokens of the text line that are left, wrapping them at the width
@@ -992,9 +1042,11 @@ public class TextFrame : Drawable {
             below = max(below, extraBelow(line))
             ascent = max(ascent, line.font!.getAscent(line.fontSize))
         }
-        rowIndex = rowBase + linesFor(rowBelow + above)
+        let place = placeFor(above)
+        rowIndex = place.index
+        shift = place.shift
         belowExtra = below
-        yText = baselineAt(rowIndex)
+        yText = baselineAt(place.index) + place.shift
         for part in row {
             let line = part.textLine
             if !part.text.isEmpty {

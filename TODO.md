@@ -78,7 +78,13 @@ their tests.
 
 ## Open
 
-- **9.2.7: setParagraphGap back, as an opt-out of the grid.** 9.2.5 put
+- **DONE 12 December 2026 (for 9.2.7): the grid's empty line takes a
+  larger paragraph's extra, and setParagraphGap is back** (CHANGELOG.md,
+  Unreleased). A 13 pt name among 10 pt paragraphs took two lines more,
+  and the benchmark's notice ran off the page. At the release: bump Write's
+  Java jar and remake its reference PDFs (its check-pdf differs in three
+  documents, the headings higher). The note as it was:
+  **9.2.7: setParagraphGap back, as an opt-out of the grid.** 9.2.5 put
   TextFrame's rows on a grid of its main text, one empty line between
   paragraphs, so that frames side by side line up, and removed
   `setParagraphGap` (and TextFlow's gap argument) in the five ports and

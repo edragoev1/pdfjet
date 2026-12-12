@@ -41,6 +41,9 @@ public class TextFlow {
         internal Image image;
         internal Alignment alignment = Alignment.LEFT;
         internal float space;
+        // The gap between the paragraphs, when one was given
+        internal float gap;
+        internal bool hasGap;
     }
 
     /// <summary>
@@ -116,6 +119,23 @@ public class TextFlow {
     public TextFlow Add(List<Paragraph> paragraphs) {
         Item item = new Item();
         item.paragraphs = paragraphs;
+        items.Add(item);
+        return this;
+    }
+
+    /// <summary>
+    /// Adds paragraphs, which flow across pages as the text of a TextFrame does,
+    /// the gap between them, as TextFrame's SetParagraphGap sets it: the rows
+    /// then off the grid.
+    /// </summary>
+    /// <param name="paragraphs">the paragraphs to add.</param>
+    /// <param name="gap">the space between the paragraphs, in points.</param>
+    /// <returns>this flow.</returns>
+    public TextFlow Add(List<Paragraph> paragraphs, float gap) {
+        Item item = new Item();
+        item.paragraphs = paragraphs;
+        item.gap = gap;
+        item.hasGap = true;
         items.Add(item);
         return this;
     }
@@ -278,7 +298,11 @@ public class TextFlow {
 
     // A text frame of the paragraphs of the item, as wide as the text.
     private static TextFrame Frame(Item item, float width) {
-        return new TextFrame(item.paragraphs).SetWidth(width);
+        TextFrame frame = new TextFrame(item.paragraphs).SetWidth(width);
+        if (item.hasGap) {
+            frame.SetParagraphGap(item.gap);
+        }
+        return frame;
     }
 
     // The height of the paragraphs of the item, all of them drawn in one frame.

@@ -49,6 +49,10 @@ public class TextFrame implements Drawable {
 
     private Listener listener;
     private float lineSpacing = 1f;
+    // The space between paragraphs that setParagraphGap sets, in points, and
+    // whether it was set: the rows are then off the grid
+    private float paragraphGap;
+    private boolean hasParagraphGap;
 
     /**
      * Sets the listener told of each line of text as it is drawn: not of
@@ -65,7 +69,8 @@ public class TextFrame implements Drawable {
     /**
      * Sets the space between the lines of a paragraph, as a factor of the
      * font's own: 1 as the font has it, 1.5 half again as much. The empty
-     * line between paragraphs is one line of the same spacing.
+     * line between paragraphs is one line of the same spacing, unless
+     * setParagraphGap sets the gap.
      *
      * @param lineSpacing the factor, from 0.8 to 3; NaN is taken as 1.
      * @return this TextFrame.
@@ -75,6 +80,24 @@ public class TextFrame implements Drawable {
             lineSpacing = 1f;
         }
         this.lineSpacing = Math.max(0.8f, Math.min(3f, lineSpacing));
+        return this;
+    }
+
+    /**
+     * Sets the space between paragraphs: from the bottom of the text of a
+     * paragraph to the top of the text of the next, so paragraphs never
+     * overlap. The rows are then off the grid: a row of larger text goes
+     * lower by as much as it needs, not by whole lines, and the lines of
+     * frames side by side may not line up. Without it, one empty line of the
+     * grid separates the paragraphs.
+     *
+     * @param paragraphGap the gap in points, 0 or more; a negative gap or NaN
+     *     is taken as 0.
+     * @return this TextFrame.
+     */
+    public TextFrame setParagraphGap(float paragraphGap) {
+        this.paragraphGap = paragraphGap > 0f ? paragraphGap : 0f;
+        this.hasParagraphGap = true;
         return this;
     }
 
@@ -134,6 +157,11 @@ public class TextFrame implements Drawable {
     private int rowBase;
     private float rowBelow;             // The extra below the row before the open one
     private float belowExtra;           // The extra below the row drawn last
+    private int rowEmpty;               // The empty lines of the grid above the open row
+    // With setParagraphGap, how far the rows are below their lines of the
+    // grid, in points: of the rows from here on, and of the open row
+    private float shift;
+    private float rowShift;
     private float rowAbove;             // The extra above of the text lines on the open row
     private float rowDescent;           // The deepest descent of the text lines on the open row
     private float rowBottom;            // The bottom of the last row drawn
@@ -187,9 +215,11 @@ public class TextFrame implements Drawable {
     /**
      * Creates a text frame from paragraphs of text lines. The lines of the frame
      * are on a grid: each is one line of the main text of the frame lower than
-     * the one before, a line in a larger size, a heading, takes as many whole
-     * lines as it needs, and one empty line separates the paragraphs. So the
-     * lines of frames side by side line up, as the columns of a page.
+     * the one before, and one empty line separates the paragraphs. A line in a
+     * larger size, a heading, takes up to half of the empty line above it and
+     * below it, and as many whole lines more as it needs. So the lines of
+     * frames side by side line up, as the columns of a page. setParagraphGap
+     * sets a gap of its own between the paragraphs, off the grid.
      *
      * @param paragraphs the paragraphs.
      */
@@ -284,6 +314,26 @@ public class TextFrame implements Drawable {
         TextLine line = grid();
         float origin = y + line.font.getAscent(line.fontSize);
         return origin + (float) index * lineAdvance(line);
+    }
+
+    // The line of the grid of the open row, and how far below it the row
+    // goes, for text on it that rises the extra above the grid's text. On the
+    // grid, the empty lines above the row take up to half of each of them of
+    // the extra of the row before and of this row, and whole lines more the
+    // rest; with setParagraphGap, the row goes lower by the extra.
+    private int placeIndex;
+    private float placeShift;
+
+    private void placeFor(float above) {
+        float extra = rowBelow + above;
+        if (hasParagraphGap) {
+            placeIndex = rowBase;
+            placeShift = rowShift + extra;
+            return;
+        }
+        float room = (float) rowEmpty * lineAdvance(grid()) / 2f;
+        placeIndex = rowBase + linesFor(extra - room);
+        placeShift = rowShift;
     }
 
     // Returns how many lines of the grid the extra height takes: none for
@@ -608,6 +658,7 @@ public class TextFrame implements Drawable {
         rowIndex = 0;
         nextIndex = 0;
         belowExtra = 0f;
+        shift = 0f;
         joinReserved = false;
         leadingSpace = false;
         rowEndSpace = false;
@@ -658,8 +709,15 @@ public class TextFrame implements Drawable {
             xText = x;
             rowOpen = false;
             if (!paragraph.lines.isEmpty()) {
-                // The next paragraph after an empty line of the grid
+                // The next paragraph after an empty line of the grid, or
+                // after the gap: from the bottom of the grid's text to its top
                 nextIndex = rowIndex + 2;
+                if (hasParagraphGap) {
+                    TextLine g = grid();
+                    nextIndex = rowIndex + 1;
+                    shift += g.font.getDescent(g.fontSize) + paragraphGap + g.font.getAscent(g.fontSize)
+                            - lineAdvance(g);
+                }
             }
             paragraphIndex++;
             lineIndex = 0;
@@ -675,14 +733,17 @@ public class TextFrame implements Drawable {
         boolean first = !rowPlaced;
         rowBase = first ? 0 : nextIndex;
         rowBelow = first ? 0f : belowExtra;
+        rowShift = first ? 0f : shift;
+        rowEmpty = first ? 0 : nextIndex - rowIndex - 1;
         if (!first && !fits(extraAbove(textLine), textLine.font.getDescent(textLine.fontSize))) {
             return false;
         }
         rowAbove = extraAbove(textLine);
         rowDescent = textLine.font.getDescent(textLine.fontSize);
-        rowIndex = rowBase + linesFor(rowBelow);
+        placeFor(0f);
+        rowIndex = placeIndex;
         xText = x;
-        yText = baselineAt(rowIndex);
+        yText = baselineAt(placeIndex) + placeShift;
         rowOpen = true;
         firstRow = first;
         rowPlaced = true;
@@ -701,8 +762,8 @@ public class TextFrame implements Drawable {
             above = Math.max(above, rowAbove);
             descent = Math.max(descent, rowDescent);
         }
-        int index = rowBase + linesFor(rowBelow + above);
-        return baselineAt(index) + descent <= y + h;
+        placeFor(above);
+        return baselineAt(placeIndex) + placeShift + descent <= y + h;
     }
 
     // Draws the tokens of the text line that are left, wrapping them at the width
@@ -1056,9 +1117,11 @@ public class TextFrame implements Drawable {
                 ascent = Math.max(ascent, line.font.getAscent(line.fontSize));
             }
         }
-        rowIndex = rowBase + linesFor(rowBelow + above);
+        placeFor(above);
+        rowIndex = placeIndex;
+        shift = placeShift;
         belowExtra = below;
-        yText = baselineAt(rowIndex);
+        yText = baselineAt(placeIndex) + placeShift;
         for (RowPart part : row) {
             TextLine line = part.textLine;
             if (!part.text.isEmpty()) {

@@ -293,3 +293,28 @@ func TestTextFlowAHeadingLoweredToTheGridGoesToTheNextPage(t *testing.T) {
 	testNear(t, "the heading's row, at the top of the next page", testFlowMargin+row,
 		heading.GetY2(), testDelta)
 }
+
+// AddParagraphs with a gap puts that space between the paragraphs, as
+// TextFrame's SetParagraphGap does; without one, an empty line of the grid.
+func TestTextFlowAddParagraphsTakesAGap(t *testing.T) {
+	for _, gap := range []float32{-1, 6} {
+		pdf := testNewPDF()
+		font := testHelvetica(pdf)
+		first := testFlowParagraph(font, "one")
+		second := testFlowParagraph(font, "two")
+		flow := testFlow(pdf)
+		if gap < 0 {
+			flow.AddParagraphs([]*Paragraph{first, second})
+		} else {
+			flow.AddParagraphs([]*Paragraph{first, second}, gap)
+		}
+		var pages []*Page
+		flow.DrawOnPages(&pages)
+		want := gap
+		if gap < 0 {
+			step := font.GetBodyHeight(font.GetSize()) + font.GetLineGap(font.GetSize())
+			want = step - font.GetBodyHeight(font.GetSize()) + step // An empty line, and the line gap
+		}
+		testNear(t, fmt.Sprintf("the gap %v", gap), want, second.GetY1()-first.GetY2(), testDelta)
+	}
+}
