@@ -15,17 +15,12 @@ namespace PDFjet.NET {
 [Collection("Timing")]
 public class TextFrameTest {
     // Draws two paragraphs of one line and returns how far below the first the second starts.
-    private static float ParagraphDistance(float? gap) {
+    private static float ParagraphDistance() {
         PDF pdf = TestSupport.NewPDF();
         Font font = TestSupport.Helvetica(pdf);
         Paragraph first = new Paragraph(new TextLine(font, "one"));
         Paragraph second = new Paragraph(new TextLine(font, "two"));
         TextFrame frame = new TextFrame(new List<Paragraph> {first, second}).SetLocation(10f, 10f).SetWidth(300f);
-        if (gap != null) {
-#pragma warning disable CS0618
-            frame.SetParagraphGap(gap.Value);
-#pragma warning restore CS0618
-        }
         frame.DrawOn(new Page(pdf, Letter.PORTRAIT));
         return second.GetY1() - first.GetY1();
     }
@@ -53,15 +48,11 @@ public class TextFrameTest {
         TestSupport.AssertNear(third.GetY2(), frame.GetTextBottom(), TestSupport.DELTA);
     }
 
-    // One empty line, one line of the grid, separates two paragraphs, whatever
-    // gap SetParagraphGap was given: it does nothing.
+    // One empty line, one line of the grid, separates two paragraphs.
     [Fact]
     public void TheGapBetweenParagraphsIsOneLine() {
         float line = TestSupport.Helvetica(TestSupport.NewPDF()).GetBodyHeight();
-        TestSupport.AssertNear(2f * line, ParagraphDistance(null), TestSupport.DELTA);
-        foreach (float gap in new float[] {0f, 10f, -5f, 100f}) {
-            TestSupport.AssertNear(2f * line, ParagraphDistance(gap), TestSupport.DELTA);
-        }
+        TestSupport.AssertNear(2f * line, ParagraphDistance(), TestSupport.DELTA);
     }
 
     // Asserts that the baseline is on the grid of the text of the font at its
@@ -99,7 +90,7 @@ public class TextFrameTest {
         Font font = TestSupport.Helvetica(pdf);
         Font code = new Font(pdf, CoreFont.COURIER);
         Paragraph paragraph = new Paragraph()
-                .Add(new TextLine(code, "TextFrame.setParagraphGap(float) and TextFrame.setLineSpacing(float)")
+                .Add(new TextLine(code, "TextFrame.setLineSpacing(float) and TextFrame.setLocation(float, float)")
                         .SetFontSize(10.8f))
                 .Add(new TextLine(font, " are two of the setters"));
         TextFrame frame = new TextFrame(new List<Paragraph> {paragraph}).SetLocation(10f, 10f).SetWidth(120f);

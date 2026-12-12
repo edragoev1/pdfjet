@@ -315,7 +315,7 @@ public class Snippets {
                 new Paragraph(new TextLine(font,
                 "Greece is divided into 13 regions, each with an elected governor and council.")),
                 new Paragraph(new TextLine(font,
-                "Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))), 6f);
+                "Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))));
         flow.addSpace(12f);
         Image map = new Image(pdf, "resources/images/gr-map.jpg");
         map.setAltDescription("A map of Greece and its regions.");

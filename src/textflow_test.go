@@ -58,7 +58,7 @@ func TestTextFlowParagraphsFlowAcrossPagesBetweenTheMargins(t *testing.T) {
 				"which is as wide as the page less its margins of fifty points.", i)))
 	}
 	pages := make([]*Page, 0)
-	xy := testFlow(pdf).AddParagraphs(paragraphs, 6).DrawOnPages(&pages)
+	xy := testFlow(pdf).AddParagraphs(paragraphs).DrawOnPages(&pages)
 	if len(pages) < 2 {
 		t.Fatalf("120 paragraphs on %d page", len(pages))
 	}
@@ -284,7 +284,7 @@ func TestTextFlowAHeadingLoweredToTheGridGoesToTheNextPage(t *testing.T) {
 	// Room below the image for the heading's text, but not for its row
 	filler := testFlowImage(t, pdf, testFlowHeight-alone-1)
 	pages := make([]*Page, 0)
-	testFlow(pdf).AddImage(filler).AddParagraphs([]*Paragraph{heading, text}, 0).DrawOnPages(&pages)
+	testFlow(pdf).AddImage(filler).AddParagraphs([]*Paragraph{heading, text}).DrawOnPages(&pages)
 	if len(pages) != 2 {
 		t.Fatalf("%d pages", len(pages))
 	}

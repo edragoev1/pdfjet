@@ -113,14 +113,13 @@ public class TextFlow {
 
     /**
      * Adds paragraphs, which flow across pages as the text of a TextFrame does,
-     * one empty line between them. The gap is not used: the lines of a TextFrame
-     * are on a grid, and one line of it separates the paragraphs.
+     * one empty line between them: the lines of a TextFrame are on a grid, and
+     * one line of it separates the paragraphs.
      *
      * @param paragraphs the paragraphs to add.
-     * @param gap not used.
      * @return this flow.
      */
-    public TextFlow add(List<Paragraph> paragraphs, float gap) {
+    public TextFlow add(List<Paragraph> paragraphs) {
         Item item = new Item();
         item.paragraphs = paragraphs;
         items.add(item);

@@ -201,14 +201,6 @@ public class TextFrame : Drawable {
         line.drawOn(page)
     }
 
-    /// Does nothing: one empty line separates the paragraphs, as the lines of a
-    /// frame are on a grid of lines of its main text.
-    @available(*, deprecated, message: "One line separates paragraphs, so the lines of frames line up.")
-    @discardableResult
-    public func setParagraphGap(_ paragraphGap: Float) -> TextFrame {
-        return self
-    }
-
     // Returns the text line of the grid, found the first time: the frame's
     // main text, whose ascent below the top of the frame is the baseline of
     // the grid's first line, and whose line advance the distance between its

@@ -28,16 +28,12 @@ class TextFrameTest {
     }
 
     // Draws two paragraphs of one line and returns how far below the first the second starts.
-    @SuppressWarnings("deprecation")
-    private static float paragraphDistance(Float gap) throws Exception {
+    private static float paragraphDistance() throws Exception {
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);
         Paragraph first = new Paragraph(new TextLine(font, "one"));
         Paragraph second = new Paragraph(new TextLine(font, "two"));
         TextFrame frame = new TextFrame(Arrays.asList(first, second)).setLocation(10f, 10f).setWidth(300f);
-        if (gap != null) {
-            frame.setParagraphGap(gap);
-        }
         frame.drawOn(new Page(pdf, Letter.PORTRAIT));
         return second.getY1() - first.getY1();
     }
@@ -65,15 +61,11 @@ class TextFrameTest {
         assertEquals(third.getY2(), frame.getTextBottom(), TestSupport.DELTA);
     }
 
-    // One empty line, one line of the grid, separates two paragraphs, whatever
-    // gap setParagraphGap was given: it does nothing.
+    // One empty line, one line of the grid, separates two paragraphs.
     @Test
     void theGapBetweenParagraphsIsOneLine() throws Exception {
         float line = TestSupport.helvetica(TestSupport.newPDF()).getBodyHeight();
-        assertEquals(2f * line, paragraphDistance(null), TestSupport.DELTA);
-        for (float gap : new float[] {0f, 10f, -5f, 100f}) {
-            assertEquals(2f * line, paragraphDistance(gap), TestSupport.DELTA, "gap " + gap);
-        }
+        assertEquals(2f * line, paragraphDistance(), TestSupport.DELTA);
     }
 
     // Asserts that the baseline is on the grid of the text of the font at its
@@ -111,7 +103,7 @@ class TextFrameTest {
         Font font = TestSupport.helvetica(pdf);
         Font code = new Font(pdf, CoreFont.COURIER);
         Paragraph paragraph = new Paragraph()
-                .add(new TextLine(code, "TextFrame.setParagraphGap(float) and TextFrame.setLineSpacing(float)")
+                .add(new TextLine(code, "TextFrame.setLineSpacing(float) and TextFrame.setLocation(float, float)")
                         .setFontSize(10.8f))
                 .add(new TextLine(font, " are two of the setters"));
         TextFrame frame = new TextFrame(Arrays.asList(paragraph)).setLocation(10f, 10f).setWidth(120f);

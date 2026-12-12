@@ -26,19 +26,20 @@ This is the first entry in this file; earlier releases were not tracked here.
   bottom of a frame, also not one that a larger word lowers. TextFlow and
   Markdown keep a paragraph with the next page by the height of its first
   row as the frame places it, on the line of the grid with room for it.
-  `setParagraphGap` does nothing and is deprecated in the four ports, and so
-  is the gap of TextFlow's `addParagraphs` (`add` in Java, C# and Swift);
-  the line spacing spaces the empty line too. In the five ports, with
-  Markdown, whose blocks are frames of one paragraph each. In Rust,
+  `setParagraphGap` is removed in the five ports, and so is the gap
+  argument of TextFlow's `AddParagraphs` (`add` of a list in Java, C# and
+  Swift): code that called them no longer compiles, and drops the call or
+  the argument. The line spacing spaces the empty line too. In the five
+  ports, with Markdown, whose blocks are frames of one paragraph each. In Rust,
   `set_line_spacing` keeps the spacing from 0.8 to 3, as the other ports do.
   Text in Chinese or Japanese that ends in spaces, or has spaces where a row
   breaks, no longer draws a row of spaces or starts a row with them.
 
   Behavior change: the rows of a TextFrame of more than one size of text
   are lower than before, by up to a line for each larger row, and a frame
-  given a paragraph gap has one empty line between its paragraphs instead,
-  as has one of a line spacing other than 1, at that spacing. A frame of
-  one font at one size, no gap and a line spacing of 1 is drawn as before.
+  of a line spacing other than 1 has one empty line of that spacing between
+  its paragraphs. `setParagraphGap` and TextFlow's gap are gone. A frame of
+  one font at one size and a line spacing of 1 is drawn as before.
   A heading's paragraph in TextFlow or Markdown that fit at the bottom of
   a page before, but whose row on the grid does not, starts the next page.
 

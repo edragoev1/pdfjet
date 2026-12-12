@@ -114,7 +114,7 @@ public class Example_22 {
             for text in Example_22.texts[i] {
                 paragraphs.append(Paragraph(TextLine(f1, text)))
             }
-            flow.add(paragraphs, 8.0)
+            flow.add(paragraphs)
             flow.addSpace(12.0)
 
             let map = try Image(pdf, Example_22.maps[i])

@@ -54,7 +54,7 @@ class TextFlowTest {
                     + "of the text, which is as wide as the page less its margins of fifty points."));
         }
         List<Page> pages = new ArrayList<Page>();
-        float[] xy = flow(pdf).add(paragraphs, 6f).drawOn(pages);
+        float[] xy = flow(pdf).add(paragraphs).drawOn(pages);
         assertTrue(pages.size() >= 2, "120 paragraphs on " + pages.size() + " page");
         for (int i = 0; i < paragraphs.size(); i++) {
             Paragraph p = paragraphs.get(i);
@@ -270,7 +270,7 @@ class TextFlowTest {
         // Room below the image for the heading's text, but not for its row
         Image filler = image(pdf, HEIGHT - alone - 1f);
         List<Page> pages = new ArrayList<Page>();
-        flow(pdf).add(filler).add(item, 0f).drawOn(pages);
+        flow(pdf).add(filler).add(item).drawOn(pages);
         assertEquals(2, pages.size());
         // At the top of the next page, its row on the line of the grid that
         // has room for it, as it is placed at the top of any frame

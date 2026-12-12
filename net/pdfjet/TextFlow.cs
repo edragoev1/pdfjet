@@ -108,13 +108,12 @@ public class TextFlow {
 
     /// <summary>
     /// Adds paragraphs, which flow across pages as the text of a TextFrame does,
-    /// one empty line between them. The gap is not used: the lines of a
-    /// TextFrame are on a grid, and one line of it separates the paragraphs.
+    /// one empty line between them: the lines of a TextFrame are on a grid, and
+    /// one line of it separates the paragraphs.
     /// </summary>
     /// <param name="paragraphs">the paragraphs to add.</param>
-    /// <param name="gap">not used.</param>
     /// <returns>this flow.</returns>
-    public TextFlow Add(List<Paragraph> paragraphs, float gap) {
+    public TextFlow Add(List<Paragraph> paragraphs) {
         Item item = new Item();
         item.paragraphs = paragraphs;
         items.Add(item);

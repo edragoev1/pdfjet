@@ -265,20 +265,6 @@ public class TextFrame implements Drawable {
         return this.h;
     }
 
-    /**
-     * Does nothing: one empty line separates the paragraphs, as the lines of a
-     * frame are on a grid of lines of its main text.
-     *
-     * @param paragraphGap not used.
-     * @return this TextFrame object.
-     * @deprecated the gap between paragraphs is one line, so that the lines of
-     *     frames side by side line up.
-     */
-    @Deprecated
-    public TextFrame setParagraphGap(float paragraphGap) {
-        return this;
-    }
-
     // Returns the text line of the grid, found the first time: the frame's
     // main text, whose ascent below the top of the frame is the baseline of
     // the grid's first line, and whose line advance the distance between its

@@ -224,15 +224,6 @@ func (tf *TextFrame) draw(line *TextLine, source *TextLine, page *Page) {
 	line.DrawOn(page)
 }
 
-// SetParagraphGap does nothing: one empty line separates the paragraphs,
-// as the lines of a frame are on a grid of lines of its main text.
-//
-// Deprecated: the gap between paragraphs is one line, so that the lines of
-// frames side by side line up.
-func (tf *TextFrame) SetParagraphGap(paragraphGap float32) *TextFrame {
-	return tf
-}
-
 // grid returns the text line of the grid, found the first time: the
 // frame's main text, whose ascent below the top of the frame is the
 // baseline of the grid's first line, and whose line advance the distance

@@ -123,7 +123,7 @@ func Example22() {
 		for _, text := range texts[i] {
 			paragraphs = append(paragraphs, pdfjet.NewParagraph().Add(pdfjet.NewTextLine(f1, text)))
 		}
-		flow.AddParagraphs(paragraphs, 8.0)
+		flow.AddParagraphs(paragraphs)
 		flow.AddSpace(12.0)
 
 		mapImage := pdfjet.NewImageFromFile(pdf, maps[i])

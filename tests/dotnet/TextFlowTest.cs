@@ -43,7 +43,7 @@ public class TextFlowTest {
                     + "of the text, which is as wide as the page less its margins of fifty points."));
         }
         List<Page> pages = new List<Page>();
-        float[] xy = Flow(pdf).Add(paragraphs, 6f).DrawOn(pages);
+        float[] xy = Flow(pdf).Add(paragraphs).DrawOn(pages);
         Assert.True(pages.Count >= 2, "120 paragraphs on " + pages.Count + " page");
         for (int i = 0; i < paragraphs.Count; i++) {
             Paragraph p = paragraphs[i];
@@ -258,7 +258,7 @@ public class TextFlowTest {
         // Room below the image for the heading's text, but not for its row
         Image filler = NewImage(pdf, HEIGHT - alone - 1f);
         List<Page> pages = new List<Page>();
-        Flow(pdf).Add(filler).Add(item, 0f).DrawOn(pages);
+        Flow(pdf).Add(filler).Add(item).DrawOn(pages);
         Assert.Equal(2, pages.Count);
         // At the top of the next page, its row on the line of the grid that
         // has room for it, as it is placed at the top of any frame

@@ -42,8 +42,6 @@ import Testing
     }
 
     // One empty line, one line of the grid, separates two paragraphs.
-    // setParagraphGap does nothing, as the other ports' tests check: calling it
-    // here is a warning, which fails the build.
     @Test func theGapBetweenParagraphsIsOneLine() {
         let line = TestSupport.helvetica(TestSupport.newPDF()).getBodyHeight()
         TestSupport.expectNear(2 * line, paragraphDistance())
@@ -89,7 +87,7 @@ import Testing
         let font = TestSupport.helvetica(pdf)
         let code = try Font(pdf, CoreFont.COURIER)
         let paragraph = Paragraph()
-            .add(TextLine(code, "TextFrame.setParagraphGap(float) and TextFrame.setLineSpacing(float)")
+            .add(TextLine(code, "TextFrame.setLineSpacing(float) and TextFrame.setLocation(float, float)")
                 .setFontSize(10.8))
             .add(TextLine(font, " are two of the setters"))
         let frame = TextFrame([paragraph]).setLocation(10, 10).setWidth(120)

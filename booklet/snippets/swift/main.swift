@@ -302,7 +302,7 @@ func textFlow(_ pdf: PDF, _ font: Font) throws {
     flow.add([
             Paragraph(TextLine(font, "Greece is divided into 13 regions, each with an elected governor and council.")),
             Paragraph(TextLine(font,
-            "Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))], 6)
+            "Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))])
     flow.addSpace(12)
     let map = try Image(pdf, "resources/images/gr-map.jpg")
     map.setAltDescription("A map of Greece and its regions.")

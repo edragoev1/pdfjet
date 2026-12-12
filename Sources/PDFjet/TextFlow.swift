@@ -113,15 +113,14 @@ public class TextFlow {
 
     ///
     /// Adds paragraphs, which flow across pages as the text of a TextFrame does,
-    /// one empty line between them. The gap is not used: the lines of a
-    /// TextFrame are on a grid, and one line of it separates the paragraphs.
+    /// one empty line between them: the lines of a TextFrame are on a grid, and
+    /// one line of it separates the paragraphs.
     ///
     /// - Parameter paragraphs: the paragraphs to add.
-    /// - Parameter gap: not used.
     /// - Returns: this flow.
     ///
     @discardableResult
-    public func add(_ paragraphs: [Paragraph], _ gap: Float) -> TextFlow {
+    public func add(_ paragraphs: [Paragraph]) -> TextFlow {
         items.append(Item(paragraphs: paragraphs))
         return self
     }

@@ -349,7 +349,7 @@ func textFlow(pdf *pdfjet.PDF, font *pdfjet.Font) {
 		pdfjet.NewParagraph().Add(pdfjet.NewTextLine(font,
 			"Greece is divided into 13 regions, each with an elected governor and council.")),
 		pdfjet.NewParagraph().Add(pdfjet.NewTextLine(font,
-			"Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))}, 6)
+			"Greece has about 6,000 islands and islets. The largest, Crete, is a region of its own."))})
 	flow.AddSpace(12)
 	mapImage := pdfjet.NewImageFromFile(pdf, "resources/images/gr-map.jpg")
 	mapImage.SetAltDescription("A map of Greece and its regions.")

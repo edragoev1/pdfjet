@@ -24,17 +24,14 @@ import (
 )
 
 // testParagraphDistance draws two paragraphs of one line and returns how far
-// below the first the second starts. With no gap the default is left.
-func testParagraphDistance(gap ...float32) float32 {
+// below the first the second starts.
+func testParagraphDistance() float32 {
 	pdf := testNewPDF()
 	font := testHelvetica(pdf)
 	first := NewParagraph().Add(NewTextLine(font, "one"))
 	second := NewParagraph().Add(NewTextLine(font, "two"))
 	frame := NewTextFrameFromParagraphs([]*Paragraph{first, second}).SetWidth(300)
 	frame.SetLocation(10, 10)
-	if len(gap) > 0 {
-		frame.SetParagraphGap(gap[0])
-	}
 	frame.DrawOn(NewPage(pdf, testLetterPortrait()))
 	return second.GetY1() - first.GetY1()
 }
@@ -65,15 +62,11 @@ func TestTextFrameGetTextBottomIsTheBottomOfTheTextInAFrameWithAHeight(t *testin
 	testNear(t, "no height, the text's bottom", third.GetY2(), frame.GetTextBottom(), testDelta)
 }
 
-// One empty line, one line of the grid, separates two paragraphs, whatever
-// gap SetParagraphGap was given: it does nothing.
+// One empty line, one line of the grid, separates two paragraphs.
 func TestTextFrameTheGapBetweenParagraphsIsOneLine(t *testing.T) {
 	helvetica := testHelvetica(testNewPDF())
 	line := helvetica.GetBodyHeight(helvetica.GetSize())
-	testNear(t, "default", 2*line, testParagraphDistance(), testDelta)
-	for _, gap := range []float32{0, 10, -5, 100} {
-		testNear(t, fmt.Sprint("gap ", gap), 2*line, testParagraphDistance(gap), testDelta)
-	}
+	testNear(t, "the gap", 2*line, testParagraphDistance(), testDelta)
 }
 
 // testOnGrid reports a baseline that is not on the grid of the text of the
@@ -111,7 +104,7 @@ func TestTextFrameTheRowsOfMostlyCodeAreOneLineApart(t *testing.T) {
 	font := testHelvetica(pdf)
 	code := NewCoreFont(pdf, corefont.Courier())
 	paragraph := NewParagraph().
-		Add(NewTextLine(code, "TextFrame.setParagraphGap(float) and TextFrame.setLineSpacing(float)").
+		Add(NewTextLine(code, "TextFrame.setLineSpacing(float) and TextFrame.setLocation(float, float)").
 			SetFontSize(10.8)).
 		Add(NewTextLine(font, " are two of the setters"))
 	frame := NewTextFrameFromParagraphs([]*Paragraph{paragraph}).SetWidth(120)

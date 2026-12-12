@@ -86,9 +86,9 @@ func (flow *TextFlow) Add(paragraph *Paragraph) *TextFlow {
 }
 
 // AddParagraphs adds paragraphs, which flow across pages as the text of a
-// TextFrame does, one empty line between them. The gap is not used: the lines
-// of a TextFrame are on a grid, and one line of it separates the paragraphs.
-func (flow *TextFlow) AddParagraphs(paragraphs []*Paragraph, gap float32) *TextFlow {
+// TextFrame does, one empty line between them: the lines of a TextFrame are on
+// a grid, and one line of it separates the paragraphs.
+func (flow *TextFlow) AddParagraphs(paragraphs []*Paragraph) *TextFlow {
 	flow.items = append(flow.items, flowItem{paragraphs: paragraphs})
 	return flow
 }

@@ -118,7 +118,7 @@ public class Example_22 {
             foreach (String text in TEXT[i]) {
                 paragraphs.Add(new Paragraph(new TextLine(f1, text)));
             }
-            flow.Add(paragraphs, 8f);
+            flow.Add(paragraphs);
             flow.AddSpace(12f);
 
             Image map = new Image(pdf, MAPS[i]);

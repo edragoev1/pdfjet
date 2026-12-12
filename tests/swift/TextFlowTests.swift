@@ -41,7 +41,7 @@ import Testing
                     + "of the text, which is as wide as the page less its margins of fifty points."))
         }
         var pages = [Page]()
-        let xy = flow(pdf).add(paragraphs, 6).drawOn(&pages)
+        let xy = flow(pdf).add(paragraphs).drawOn(&pages)
         #expect(pages.count >= 2, "120 paragraphs on \(pages.count) page")
         for (i, p) in paragraphs.enumerated() {
             #expect(p.getY1() >= margin - TestSupport.delta && p.getY2() <= bottom + TestSupport.delta,
@@ -236,7 +236,7 @@ import Testing
         // Room below the image for the heading's text, but not for its row
         let filler = try image(pdf, height - alone - 1)
         var pages = [Page]()
-        flow(pdf).add(filler).add(item, 0).drawOn(&pages)
+        flow(pdf).add(filler).add(item).drawOn(&pages)
         #expect(pages.count == 2)
         // At the top of the next page, its row on the line of the grid that
         // has room for it, as it is placed at the top of any frame

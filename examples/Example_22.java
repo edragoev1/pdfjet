@@ -115,7 +115,7 @@ public class Example_22 {
             for (String text : TEXT[i]) {
                 paragraphs.add(new Paragraph(new TextLine(f1, text)));
             }
-            flow.add(paragraphs, 8f);
+            flow.add(paragraphs);
             flow.addSpace(12f);
 
             Image map = new Image(pdf, MAPS[i]);
