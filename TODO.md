@@ -78,6 +78,21 @@ their tests.
 
 ## Open
 
+- **9.2.7, the list (the owner, 12 December 2026).**
+  1. **Rust's BigTable: the setters of the other ports.** A column's text
+     alignment (Rust has only `right_align_numbers`) and
+     `set_vertical_lines(false)`; the benchmark's Rust statement has the
+     vertical lines the other ports' do not. Tests beside the other ports'.
+  2. **Write's reference PDFs.** Bump Write's Java jar to 9.2.7 and remake
+     its reference PDFs, so that Rust Write's check-pdf passes again (three
+     documents differ since the grid fix, their headings higher).
+  3. **The benchmark's version string.** `git describe` in pdf-libs-benchmarks'
+     run-all.sh and run.sh scripts takes the `harfbuzz/v9.2.5` tag, and the
+     log names PDFjet "harfbuzz/v9.2.5-3-g53877f752": `--match 'v*'`.
+  4. **One image used by many documents** (below): in 9.2.7. The benchmark of
+     12 December shows it, the letters with the PNG logo about twice the time
+     of those with the SVG one.
+
 - **DONE 12 December 2026 (for 9.2.7): the grid's empty line takes a
   larger paragraph's extra, and setParagraphGap is back** (CHANGELOG.md,
   Unreleased). A 13 pt name among 10 pt paragraphs took two lines more,
@@ -102,7 +117,7 @@ their tests.
   its lines Chrome's by ICU's dictionary, but ญ and ฐ take a form without
   their lower part before a lower vowel, by the font's GSUB, which PDFjet
   does not apply: a rare pair, drawn with the part that touches the vowel.
-- **One image used by many documents.** A batch of 1,000 letters, each
+- **One image used by many documents (for 9.2.7, above).** A batch of 1,000 letters, each
   with a 386 by 395 RGBA PNG logo, spends nearly nine tenths of each letter
   on the logo (8.78 ms a letter, 1.00 without it, in Java): the PNG is
   decoded, its pixels and alpha split and both deflated again for every
