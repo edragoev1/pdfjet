@@ -78,6 +78,20 @@ their tests.
 
 ## Open
 
+- **9.2.7: setParagraphGap back, as an opt-out of the grid.** 9.2.5 put
+  TextFrame's rows on a grid of its main text, one empty line between
+  paragraphs, so that frames side by side line up, and removed
+  `setParagraphGap` (and TextFlow's gap argument) in the five ports and
+  Rust: code that called it no longer compiles after the upgrade. Bring it
+  back, additive: without it nothing changes (the grid, one empty line);
+  with it the gap is those points and the rows after it are off the grid,
+  as before 9.2.5, so frames side by side may not line up; one sentence in
+  its doc says so. TextFlow's `add(paragraphs, gap)` back the same way.
+  Tight gaps (4 to 6 pt) are what invoices, letters and labels ask for.
+  Decided 12 December 2026 (the owner); the benchmark's SPEC went to one
+  line between paragraphs for all four libraries meanwhile, and may go
+  back to 6 pt once this is out.
+
 - **Thai's two letters of another form.** Thai is real text (TextBlock),
   its lines Chrome's by ICU's dictionary, but ญ and ฐ take a form without
   their lower part before a lower vowel, by the font's GSUB, which PDFjet
