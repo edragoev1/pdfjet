@@ -189,20 +189,21 @@ public class MarkdownParserTest {
         Assert.Equal(MarkdownParser.MAX_DEPTH, quotes);
     }
 
-    // Sixteen times as long a text is read in about sixteen times the time,
-    // not 256; the two times are measured in the same run, the shortest of
+    // Four times as long a text is read in about four times the time, not
+    // sixteen; the two times are measured in the same run, the shortest of
     // three each, so that a busy computer slows both, and all again up to
     // three times (a limit of 3 s failed under a fuzzer's load, 9 October
-    // 2026). The limit is 96: six times linear and well under quadratic. The
-    // texts are 10000 and 160000 repeats: at 8 times the text under 32,
-    // GitHub's runners failed it at 44 (16 November, net8.0 and net10.0
-    // alike), the larger text paying for memory and collections on a small
-    // machine, and at 2500 against 40000 repeats under 96 at 105 (12 December):
-    // 2500 repeats took 3 ms, short enough for a pause to count.
+    // 2026). Both texts are too large for the processor's caches, 40000 and
+    // 160000 repeats, with a limit of 10: a smaller text fits in them on
+    // GitHub's runners and is read many times faster for its size, so the
+    // ratio of a linear parser came out far above linear (12 December 2026:
+    // 2500 against 40000 repeats at 105 times, 10000 against 160000 at 116,
+    // where 40000 took 315 ms and 160000 1506 ms, 4.8 times; here they are
+    // about 4 times).
     [Fact]
     public void LongInputsAreReadQuickly() {
         var texts = new Dictionary<int, string>();
-        foreach (int n in new int[] {10000, 160000}) {
+        foreach (int n in new int[] {40000, 160000}) {
             texts[n] = Repeated(n);
         }
         long small = 0, large = 0;
@@ -211,18 +212,18 @@ public class MarkdownParserTest {
             large = long.MaxValue;
             for (int run = 0; run < 3; run++) {
                 Stopwatch watch = Stopwatch.StartNew();
-                Assert.True(MarkdownParser.Parse(texts[10000]).Count > 0);
+                Assert.True(MarkdownParser.Parse(texts[40000]).Count > 0);
                 small = Math.Min(small, watch.ElapsedTicks);
                 watch.Restart();
                 Assert.True(MarkdownParser.Parse(texts[160000]).Count > 0);
                 large = Math.Min(large, watch.ElapsedTicks);
             }
-            if (large < 96L * small) {
+            if (large < 10L * small) {
                 return;
             }
         }
         long perMillisecond = Stopwatch.Frequency / 1000L;
-        Assert.Fail("160000 repeats took " + large / perMillisecond + " ms, and 10000 "
+        Assert.Fail("160000 repeats took " + large / perMillisecond + " ms, and 40000 "
                 + small / perMillisecond + " ms");
     }
 

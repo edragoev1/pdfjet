@@ -272,3 +272,16 @@ swift: Series.setStrokeDashPattern(_:) :: @discardableResult func setStrokeDashP
 swift: Series.setStrokeWidth(_:) :: @discardableResult func setStrokeWidth(_ strokeWidth: Float) -> Series
 swift: Slice :: class Slice
 swift: Slice.init(_:_:_:) :: init(_ value: Float, _ color: Int32, _ text: String)
+
+# 9.2.5: TextFrame's paragraph gap and TextFlow's gap argument, which did
+# nothing since the line grid, removed in the four ports (the owner, 12
+# December 2026: "just remove the SetParagraphGap - nobody has used this!!",
+# "remove the gap argument from TextFlow too"; in CHANGELOG.md)
+java: public class com.pdfjet.TextFlow :: public com.pdfjet.TextFlow add(java.util.List<com.pdfjet.Paragraph>, float);
+java: public class com.pdfjet.TextFrame implements com.pdfjet.Drawable :: public com.pdfjet.TextFrame setParagraphGap(float);
+go: pdfjet func (flow *TextFlow) AddParagraphs(paragraphs []*Paragraph, gap float32) *TextFlow
+go: pdfjet func (tf *TextFrame) SetParagraphGap(paragraphGap float32) *TextFrame
+dotnet: PDFjet.NET.TextFlow :: Method PDFjet.NET.TextFlow Add(System.Collections.Generic.List`1[PDFjet.NET.Paragraph], Single)
+dotnet: PDFjet.NET.TextFrame :: Method PDFjet.NET.TextFrame SetParagraphGap(Single)
+swift: TextFlow.add(_:_:) :: @discardableResult func add(_ paragraphs: [Paragraph], _ gap: Float) -> TextFlow
+swift: TextFrame.setParagraphGap(_:) :: @discardableResult func setParagraphGap(_ paragraphGap: Float) -> TextFrame
