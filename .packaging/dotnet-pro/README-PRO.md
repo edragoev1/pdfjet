@@ -34,7 +34,7 @@ Pro.
   break, for American and British English, French, Spanish and German, which
   TextBlock, TextFrame and the table cells break at. The licenses of its
   patterns are in `HYPHENATION-PATTERNS-LICENSES.txt`.
-- **Templates** (`Template`), a beta: a design of PDFjet Forms, the PDF Forms
+- **Templates** (`Template`): a design of PDFjet Forms, the PDF Forms
   saves, filled in from a program by its labels, `Set("Customer", "Acme")`,
   and words in braces, `{invoiceNumber}`, its tables given their rows; each
   `Save` a new PDF, PDF/A-3 and PDF/UA, laid out as Forms lays the design
