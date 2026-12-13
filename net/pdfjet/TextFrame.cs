@@ -304,9 +304,15 @@ public class TextFrame : IDrawable {
     // Returns how far the text line rises above the ascent of the grid's text,
     // when it is larger than that text: what it needs above its row besides a
     // line of the grid. Text of the grid's size or smaller, inline code or a
-    // word in another font, never moves a row.
+    // word in another font, never moves a row. With SetParagraphGap, whose
+    // rows are off the grid, it is the difference of the two ascents for any
+    // text, less than 0 for text that rises less: the gap is from the text
+    // itself, in any font and size, not from the grid's.
     private float ExtraAbove(TextLine textLine) {
         TextLine g = Grid();
+        if (hasParagraphGap) {
+            return (float) (textLine.font.GetAscent(textLine.fontSize) - g.font.GetAscent(g.fontSize));
+        }
         if (textLine.fontSize <= g.fontSize) {
             return 0f;
         }
@@ -314,9 +320,13 @@ public class TextFrame : IDrawable {
     }
 
     // Returns how far the text line reaches below the descent of the grid's
-    // text, when it is larger than that text.
+    // text, when it is larger than that text; with SetParagraphGap, the
+    // difference of the two descents for any text, as ExtraAbove.
     private float ExtraBelow(TextLine textLine) {
         TextLine g = Grid();
+        if (hasParagraphGap) {
+            return (float) (textLine.font.GetDescent(textLine.fontSize) - g.font.GetDescent(g.fontSize));
+        }
         if (textLine.fontSize <= g.fontSize) {
             return 0f;
         }
@@ -1018,15 +1028,26 @@ public class TextFrame : IDrawable {
     // that start or end a text line in it, and what the next row needs below
     // this one.
     private void PlaceRow() {
+        // The extras of the row's text: of its first text line, then the
+        // largest. With SetParagraphGap they can be less than 0, and a row of
+        // smaller text rises less
         float above = 0f;
         float below = 0f;
         float ascent = 0f;
+        int texts = 0;
         foreach (RowPart part in row) {
             if (part.text.Length > 0) {
                 TextLine line = part.textLine;
-                above = Math.Max(above, ExtraAbove(line));
-                below = Math.Max(below, ExtraBelow(line));
+                float a = ExtraAbove(line);
+                float b = ExtraBelow(line);
+                if (texts == 0) {
+                    above = a;
+                    below = b;
+                }
+                above = Math.Max(above, a);
+                below = Math.Max(below, b);
                 ascent = Math.Max(ascent, line.font.GetAscent(line.fontSize));
+                texts++;
             }
         }
         var (index, placeShift) = PlaceFor(above);

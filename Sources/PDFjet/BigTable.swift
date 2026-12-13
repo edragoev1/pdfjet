@@ -635,10 +635,7 @@ public class BigTable {
             if let clipped = self.clipped, clipped[i] < widths[i] {
                 drawn = BigTable.fit(text, measureOf(header), clipped[i])
             }
-            var xText = vertLines[i] + self.padding
-            if alignment[i] == Alignment.RIGHT {
-                xText = (vertLines[i + 1] - self.padding) - measureOf(header).width(drawn)
-            }
+            let xText = textX(i, header, drawn)
             if tagged {
                 // A cell holds its text and nothing else, so the cell element
                 // holds the marked content of the text: it needs no paragraph
@@ -1364,10 +1361,7 @@ public class BigTable {
                 page!.addArtifactBMC()
             }
             for (k, line) in lines[i].enumerated() where !line.isEmpty {
-                var xText = vertLines[i] + self.padding
-                if alignment[i] == Alignment.RIGHT {
-                    xText = (vertLines[i + 1] - self.padding) - measureOf(header).width(line)
-                }
+                let xText = textX(i, header, line)
                 var yText = self.yText
                 if k > 0 {
                     yText += Float(k) * lineHeight
@@ -1459,6 +1453,22 @@ public class BigTable {
             }
             return font.stringWidth(fallback, font.size, text)
         }
+    }
+
+    // Returns where the text of the column starts: after the padding on the
+    // left, or before it on the right for a right-aligned column, or halfway
+    // between the two for a centered one. A column set to CENTER was drawn on
+    // the left until 9.2.7.
+    private func textX(_ i: Int, _ header: Bool, _ text: String) -> Float {
+        let left = vertLines[i] + self.padding
+        if alignment[i] == Alignment.RIGHT {
+            return (vertLines[i + 1] - self.padding) - measureOf(header).width(text)
+        }
+        if alignment[i] == Alignment.CENTER {
+            let right = vertLines[i + 1] - self.padding
+            return left + (right - left - measureOf(header).width(text)) / 2
+        }
+        return left
     }
 
     // The measure of the header's font with its fallback font, or of the

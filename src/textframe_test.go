@@ -1663,3 +1663,34 @@ func TestTextFrameSetParagraphGapIsTheSpaceBetweenTheParagraphs(t *testing.T) {
 	frame.DrawOn(NewPage(pdf, testLetterPortrait()))
 	testNear(t, "a negative gap", 0, second.GetY1()-first.GetY2(), testDelta)
 }
+
+// With SetParagraphGap, the gap is from the text of the paragraphs, in any
+// font and size: a paragraph in a font taller or deeper than the main text's,
+// or smaller, is as far from its neighbors as the gap. It was measured from
+// the main text's ascent and descent, so a deeper font overlapped the next
+// paragraph at a gap of 0, and smaller text was further away (the review of
+// 12 December 2026).
+func TestTextFrameSetParagraphGapIsFromTheTextInAnyFontAndSize(t *testing.T) {
+	pdf := testNewPDF()
+	helvetica := testHelvetica(pdf)
+	plex := NewFontFromFile(pdf, testRepoPath(t, "resources/fonts/IBMPlexSans/IBMPlexSans-Regular.otf"))
+	mono := NewFontFromFile(pdf, testRepoPath(t, "resources/fonts/CascadiaMono/CascadiaMono-Regular.otf"))
+	text := "The main text of the frame, in Helvetica at 10 points, the most of its characters. "
+	paragraph := func(font *Font, size float32, s string) *Paragraph {
+		return NewParagraph().Add(NewTextLine(font, s).SetFontSize(size))
+	}
+	for _, gap := range []float32{0, 6} {
+		paragraphs := []*Paragraph{
+			paragraph(helvetica, 10, text+text+text), paragraph(plex, 10, "Plex at 10"),
+			paragraph(helvetica, 8, "Helvetica at 8"), paragraph(mono, 10, "Cascadia Mono at 10"),
+			paragraph(plex, 7, "Plex at 7"), paragraph(helvetica, 10, text),
+		}
+		frame := NewTextFrameFromParagraphs(paragraphs).SetWidth(300).SetParagraphGap(gap)
+		frame.SetLocation(10, 10)
+		frame.DrawOn(NewPage(pdf, testLetterPortrait()))
+		for i := 1; i < len(paragraphs); i++ {
+			testNear(t, "the gap above paragraph "+strconv.Itoa(i), gap,
+				paragraphs[i].GetY1()-paragraphs[i-1].GetY2(), testDelta)
+		}
+	}
+}

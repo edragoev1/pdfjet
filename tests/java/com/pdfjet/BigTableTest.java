@@ -493,6 +493,35 @@ class BigTableTest {
                         + f2.stringWidth("wwww") + " > " + positions.get(3)[0]);
     }
 
+    // A column set to CENTER has its text centered between the paddings, in
+    // the header and the rows, wrapped or not: the middle of each text is the
+    // middle of the column. Only RIGHT was looked at, so a centered column was
+    // drawn on the left (the review of 12 December 2026).
+    @Test
+    void aCenteredColumnIsCentered() throws Exception {
+        for (boolean wrap : new boolean[] {false, true}) {
+            PDF pdf = TestSupport.newPDF();
+            Font font = new Font(pdf, CoreFont.HELVETICA);
+            BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT);
+            table.setNumberOfColumns(2);
+            List<String[]> rows = new ArrayList<String[]>();
+            rows.add(new String[] {"a", "b"});
+            rows.add(new String[] {"abcd", "b"});
+            table.setTableData(new String[] {"A centered column", "B"}, rows);
+            table.setTextAlignment(0, Alignment.CENTER);
+            table.setWrapText(wrap);
+            table.setLocation(50f, 50f);
+            table.setFooter(null, null);
+            table.complete();
+
+            List<float[]> positions = textPositions(table.getPages().get(0));
+            assertEquals(6, positions.size(), positions.toString());
+            float header = positions.get(0)[0] + font.stringWidth("A centered column") / 2f;
+            assertEquals(header, positions.get(2)[0] + font.stringWidth("a") / 2f, 0.01f, "wrap " + wrap);
+            assertEquals(header, positions.get(4)[0] + font.stringWidth("abcd") / 2f, 0.01f, "wrap " + wrap);
+        }
+    }
+
 
     // A table of one column of the given text, drawn on a letter page in a
     // font wide enough that the text may not fit it.

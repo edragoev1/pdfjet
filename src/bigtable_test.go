@@ -817,3 +817,34 @@ func TestBigTableThePagesAreCountedAsTheyAreDrawn(t *testing.T) {
 		t.Errorf("%d pages, the footer of the last %q", len(pages), testContent(pages[len(pages)-1]))
 	}
 }
+
+// A column set to Center has its text centered between the paddings, in the
+// header and the rows, wrapped or not: the middle of each text is the middle
+// of the column. Only Right was looked at, so a centered column was drawn on
+// the left (the review of 12 December 2026).
+func TestBigTableACenteredColumnIsCentered(t *testing.T) {
+	for _, wrap := range []bool{false, true} {
+		doc := testNewDoc()
+		font := testHelvetica(doc.pdf)
+		table := NewBigTable(doc.pdf, font, font, letter.Portrait()).SetNumberOfColumns(2)
+		table.SetTableRows([]string{"A centered column", "B"},
+			slices.Values([][]string{{"a", "b"}, {"abcd", "b"}}))
+		table.SetTextAlignment(0, alignment.Center)
+		table.SetWrapText(wrap)
+		table.SetLocation(50, 50)
+		table.SetFooter("", nil)
+		if err := table.Complete(); err != nil {
+			t.Fatal(err)
+		}
+		positions := testTextPositions(table.GetPages()[0])
+		if len(positions) != 6 {
+			t.Fatalf("wrap %v: %d strings drawn", wrap, len(positions))
+		}
+		middle := func(k int, text string) float32 {
+			return float32(positions[k][0]) + font.StringWidth(font.size, text)/2
+		}
+		header := middle(0, "A centered column")
+		testNear(t, "wrap "+strconv.FormatBool(wrap)+", the middle of a", header, middle(2, "a"), testDelta)
+		testNear(t, "wrap "+strconv.FormatBool(wrap)+", the middle of abcd", header, middle(4, "abcd"), testDelta)
+	}
+}

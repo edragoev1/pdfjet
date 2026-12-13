@@ -32,6 +32,29 @@ This is the first entry in this file; earlier releases were not tracked here.
   0.08 in Swift. In Swift, `Image(pdf, bytes)` is now a convenience
   initializer of `Image(pdf, imageData)`; callers do not change.
 
+- **TextFrame: with `setParagraphGap`, the gap is from the text, in any
+  font and size.** The gap was measured from the ascent and the descent of
+  the frame's main text, as text no larger than it added nothing: a
+  paragraph in a font taller or deeper than the main text's overlapped its
+  neighbors at a small gap, by up to 2.9 points (Noto Sans Devanagari among
+  IBM Plex Sans JP, both at 10 points, at a gap of 0), and a smaller one
+  was further away (2 points more for Plex at 8 among Plex at 10). Now each
+  paragraph is the gap from the next, the bottom of the text of one to the
+  top of the text of the other, as in 9.2.3. The same in Rust.
+
+  Behavior change: with `setParagraphGap`, a paragraph in another font, or
+  smaller than the main text, is the gap from its neighbors; the grid, the
+  default, is drawn as before.
+
+- **BigTable: a column set to `CENTER` is centered.** Only `RIGHT` was
+  looked at, so `setTextAlignment(column, Alignment.CENTER)` drew the
+  column on the left. Its text is now centered between the paddings, in the
+  header and the rows, wrapped or not, as Rust's `set_text_alignment`
+  centers it.
+
+  Behavior change: a BigTable column set to `CENTER` is drawn centered, no
+  longer on the left.
+
 ## v9.2.6 — 2026-12-12, pre-release
 
 A pre-release, the owner's choice of 12 December 2026, for the fix of the

@@ -299,9 +299,15 @@ func (tf *TextFrame) linesFor(extra float32) int {
 // extraAbove returns how far the text line rises above the ascent of the
 // grid's text, when it is larger than that text: what it needs above its row
 // besides a line of the grid. Text of the grid's size or smaller, inline
-// code or a word in another font, never moves a row.
+// code or a word in another font, never moves a row. With SetParagraphGap,
+// whose rows are off the grid, it is the difference of the two ascents for
+// any text, less than 0 for text that rises less: the gap is from the text
+// itself, in any font and size, not from the grid's.
 func (tf *TextFrame) extraAbove(textLine *TextLine) float32 {
 	g := tf.grid()
+	if tf.hasParagraphGap {
+		return textLine.font.GetAscent(textLine.fontSize) - g.font.GetAscent(g.fontSize)
+	}
 	if textLine.fontSize <= g.fontSize {
 		return 0
 	}
@@ -309,9 +315,13 @@ func (tf *TextFrame) extraAbove(textLine *TextLine) float32 {
 }
 
 // extraBelow returns how far the text line reaches below the descent of the
-// grid's text, when it is larger than that text.
+// grid's text, when it is larger than that text; with SetParagraphGap, the
+// difference of the two descents for any text, as extraAbove.
 func (tf *TextFrame) extraBelow(textLine *TextLine) float32 {
 	g := tf.grid()
+	if tf.hasParagraphGap {
+		return textLine.font.GetDescent(textLine.fontSize) - g.font.GetDescent(g.fontSize)
+	}
 	if textLine.fontSize <= g.fontSize {
 		return 0
 	}
@@ -974,13 +984,22 @@ func (tf *TextFrame) lineAdvance(textLine *TextLine) float32 {
 // paragraphs that start or end a text line in it, and what the next row
 // needs below this one.
 func (tf *TextFrame) placeRow() {
+	// The extras of the row's text: of its first text line, then the
+	// largest. With SetParagraphGap they can be less than 0, and a row of
+	// smaller text rises less
 	var above, below, ascent float32
+	texts := 0
 	for _, part := range tf.row {
 		if part.text != "" {
 			line := part.textLine
-			above = max(above, tf.extraAbove(line))
-			below = max(below, tf.extraBelow(line))
+			a, b := tf.extraAbove(line), tf.extraBelow(line)
+			if texts == 0 {
+				above, below = a, b
+			}
+			above = max(above, a)
+			below = max(below, b)
 			ascent = max(ascent, line.font.GetAscent(line.fontSize))
+			texts++
 		}
 	}
 	index, shift := tf.placeFor(above)

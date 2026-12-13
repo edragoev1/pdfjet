@@ -350,9 +350,15 @@ public class TextFrame implements Drawable {
     // Returns how far the text line rises above the ascent of the grid's text,
     // when it is larger than that text: what it needs above its row besides a
     // line of the grid. Text of the grid's size or smaller, inline code or a
-    // word in another font, never moves a row.
+    // word in another font, never moves a row. With setParagraphGap, whose
+    // rows are off the grid, it is the difference of the two ascents for any
+    // text, less than 0 for text that rises less: the gap is from the text
+    // itself, in any font and size, not from the grid's.
     private float extraAbove(TextLine textLine) {
         TextLine g = grid();
+        if (hasParagraphGap) {
+            return textLine.font.getAscent(textLine.fontSize) - g.font.getAscent(g.fontSize);
+        }
         if (textLine.fontSize <= g.fontSize) {
             return 0f;
         }
@@ -360,9 +366,13 @@ public class TextFrame implements Drawable {
     }
 
     // Returns how far the text line reaches below the descent of the grid's
-    // text, when it is larger than that text.
+    // text, when it is larger than that text; with setParagraphGap, the
+    // difference of the two descents for any text, as extraAbove.
     private float extraBelow(TextLine textLine) {
         TextLine g = grid();
+        if (hasParagraphGap) {
+            return textLine.font.getDescent(textLine.fontSize) - g.font.getDescent(g.fontSize);
+        }
         if (textLine.fontSize <= g.fontSize) {
             return 0f;
         }
@@ -1106,15 +1116,26 @@ public class TextFrame implements Drawable {
     // that start or end a text line in it, and what the next row needs below
     // this one.
     private void placeRow() {
+        // The extras of the row's text: of its first text line, then the
+        // largest. With setParagraphGap they can be less than 0, and a row of
+        // smaller text rises less
         float above = 0f;
         float below = 0f;
         float ascent = 0f;
+        int texts = 0;
         for (RowPart part : row) {
             if (!part.text.isEmpty()) {
                 TextLine line = part.textLine;
-                above = Math.max(above, extraAbove(line));
-                below = Math.max(below, extraBelow(line));
+                float a = extraAbove(line);
+                float b = extraBelow(line);
+                if (texts == 0) {
+                    above = a;
+                    below = b;
+                }
+                above = Math.max(above, a);
+                below = Math.max(below, b);
                 ascent = Math.max(ascent, line.font.getAscent(line.fontSize));
+                texts++;
             }
         }
         placeFor(above);

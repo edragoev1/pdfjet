@@ -718,10 +718,7 @@ public class BigTable {
             // every field of it is drawn whole and none is measured here.
             String drawn = (clipped != null && clipped[i] < widths[i])
                     ? fit(text, measureOf(header), clipped[i]) : text;
-            float xText = vertLines[i] + this.padding;
-            if (alignment[i] == Alignment.RIGHT) {
-                xText = (vertLines[i + 1] - this.padding) - measureOf(header).width(drawn);
-            }
+            float xText = textX(i, header, drawn);
             if (tagged) {
                 // A cell holds its text and nothing else, so the cell element
                 // holds the marked content of the text: it needs no paragraph
@@ -1567,10 +1564,7 @@ public class BigTable {
                 if (line.isEmpty()) {
                     continue;
                 }
-                float xText = vertLines[i] + this.padding;
-                if (alignment[i] == Alignment.RIGHT) {
-                    xText = (vertLines[i + 1] - this.padding) - measureOf(header).width(line);
-                }
+                float xText = textX(i, header, line);
                 float yText = this.yText;
                 if (k > 0) {
                     yText += (float) k * lineHeight;
@@ -1675,6 +1669,22 @@ public class BigTable {
             }
             return font.stringWidth(fallback, font.size, text);
         }
+    }
+
+    // Returns where the text of the column starts: after the padding on the
+    // left, or before it on the right for a right-aligned column, or halfway
+    // between the two for a centered one. A column set to CENTER was drawn on
+    // the left until 9.2.7.
+    private float textX(int i, boolean header, String text) {
+        float left = vertLines[i] + this.padding;
+        if (alignment[i] == Alignment.RIGHT) {
+            return (vertLines[i + 1] - this.padding) - measureOf(header).width(text);
+        }
+        if (alignment[i] == Alignment.CENTER) {
+            float right = vertLines[i + 1] - this.padding;
+            return left + (right - left - measureOf(header).width(text)) / 2f;
+        }
+        return left;
     }
 
     // The measure of the header's font with its fallback font, or of the

@@ -636,10 +636,7 @@ func (bt *BigTable) drawFieldsAndLine(
 		if bt.clipped != nil && bt.clipped[i] < bt.widths[i] {
 			drawn = bigTableFit(text, bt.measureOf(header), bt.clipped[i])
 		}
-		xText := bt.vertLines[i] + bt.padding
-		if bt.alignment[i] == alignment.Right {
-			xText = (bt.vertLines[i+1] - bt.padding) - bt.measureOf(header).width(drawn)
-		}
+		xText := bt.textX(i, header, drawn)
 		if tagged {
 			// A cell holds its text and nothing else, so the cell element
 			// holds the marked content of the text: it needs no paragraph of
@@ -1435,10 +1432,7 @@ func (bt *BigTable) drawWrappedFields(
 			if line == "" {
 				continue
 			}
-			xText := bt.vertLines[i] + bt.padding
-			if bt.alignment[i] == alignment.Right {
-				xText = (bt.vertLines[i+1] - bt.padding) - bt.measureOf(header).width(line)
-			}
+			xText := bt.textX(i, header, line)
 			yText := bt.yText
 			if k > 0 {
 				yText += float32(float32(k) * lineHeight)
@@ -1448,6 +1442,22 @@ func (bt *BigTable) drawWrappedFields(
 		bt.page.AddEMC()
 	}
 	bt.page.structParent = parent
+}
+
+// textX returns where the text of the column starts: after the padding on the
+// left, or before it on the right for a right-aligned column, or halfway
+// between the two for a centered one. A column set to Center was drawn on the
+// left until 9.2.7.
+func (bt *BigTable) textX(i int, header bool, text string) float32 {
+	left := bt.vertLines[i] + bt.padding
+	switch bt.alignment[i] {
+	case alignment.Right:
+		return (bt.vertLines[i+1] - bt.padding) - bt.measureOf(header).width(text)
+	case alignment.Center:
+		right := bt.vertLines[i+1] - bt.padding
+		return left + float32((right-left-bt.measureOf(header).width(text))/2)
+	}
+	return left
 }
 
 // highlightRows fills the background of a row, extra taller than one line.

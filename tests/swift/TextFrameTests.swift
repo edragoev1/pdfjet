@@ -1396,4 +1396,34 @@ import Testing
             .drawOn(Page(pdf, Letter.PORTRAIT))
         TestSupport.expectNear(0, second.getY1() - first.getY2())
     }
+
+    // With setParagraphGap, the gap is from the text of the paragraphs, in
+    // any font and size: a paragraph in a font taller or deeper than the main
+    // text's, or smaller, is as far from its neighbors as the gap. It was
+    // measured from the main text's ascent and descent, so a deeper font
+    // overlapped the next paragraph at a gap of 0, and smaller text was
+    // further away (the review of 12 December 2026).
+    @Test func setParagraphGapIsFromTheTextInAnyFontAndSize() throws {
+        let pdf = TestSupport.newPDF()
+        let helvetica = TestSupport.helvetica(pdf)
+        let plex = try Font(pdf, TestSupport.path("resources/fonts/IBMPlexSans/IBMPlexSans-Regular.otf"))
+        let mono = try Font(pdf, TestSupport.path("resources/fonts/CascadiaMono/CascadiaMono-Regular.otf"))
+        let text = "The main text of the frame, in Helvetica at 10 points, the most of its characters. "
+        func paragraph(_ font: Font, _ size: Float, _ text: String) -> Paragraph {
+            let line = TextLine(font, text)
+            line.setFontSize(size)
+            return Paragraph(line)
+        }
+        for gap: Float in [0, 6] {
+            let paragraphs = [
+                paragraph(helvetica, 10, text + text + text), paragraph(plex, 10, "Plex at 10"),
+                paragraph(helvetica, 8, "Helvetica at 8"), paragraph(mono, 10, "Cascadia Mono at 10"),
+                paragraph(plex, 7, "Plex at 7"), paragraph(helvetica, 10, text)]
+            TextFrame(paragraphs).setLocation(10, 10).setWidth(300).setParagraphGap(gap)
+                .drawOn(Page(pdf, Letter.PORTRAIT))
+            for i in 1..<paragraphs.count {
+                TestSupport.expectNear(gap, paragraphs[i].getY1() - paragraphs[i - 1].getY2())
+            }
+        }
+    }
 }

@@ -405,6 +405,31 @@ import Testing
                 "the row runs into the next column")
     }
 
+    // A column set to CENTER has its text centered between the paddings, in
+    // the header and the rows, wrapped or not: the middle of each text is the
+    // middle of the column. Only RIGHT was looked at, so a centered column was
+    // drawn on the left (the review of 12 December 2026).
+    @Test func aCenteredColumnIsCentered() throws {
+        for wrap in [false, true] {
+            let pdf = TestSupport.newPDF()
+            let font = try Font(pdf, CoreFont.HELVETICA)
+            let table = BigTable(pdf, font, font, Letter.PORTRAIT)
+            table.setNumberOfColumns(2)
+            table.setTableData(["A centered column", "B"], [["a", "b"], ["abcd", "b"]])
+            table.setTextAlignment(0, Alignment.CENTER)
+            table.setWrapText(wrap)
+            table.setLocation(50, 50)
+            table.setFooter(nil, nil)
+            try table.complete()
+
+            let positions = textPositions(table.getPages()[0])
+            #expect(positions.count == 6)
+            let header = positions[0].0 + font.stringWidth("A centered column") / 2
+            TestSupport.expectNear(header, positions[2].0 + font.stringWidth("a") / 2)
+            TestSupport.expectNear(header, positions[4].0 + font.stringWidth("abcd") / 2)
+        }
+    }
+
     // A table of one column of the given text, drawn on a letter page in a
     // font wide enough that the text may not fit it.
     // The columns take the percentages of the table's width that

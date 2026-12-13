@@ -437,6 +437,35 @@ public sealed class BigTableTest : IDisposable {
                 "the row runs into the next column");
     }
 
+    // A column set to CENTER has its text centered between the paddings, in
+    // the header and the rows, wrapped or not: the middle of each text is the
+    // middle of the column. Only RIGHT was looked at, so a centered column was
+    // drawn on the left (the review of 12 December 2026).
+    [Fact]
+    public void ACenteredColumnIsCentered() {
+        foreach (bool wrap in new bool[] {false, true}) {
+            PDF pdf = TestSupport.NewPDF();
+            Font font = new Font(pdf, CoreFont.HELVETICA);
+            BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT);
+            table.SetNumberOfColumns(2);
+            List<string[]> rows = new List<string[]>();
+            rows.Add(new string[] {"a", "b"});
+            rows.Add(new string[] {"abcd", "b"});
+            table.SetTableData(new string[] {"A centered column", "B"}, rows);
+            table.SetTextAlignment(0, Alignment.CENTER);
+            table.SetWrapText(wrap);
+            table.SetLocation(50f, 50f);
+            table.SetFooter(null, null);
+            table.Complete();
+
+            List<float[]> positions = TextPositions(table.GetPages()[0]);
+            Assert.Equal(6, positions.Count);
+            float header = positions[0][0] + font.StringWidth("A centered column") / 2f;
+            TestSupport.AssertNear(header, positions[2][0] + font.StringWidth("a") / 2f, 0.01f);
+            TestSupport.AssertNear(header, positions[4][0] + font.StringWidth("abcd") / 2f, 0.01f);
+        }
+    }
+
     // A table of one column of the given text, drawn on a letter page in a
     // font wide enough that the text may not fit it.
     [Fact]

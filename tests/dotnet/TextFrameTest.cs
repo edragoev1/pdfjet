@@ -1478,5 +1478,37 @@ public class TextFrameTest {
                 .SetParagraphGap(-5f).DrawOn(new Page(pdf, Letter.PORTRAIT));
         TestSupport.AssertNear(0f, second.GetY1() - first.GetY2(), TestSupport.DELTA);
     }
+
+    // With SetParagraphGap, the gap is from the text of the paragraphs, in
+    // any font and size: a paragraph in a font taller or deeper than the main
+    // text's, or smaller, is as far from its neighbors as the gap. It was
+    // measured from the main text's ascent and descent, so a deeper font
+    // overlapped the next paragraph at a gap of 0, and smaller text was
+    // further away (the review of 12 December 2026).
+    [Fact]
+    public void SetParagraphGapIsFromTheTextInAnyFontAndSize() {
+        PDF pdf = TestSupport.NewPDF();
+        Font helvetica = TestSupport.Helvetica(pdf);
+        Font plex = new Font(pdf, TestSupport.Open("resources/fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
+        Font mono = new Font(pdf, TestSupport.Open("resources/fonts/CascadiaMono/CascadiaMono-Regular.otf"));
+        String text = "The main text of the frame, in Helvetica at 10 points, the most of its characters. ";
+        foreach (float gap in new float[] {0f, 6f}) {
+            List<Paragraph> paragraphs = new List<Paragraph> {
+                GapParagraph(helvetica, 10f, text + text + text), GapParagraph(plex, 10f, "Plex at 10"),
+                GapParagraph(helvetica, 8f, "Helvetica at 8"), GapParagraph(mono, 10f, "Cascadia Mono at 10"),
+                GapParagraph(plex, 7f, "Plex at 7"), GapParagraph(helvetica, 10f, text)};
+            new TextFrame(paragraphs).SetLocation(10f, 10f).SetWidth(300f).SetParagraphGap(gap)
+                    .DrawOn(new Page(pdf, Letter.PORTRAIT));
+            for (int i = 1; i < paragraphs.Count; i++) {
+                TestSupport.AssertNear(gap, paragraphs[i].GetY1() - paragraphs[i - 1].GetY2(), TestSupport.DELTA);
+            }
+        }
+    }
+
+    private static Paragraph GapParagraph(Font font, float size, String text) {
+        TextLine line = new TextLine(font, text);
+        line.SetFontSize(size);
+        return new Paragraph(line);
+    }
 }
 }

@@ -1506,4 +1506,37 @@ class TextFrameTest {
                 .drawOn(new Page(pdf, Letter.PORTRAIT));
         assertEquals(0f, second.getY1() - first.getY2(), TestSupport.DELTA);
     }
+
+    // With setParagraphGap, the gap is from the text of the paragraphs, in
+    // any font and size: a paragraph in a font taller or deeper than the main
+    // text's, or smaller, is as far from its neighbors as the gap. It was
+    // measured from the main text's ascent and descent, so a deeper font
+    // overlapped the next paragraph at a gap of 0, and smaller text was
+    // further away (the review of 12 December 2026).
+    @Test
+    void setParagraphGapIsFromTheTextInAnyFontAndSize() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font helvetica = TestSupport.helvetica(pdf);
+        Font plex = new Font(pdf, TestSupport.open("resources/fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
+        Font mono = new Font(pdf, TestSupport.open("resources/fonts/CascadiaMono/CascadiaMono-Regular.otf"));
+        String text = "The main text of the frame, in Helvetica at 10 points, the most of its characters. ";
+        for (float gap : new float[] {0f, 6f}) {
+            List<Paragraph> paragraphs = Arrays.asList(
+                    paragraph(helvetica, 10f, text + text + text), paragraph(plex, 10f, "Plex at 10"),
+                    paragraph(helvetica, 8f, "Helvetica at 8"), paragraph(mono, 10f, "Cascadia Mono at 10"),
+                    paragraph(plex, 7f, "Plex at 7"), paragraph(helvetica, 10f, text));
+            new TextFrame(paragraphs).setLocation(10f, 10f).setWidth(300f).setParagraphGap(gap)
+                    .drawOn(new Page(pdf, Letter.PORTRAIT));
+            for (int i = 1; i < paragraphs.size(); i++) {
+                assertEquals(gap, paragraphs.get(i).getY1() - paragraphs.get(i - 1).getY2(), TestSupport.DELTA,
+                        "the gap above paragraph " + i);
+            }
+        }
+    }
+
+    private static Paragraph paragraph(Font font, float size, String text) {
+        TextLine line = new TextLine(font, text);
+        line.setFontSize(size);
+        return new Paragraph(line);
+    }
 }

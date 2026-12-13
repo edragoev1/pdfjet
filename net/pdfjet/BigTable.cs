@@ -681,10 +681,7 @@ namespace PDFjet.NET {
                 // measured here.
                 String drawn = (clipped != null && clipped[i] < widths[i])
                         ? Fit(text, MeasureOf(header), clipped[i]) : text;
-                float xText = vertLines[i] + this.padding;
-                if (alignment[i] == Alignment.RIGHT) {
-                    xText = (vertLines[i + 1] - this.padding) - MeasureOf(header).Width(drawn);
-                }
+                float xText = TextX(i, header, drawn);
                 if (tagged) {
                     // A cell holds its text and nothing else, so the cell
                     // element holds the marked content of the text: it needs
@@ -1429,10 +1426,7 @@ namespace PDFjet.NET {
                     if (line.Length == 0) {
                         continue;
                     }
-                    float xText = vertLines[i] + this.padding;
-                    if (alignment[i] == Alignment.RIGHT) {
-                        xText = (vertLines[i + 1] - this.padding) - MeasureOf(header).Width(line);
-                    }
+                    float xText = TextX(i, header, line);
                     float yText = this.yText;
                     if (k > 0) {
                         yText += (float) ((float) k * lineHeight);
@@ -1526,6 +1520,22 @@ namespace PDFjet.NET {
                 }
                 return font.StringWidth(fallback, font.size, text);
             }
+        }
+
+        // Returns where the text of the column starts: after the padding on the
+        // left, or before it on the right for a right-aligned column, or halfway
+        // between the two for a centered one. A column set to CENTER was drawn on
+        // the left until 9.2.7.
+        private float TextX(int i, bool header, String text) {
+            float left = vertLines[i] + this.padding;
+            if (alignment[i] == Alignment.RIGHT) {
+                return (vertLines[i + 1] - this.padding) - MeasureOf(header).Width(text);
+            }
+            if (alignment[i] == Alignment.CENTER) {
+                float right = vertLines[i + 1] - this.padding;
+                return left + (right - left - MeasureOf(header).Width(text)) / 2f;
+            }
+            return left;
         }
 
         // Returns the measure of the header's font with its fallback font, or
