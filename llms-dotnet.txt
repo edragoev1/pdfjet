@@ -128,7 +128,7 @@ Headings, lists, tables, quotes, code and links, tagged in a PDF/UA document (Ex
 - Text: `TextLine` (one line), `TextBlock` (wrapped to a width), `TextColumn` (justified paragraphs), `TextFrame` and `Paragraph` (text flowing across columns and pages), `CompositeTextLine` (subscripts, superscripts), `Markdown`
 - Tables: `Table`, `Cell`, `BigTable`
 - Graphics: `Line`, `Rect`, `PDFjet.NET.Path`, `Point`, `Stamp` (drawn once, placed on every page), `Container`, `GraphicsState` (transparency)
-- Images: `Image` (PNG, JPEG, BMP), `SVGImage` (drawn as vectors)
+- Images: `Image` (PNG, JPEG, BMP), `SVGImage` (drawn as vectors); for the same image in many PDFs, such as a logo in a batch of letters, read it once with `new ImageData(bytes)` (or a stream or a file path) and make each PDF's image with `new Image(pdf, imageData)`: the file is not read again, and threads can share it
 - Charts: `SimpleBarChart`, `SimpleLineChart`, `SimpleScatterChart`, `DonutChart`
 - Barcodes: `Barcode` (Code 128, Code 39, UPC-A, EAN-13), `QRCode`, `DataMatrix`, `PDF417`
 - Interactive: links and destinations, `Bookmark`, file attachments, `CheckBox`, `RadioButton`, `Form` and `Field`
