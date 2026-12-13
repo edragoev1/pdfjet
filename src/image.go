@@ -12,7 +12,6 @@ package pdfjet
 // check-no-fma.sh fails if one is removed.
 
 import (
-	"bytes"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -116,9 +115,20 @@ func panicError(r any) error {
 //   - pdf: the PDF to which we add this image.
 //   - buf: the bytes of the image file.
 func NewImageFromBytes(pdf *PDF, buf []byte) *Image {
+	return NewImageFromData(pdf, readImageData(buf, false))
+}
+
+// NewImageFromData creates an image of image data read once, for the images
+// of many PDFs: it is written to the PDF as it was read, without reading the
+// file again. The data is not changed, so other PDFs can take it, at the same
+// time too.
+//   - pdf: the PDF to which we add this image.
+//   - data: the image data, of NewImageData, NewImageDataFromBytes or
+//     NewImageDataFromFile.
+func NewImageFromData(pdf *PDF, data *ImageData) *Image {
 	image := new(Image)
 	image.pdf = pdf
-	image.decode(buf, func(data, alpha []byte, imageType imagetype.ImageType, colorSpace string, bitsPerComponent int) {
+	image.use(data, func(data, alpha []byte, imageType imagetype.ImageType, colorSpace string, bitsPerComponent int) {
 		image.addImageToPDF(pdf, data, alpha, imageType, colorSpace, bitsPerComponent)
 	})
 	return image
@@ -129,55 +139,26 @@ func NewImageFromBytes(pdf *PDF, buf []byte) *Image {
 //   - inputStream: the input stream to read the image from.
 func NewImageForObjects(objects *[]*PDFobj, reader io.Reader) *Image {
 	image := new(Image)
-	image.decode(content.GetFromStream(reader), func(data, alpha []byte, imageType imagetype.ImageType,
+	image.use(readImageData(content.GetFromStream(reader), false), func(data, alpha []byte, imageType imagetype.ImageType,
 		colorSpace string, bitsPerComponent int) {
 		image.addImageToObjects(objects, data, alpha, imageType, colorSpace, bitsPerComponent)
 	})
 	return image
 }
 
-// decode reads the PNG, JPEG or BMP file of the bytes into the image, and
-// gives its image data to add, which writes the image object: to the PDF
-// being written or to the objects of an existing one.
-func (image *Image) decode(buf []byte, add func(data, alpha []byte, imageType imagetype.ImageType, colorSpace string,
+// use gives the image data's data, alpha, type, color space and bits per
+// component to add, which writes the image object: to the PDF being written
+// or to the objects of an existing one.
+func (image *Image) use(d *ImageData, add func(data, alpha []byte, imageType imagetype.ImageType, colorSpace string,
 	bitsPerComponent int)) {
-	imageType := imageTypeOf(buf)
-	reader := bytes.NewReader(buf)
-	switch imageType {
-	case imagetype.JPG:
-		jpg, err := newJPGImageFromBytes(buf)
-		if err != nil {
-			panic(err)
-		}
-		data := jpg.getData()
-		image.setPixels(int(jpg.width), int(jpg.height))
-		// readJPGImage refuses a JPEG of other than 1, 3 or 4 color components.
-		if jpg.getColorComponents() == 1 {
-			add(data, nil, imageType, device.Gray, 8)
-		} else if jpg.getColorComponents() == 3 {
-			add(data, nil, imageType, device.RGB, 8)
-		} else {
-			image.invertedInks = jpg.isAdobe()
-			add(data, nil, imageType, device.CMYK, 8)
-		}
-		image.setPhysicalSize(jpg.GetPhysicalWidth(), jpg.GetPhysicalHeight())
-		image.setOrientation(int(jpg.orientation))
-	case imagetype.PNG:
-		png := newPNGImage(reader)
-		image.setPixels(png.w, png.h)
-		image.colorKeyMask = png.GetColorKeyMask()
-		image.decodeColors = png.decodeColors
-		image.palette = png.palette
-		colorSpace, bitsPerComponent := png.colorSpace()
-		add(png.stream, png.GetAlpha(), imageType, colorSpace, bitsPerComponent)
-		image.setPhysicalSize(png.physicalWidth, png.physicalHeight)
-	case imagetype.BMP:
-		bmp := newBMPImage(reader)
-		data := bmp.getData()
-		image.setPixels(bmp.w, bmp.h)
-		add(data, bmp.getAlpha(), imageType, device.RGB, 8)
-		image.setPhysicalSize(bmp.physicalWidth, bmp.physicalHeight)
-	}
+	image.setPixels(d.pixelWidth, d.pixelHeight)
+	image.colorKeyMask = d.colorKeyMask
+	image.decodeColors = d.decodeColors
+	image.palette = d.palette
+	image.invertedInks = d.invertedInks
+	add(d.data, d.alpha, d.imageType, d.colorSpace, d.bitsPerComponent)
+	image.setPhysicalSize(d.physicalWidth, d.physicalHeight)
+	image.setOrientation(d.orientation)
 }
 
 // pixelsOf returns the number of pixels of the value as Java's (int) takes

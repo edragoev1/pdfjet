@@ -7,6 +7,31 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
+## Unreleased (9.2.7)
+
+- **`ImageData`: an image read once for many PDFs.** A PNG, JPEG or BMP file
+  read into an `ImageData`, its pixels decoded and compressed as a PDF holds
+  them, and written into each PDF by `new Image(pdf, imageData)`
+  (`NewImageFromData` in Go) without reading the file again: a batch of
+  letters with the same logo reads the logo once. It is read from bytes, a
+  stream or a file (Go: `NewImageDataFromBytes`, `NewImageData`,
+  `NewImageDataFromFile`, which return the error of a file they cannot
+  read), does not change once made, and so can be shared by threads that
+  make PDFs at the same time; an encrypted PDF encrypts its own copy. The
+  constructors of before read through it, and write the same PDFs, byte for
+  byte. A PDF of one page with the benchmark's logo, a PNG of 224 by 72 with
+  alpha, in ms, from the bytes and from ImageData:
+
+  | | Java | C# | Go | Swift |
+  |---|---:|---:|---:|---:|
+  | from the bytes | 0.676 | 0.900 | 0.605 | 0.493 |
+  | from ImageData | 0.014 | 0.011 | 0.012 | 0.059 |
+
+  With a palette PNG of 1,084 by 840 (resources/images/europe-relief.png), from
+  4.5 to 0.24 ms in Java, 6.1 to 0.28 in C#, 19.2 to 0.16 in Go and 5.0 to
+  0.08 in Swift. In Swift, `Image(pdf, bytes)` is now a convenience
+  initializer of `Image(pdf, imageData)`; callers do not change.
+
 ## v9.2.6 — 2026-12-12, pre-release
 
 A pre-release, the owner's choice of 12 December 2026, for the fix of the

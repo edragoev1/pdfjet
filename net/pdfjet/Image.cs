@@ -75,7 +75,21 @@ public class Image : IDrawable {
     /// <param name="bytes">the bytes of the image file.</param>
     public Image(PDF pdf, byte[] bytes) {
         this.pdf = pdf;
-        Decode(bytes, (data, alpha, imageType, colorSpace, bitsPerComponent) =>
+        Use(new ImageData(bytes, false), (data, alpha, imageType, colorSpace, bitsPerComponent) =>
+                AddImage(pdf, data, alpha, imageType, colorSpace, bitsPerComponent));
+    }
+
+    /// <summary>
+    /// Creates an image of image data read once, for the images of many PDFs:
+    /// it is written to the PDF as it was read, without reading the file
+    /// again. The data is not changed, so other PDFs can take it, at the same
+    /// time too.
+    /// </summary>
+    /// <param name="pdf">the PDF to which we add this image.</param>
+    /// <param name="imageData">the image data.</param>
+    public Image(PDF pdf, ImageData imageData) {
+        this.pdf = pdf;
+        Use(imageData, (data, alpha, imageType, colorSpace, bitsPerComponent) =>
                 AddImage(pdf, data, alpha, imageType, colorSpace, bitsPerComponent));
     }
 
@@ -88,48 +102,24 @@ public class Image : IDrawable {
     }
 
     private Image(List<PDFobj> objects, byte[] bytes) {
-        Decode(bytes, (data, alpha, imageType, colorSpace, bitsPerComponent) =>
+        Use(new ImageData(bytes, false), (data, alpha, imageType, colorSpace, bitsPerComponent) =>
                 AddImageToObjects(objects, data, alpha, imageType, colorSpace, bitsPerComponent));
     }
 
-    // Reads the JPEG, PNG or BMP image of the bytes, and hands its data, its
-    // alpha, its type, its color space and its bits per component to add,
-    // which writes them to the PDF or to the objects of an existing one.
-    private void Decode(byte[] bytes, Action<byte[], byte[], ImageType, String, int> add) {
-        ImageType imageType = TypeOf(bytes);
-        Stream inputStream = new MemoryStream(bytes);
-        byte[] data;
-        if (imageType == ImageType.JPG) {
-            JPGImage jpg = new JPGImage(bytes);
-            data = jpg.GetData();
-            SetPixels(jpg.GetWidth(), jpg.GetHeight());
-            if (jpg.GetColorComponents() == 1) {
-                add(data, null, imageType, "DeviceGray", 8);
-            } else if (jpg.GetColorComponents() == 3) {
-                add(data, null, imageType, "DeviceRGB", 8);
-            } else if (jpg.GetColorComponents() == 4) {
-                invertedInks = jpg.IsAdobe();
-                add(data, null, imageType, "DeviceCMYK", 8);
-            }
-            SetPhysicalSize(jpg.GetPhysicalWidth(), jpg.GetPhysicalHeight());
-            SetOrientation(jpg.orientation);
-        } else if (imageType == ImageType.PNG) {
-            PNGImage png = new PNGImage(inputStream);
-            SetPixels(png.GetWidth(), png.GetHeight());
-            colorKeyMask = png.GetColorKeyMask();
-            decodeColors = png.decodeColors;
-            palette = png.palette;
-            String colorSpace = png.GetColorSpace(out int bitsPerComponent);
-            add(png.stream, png.GetAlpha(), imageType, colorSpace, bitsPerComponent);
-            SetPhysicalSize(png.GetPhysicalWidth(), png.GetPhysicalHeight());
-        } else if (imageType == ImageType.BMP) {
-            BMPImage bmp = new BMPImage(inputStream);
-            data = bmp.GetData();
-            SetPixels(bmp.GetWidth(), bmp.GetHeight());
-            add(data, bmp.GetAlpha(), imageType, "DeviceRGB", 8);
-            SetPhysicalSize(bmp.GetPhysicalWidth(), bmp.GetPhysicalHeight());
+    // Hands the image data's data, alpha, type, color space and bits per
+    // component to add, which writes them to the PDF or to the objects of an
+    // existing one.
+    private void Use(ImageData d, Action<byte[], byte[], ImageType, String, int> add) {
+        SetPixels(d.pixelWidth, d.pixelHeight);
+        colorKeyMask = d.colorKeyMask;
+        decodeColors = d.decodeColors;
+        palette = d.palette;
+        invertedInks = d.invertedInks;
+        if (d.colorSpace != null) {
+            add(d.data, d.alpha, d.imageType, d.colorSpace, d.bitsPerComponent);
         }
-        inputStream.Dispose();
+        SetPhysicalSize(d.physicalWidth, d.physicalHeight);
+        SetOrientation(d.orientation);
     }
 
     // Returns the number of pixels of the value as Java's (int) takes it: 0

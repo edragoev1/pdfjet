@@ -97,6 +97,21 @@ final public class Image implements Drawable {
     }
 
     /**
+     * Creates an image of image data read once, for the images of many PDFs:
+     * it is written to the PDF as it was read, without reading the file
+     * again. The data is not changed, so other PDFs can take it, at the same
+     * time too.
+     *
+     * @param pdf the PDF to which we add this image.
+     * @param data the image data.
+     * @throws Exception  If the PDF cannot hold the image
+     */
+    public Image(PDF pdf, ImageData data) throws Exception {
+        this.pdf = pdf;
+        use(data, pdf, null);
+    }
+
+    /**
      * Constructor used to attach images to existing PDF.
      *
      * @param objects the map to which we add this image.
@@ -112,42 +127,25 @@ final public class Image implements Drawable {
     }
 
     // Decodes the JPEG, PNG or BMP file and adds the image: to the objects
-    // of an existing PDF when there are objects, or else to the pdf.
+    // of an existing PDF when there are objects, or else to the pdf. The
+    // bytes are written at once, so they are not copied.
     private void decode(byte[] bytes, PDF pdf, List<PDFobj> objects) throws Exception {
-        ImageType imageType = typeOf(bytes);
-        InputStream inputStream = new ByteArrayInputStream(bytes);
-        byte[] data;
-        if (imageType == ImageType.JPG) {
-            JPGImage jpg = new JPGImage(bytes);
-            data = jpg.getData();
-            setPixels(jpg.getWidth(), jpg.getHeight());
-            if (jpg.getColorComponents() == 1) {
-                add(pdf, objects, data, null, imageType, "DeviceGray", 8);
-            } else if (jpg.getColorComponents() == 3) {
-                add(pdf, objects, data, null, imageType, "DeviceRGB", 8);
-            } else if (jpg.getColorComponents() == 4) {
-                invertedInks = jpg.isAdobe();
-                add(pdf, objects, data, null, imageType, "DeviceCMYK", 8);
-            }
-            setPhysicalSize(jpg.getPhysicalWidth(), jpg.getPhysicalHeight());
-            setOrientation(jpg.orientation);
-        } else if (imageType == ImageType.PNG) {
-            PNGImage png = new PNGImage(inputStream);
-            setPixels(png.getWidth(), png.getHeight());
-            colorKeyMask = png.getColorKeyMask();
-            decodeColors = png.decodeColors;
-            palette = png.palette;
-            add(pdf, objects, png.stream, png.getAlpha(), imageType,
-                    png.getColorSpace(), png.getBitsPerComponent());
-            setPhysicalSize(png.getPhysicalWidth(), png.getPhysicalHeight());
-        } else if (imageType == ImageType.BMP) {
-            BMPImage bmp = new BMPImage(inputStream);
-            data = bmp.getData();
-            setPixels(bmp.getWidth(), bmp.getHeight());
-            add(pdf, objects, data, bmp.getAlpha(), imageType, "DeviceRGB", 8);
-            setPhysicalSize(bmp.getPhysicalWidth(), bmp.getPhysicalHeight());
+        use(new ImageData(bytes, false), pdf, objects);
+    }
+
+    // Adds the image of the data: to the objects of an existing PDF when there
+    // are objects, or else to the pdf.
+    private void use(ImageData d, PDF pdf, List<PDFobj> objects) throws Exception {
+        setPixels(d.pixelWidth, d.pixelHeight);
+        colorKeyMask = d.colorKeyMask;
+        decodeColors = d.decodeColors;
+        palette = d.palette;
+        invertedInks = d.invertedInks;
+        if (d.colorSpace != null) {
+            add(pdf, objects, d.data, d.alpha, d.imageType, d.colorSpace, d.bitsPerComponent);
         }
-        inputStream.close();
+        setPhysicalSize(d.physicalWidth, d.physicalHeight);
+        setOrientation(d.orientation);
     }
 
     // Adds the image to the objects when there are any, or else to the pdf.

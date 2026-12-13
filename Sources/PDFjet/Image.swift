@@ -86,37 +86,36 @@ public class Image : Drawable {
     /// - Parameter pdf: the PDF to which we add this image.
     /// - Parameter bytes: the bytes of the image file.
     ///
-    public init(_ pdf: PDF, _ bytes: [UInt8]) throws {
+    public convenience init(_ pdf: PDF, _ bytes: [UInt8]) throws {
+        self.init(pdf, try ImageData(bytes))
+    }
+
+    ///
+    /// Creates an image of image data read once, for the images of many PDFs:
+    /// it is written to the PDF as it was read, without reading the file
+    /// again. The data is not changed, so other PDFs can take it, at the same
+    /// time too.
+    ///
+    /// - Parameter pdf: the PDF to which we add this image.
+    /// - Parameter data: the image data.
+    ///
+    public init(_ pdf: PDF, _ data: ImageData) {
         self.pdfIdentity = pdf.identity
-        let imageType = try Image.typeOf(bytes)
-        if imageType == ImageType.JPG {
-            let jpg = try JPGImage(bytes)
-            setPixels(Int(jpg.getWidth()), Int(jpg.getHeight()))
-            if jpg.getColorComponents() == 1 {
-                addImage(pdf, jpg.getData(), [UInt8](), imageType, "DeviceGray", 8)
-            } else if jpg.getColorComponents() == 3 {
-                addImage(pdf, jpg.getData(), [UInt8](), imageType, "DeviceRGB", 8)
-            } else if jpg.getColorComponents() == 4 {
-                invertedInks = jpg.isAdobe()
-                addImage(pdf, jpg.getData(), [UInt8](), imageType, "DeviceCMYK", 8)
-            }
-            setPhysicalSize(jpg.getPhysicalWidth(), jpg.getPhysicalHeight())
-            setOrientation(jpg.orientation)
-        } else if imageType == ImageType.PNG {
-            let png = try PNGImage(InputStream(data: Data(bytes)))
-            setPixels(png.getWidth(), png.getHeight())
-            colorKeyMask = png.getColorKeyMask()
-            decodeColors = png.decodeColors
-            palette = png.palette
-            let (colorSpace, bitsPerComponent) = png.getColorSpace()
-            addImage(pdf, png.stream, png.getAlpha() ?? [UInt8](), imageType, colorSpace, bitsPerComponent)
-            setPhysicalSize(png.getPhysicalWidth(), png.getPhysicalHeight())
-        } else if imageType == ImageType.BMP {
-            let bmp = try BMPImage(InputStream(data: Data(bytes)))
-            setPixels(bmp.getWidth(), bmp.getHeight())
-            addImage(pdf, bmp.getData(), bmp.getAlpha() ?? [UInt8](), imageType, "DeviceRGB", 8)
-            setPhysicalSize(bmp.getPhysicalWidth(), bmp.getPhysicalHeight())
+        use(data)
+        if let colorSpace = data.colorSpace {
+            addImage(pdf, data.data, data.alpha, data.imageType, colorSpace, data.bitsPerComponent)
         }
+        setPhysicalSize(data.physicalWidth, data.physicalHeight)
+        setOrientation(data.orientation)
+    }
+
+    // Takes the image data's pixels and what its image object is written with
+    private func use(_ d: ImageData) {
+        setPixels(d.pixelWidth, d.pixelHeight)
+        colorKeyMask = d.colorKeyMask
+        decodeColors = d.decodeColors
+        palette = d.palette
+        invertedInks = d.invertedInks
     }
 
     ///
@@ -130,42 +129,15 @@ public class Image : Drawable {
     }
 
     private init(_ objects: inout [PDFobj], _ bytes: [UInt8]) throws {
-        let imageType = try Image.typeOf(bytes)
-        var data: [UInt8]
-        var alpha = [UInt8]()
-        if imageType == ImageType.JPG {
-            let jpg = try JPGImage(bytes)
-            data = jpg.getData()
-            setPixels(Int(jpg.getWidth()), Int(jpg.getHeight()))
-            if jpg.getColorComponents() == 1 {
-                addImageToObjects(&objects, &data, &alpha, imageType, "DeviceGray", 8)
-            } else if jpg.getColorComponents() == 3 {
-                addImageToObjects(&objects, &data, &alpha, imageType, "DeviceRGB", 8)
-            } else if jpg.getColorComponents() == 4 {
-                invertedInks = jpg.isAdobe()
-                addImageToObjects(&objects, &data, &alpha, imageType, "DeviceCMYK", 8)
-            }
-            setPhysicalSize(jpg.getPhysicalWidth(), jpg.getPhysicalHeight())
-            setOrientation(jpg.orientation)
-        } else if imageType == ImageType.PNG {
-            let png = try PNGImage(InputStream(data: Data(bytes)))
-            data = png.stream
-            alpha = png.getAlpha() ?? [UInt8]()
-            setPixels(png.getWidth(), png.getHeight())
-            colorKeyMask = png.getColorKeyMask()
-            decodeColors = png.decodeColors
-            palette = png.palette
-            let (colorSpace, bitsPerComponent) = png.getColorSpace()
-            addImageToObjects(&objects, &data, &alpha, imageType, colorSpace, bitsPerComponent)
-            setPhysicalSize(png.getPhysicalWidth(), png.getPhysicalHeight())
-        } else if imageType == ImageType.BMP {
-            let bmp = try BMPImage(InputStream(data: Data(bytes)))
-            data = bmp.getData()
-            alpha = bmp.getAlpha() ?? [UInt8]()
-            setPixels(bmp.getWidth(), bmp.getHeight())
-            addImageToObjects(&objects, &data, &alpha, imageType, "DeviceRGB", 8)
-            setPhysicalSize(bmp.getPhysicalWidth(), bmp.getPhysicalHeight())
+        let d = try ImageData(bytes)
+        use(d)
+        if let colorSpace = d.colorSpace {
+            var data = d.data
+            var alpha = d.alpha
+            addImageToObjects(&objects, &data, &alpha, d.imageType, colorSpace, d.bitsPerComponent)
         }
+        setPhysicalSize(d.physicalWidth, d.physicalHeight)
+        setOrientation(d.orientation)
     }
 
     // Returns the filters as the value of /Filter: a name, or an array of names
