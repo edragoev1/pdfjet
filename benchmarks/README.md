@@ -76,6 +76,23 @@ go run ./src/examples/example24 $EV                                # Go: 7 times
 
 Each prints the time of the document in milliseconds; the PDF is checked
 too: 2,546 pages, the last footer "Page 2546 of 2546". The figures of
+12 December 2026, before 9.2.7, for main at 32bb455b5 (ImageData; BigTable
+draws a column's text through textX, which centers a CENTER column) and
+v9.2.6 from its tag, on the same machine with nothing else running, the two
+alternated run by run, 7 runs of each, the median; Java is Example_24's own
+time, as below:
+
+| Port | v9.2.6 | 9.2.7 | |
+|---|---|---|---|
+| Go | 919 ms | 925 ms | +0.7% |
+| Java | 1,550 ms | 1,551 ms | +0.1% |
+| C# | 2,235 ms | 2,263 ms | +1.3% |
+| Swift | 2,281 ms | 2,328 ms | +2.1% |
+
+Every port within the 5%, main's PDF 2,546 pages, the last footer "Page
+2546 of 2546".
+
+The figures of
 12 December 2026, the day of 9.2.5, for main at 41663cfb1 (the TextFrame
 grid redesigned) and v9.2.3 from its tag, on the same machine with nothing
 else running, the two alternated run by run, 7 runs of each, the median.

@@ -7,7 +7,7 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
-## Unreleased (9.2.7)
+## v9.2.7 — 2026-12-12
 
 - **`ImageData`: an image read once for many PDFs.** A PNG, JPEG or BMP file
   read into an `ImageData`, its pixels decoded and compressed as a PDF holds
