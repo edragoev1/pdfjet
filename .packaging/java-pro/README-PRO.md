@@ -32,7 +32,7 @@ and templates of PDFjet Forms filled in from a program. The API reference, `docs
   of a text may break, for American and British English, French, Spanish and
   German, which TextBlock, TextFrame and the table cells break at. The
   licenses of its patterns are in `HYPHENATION-PATTERNS-LICENSES.txt`.
-- **Templates** (`com.pdfjet.template`), a beta: a design of PDFjet Forms, the
+- **Templates** (`com.pdfjet.template`): a design of PDFjet Forms, the
   PDF Forms saves, filled in from a program by its labels, `set("Customer",
   "Acme")`, and words in braces, `{invoiceNumber}`, its tables given their
   rows; each `save` a new PDF, PDF/A-3 and PDF/UA, laid out as Forms lays
