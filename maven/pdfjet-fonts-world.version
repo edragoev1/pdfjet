@@ -1,0 +1,10 @@
+# The version of com.pdfjet:pdfjet-fonts-world on Maven Central, and the
+# SHA-256 of its files, resources/fonts/world without the Go and Swift files:
+# the sha256sum of each file, sorted by path, run through sha256sum. It is
+# published again only when its files change, under the number of that
+# release (the owner, 12 December 2026, as Maven Central limits the size a
+# month): package-maven.sh puts it in the bundle when this version is the
+# release's, and fails when the files are not those of this hash. The same
+# number is in BundledFonts.WORLD_VERSION and in the install lines of
+# README.md, llms-java.txt and com/pdfjet/fonts, which util/check-version.sh checks.
+9.2.7 5418431ed38d5a615a4840783c79d878b13fed3364933583a6cb6aad1980c64a

@@ -55,6 +55,54 @@ expect() {
     fi
 }
 
+# The version of Maven's com.pdfjet:pdfjet-fonts-world, the release its fonts
+# last changed in, from maven/pdfjet-fonts-world.version (since 12 December
+# 2026); a commit without that file published it at every release.
+WORLD=$(content maven/pdfjet-fonts-world.version 2> /dev/null | grep -v '^#' | cut -d' ' -f1)
+if [ -n "$WORLD" ]; then
+    expect com/pdfjet/BundledFonts.java "WORLD_VERSION = \"$WORLD\";"
+else
+    WORLD=$NUMBER
+fi
+
+# Each version in the install lines of a file is the one of its package:
+# WORLD for com.pdfjet:pdfjet-fonts-world (a <version> belongs to the
+# <artifactId> before it), else NUMBER. The second argument, 1, asks for at
+# least one install line.
+checkInstallLines() {
+    local found
+    found=$(content "$1" | awk '{
+        line = $0
+        re = "<artifactId>[a-z-]+</artifactId>|<version>[0-9.]+</version>|com\\.pdfjet:[a-z-]+:[0-9.]+"
+        re = re "|--version [0-9.]+|Version=\"[0-9.]+\"|from: \"[0-9.]+\"|/v9@v[0-9.]+"
+        while (match(line, re)) {
+            m = substr(line, RSTART, RLENGTH)
+            line = substr(line, RSTART + RLENGTH)
+            if (m ~ /^<artifactId>/) {
+                gsub(/<\/?artifactId>/, "", m); artifact = m; continue
+            }
+            package = ""
+            if (m ~ /^<version>/) package = artifact
+            if (m ~ /^com\.pdfjet:/) { split(m, part, ":"); package = part[2] }
+            match(m, /[0-9]+(\.[0-9]+)+/)
+            print NR, (package == "pdfjet-fonts-world" ? "world" : "main"), substr(m, RSTART, RLENGTH)
+        }
+    }')
+    if [ -z "$found" ] && [ "${2:-}" = 1 ]; then
+        echo "$1 has no install lines with a version: the check found nothing to check" >&2
+        failed=1
+    fi
+    while read -r n kind v; do
+        [ -z "$n" ] && continue
+        want=$NUMBER
+        [ "$kind" = world ] && want=$WORLD
+        if [ "$v" != "$want" ]; then
+            echo "$1 line $n names $v, not $want" >&2
+            failed=1
+        fi
+    done <<< "$found"
+}
+
 for file in com/pdfjet/PDF.java net/pdfjet/PDF.cs src/pdf.go Sources/PDFjet/PDF.swift; do
     expect "$file" "\"$PRODUCER\""
 done
@@ -82,25 +130,24 @@ elif [ -z "$DRAFT" ]; then
     fi
     # The install lines of README.md and of the four guides for AI coding
     # assistants, Maven, Gradle, NuGet, SwiftPM and go get, name the version
-    # being released, the main package and the fonts alike: on 3 November
-    # 2026 the main package's said 9.1.5 and the fonts' 9.1.7, and 9.2.1's
-    # guides went out naming 9.1.9.
+    # being released: on 3 November 2026 the main package's said 9.1.5 and
+    # the fonts' 9.1.7, and 9.2.1's guides went out naming 9.1.9. The one
+    # exception is Maven's com.pdfjet:pdfjet-fonts-world, which names the
+    # version of its fonts, WORLD below, published only when they change.
     for file in README.md llms-java.txt llms-dotnet.txt llms-go.txt llms-swift.txt; do
-        lines=$(content "$file" | grep -nE '<version>[0-9.]+</version>|com\.pdfjet:[a-z-]+:[0-9.]+|--version [0-9.]+|Version="[0-9.]+"|from: "[0-9.]+"|/v9@v[0-9.]+')
-        if [ -z "$lines" ]; then
-            echo "$file has no install lines with a version: the check found nothing to check" >&2
-            failed=1
-        fi
-        while IFS= read -r line; do
-            [ -z "$line" ] && continue
-            found=$(grep -oE '<version>[0-9.]+<|:[0-9.]+"|--version [0-9.]+|Version="[0-9.]+"|from: "[0-9.]+"|@v[0-9.]+' <<< "${line#*:}" | grep -oE '[0-9]+(\.[0-9]+)+')
-            for v in $found; do
-                if [ "$v" != "$NUMBER" ]; then
-                    echo "$file line ${line%%:*} names $v, not $NUMBER" >&2
-                    failed=1
-                fi
-            done
-        done <<< "$lines"
+        checkInstallLines "$file" 1
+    done
+fi
+
+# The font classes of pdfjet-fonts-world say how to add it, at WORLD
+if [ -z "$DRAFT" ] && [ -n "$(content maven/pdfjet-fonts-world.version 2> /dev/null)" ]; then
+    if [ -n "$AT" ]; then
+        fontFiles=$(git ls-tree --name-only "$AT" com/pdfjet/fonts/ | grep '\.java$')
+    else
+        fontFiles=$(ls com/pdfjet/fonts/*.java)
+    fi
+    for file in $fontFiles; do
+        checkInstallLines "$file"
     done
 fi
 

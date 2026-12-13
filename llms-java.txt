@@ -14,7 +14,7 @@ Maven:
 </dependency>
 ```
 
-Gradle: `implementation("com.pdfjet:pdfjet:9.2.7")`. For Chinese, Japanese, Korean, Arabic, Hebrew and Thai, add `com.pdfjet:pdfjet-fonts-world` of the same version.
+Gradle: `implementation("com.pdfjet:pdfjet:9.2.7")`. For Chinese, Japanese, Korean, Arabic, Hebrew and Thai, add `com.pdfjet:pdfjet-fonts-world`, version 9.2.7 (`implementation("com.pdfjet:pdfjet-fonts-world:9.2.7")`): it gets a new version only when its fonts change, not with every release of PDFjet.
 
 ```java
 import java.io.*;

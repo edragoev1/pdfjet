@@ -116,10 +116,10 @@ class BundledFontsTest {
                 + "IBM Plex Sans Arabic is in the package com.pdfjet:pdfjet-fonts-world, with PDFjet's fonts for "
                 + "Chinese, Japanese, Korean, Arabic, Hebrew, Thai, the Indic scripts, Sinhala, Khmer, Lao and Myanmar. Add it next to com.pdfjet:pdfjet: "
                 + "<dependency><groupId>com.pdfjet</groupId><artifactId>pdfjet-fonts-world</artifactId>"
-                + "<version>" + PDF.VERSION + "</version></dependency> "
-                + "(Gradle: implementation(\"com.pdfjet:pdfjet-fonts-world:" + PDF.VERSION + "\"))",
+                + "<version>" + BundledFonts.WORLD_VERSION + "</version></dependency> "
+                + "(Gradle: implementation(\"com.pdfjet:pdfjet-fonts-world:" + BundledFonts.WORLD_VERSION + "\"))",
                 BundledFonts.worldMissing(com.pdfjet.fonts.IBMPlexSansArabic.Regular));
-        assertTrue(PDF.VERSION.matches("[0-9]+\\.[0-9]+\\.[0-9]+"), PDF.VERSION);
+        assertTrue(BundledFonts.WORLD_VERSION.matches("[0-9]+\\.[0-9]+\\.[0-9]+"), BundledFonts.WORLD_VERSION);
         assertTrue(BundledFonts.worldMissing(com.pdfjet.fonts.IBMPlexSansJP.Regular)
                 .startsWith(
                         "fonts/IBMPlexSansJP/IBMPlexSansJP-Regular.otf is not a file, nor in resources/fonts/world. "

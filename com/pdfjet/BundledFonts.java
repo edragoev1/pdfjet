@@ -78,6 +78,12 @@ final class BundledFonts {
         return faces;
     }
 
+    // The version of com.pdfjet:pdfjet-fonts-world to add, the release its
+    // fonts last changed in: it is published again only then, not with every
+    // release of PDFjet (maven/pdfjet-fonts-world.version, which
+    // util/check-version.sh holds this to).
+    static final String WORLD_VERSION = "9.2.7";
+
     // What the fonts of the jar com.pdfjet:pdfjet-fonts-world are for.
     static final String WORLD_SCRIPTS =
             "with PDFjet's fonts for Chinese, Japanese, Korean, Arabic, Hebrew, Thai, the Indic scripts, Sinhala, Khmer, Lao and Myanmar";
@@ -229,8 +235,8 @@ final class BundledFonts {
                 + familyName(family) + " is in the package com.pdfjet:pdfjet-fonts-world, " + WORLD_SCRIPTS + ". "
                 + "Add it next to com.pdfjet:pdfjet: "
                 + "<dependency><groupId>com.pdfjet</groupId><artifactId>pdfjet-fonts-world</artifactId>"
-                + "<version>" + PDF.VERSION + "</version></dependency> "
-                + "(Gradle: implementation(\"com.pdfjet:pdfjet-fonts-world:" + PDF.VERSION + "\"))";
+                + "<version>" + WORLD_VERSION + "</version></dependency> "
+                + "(Gradle: implementation(\"com.pdfjet:pdfjet-fonts-world:" + WORLD_VERSION + "\"))";
     }
 
     static final int SANS = 0;

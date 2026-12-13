@@ -10,6 +10,10 @@
 # Hebrew and Thai, with their licenses (the owner, 30 October 2026). Each artifact has its jar, sources jar, javadoc jar and POM,
 # each signed with the owner's GPG key and with its MD5, SHA-1, SHA-256 and
 # SHA-512 checksums, in the layout of the repository, both in one zip.
+# pdfjet-fonts-world is in it only when maven/pdfjet-fonts-world.version names
+# this release: it keeps its version until its fonts change (the owner, 12
+# December 2026, as Maven Central limits the size published a month), and the
+# script fails when they changed and that file still names an older release.
 #
 #   ./package-maven.sh 9.2.3 ~/Projects/PDFjet-ForJava-Core-9.2.3.zip
 #
@@ -62,9 +66,24 @@ fi
 work=out/maven/work
 dir=out/maven/stage/com/pdfjet/pdfjet/$packageVersion
 base=$dir/pdfjet-$packageVersion
-worldDir=out/maven/stage/com/pdfjet/pdfjet-fonts-world/$packageVersion
-worldBase=$worldDir/pdfjet-fonts-world-$packageVersion
-rm -rf out/maven/stage "$work" && mkdir -p "$dir" "$worldDir" "$work/docs" "$work/sources"
+# pdfjet-fonts-world is published at the release its fonts were last changed
+# in, the version of maven/pdfjet-fonts-world.version, with the hash of its
+# files; a tag before that file had it at every release.
+if worldLine=$(git show "$ref:maven/pdfjet-fonts-world.version" 2> /dev/null | grep -v '^#'); then
+    read -r worldVersion worldHash <<< "$worldLine"
+else
+    worldVersion=$version worldHash=
+fi
+if [ "$worldVersion" = "$version" ]; then
+    worldPackage=$packageVersion
+    worldDir=out/maven/stage/com/pdfjet/pdfjet-fonts-world/$worldPackage
+else
+    # Made all the same, for the check of PDFjet with it, but not published
+    worldPackage=$worldVersion
+    worldDir=out/maven/work/world-jar
+fi
+worldBase=$worldDir/pdfjet-fonts-world-$worldPackage
+rm -rf out/maven/stage "$work" && mkdir -p "$dir" "$work/docs" "$work/sources" && mkdir -p "$worldDir"
 
 # The jar, as released, and the European fonts PDFjet carries in it, so that
 # the jar of Maven Central works out of the box (the owner, 29 October 2026);
@@ -112,14 +131,21 @@ if [ "$(find "$work/world/com/pdfjet/fonts/world" -name '*.otf' | wc -l)" -ne 59
         "the 21 .otf of IBM Plex Sans Arabic, Hebrew and Thai and the 26 .otf of Noto Sans for" \
         "the 13 Indic and Southeast Asian scripts" >&2; exit 1
 fi
+hash=$(cd "$work/world/com/pdfjet/fonts/world" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum |
+    sha256sum | cut -c1-64)
+if [ -n "$worldHash" ] && [ "$hash" != "$worldHash" ]; then
+    echo "The files of pdfjet-fonts-world changed since $worldVersion: publish it again as $version," \
+        "with \"$version $hash\" in maven/pdfjet-fonts-world.version, and $version in BundledFonts.WORLD_VERSION" \
+        "and the install lines of README.md, llms-java.txt and com/pdfjet/fonts." >&2; exit 1
+fi
 printf 'Automatic-Module-Name: com.pdfjet.fonts.world\nImplementation-Title: PDFjet world fonts\nImplementation-Version: %s\n' \
-    "$packageVersion" > "$work/world-manifest.txt"
+    "$worldPackage" > "$work/world-manifest.txt"
 jar --create --date="$date" --file "$worldBase.jar" --manifest "$work/world-manifest.txt" -C "$work/world" com
 # Maven Central asks every jar for a sources jar and a javadoc jar; this one
 # has no code, and they have a README that says so.
 mkdir -p "$work/world-readme"
 cat > "$work/world-readme/README.txt" <<README
-com.pdfjet:pdfjet-fonts-world $packageVersion has no code: it is the fonts PDFjet
+com.pdfjet:pdfjet-fonts-world $worldPackage has no code: it is the fonts PDFjet
 carries for Chinese, Japanese, Korean, Arabic, Hebrew, Thai, the Indic
 scripts, Sinhala, Khmer, Lao and Myanmar: IBM Plex Sans JP, KR, SC and TC,
 Regular, SemiBold and Bold, IBM Plex Sans Arabic, Hebrew and Thai, Thin to
@@ -144,7 +170,7 @@ jar --create --date="$date" --file "$base-sources.jar" -C "$work/sources" com -C
 # The POMs of the same commit as the sources
 git archive "$commit" maven | tar -x -C "$work"
 sed -e "s/\$version\\$/$packageVersion/g" -e "s/\$commit\\$/$commit/g" "$work/maven/pdfjet.pom" > "$base.pom"
-sed -e "s/\$version\\$/$packageVersion/g" -e "s/\$commit\\$/$commit/g" "$work/maven/pdfjet-fonts-world.pom" > "$worldBase.pom"
+sed -e "s/\$version\\$/$worldPackage/g" -e "s/\$commit\\$/$commit/g" "$work/maven/pdfjet-fonts-world.pom" > "$worldBase.pom"
 
 # The jar and the sources jar are of the same code: a class for each source
 # file, and a source for each class, declared in a file of its own name or
@@ -197,8 +223,12 @@ if [ "$with" != found ]; then
 fi
 echo "Without com.pdfjet:pdfjet-fonts-world: $without"
 
-files=("$base.jar" "$base-sources.jar" "$base-javadoc.jar" "$base.pom"
-    "$worldBase.jar" "$worldBase-sources.jar" "$worldBase-javadoc.jar" "$worldBase.pom")
+files=("$base.jar" "$base-sources.jar" "$base-javadoc.jar" "$base.pom")
+stageDirs=("$dir")
+if [ "$worldVersion" = "$version" ]; then
+    files+=("$worldBase.jar" "$worldBase-sources.jar" "$worldBase-javadoc.jar" "$worldBase.pom")
+    stageDirs+=("$worldDir")
+fi
 if [ -z "${PDFJET_UNSIGNED:-}" ]; then
     for f in "${files[@]}"; do
         gpg --yes --armor --detach-sign ${GPG_KEY:+--local-user "$GPG_KEY"} "$f"
@@ -206,12 +236,14 @@ if [ -z "${PDFJET_UNSIGNED:-}" ]; then
 else
     echo "PDFJET_UNSIGNED: no signatures; this bundle is not for Maven Central." >&2
 fi
-for f in "$dir"/* "$worldDir"/*; do
-    case $f in *.asc|*.md5|*.sha1|*.sha256|*.sha512) continue ;; esac
-    md5sum "$f" | cut -d' ' -f1 | tr -d '\n' > "$f.md5"
-    sha1sum "$f" | cut -d' ' -f1 | tr -d '\n' > "$f.sha1"
-    sha256sum "$f" | cut -d' ' -f1 | tr -d '\n' > "$f.sha256"
-    sha512sum "$f" | cut -d' ' -f1 | tr -d '\n' > "$f.sha512"
+for d in "${stageDirs[@]}"; do
+    for f in "$d"/*; do
+        case $f in *.asc|*.md5|*.sha1|*.sha256|*.sha512) continue ;; esac
+        md5sum "$f" | cut -d' ' -f1 | tr -d '\n' > "$f.md5"
+        sha1sum "$f" | cut -d' ' -f1 | tr -d '\n' > "$f.sha1"
+        sha256sum "$f" | cut -d' ' -f1 | tr -d '\n' > "$f.sha256"
+        sha512sum "$f" | cut -d' ' -f1 | tr -d '\n' > "$f.sha512"
+    done
 done
 if [ -z "${PDFJET_UNSIGNED:-}" ]; then
     for f in "${files[@]}"; do
@@ -224,4 +256,8 @@ rm -f "$bundle"
 (cd out/maven/stage && zip -q -r "../$(basename "$bundle")" com)
 echo "$bundle: $(du -h "$bundle" | cut -f1), $(unzip -Z1 "$bundle" | grep -vc '/$') files, from $(basename "$zip"), commit $commit"
 echo "  $(basename "$base.jar"): $(du -h "$base.jar" | cut -f1)"
-echo "  $(basename "$worldBase.jar"): $(du -h "$worldBase.jar" | cut -f1)"
+if [ "$worldVersion" = "$version" ]; then
+    echo "  $(basename "$worldBase.jar"): $(du -h "$worldBase.jar" | cut -f1)"
+else
+    echo "  pdfjet-fonts-world: not in the bundle, it stays at $worldVersion, its files unchanged"
+fi

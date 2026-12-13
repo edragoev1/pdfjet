@@ -33,7 +33,8 @@ same output come in four languages, and none of them needs a third-party library
 > [!IMPORTANT]
 > **PDFjet includes every European language (Latin, Greek, Cyrillic). For
 > other scripts, add one package:** the fonts for Chinese, Japanese, Korean,
-> Arabic, Hebrew and Thai, the same version as PDFjet.
+> Arabic, Hebrew and Thai: on Maven, version 9.2.7, which changes only when
+> its fonts do; on NuGet, the same version as PDFjet.
 >
 > | | Add |
 > |---|---|
@@ -189,8 +190,10 @@ implementation("com.pdfjet:pdfjet:9.2.7")
 ```
 
 PDFjet includes every European language (Latin, Greek, Cyrillic). **For
-other scripts, add one package, `com.pdfjet:pdfjet-fonts-world`, the same
-version:** the fonts for Chinese, Japanese, Korean, Arabic, Hebrew and Thai.
+other scripts, add one package, `com.pdfjet:pdfjet-fonts-world`, version
+9.2.7:** the fonts for Chinese, Japanese, Korean, Arabic, Hebrew and Thai. It
+gets a new version only when its fonts change, not with every release of
+PDFjet.
 
 ```xml
 <dependency>
