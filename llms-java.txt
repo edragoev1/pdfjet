@@ -25,7 +25,7 @@ import com.pdfjet.fonts.*;
 
 ## Rules
 
-1. **End every document with `pdf.complete()`.** It writes the end of the file and closes the stream. A PDF without it is broken.
+1. **End every document with `pdf.complete()`.** It writes the end of the file and closes the stream. A PDF without it is broken. A new page needs no completing of its own: `page.complete(objects)` is only for a page of an existing PDF.
 2. **Coordinates are points (1/72 inch) from the top-left corner of the page; y grows downward.** `Letter.PORTRAIT` is 612 x 792, `A4.PORTRAIT` 595 x 842. A margin of 50 leaves a width of 512 on Letter.
 3. **Create, set, place, draw:** make a component, set it up, then `setLocation(x, y)` and `drawOn(page)`. Setters return the object, so calls chain. Most `drawOn` methods return `float[] {x, y}` where the component ended: place the next one below it, `y = block.drawOn(page)[1] + 12f;`.
 4. **Pages:** `new Page(pdf, Letter.PORTRAIT)` makes a page and adds it to the document at once: it needs no `pdf.addPage(page)` (adding it again changes nothing). For content longer than one page, let the component make the pages: `table.drawOn(pdf, pages, Letter.PORTRAIT)` (also `Markdown`) fills a `List<Page>` you pass in, as many as it needs. **Those pages are not in the document yet: add them with `pdf.addPages(pages)`** after drawing on them, for example after adding footers such as "Page 3 of 7" with `page.addFooter(textLine)`. Give the table a bottom margin, `table.setBottomMargin(50f)`, so that its last row on each page stays clear of the footer. Forgetting it gives "A PDF needs at least one page" or a document without them.
