@@ -116,6 +116,9 @@ type PDF struct {
 	// that was drawn on lost its fields, and viewers showed none of their
 	// values (Stefan Ostermann's fork of PDFjet, 19 October 2026).
 	acroForm []string
+	// The /Info of the PDF whose objects were added: its title, author,
+	// subject, keywords and creator stay, unless this document sets them.
+	readInfo []string
 }
 
 // ocgObject holds an object number and a name.
@@ -1095,6 +1098,11 @@ func (pdf *PDF) addInfoObject() int {
 	pdf.appendInfoText("/Subject", pdf.subject)
 	pdf.appendInfoText("/Keywords", pdf.keywords)
 	pdf.appendInfoText("/Creator", pdf.creator)
+	pdf.appendReadInfo("/Title", pdf.title)
+	pdf.appendReadInfo("/Author", pdf.author)
+	pdf.appendReadInfo("/Subject", pdf.subject)
+	pdf.appendReadInfo("/Keywords", pdf.keywords)
+	pdf.appendReadInfo("/Creator", pdf.creator)
 	pdf.appendInfoText("/Producer", pdf.producer)
 	pdf.appendInfoString("/CreationDate", []byte(pdf.getDate()))
 	pdf.appendString(">>\n")
@@ -1106,6 +1114,26 @@ func (pdf *PDF) addInfoObject() int {
 // the XMP creation date 2026-01-31T12:00:00Z is D:20260131120000Z.
 func (pdf *PDF) getDate() string {
 	return "D:" + strings.NewReplacer("-", "", "T", "", ":", "").Replace(pdf.createDate)
+}
+
+// appendReadInfo appends the entry of the information dictionary of the PDF
+// whose objects were added, as it was read, when this document does not set it
+// and its value is a string.
+func (pdf *PDF) appendReadInfo(key, text string) {
+	if text != "" || pdf.readInfo == nil {
+		return
+	}
+	i := dictEntryIndex(pdf.readInfo, key)
+	if i == -1 || i+1 >= len(pdf.readInfo) {
+		return
+	}
+	value := pdf.readInfo[i+1]
+	if strings.HasPrefix(value, "(") || (strings.HasPrefix(value, "<") && value != "<<") {
+		pdf.appendString(key)
+		pdf.appendString(" ")
+		pdf.appendString(value)
+		pdf.appendString("\n")
+	}
 }
 
 // appendInfoText appends an entry of the information dictionary with the text,
@@ -2027,6 +2055,42 @@ func (pdf *PDF) MergePages(objects []*PDFobj, pageNumbers ...int) error {
 		}
 		seen[number] = true
 		listed = append(listed, pageObjects[number-1])
+	}
+	pdf.mergePages(objects, listed)
+	return nil
+}
+
+// MergeExcept adds the pages of a document that was read with Read after the
+// pages of this document, all but the listed ones: this is how pages are
+// deleted from a PDF. To delete pages 2 and 5 of a document:
+//
+//	objects, err := pdf.Read(reader)
+//	err = pdf.MergeExcept(objects, 2, 5)
+//	pdf.Complete()
+//
+// MergePages(objects, 3, 1, 2) puts the pages in another order, and a page of
+// this document made with NewPage(pdf, size) between two merges is a page
+// inserted between them. The pages are merged as Merge merges all of them, and
+// a link to a page that is left out leads nowhere. A page number that the
+// document does not have is refused: MergeExcept records the mistake and
+// returns it as an error.
+func (pdf *PDF) MergeExcept(objects []*PDFobj, pageNumbers ...int) error {
+	if err := pdf.checkMerge(objects); err != nil {
+		return err
+	}
+	pageObjects := pdf.GetPageObjects(objects)
+	left := make(map[int]bool)
+	for _, number := range pageNumbers {
+		if number < 1 || number > len(pageObjects) {
+			return pdf.fail("The document has no page " + strconv.Itoa(number) + ".")
+		}
+		left[number] = true
+	}
+	listed := make([]*PDFobj, 0, len(pageObjects))
+	for i, page := range pageObjects {
+		if !left[i+1] {
+			listed = append(listed, page)
+		}
 	}
 	pdf.mergePages(objects, listed)
 	return nil
@@ -3057,6 +3121,9 @@ func (pdf *PDF) ReadWithPassword(buf []byte, password string) (objects []*PDFobj
 	if root := objectNumbered(sorted, trailerRoot(trailer)); root != nil {
 		root.root = true
 	}
+	if info := objectNumbered(sorted, trailerEntry(trailer, "/Info")); info != nil {
+		info.info = true
+	}
 	readObjects := make(map[int]*PDFobj, len(sorted))
 	for _, obj := range sorted {
 		readObjects[obj.number] = obj
@@ -3069,6 +3136,12 @@ func (pdf *PDF) ReadWithPassword(buf []byte, password string) (objects []*PDFobj
 // names, or 0. The trailer is the dictionary after the cross-reference table,
 // or that of the cross-reference stream.
 func trailerRoot(trailer *PDFobj) int {
+	return trailerEntry(trailer, "/Root")
+}
+
+// trailerEntry returns the number of the object that the entry of the trailer
+// names, or 0.
+func trailerEntry(trailer *PDFobj, key string) int {
 	if trailer == nil {
 		return 0
 	}
@@ -3077,7 +3150,7 @@ func trailerRoot(trailer *PDFobj) int {
 		return 0
 	}
 	tokens := trailer.dict[open:]
-	i := dictEntryIndex(tokens, "/Root")
+	i := dictEntryIndex(tokens, key)
 	if i == -1 || !isObjectReference(tokens, i+1) {
 		return 0
 	}
@@ -3811,8 +3884,24 @@ func (pdf *PDF) AddObjects(objects []*PDFobj) error {
 	// Its references take generation 0, as every object's does (review of
 	// 20 October 2026): "7 1 R" named an object the PDF no longer had
 	pdf.acroForm = generationZero(acroFormOf(objects))
+	pdf.readInfo = infoOf(objects)
 	completeFontObjects(objects)
 	pdf.addObjectsToPDF(objects)
+	return nil
+}
+
+// infoOf returns the dictionary of the information object of the objects, the
+// one that the trailer's /Info names, or nil.
+func infoOf(objects []*PDFobj) []string {
+	for _, obj := range objects {
+		if obj.info {
+			tokens := objectValue(obj)
+			if len(tokens) == 0 || tokens[0] != "<<" {
+				return nil
+			}
+			return tokens
+		}
+	}
 	return nil
 }
 

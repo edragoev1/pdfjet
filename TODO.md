@@ -82,6 +82,14 @@ their tests.
 
 ## Open
 
+- **Later, not planned yet: fill in the form of an existing PDF (the
+  owner, 14 December 2026).** Set the values of the AcroForm text fields
+  and check boxes of a PDF that was read, such as a government or tax form,
+  by the fields' names. Each filled field needs its appearance drawn, in a
+  font that the form may not embed, so it is work of its own, not a small
+  change; the most valued of the editing ideas of 14 December. Editing the
+  text already on a page and true redaction stay out.
+
 - **9.2.9, at the release: Write's reference PDFs.** Move Write's Java jar
   to the 9.2.9 tag (get-libs.sh) and remake its reference PDFs
   (WRITE_OUT=... ./test.sh), so that Rust Write's check-pdf passes again:

@@ -54,6 +54,7 @@ page.Complete(objects);
 pdf.AddObjects(objects);
 pdf.Complete();
 ```
+- **Pages of an existing PDF.** `pages[0].SetRotation(pages[0].GetRotation() + 90)` turns a page on its page object, before `AddObjects` or a merge. A new PDF takes pages of one that was read: `pdf.MergeExcept(objects, 2, 5)` deletes pages 2 and 5, `pdf.Merge(objects, 3, 1, 2)` puts them in another order, and `new Page(pdf, Letter.PORTRAIT)` between `pdf.Merge(objects, 1)` and `pdf.Merge(objects, 2)` inserts a page. `pdf.SetTitle(...)` names the PDF written; `AddObjects` keeps the title, author, subject and keywords of the PDF read that are not set.
 
 ## A page of text
 
@@ -156,7 +157,7 @@ Headings, lists, tables, quotes, code and links, tagged in a PDF/UA document (Ex
 - Charts: `SimpleBarChart`, `SimpleLineChart`, `SimpleScatterChart`, `DonutChart`
 - Barcodes: `Barcode` (Code 128, Code 39, UPC-A, EAN-13), `QRCode`, `DataMatrix`, `PDF417`
 - Interactive: links and destinations, `Bookmark`, file attachments, `CheckBox`, `RadioButton`, `Form` and `Field`
-- Existing PDFs: `new PDF(stream).Read(inputStream)` opens one; then stamp, fill, merge and split (Examples 48 to 50)
+- Existing PDFs: `new PDF(stream).Read(inputStream)` opens one; then stamp, fill, merge, split, delete, reorder and rotate pages (Examples 48 to 50)
 
 ## Examples
 

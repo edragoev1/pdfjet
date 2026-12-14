@@ -827,4 +827,62 @@ import Testing
         image.drawOn(page)
         #expect(throws: (any Error).self) { try memory.pdf.complete() }
     }
+
+    // Returns the information dictionary of the objects, the one the trailer names.
+    private func info(_ objects: [PDFobj]) -> PDFobj? {
+        return objects.first { $0.info }
+    }
+
+    @Test func mergeExceptLeavesTheListedPagesOut() throws {
+        let memory = MemoryPDF()
+        try memory.pdf.mergeExcept(TestSupport.read(document("A1", "A2", "A3", "A4")), [2, 4])
+        try memory.pdf.complete()
+        let objects = try TestSupport.read(memory.bytes)
+        let contents = pageContents(objects)
+        try #require(contents.count == 2)
+        #expect(contents[0].contains(TestSupport.hex("A1")))
+        #expect(contents[1].contains(TestSupport.hex("A3")))
+        expectReferencesResolve(objects)
+    }
+
+    @Test func mergeExceptRefusesAPageTheDocumentDoesNotHave() throws {
+        let memory = MemoryPDF()
+        let objects = try TestSupport.read(document("A1", "A2"))
+        expectMessage("The document has no page 3.") {
+            try memory.pdf.mergeExcept(objects, [3])
+        }
+    }
+
+    @Test func aPageReadIsTurnedBySetRotation() throws {
+        let memory = MemoryPDF()
+        let objects = try TestSupport.read(document("A1", "A2"))
+        let pages = memory.pdf.getPageObjects(from: objects)
+        #expect(pages[0].getRotation() == 0)
+        pages[0].setRotation(-90)
+        pages[1].setRotation(pages[1].getRotation() + 90)
+        pages[1].setRotation(45)        // Ignored
+        try memory.pdf.merge(objects)
+        try memory.pdf.complete()
+        let merged = PDF().getPageObjects(from: try TestSupport.read(memory.bytes))
+        #expect(merged[0].getRotation() == 270)
+        #expect(merged[1].getRotation() == 90)
+    }
+
+    @Test func addedObjectsKeepTheInfoThatIsNotSet() throws {
+        let original = MemoryPDF()
+        _ = original.pdf.setTitle("Quarterly report")
+        _ = original.pdf.setAuthor("Writer")
+        _ = Page(original.pdf, Letter.PORTRAIT)
+        try original.pdf.complete()
+        let read = try #require(info(try TestSupport.read(original.bytes)))
+
+        let memory = MemoryPDF()
+        _ = memory.pdf.setAuthor("Reviewer")
+        try memory.pdf.addObjects(TestSupport.read(original.bytes))
+        try memory.pdf.complete()
+        let written = try #require(info(try TestSupport.read(memory.bytes)))
+        #expect(written.getValue("/Title") == read.getValue("/Title"))
+        #expect(written.getValue("/Author") != read.getValue("/Author"))
+        #expect(!written.getValue("/Author").isEmpty)
+    }
 }

@@ -29,6 +29,7 @@ public final class PDFobj {
     final var budget: DecodeBudget? // What the streams of the PDF this was read from may still decode to
     var gsNumber = -1
     var root = false                // The catalog that the trailer's /Root names
+    var info = false                // The information dictionary that the trailer's /Info names
     // The objects of a font added to the objects, of which this is the Type0
     // font, filled in when they are added to a PDF
     var fontObjects: FontObjects?
@@ -890,6 +891,43 @@ public final class PDFobj {
     // the index is past it.
     private final func indexAt(_ dict: [String], _ index: Int) -> Int {
         return (index < 0) ? 0 : min(index, dict.count)
+    }
+
+    ///
+    /// Returns how far this page is turned clockwise when it is displayed: 0,
+    /// 90, 180 or 270 degrees, from the /Rotate of the page or of the page tree.
+    /// Use it on a page object that getPageObjects returned.
+    ///
+    /// - Returns: the angle.
+    ///
+    public final func getRotation() -> Int {
+        guard let degrees = Int(getValue("/Rotate")), degrees % 90 == 0 else {
+            return 0
+        }
+        return ((degrees % 360) + 360) % 360
+    }
+
+    ///
+    /// Turns this page clockwise when it is displayed, as Page.setRotation
+    /// turns a page of a new PDF: a page that was scanned on its side is turned
+    /// with page.setRotation(page.getRotation() + 90). The content stays as it
+    /// is, and so do the coordinates of what is drawn on the page. An angle
+    /// that is not a multiple of 90 is ignored. Use it on a page object that
+    /// getPageObjects returned, before the objects are added or merged.
+    ///
+    /// - Parameter degrees: the angle: 0, 90, 180 or 270, or any multiple of 90.
+    ///
+    public final func setRotation(_ degrees: Int) {
+        if degrees % 90 != 0 {
+            return
+        }
+        let range = PDF.valueRange(self)
+        var tokens = Array(dict[range])
+        if tokens.first != "<<" {
+            return
+        }
+        PDF.setEntry(&tokens, "/Rotate", [String(((degrees % 360) + 360) % 360)])
+        dict.replaceSubrange(range, with: tokens)
     }
 
     ///

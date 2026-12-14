@@ -1041,3 +1041,74 @@ func TestSVGTextOnAPageThatWasReadNeedsAFont(t *testing.T) {
 		t.Errorf("the error is %v", doc.pdf.err)
 	}
 }
+
+// testInfo returns the information dictionary of the objects, the one the
+// trailer names.
+func testInfo(objects []*PDFobj) *PDFobj {
+	for _, obj := range objects {
+		if obj.info {
+			return obj
+		}
+	}
+	return nil
+}
+
+func TestMergeExceptLeavesTheListedPagesOut(t *testing.T) {
+	doc := testNewDoc()
+	if err := doc.pdf.MergeExcept(testRead(t, testMergeDocument("A1", "A2", "A3", "A4")), 2, 4); err != nil {
+		t.Fatal(err)
+	}
+	objects := testRead(t, doc.complete())
+	testContainsAll(t, testPageContents(objects), "A1", "A3")
+	testReferencesResolve(t, objects)
+}
+
+func TestMergeExceptRefusesAPageTheDocumentDoesNotHave(t *testing.T) {
+	doc := testNewDoc()
+	err := doc.pdf.MergeExcept(testRead(t, testMergeDocument("A1", "A2")), 3)
+	testMergeError(t, err, "The document has no page 3.")
+}
+
+func TestMergeAPageReadIsTurnedBySetRotation(t *testing.T) {
+	doc := testNewDoc()
+	objects := testRead(t, testMergeDocument("A1", "A2"))
+	pages := doc.pdf.GetPageObjects(objects)
+	if pages[0].GetRotation() != 0 {
+		t.Errorf("rotation: want 0, got %d", pages[0].GetRotation())
+	}
+	pages[0].SetRotation(-90)
+	pages[1].SetRotation(pages[1].GetRotation() + 90)
+	pages[1].SetRotation(45) // Ignored
+	if err := doc.pdf.Merge(objects); err != nil {
+		t.Fatal(err)
+	}
+	merged := testNewPDF().GetPageObjects(testRead(t, doc.complete()))
+	if merged[0].GetRotation() != 270 || merged[1].GetRotation() != 90 {
+		t.Errorf("rotations: want 270 and 90, got %d and %d", merged[0].GetRotation(), merged[1].GetRotation())
+	}
+}
+
+func TestMergeAddedObjectsKeepTheInfoThatIsNotSet(t *testing.T) {
+	original := testNewDoc()
+	original.pdf.SetTitle("Quarterly report")
+	original.pdf.SetAuthor("Writer")
+	NewPage(original.pdf, letter.Portrait())
+	source := original.complete()
+	read := testInfo(testRead(t, source))
+
+	doc := testNewDoc()
+	doc.pdf.SetAuthor("Reviewer")
+	if err := doc.pdf.AddObjects(testRead(t, source)); err != nil {
+		t.Fatal(err)
+	}
+	info := testInfo(testRead(t, doc.complete()))
+	if info == nil {
+		t.Fatal("no /Info")
+	}
+	if info.GetValue("/Title") != read.GetValue("/Title") {
+		t.Errorf("title: want %s, got %s", read.GetValue("/Title"), info.GetValue("/Title"))
+	}
+	if info.GetValue("/Author") == read.GetValue("/Author") || info.GetValue("/Author") == "" {
+		t.Errorf("author: got %s", info.GetValue("/Author"))
+	}
+}

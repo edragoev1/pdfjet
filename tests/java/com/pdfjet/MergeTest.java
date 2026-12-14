@@ -929,4 +929,76 @@ class MergeTest {
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> image.drawOn(page));
         assertTrue(e.getMessage().contains("read from a PDF needs a font"), e.getMessage());
     }
+
+    // Returns the information dictionary of the objects, the one the trailer names.
+    private static PDFobj info(List<PDFobj> objects) {
+        for (PDFobj obj : objects) {
+            if (obj.info) {
+                return obj;
+            }
+        }
+        return null;
+    }
+
+    @Test
+    void mergeExceptLeavesTheListedPagesOut() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        PDF pdf = new PDF(bos);
+        pdf.mergeExcept(TestSupport.read(document("A1", "A2", "A3", "A4")), 2, 4);
+        pdf.complete();
+        List<PDFobj> objects = TestSupport.read(bos.toByteArray());
+        List<String> contents = pageContents(objects);
+        assertEquals(2, contents.size());
+        assertTrue(contents.get(0).contains(TestSupport.hex("A1")), contents.get(0));
+        assertTrue(contents.get(1).contains(TestSupport.hex("A3")), contents.get(1));
+        assertReferencesResolve(objects);
+    }
+
+    @Test
+    void mergeExceptRefusesAPageTheDocumentDoesNotHave() throws Exception {
+        PDF pdf = new PDF(new ByteArrayOutputStream());
+        List<PDFobj> objects = TestSupport.read(document("A1", "A2"));
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> pdf.mergeExcept(objects, 3));
+        assertEquals("The document has no page 3.", e.getMessage());
+    }
+
+    @Test
+    void aPageReadIsTurnedBySetRotation() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        PDF pdf = new PDF(bos);
+        List<PDFobj> objects = TestSupport.read(document("A1", "A2"));
+        List<PDFobj> pages = pdf.getPageObjects(objects);
+        assertEquals(0, pages.get(0).getRotation());
+        pages.get(0).setRotation(-90);
+        pages.get(1).setRotation(pages.get(1).getRotation() + 90);
+        pages.get(1).setRotation(45);       // Ignored
+        pdf.merge(objects);
+        pdf.complete();
+        List<PDFobj> merged = new PDF().getPageObjects(TestSupport.read(bos.toByteArray()));
+        assertEquals(270, merged.get(0).getRotation());
+        assertEquals(90, merged.get(1).getRotation());
+    }
+
+    @Test
+    void addedObjectsKeepTheInfoThatIsNotSet() throws Exception {
+        ByteArrayOutputStream source = new ByteArrayOutputStream();
+        PDF original = new PDF(source);
+        original.setTitle("Quarterly report");
+        original.setAuthor("Writer");
+        new Page(original, Letter.PORTRAIT);
+        original.complete();
+        List<PDFobj> read = TestSupport.read(source.toByteArray());
+
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        PDF pdf = new PDF(bos);
+        pdf.setAuthor("Reviewer");
+        pdf.addObjects(TestSupport.read(source.toByteArray()));
+        pdf.complete();
+        PDFobj info = info(TestSupport.read(bos.toByteArray()));
+        assertNotNull(info);
+        assertEquals(info(read).getValue("/Title"), info.getValue("/Title"));
+        assertFalse(info(read).getValue("/Author").equals(info.getValue("/Author")));
+        assertFalse(info.getValue("/Author").isEmpty());
+    }
 }

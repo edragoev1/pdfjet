@@ -139,6 +139,9 @@ public sealed class PDF {
     private String createDate;      // XMP metadata
     private long byteCount = 0;
     private int pagesObjNumber = 0;
+    // The /Info of the PDF whose objects were added: its title, author,
+    // subject, keywords and creator stay, unless this document sets them.
+    private List<String> readInfo = null;
     // The /AcroForm of the catalog of a PDF whose objects were added, which
     // the catalog of this document carries over: without it a filled-in form
     // that was drawn on lost its fields, and viewers showed none of their
@@ -1167,6 +1170,11 @@ public sealed class PDF {
         AppendInfoText("/Subject", subject);
         AppendInfoText("/Keywords", keywords);
         AppendInfoText("/Creator", creator);
+        AppendReadInfo("/Title", title);
+        AppendReadInfo("/Author", author);
+        AppendReadInfo("/Subject", subject);
+        AppendReadInfo("/Keywords", keywords);
+        AppendReadInfo("/Creator", creator);
         AppendInfoText("/Producer", producer);
         AppendInfoString("/CreationDate", Encoding.ASCII.GetBytes(GetDate()));
         Append(Token.EndDictionary);
@@ -1178,6 +1186,27 @@ public sealed class PDF {
     // creation date 2026-01-31T12:00:00Z is D:20260131120000Z.
     internal String GetDate() {
         return "D:" + createDate.Replace("-", "").Replace("T", "").Replace(":", "");
+    }
+
+    // Appends the entry of the information dictionary of the PDF whose
+    // objects were added, as it was read, when this document does not set it
+    // and its value is a string.
+    private void AppendReadInfo(String key, String text) {
+        if (text != null || readInfo == null) {
+            return;
+        }
+        int i = EntryIndex(readInfo, key);
+        if (i == -1 || i + 1 >= readInfo.Count) {
+            return;
+        }
+        String value = readInfo[i + 1];
+        if (value.StartsWith("(", StringComparison.Ordinal)
+                || (value.StartsWith("<", StringComparison.Ordinal) && !value.Equals("<<"))) {
+            Append(key);
+            Append(Token.Space);
+            Append(value);
+            Append(Token.Newline);
+        }
     }
 
     // Appends an entry of the information dictionary with the text, unless
@@ -2032,6 +2061,45 @@ public sealed class PDF {
         MergePages(objects, listed);
     }
 
+    /// <summary>
+    /// Adds the pages of a document that was read with Read after the pages of
+    /// this document, all but the listed ones: this is how pages are deleted
+    /// from a PDF. To delete pages 2 and 5 of a document:
+    /// <code>
+    /// List&lt;PDFobj&gt; objects = pdf.Read(stream);
+    /// pdf.MergeExcept(objects, 2, 5);
+    /// pdf.Complete();
+    /// </code>
+    /// </summary>
+    /// <remarks>
+    /// Merge(objects, 3, 1, 2) puts the pages in another order, and a page of
+    /// this document made with new Page(pdf, size) between two merges is a page
+    /// inserted between them. The pages are merged as Merge(objects) merges all
+    /// of them, and a link to a page that is left out leads nowhere. A page
+    /// number that the document does not have is refused.
+    /// </remarks>
+    /// <param name="objects">the objects of the document, as Read returns them.</param>
+    /// <param name="pageNumbers">the numbers of the pages to leave out, counted from 1.</param>
+    public void MergeExcept(List<PDFobj> objects, params int[] pageNumbers) {
+        CheckMerge(objects);
+        List<PDFobj> pageObjects = GetPageObjects(objects);
+        HashSet<int> left = new HashSet<int>();
+        foreach (int number in pageNumbers) {
+            if (number < 1 || number > pageObjects.Count) {
+                Fail(new ArgumentException("The document has no page " + number.ToString(CultureInfo.InvariantCulture)
+                        + "."));
+            }
+            left.Add(number);
+        }
+        List<PDFobj> listed = new List<PDFobj>();
+        for (int i = 0; i < pageObjects.Count; i++) {
+            if (!left.Contains(i + 1)) {
+                listed.Add(pageObjects[i]);
+            }
+        }
+        MergePages(objects, listed);
+    }
+
     // Refuses a merge that would break this document.
     private void CheckMerge(List<PDFobj> objects) {
         if (completed) {
@@ -2244,11 +2312,11 @@ public sealed class PDF {
     }
 
     // Where the value of the object starts and ends in its tokens.
-    private static int ObjectValueStart(PDFobj obj) {
+    internal static int ObjectValueStart(PDFobj obj) {
         return (obj.dict.Count >= 3 && obj.dict[2].Equals("obj")) ? 3 : 0;
     }
 
-    private static int ObjectValueEnd(PDFobj obj) {
+    internal static int ObjectValueEnd(PDFobj obj) {
         List<String> dict = obj.dict;
         int start = ObjectValueStart(obj);
         int end = dict.Count;
@@ -2398,7 +2466,7 @@ public sealed class PDF {
     }
 
     // Sets the value of an entry of the dictionary, adding the entry at its end.
-    private static void SetEntry(List<String> tokens, String key, List<String> value) {
+    internal static void SetEntry(List<String> tokens, String key, List<String> value) {
         if (tokens.Count == 0 || !tokens[0].Equals("<<")) {
             return;
         }
@@ -3139,6 +3207,10 @@ public sealed class PDF {
         if (root != null) {
             root.root = true;
         }
+        PDFobj info = PDFobj.ObjectNumbered(sorted, TrailerEntry(trailer, "/Info"));
+        if (info != null) {
+            info.info = true;
+        }
         Dictionary<int, PDFobj> readObjects = new Dictionary<int, PDFobj>();
         foreach (PDFobj obj in sorted) {
             readObjects[obj.number] = obj;
@@ -3151,6 +3223,12 @@ public sealed class PDF {
     // or 0. The trailer is the dictionary after the cross-reference table, or
     // that of the cross-reference stream.
     private static int TrailerRoot(PDFobj trailer) {
+        return TrailerEntry(trailer, "/Root");
+    }
+
+    // Returns the number of the object that the entry of the trailer names,
+    // or 0.
+    private static int TrailerEntry(PDFobj trailer, String key) {
         if (trailer == null) {
             return 0;
         }
@@ -3159,7 +3237,7 @@ public sealed class PDF {
             return 0;
         }
         List<String> tokens = trailer.dict.GetRange(open, trailer.dict.Count - open);
-        int i = EntryIndex(tokens, "/Root");
+        int i = EntryIndex(tokens, key);
         if (i == -1 || !IsReference(tokens, i + 1)) {
             return 0;
         }
@@ -3864,8 +3942,21 @@ public sealed class PDF {
         // Its references take generation 0, as every object's does (review of
         // 20 October 2026): "7 1 R" named an object the PDF no longer had
         this.acroForm = GenerationZero(AcroFormOf(objects));
+        this.readInfo = InfoOf(objects);
         FontObjects.Complete(objects);
         AddObjectsToPDF(objects);
+    }
+
+    // Returns the dictionary of the information object of the objects, the
+    // one that the trailer's /Info names, or null.
+    private static List<String> InfoOf(List<PDFobj> objects) {
+        foreach (PDFobj obj in objects) {
+            if (obj.info) {
+                List<String> tokens = ValueOf(obj);
+                return tokens.Count == 0 || !tokens[0].Equals("<<") ? null : tokens;
+            }
+        }
+        return null;
     }
 
     // Returns the value of the /AcroForm entry of the catalog of the objects, a

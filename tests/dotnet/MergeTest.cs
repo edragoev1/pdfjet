@@ -886,5 +886,76 @@ public class MergeTest {
         var e = Assert.Throws<InvalidOperationException>(() => image.DrawOn(page));
         Assert.Contains("read from a PDF needs a font", e.Message);
     }
+
+    // Returns the information dictionary of the objects, the one the trailer names.
+    private static PDFobj Info(List<PDFobj> objects) {
+        foreach (PDFobj obj in objects) {
+            if (obj.info) {
+                return obj;
+            }
+        }
+        return null;
+    }
+
+    [Fact]
+    public void MergeExceptLeavesTheListedPagesOut() {
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream);
+        pdf.MergeExcept(TestSupport.Read(Document("A1", "A2", "A3", "A4")), 2, 4);
+        pdf.Complete();
+        List<PDFobj> objects = TestSupport.Read(stream.ToArray());
+        List<string> contents = PageContents(objects);
+        Assert.Equal(2, contents.Count);
+        Assert.Contains(TestSupport.Hex("A1"), contents[0]);
+        Assert.Contains(TestSupport.Hex("A3"), contents[1]);
+        AssertReferencesResolve(objects);
+    }
+
+    [Fact]
+    public void MergeExceptRefusesAPageTheDocumentDoesNotHave() {
+        PDF pdf = new PDF(new MemoryStream());
+        List<PDFobj> objects = TestSupport.Read(Document("A1", "A2"));
+        ArgumentException e = Assert.Throws<ArgumentException>(() => pdf.MergeExcept(objects, 3));
+        Assert.Equal("The document has no page 3.", e.Message);
+    }
+
+    [Fact]
+    public void APageReadIsTurnedBySetRotation() {
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream);
+        List<PDFobj> objects = TestSupport.Read(Document("A1", "A2"));
+        List<PDFobj> pages = pdf.GetPageObjects(objects);
+        Assert.Equal(0, pages[0].GetRotation());
+        pages[0].SetRotation(-90);
+        pages[1].SetRotation(pages[1].GetRotation() + 90);
+        pages[1].SetRotation(45);       // Ignored
+        pdf.Merge(objects);
+        pdf.Complete();
+        List<PDFobj> merged = new PDF().GetPageObjects(TestSupport.Read(stream.ToArray()));
+        Assert.Equal(270, merged[0].GetRotation());
+        Assert.Equal(90, merged[1].GetRotation());
+    }
+
+    [Fact]
+    public void AddedObjectsKeepTheInfoThatIsNotSet() {
+        MemoryStream source = new MemoryStream();
+        PDF original = new PDF(source);
+        original.SetTitle("Quarterly report");
+        original.SetAuthor("Writer");
+        new Page(original, Letter.PORTRAIT);
+        original.Complete();
+        List<PDFobj> read = TestSupport.Read(source.ToArray());
+
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream);
+        pdf.SetAuthor("Reviewer");
+        pdf.AddObjects(TestSupport.Read(source.ToArray()));
+        pdf.Complete();
+        PDFobj info = Info(TestSupport.Read(stream.ToArray()));
+        Assert.NotNull(info);
+        Assert.Equal(Info(read).GetValue("/Title"), info.GetValue("/Title"));
+        Assert.NotEqual(Info(read).GetValue("/Author"), info.GetValue("/Author"));
+        Assert.NotEqual("", info.GetValue("/Author"));
+    }
 }
 }   // End of namespace PDFjet.NET

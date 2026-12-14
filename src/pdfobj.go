@@ -36,6 +36,7 @@ type PDFobj struct {
 	budget       *decodeBudget
 	gsNumber     int   // Graphics savedState Number
 	root         bool  // The catalog that the trailer's /Root names
+	info         bool  // The information dictionary that the trailer's /Info names
 	font         *Font // A font added to the objects, filled in when they are added to a PDF
 	// The /Resources a page inherits from the page tree, when it is a large
 	// dictionary in a node: shared by the pages under the node, not copied
@@ -893,6 +894,42 @@ func toLength(token string) int {
 		panic(errors.New("The /Length of a stream is not a number."))
 	}
 	return int(value)
+}
+
+// GetRotation returns how far the page is turned clockwise when it is
+// displayed: 0, 90, 180 or 270 degrees, from the /Rotate of the page or of the
+// page tree. Use it on a page object that GetPageObjects returned.
+func (obj *PDFobj) GetRotation() int {
+	degrees, err := strconv.Atoi(obj.GetValue("/Rotate"))
+	if err != nil || degrees%90 != 0 {
+		return 0
+	}
+	return ((degrees % 360) + 360) % 360
+}
+
+// SetRotation turns the page clockwise when it is displayed, as
+// Page.SetRotation turns a page of a new PDF: a page that was scanned on its
+// side is turned with page.SetRotation(page.GetRotation() + 90). The content
+// stays as it is, and so do the coordinates of what is drawn on the page. An
+// angle that is not a multiple of 90 is ignored. Use it on a page object that
+// GetPageObjects returned, before the objects are added or merged.
+func (obj *PDFobj) SetRotation(degrees int) {
+	if degrees%90 != 0 {
+		return
+	}
+	start := 0
+	if len(obj.dict) >= 3 && obj.dict[2] == "obj" {
+		start = 3
+	}
+	value := objectValueTokens(obj)
+	if len(value) == 0 || value[0] != "<<" {
+		return
+	}
+	end := start + len(value)
+	tokens := setDictEntry(objectValue(obj), "/Rotate", []string{strconv.Itoa(((degrees % 360) + 360) % 360)})
+	dict := append([]string(nil), obj.dict[:start]...)
+	dict = append(dict, tokens...)
+	obj.dict = append(dict, obj.dict[end:]...)
 }
 
 // GetContentObject returns the content object of the page, or nil if it has

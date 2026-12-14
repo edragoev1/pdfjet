@@ -59,6 +59,7 @@ page.complete(&objects)
 try pdf.addObjects(objects)
 try pdf.complete()
 ```
+- **Pages of an existing PDF.** `pages[0].setRotation(pages[0].getRotation() + 90)` turns a page on its page object, before `addObjects` or a merge. A new PDF takes pages of one that was read: `try pdf.mergeExcept(objects, [2, 5])` deletes pages 2 and 5, `try pdf.merge(objects, [3, 1, 2])` puts them in another order, and `Page(pdf, Letter.PORTRAIT)` between `try pdf.merge(objects, [1])` and `try pdf.merge(objects, [2])` inserts a page. `pdf.setTitle(...)` names the PDF written; `addObjects` keeps the title, author, subject and keywords of the PDF read that are not set.
 
 ## A page of text
 
@@ -156,7 +157,7 @@ Headings, lists, tables, quotes, code and links, tagged in a PDF/UA document (Ex
 - Charts: `SimpleBarChart`, `SimpleLineChart`, `SimpleScatterChart`, `DonutChart`
 - Barcodes: `Barcode` (Code 128, Code 39, UPC-A, EAN-13; its initializer throws), `QRCode`, `DataMatrix`, `PDF417`
 - Interactive: links and destinations, `Bookmark`, file attachments, `CheckBox`, `RadioButton`, `Form` and `Field`
-- Existing PDFs: `try pdf.read(from: inputStream)` opens one; then stamp, fill, merge and split (Examples 48 to 50)
+- Existing PDFs: `try pdf.read(from: inputStream)` opens one; then stamp, fill, merge, split, delete, reorder and rotate pages (Examples 48 to 50)
 
 ## Examples
 

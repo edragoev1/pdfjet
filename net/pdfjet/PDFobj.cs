@@ -28,6 +28,7 @@ public class PDFobj {
     internal DecodeBudget budget;  // What the streams of the PDF this was read from may still decode to
     internal int gsNumber = -1;
     internal bool root;            // The catalog that the trailer's /Root names
+    internal bool info;            // The information dictionary that the trailer's /Info names
     internal Font font;            // A font added to the objects, filled in when they are added to a PDF
     // The /Resources a page inherits from the page tree, when it is a large
     // dictionary in a node: shared by the pages under the node, not copied
@@ -850,6 +851,49 @@ public class PDFobj {
             }
         }
         throw new InvalidDataException("The /Length of a stream is not a number.");
+    }
+
+    /// <summary>
+    /// Returns how far this page is turned clockwise when it is displayed: 0,
+    /// 90, 180 or 270 degrees, from the /Rotate of the page or of the page tree.
+    /// Use it on a page object that GetPageObjects returned.
+    /// </summary>
+    /// <returns>the angle.</returns>
+    public int GetRotation() {
+        int degrees;
+        if (!Int32.TryParse(GetValue("/Rotate"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture,
+                out degrees)) {
+            return 0;
+        }
+        if (degrees % 90 != 0) {
+            return 0;
+        }
+        return ((degrees % 360) + 360) % 360;
+    }
+
+    /// <summary>
+    /// Turns this page clockwise when it is displayed, as Page.SetRotation turns
+    /// a page of a new PDF: a page that was scanned on its side is turned with
+    /// page.SetRotation(page.GetRotation() + 90). The content stays as it is,
+    /// and so do the coordinates of what is drawn on the page. An angle that is
+    /// not a multiple of 90 is ignored. Use it on a page object that
+    /// GetPageObjects returned, before the objects are added or merged.
+    /// </summary>
+    /// <param name="degrees">the angle: 0, 90, 180 or 270, or any multiple of 90.</param>
+    public void SetRotation(int degrees) {
+        if (degrees % 90 != 0) {
+            return;
+        }
+        int start = PDF.ObjectValueStart(this);
+        int end = PDF.ObjectValueEnd(this);
+        if (start >= end || !dict[start].Equals("<<")) {
+            return;
+        }
+        List<String> tokens = dict.GetRange(start, end - start);
+        PDF.SetEntry(tokens, "/Rotate",
+                new List<String> { (((degrees % 360) + 360) % 360).ToString(CultureInfo.InvariantCulture) });
+        dict.RemoveRange(start, end - start);
+        dict.InsertRange(start, tokens);
     }
 
     /// <summary>

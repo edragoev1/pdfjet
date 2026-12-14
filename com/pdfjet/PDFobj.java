@@ -44,6 +44,8 @@ public class PDFobj {
     int gsNumber = -1;
     /** True for the catalog that the trailer's /Root names. */
     boolean root;
+    /** True for the information dictionary that the trailer's /Info names. */
+    boolean info;
     /** A font added to the objects, filled in when they are added to a PDF. */
     Font font;
     /**
@@ -971,6 +973,51 @@ public class PDFobj {
             return 0;
         }
         return toLength(tokenAt(obj.dict, 3));
+    }
+
+    /**
+     * Returns how far this page is turned clockwise when it is displayed: 0,
+     * 90, 180 or 270 degrees, from the /Rotate of the page or of the page tree.
+     * Use it on a page object that getPageObjects returned.
+     *
+     * @return the angle.
+     */
+    public int getRotation() {
+        String value = getValue("/Rotate");
+        int degrees;
+        try {
+            degrees = Integer.parseInt(value);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+        if (degrees % 90 != 0) {
+            return 0;
+        }
+        return ((degrees % 360) + 360) % 360;
+    }
+
+    /**
+     * Turns this page clockwise when it is displayed, as Page.setRotation turns
+     * a page of a new PDF: a page that was scanned on its side is turned with
+     * page.setRotation(page.getRotation() + 90). The content stays as it is,
+     * and so do the coordinates of what is drawn on the page. An angle that is
+     * not a multiple of 90 is ignored. Use it on a page object that
+     * getPageObjects returned, before the objects are added or merged.
+     *
+     * @param degrees the angle: 0, 90, 180 or 270, or any multiple of 90.
+     */
+    public void setRotation(int degrees) {
+        if (degrees % 90 != 0) {
+            return;
+        }
+        int open = dict.indexOf("<<");
+        if (open == -1) {
+            return;
+        }
+        List<String> tokens = PDF.valueTokens(this);
+        List<String> value = new ArrayList<String>();
+        value.add(String.valueOf(((degrees % 360) + 360) % 360));
+        PDF.setEntry(tokens, "/Rotate", value);
     }
 
     /**

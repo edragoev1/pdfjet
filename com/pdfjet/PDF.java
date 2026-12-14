@@ -134,6 +134,9 @@ final public class PDF {
     private String createDate;      // XMP metadata
     private long byteCount = 0;
     private int pagesObjNumber = 0;
+    // The /Info of the PDF whose objects were added: its title, author,
+    // subject, keywords and creator stay, unless this document sets them.
+    private List<String> readInfo = null;
     // The /AcroForm of the catalog of a PDF whose objects were added, which
     // the catalog of this document carries over: without it a filled-in form
     // that was drawn on lost its fields, and viewers showed none of their
@@ -1206,6 +1209,11 @@ final public class PDF {
         appendInfoText("/Subject", subject);
         appendInfoText("/Keywords", keywords);
         appendInfoText("/Creator", creator);
+        appendReadInfo("/Title", title);
+        appendReadInfo("/Author", author);
+        appendReadInfo("/Subject", subject);
+        appendReadInfo("/Keywords", keywords);
+        appendReadInfo("/Creator", creator);
         appendInfoText("/Producer", producer);
         appendInfoString("/CreationDate", getDate().getBytes(StandardCharsets.US_ASCII));
         append(Token.END_DICTIONARY);
@@ -1217,6 +1225,26 @@ final public class PDF {
     // creation date 2026-01-31T12:00:00Z is D:20260131120000Z.
     String getDate() {
         return "D:" + createDate.replace("-", "").replace("T", "").replace(":", "");
+    }
+
+    // Appends the entry of the information dictionary of the PDF whose
+    // objects were added, as it was read, when this document does not set it
+    // and its value is a string.
+    private void appendReadInfo(String key, String text) throws IOException {
+        if (text != null || readInfo == null) {
+            return;
+        }
+        int i = entryIndex(readInfo, key);
+        if (i == -1 || i + 1 >= readInfo.size()) {
+            return;
+        }
+        String value = readInfo.get(i + 1);
+        if (value.startsWith("(") || (value.startsWith("<") && !value.equals("<<"))) {
+            append(key);
+            append(Token.SPACE);
+            append(value);
+            append(Token.NEWLINE);
+        }
     }
 
     // Appends an entry of the information dictionary with the text, unless
@@ -2122,6 +2150,44 @@ final public class PDF {
         mergePages(objects, listed);
     }
 
+    /**
+     * Adds the pages of a document that was read with read() after the pages
+     * of this document, all but the listed ones: this is how pages are deleted
+     * from a PDF. To delete pages 2 and 5 of a document:
+     * <pre>
+     * List&lt;PDFobj&gt; objects = pdf.read(inputStream);
+     * pdf.mergeExcept(objects, 2, 5);
+     * pdf.complete();
+     * </pre>
+     * merge(objects, 3, 1, 2) puts the pages in another order, and a page of
+     * this document made with new Page(pdf, size) between two merges is a page
+     * inserted between them. The pages are merged as merge(objects) merges all
+     * of them, and a link to a page that is left out leads nowhere. A page
+     * number that the document does not have is refused.
+     *
+     * @param objects the objects of the document, as read() returns them.
+     * @param pageNumbers the numbers of the pages to leave out, counted from 1.
+     * @throws Exception if an input or output exception occurred.
+     */
+    public void mergeExcept(List<PDFobj> objects, int... pageNumbers) throws Exception {
+        checkMerge(objects);
+        List<PDFobj> pageObjects = getPageObjects(objects);
+        Set<Integer> left = new HashSet<Integer>();
+        for (int number : pageNumbers) {
+            if (number < 1 || number > pageObjects.size()) {
+                fail(new IllegalArgumentException("The document has no page " + number + "."));
+            }
+            left.add(number);
+        }
+        List<PDFobj> listed = new ArrayList<PDFobj>();
+        for (int i = 0; i < pageObjects.size(); i++) {
+            if (!left.contains(i + 1)) {
+                listed.add(pageObjects.get(i));
+            }
+        }
+        mergePages(objects, listed);
+    }
+
     // Refuses a merge that would break this document.
     private void checkMerge(List<PDFobj> objects) {
         if (completed) {
@@ -2344,7 +2410,7 @@ final public class PDF {
     }
 
     // The tokens of the value of the object, not a copy.
-    private static List<String> valueTokens(PDFobj obj) {
+    static List<String> valueTokens(PDFobj obj) {
         List<String> dict = obj.dict;
         int start = (dict.size() >= 3 && dict.get(2).equals("obj")) ? 3 : 0;
         int end = dict.size();
@@ -2487,7 +2553,7 @@ final public class PDF {
     }
 
     // Sets the value of an entry of the dictionary, adding the entry at its end.
-    private static void setEntry(List<String> tokens, String key, List<String> value) {
+    static void setEntry(List<String> tokens, String key, List<String> value) {
         if (tokens.isEmpty() || !tokens.get(0).equals("<<")) {
             return;
         }
@@ -3330,6 +3396,10 @@ final public class PDF {
         if (root != null) {
             root.root = true;
         }
+        PDFobj info = PDFobj.objectNumbered(sorted, trailerEntry(trailer, "/Info"));
+        if (info != null) {
+            info.info = true;
+        }
         Map<Integer, PDFobj> readObjects = new HashMap<Integer, PDFobj>();
         for (PDFobj obj : sorted) {
             readObjects.put(obj.number, obj);
@@ -3342,6 +3412,12 @@ final public class PDF {
     // or 0. The trailer is the dictionary after the cross-reference table, or
     // that of the cross-reference stream.
     private static int trailerRoot(PDFobj trailer) {
+        return trailerEntry(trailer, "/Root");
+    }
+
+    // Returns the number of the object that the entry of the trailer names,
+    // or 0.
+    private static int trailerEntry(PDFobj trailer, String key) {
         if (trailer == null) {
             return 0;
         }
@@ -3350,7 +3426,7 @@ final public class PDF {
             return 0;
         }
         List<String> tokens = trailer.dict.subList(open, trailer.dict.size());
-        int i = entryIndex(tokens, "/Root");
+        int i = entryIndex(tokens, key);
         if (i == -1 || !isReference(tokens, i + 1)) {
             return 0;
         }
@@ -4077,8 +4153,21 @@ final public class PDF {
         // Its references take generation 0, as every object's does (review of
         // 20 October 2026): "7 1 R" named an object the PDF no longer had
         this.acroForm = generationZero(acroFormOf(objects));
+        this.readInfo = infoOf(objects);
         FontObjects.complete(objects);
         addObjectsToPDF(objects);
+    }
+
+    // Returns the dictionary of the information object of the objects, the
+    // one that the trailer's /Info names, or null.
+    private static List<String> infoOf(List<PDFobj> objects) {
+        for (PDFobj obj : objects) {
+            if (obj.info) {
+                List<String> tokens = valueOf(obj);
+                return tokens.isEmpty() || !tokens.get(0).equals("<<") ? null : tokens;
+            }
+        }
+        return null;
     }
 
     // Returns the value of the /AcroForm entry of the catalog of the objects, a

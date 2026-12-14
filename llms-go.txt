@@ -68,6 +68,7 @@ if err := pdf.Complete(); err != nil {
 	log.Fatal(err)
 }
 ```
+- **Pages of an existing PDF.** `pages[0].SetRotation(pages[0].GetRotation() + 90)` turns a page on its page object, before `AddObjects` or a merge. A new PDF takes pages of one that was read: `pdf.MergeExcept(objects, 2, 5)` deletes pages 2 and 5, `pdf.MergePages(objects, 3, 1, 2)` puts them in another order, and `pdfjet.NewPage(pdf, letter.Portrait())` between `pdf.MergePages(objects, 1)` and `pdf.MergePages(objects, 2)` inserts a page; each returns an error. `pdf.SetTitle(...)` names the PDF written; `AddObjects` keeps the title, author, subject and keywords of the PDF read that are not set.
 
 ## A page of text
 
@@ -202,7 +203,7 @@ Each type has a `New` function, `pdfjet.NewTable()`; where the other ports overl
 - Charts: `SimpleBarChart`, `SimpleLineChart`, `SimpleScatterChart`, `DonutChart`
 - Barcodes: `pdfjet.NewBarcode` (Code 128, Code 39, UPC-A, EAN-13), and, each in a package of its own, `qrcode.NewQRCode`, `datamatrix.NewDataMatrix`, `pdf417.NewPDF417`
 - Interactive: links and destinations, `Bookmark`, file attachments, `CheckBox`, `RadioButton`, `Form` and `Field`
-- Existing PDFs: `pdf.Read(buf)` takes the whole PDF as a `[]byte` (`content.OfBinaryFile(path)`) and returns its objects and an error; then stamp, fill, merge and split (Examples 48 to 50)
+- Existing PDFs: `pdf.Read(buf)` takes the whole PDF as a `[]byte` (`content.OfBinaryFile(path)`) and returns its objects and an error; then stamp, fill, merge, split, delete, reorder and rotate pages (Examples 48 to 50)
 - Constants, each in a package: `color`, `compliance`, `structelem`, `alignment`, `border`, `shape`, `direction` and others
 
 ## Examples

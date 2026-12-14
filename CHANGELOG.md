@@ -27,6 +27,17 @@ This is the first entry in this file; earlier releases were not tracked here.
   PageSize, Barcode.CODE_128, ErrorCorrectionLevel, SimpleBarChart's add,
   and a sample that adds to an existing PDF. check-llms.sh shows that
   sample and does not run it, as it needs a PDF to read.
+- **Pages of an existing PDF: rotate, delete, keep the title.**
+  `PDFobj.setRotation(degrees)` and `getRotation()` turn a page that was
+  read, as `Page.setRotation` turns a new one: a page scanned on its side
+  is turned with `page.setRotation(page.getRotation() + 90)`.
+  `pdf.mergeExcept(objects, 2, 5)` merges every page but 2 and 5, which is
+  how pages are deleted; `merge(objects, 3, 1, 2)` reorders them, and a
+  `new Page(pdf, size)` between two merges inserts one, as before.
+  `addObjects` keeps the title, author, subject, keywords and creator of
+  the PDF read, where it wrote only those the program set; one that the
+  program sets still wins. In the four ports, with the guides' section
+  "Pages of an existing PDF".
 
 - **Fonts of one face are one font in the PDF.** A Font of a face the PDF
   has already (the same name and checksum, from a .otf or a .ttf file) takes
