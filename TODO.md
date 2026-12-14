@@ -165,13 +165,14 @@ their tests.
      of 3,000 rows of 6 columns, PDF/A-3a and PDF/UA-1, from 4.9 MB to
      2.5 MB. The rest, about 120 bytes a cell, is the TD and its line of the
      xref table: object streams, below, would take most of it.
-  2. PDF/A and tagged documents at any size. A PDF/A-1 document past its
-     limits is refused today; this writes one within them at any size: a
-     balanced page tree, a parent tree of /Kids, and resources for each page
-     rather than one dictionary of every image and font. Then: a tagged
-     document keeps less of each page until complete, the pages keep less
-     once written, and a bookmark tree of thousands of levels or siblings
-     is built in linear time.
+  2. Not planned (14 December 2026): PDF/A-1 at any size, its page tree,
+     parent tree and resources written as trees within PDF/A-1's limits of
+     8,191 array and 4,095 dictionary entries. Only a document made as
+     PDF/A-1 has them; it is refused past them with a message that says to
+     use PDF/A-2 or PDF/A-3, which have no such limits, and the default is
+     plain PDF 1.7. Left for later, only if a real document needs it: a
+     tagged document that keeps less of each page until complete, and a
+     bookmark tree of thousands of levels or siblings built in linear time.
 
 - **Object streams, an option off by default.** With
   `PDF.setObjectStreams(true)`, the objects that are not streams (structure
