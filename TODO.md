@@ -183,14 +183,11 @@ their tests.
   the benchmark's documents and a tagged price list, before and after, the
   peak memory too; checked with qpdf --check and in Acrobat.
 
-- **Text wrapped around images, in TextFrame.** The frame is told of the
-  areas to keep clear on its page, `addExclusion(x, y, w, h)`, with a gap
-  around them; each row takes the widest free run of the frame's width at
-  its height, left or right of the image, never both. A row too narrow for
-  a word (under about 3 em) is skipped. Rectangles only. TextFlow gets it
-  later as an image item. Tests of the rows' starts and widths beside an
-  image in the four ports, and an example. Core or Pro to be decided when
-  it is scheduled.
+- **Not planned: text wrapped around images, in TextFrame.** Decided 7
+  December 2026: TextFrame stays as it is. A page with an image beside its
+  text places the frames beside the image. (A first design, of 26 October
+  2026, had the frame keep clear of rectangles given with
+  `addExclusion(x, y, w, h)`.)
 
 - **How well AI assistants write PDFjet code.** About 10 everyday tasks
   (an invoice with a logo and a table, a 20-page report with page numbers,
