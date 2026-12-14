@@ -9,6 +9,16 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased (9.2.9)
 
+- **Fonts of one face are one font in the PDF.** A Font of a face the PDF
+  has already (the same name and checksum, from a .otf or a .ttf file) takes
+  that font's object: one Type0 font, named once in the resources, where
+  each Font wrote a Type0 font of its own, about 180 bytes more for each. The
+  font file, descriptor, CID font and ToUnicode map were shared already. Each
+  Font keeps its own size, kerning and ligatures for drawing. Fourteen
+  examples make two Fonts or more of one face; Example_32 is about 6 KB
+  smaller. A PDF with one Font of each face is the same as before. In the
+  four ports, and in PDFjet for Rust (pdfjet-rust ffe32e8).
+
 - **Java: Hindi, Khmer and the other complex scripts on a server without
   fonts, as AWS Lambda.** java.awt.font, which shapes them, starts its font
   manager from the system's fonts through fontconfig, and failed where there

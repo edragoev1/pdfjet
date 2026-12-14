@@ -326,8 +326,11 @@ class SubsetTest {
         // .notdef; 36 and 37 in Noto Sans.
         assertEquals(3, u16(program, table(program, "maxp") + 4));
         assertTrue(glyph(program, 1).length > 0 && glyph(program, 2).length > 0);
-        // Two Type0 fonts and their CID font.
-        assertEquals(3, count(TAGGED, raw));
+        // One Type0 font, which both Fonts are, and its CID font: each Font
+        // wrote a Type0 font of its own before 14 December 2026.
+        assertEquals(2, count(TAGGED, raw));
+        assertEquals(1, count(Pattern.compile("/Subtype /Type0\n"), raw));
+        assertEquals(1, count(Pattern.compile("/F(\\d+) \\1 0 R"), raw), "named once in the resources");
     }
 
     @Test

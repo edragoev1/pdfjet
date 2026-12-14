@@ -112,9 +112,13 @@ public class Stamp : IDrawable {
             return this;
         }
         font.referenced = true;
-        if (!fonts.Contains(font)) {
-            fonts.Add(font);
+        // Fonts of one face share one object, named once
+        foreach (Font f in fonts) {
+            if (f.objNumber == font.objNumber) {
+                return this;
+            }
         }
+        fonts.Add(font);
         return this;
     }
 

@@ -270,10 +270,15 @@ func shareFontProgram(pdf *PDF, font *Font, program []byte, cff, forbidden bool,
 // ToUnicode map once, and the Type0 font of each Font under the number its
 // pages refer to.
 func (pdf *PDF) addEmbeddedFonts() {
+	written := make(map[int]bool)
 	for _, font := range pdf.fonts {
 		if font.program == nil || font.outlinesOnly() {
 			continue // A font DrawGlyphs alone drew with, as outlines
 		}
+		if written[font.objNumber] {
+			continue // A font of a face before it, that font's object
+		}
+		written[font.objNumber] = true
 		baseFont := font.name
 		var kept []bool
 		embedFontProgram(pdf, font, &baseFont, &kept)

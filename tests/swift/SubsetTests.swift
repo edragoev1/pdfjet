@@ -301,8 +301,10 @@ import Testing
         // .notdef; 36 and 37 in Noto Sans.
         #expect(u16(program, table(program, "maxp") + 4) == 3)
         #expect(!glyph(program, 1).isEmpty && !glyph(program, 2).isEmpty)
-        // Two Type0 fonts and their CID font.
-        #expect(try count(tagged, raw) == 3)
+        // One Type0 font, which both Fonts are, and its CID font: each Font
+        // wrote a Type0 font of its own before 14 December 2026.
+        #expect(try count(tagged, raw) == 2)
+        #expect(raw.components(separatedBy: "/Subtype /Type0\n").count - 1 == 1)
     }
 
     @Test func aPDFA1HasTheCIDSetOfTheGlyphsKept() throws {

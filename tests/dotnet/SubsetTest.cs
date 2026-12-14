@@ -306,8 +306,11 @@ public class SubsetTest {
         // .notdef; 36 and 37 in Noto Sans.
         Assert.Equal(3, U16(program, Table(program, "maxp") + 4));
         Assert.True(Glyph(program, 1).Length > 0 && Glyph(program, 2).Length > 0);
-        // Two Type0 fonts and their CID font.
-        Assert.Equal(3, Regex.Matches(raw, Tagged).Count);
+        // One Type0 font, which both Fonts are, and its CID font: each Font
+        // wrote a Type0 font of its own before 14 December 2026.
+        Assert.Equal(2, Regex.Matches(raw, Tagged).Count);
+        Assert.Single(Regex.Matches(raw, "/Subtype /Type0\n"));
+        Assert.Single(Regex.Matches(raw, @"/F(\d+) \1 0 R"));
     }
 
     [Fact]

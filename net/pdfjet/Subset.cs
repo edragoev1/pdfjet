@@ -187,9 +187,13 @@ class Subset {
     /// pages refer to.
     /// </summary>
     internal static void AddTrueTypeFonts(PDF pdf) {
+        HashSet<int> written = new HashSet<int>();
         foreach (Font font in pdf.fonts) {
             if (font.program == null || font.OutlinesOnly()) {
                 continue;   // A font DrawGlyphs alone drew with, as outlines
+            }
+            if (!written.Add(font.objNumber)) {
+                continue;   // A font of a face before it, that font's object
             }
             bool[] kept = EmbedProgram(pdf, font);
             AddCIDSetObject(pdf, font, kept);

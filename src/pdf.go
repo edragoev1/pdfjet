@@ -693,10 +693,15 @@ func (pdf *PDF) addResourcesObject() int {
 		pdf.appendString("/Font\n")
 		pdf.appendByteArray(token.BeginDictionary)
 		pdf.appendImportedEntries(pdf.importedFonts)
+		named := make(map[int]bool)
 		for _, font := range pdf.fonts {
 			if font.outlinesOnly() {
 				continue // Not written: DrawGlyphs alone drew with it, as outlines
 			}
+			if named[font.objNumber] {
+				continue // Fonts of one face share one object, named once
+			}
+			named[font.objNumber] = true
 			pdf.appendString("/F")
 			pdf.appendInteger(font.objNumber)
 			pdf.appendString(" ")

@@ -748,8 +748,13 @@ public final class PDF {
             append("/Font\n")
             append(Token.beginDictionary)
             appendImportedEntries(importedFonts)
+            var named = Set<Int>()
             for font in fonts where !font.outlinesOnly() {
-                // A font drawGlyphs alone drew with, as outlines, is not written
+                // A font drawGlyphs alone drew with, as outlines, is not written;
+                // fonts of one face share one object, named once
+                if !named.insert(font.objNumber).inserted {
+                    continue
+                }
                 append("/F")
                 append(font.objNumber)
                 append(Token.space)

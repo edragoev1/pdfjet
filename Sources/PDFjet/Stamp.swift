@@ -119,7 +119,8 @@ public class Stamp : Drawable {
             return self
         }
         font.referenced = true
-        if !fonts.contains(where: { $0 === font }) {
+        // Fonts of one face share one object, named once
+        if !fonts.contains(where: { $0.objNumber == font.objNumber }) {
             fonts.append(font)
         }
         return self

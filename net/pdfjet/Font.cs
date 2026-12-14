@@ -402,8 +402,8 @@ public class Font {
     // in, its advance widths and its character map, which say what its glyphs
     // are and which glyph each character has. Two fonts of one name that give
     // the same number are the same program, whether it was read from a .otf
-    // or a .ttf file, and the PDF embeds it once and writes one
-    // descriptor, one CID font and one ToUnicode map for both. The name is
+    // or a .ttf file, and the PDF has one font for both: its program,
+    // descriptor, CID font, ToUnicode map and Type0 font, once. The name is
     // not enough on its own: PDFjet ships subsets of the Noto CJK fonts under
     // the name of the whole font, and the text of the one embedded second was
     // drawn with the glyphs of the first.

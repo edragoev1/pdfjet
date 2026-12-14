@@ -205,9 +205,13 @@ class Subset {
     /// ToUnicode map once, and the Type0 font of each Font under the number its
     /// pages refer to.
     static func addTrueTypeFonts(_ pdf: PDF) {
+        var written = Set<Int>()
         for font in pdf.fonts {
             if font.program == nil || font.outlinesOnly() {
                 continue    // A font drawGlyphs alone drew with, as outlines
+            }
+            if !written.insert(font.objNumber).inserted {
+                continue    // A font of a face before it, that font's object
             }
             let kept = embedProgram(pdf, font)
             addCIDSetObject(pdf, font, kept)

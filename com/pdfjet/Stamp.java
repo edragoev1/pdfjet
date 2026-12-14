@@ -126,9 +126,13 @@ public class Stamp implements Drawable {
             return this;
         }
         font.referenced = true;
-        if (!fonts.contains(font)) {
-            fonts.add(font);
+        // Fonts of one face share one object, named once
+        for (Font f : fonts) {
+            if (f.objNumber == font.objNumber) {
+                return this;
+            }
         }
+        fonts.add(font);
         return this;
     }
 

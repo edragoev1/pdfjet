@@ -770,9 +770,13 @@ final public class PDF {
             append("/Font\n");
             append(Token.BEGIN_DICTIONARY);
             appendImportedEntries(importedFonts);
+            Set<Integer> named = new HashSet<Integer>();
             for (Font font : fonts) {
                 if (font.outlinesOnly()) {
                     continue;   // Not written: drawGlyphs alone drew with it, as outlines
+                }
+                if (!named.add(font.objNumber)) {
+                    continue;   // Fonts of one face share one object, named once
                 }
                 append("/F");
                 append(font.objNumber);

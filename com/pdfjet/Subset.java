@@ -184,9 +184,13 @@ class Subset {
      * refer to.
      */
     static void addTrueTypeFonts(PDF pdf) throws IOException {
+        Set<Integer> written = new HashSet<Integer>();
         for (Font font : pdf.fonts) {
             if (font.program == null || font.outlinesOnly()) {
                 continue;   // A font drawGlyphs alone drew with, as outlines
+            }
+            if (!written.add(font.objNumber)) {
+                continue;   // A font of a face before it, that font's object
             }
             boolean[] kept = embedProgram(pdf, font);
             addCIDSetObject(pdf, font, kept);

@@ -368,8 +368,16 @@ func TestSubsetTwoFontsOfOneFileShareOneSubset(t *testing.T) {
 	if len(testSubsetGlyph(t, program, 1)) == 0 || len(testSubsetGlyph(t, program, 2)) == 0 {
 		t.Error("the glyphs of one of the fonts are missing")
 	}
-	if n := len(regexp.MustCompile(`/BaseFont /[A-Z]{6}\+IBMPlexSans\n`).FindAllString(raw, -1)); n != 3 {
-		t.Errorf("%d tagged names, not 3: two Type0 fonts and their CID font", n)
+	// One Type0 font, which both Fonts are, and its CID font: each Font
+	// wrote a Type0 font of its own before 14 December 2026.
+	if n := len(regexp.MustCompile(`/BaseFont /[A-Z]{6}\+IBMPlexSans\n`).FindAllString(raw, -1)); n != 2 {
+		t.Errorf("%d tagged names, not 2: one Type0 font and its CID font", n)
+	}
+	if n := strings.Count(raw, "/Subtype /Type0\n"); n != 1 {
+		t.Errorf("%d Type0 fonts, not 1", n)
+	}
+	if n := len(regexp.MustCompile(`/F(\d+) (\d+) 0 R`).FindAllString(raw, -1)); n != 1 {
+		t.Errorf("%d fonts in the resources, not 1", n)
 	}
 }
 

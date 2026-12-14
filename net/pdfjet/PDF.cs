@@ -723,9 +723,13 @@ public sealed class PDF {
             Append("/Font\n");
             Append(Token.BeginDictionary);
             AppendImportedEntries(importedFonts);
+            HashSet<int> named = new HashSet<int>();
             foreach (Font font in fonts) {
                 if (font.OutlinesOnly()) {
                     continue;   // Not written: DrawGlyphs alone drew with it, as outlines
+                }
+                if (!named.Add(font.objNumber)) {
+                    continue;   // Fonts of one face share one object, named once
                 }
                 Append("/F");
                 Append(font.objNumber);

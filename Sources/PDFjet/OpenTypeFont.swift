@@ -21,7 +21,14 @@ class OpenTypeFont {
         } else {
             Subset.share(pdf, font, otf.buf, false, false, otf.numGlyphs)
         }
-        font.objNumber = pdf.reserveObjNumber()
+        // A font of a face the PDF has already is that font's object: one
+        // Type0 font for both, the pages naming it once; each keeps its own
+        // size, kerning and ligatures for drawing.
+        if let f = pdf.fonts.first(where: { $0.program != nil && $0.program === font.program }) {
+            font.objNumber = f.objNumber
+        } else {
+            font.objNumber = pdf.reserveObjNumber()
+        }
         pdf.fonts.append(font)
     }
 

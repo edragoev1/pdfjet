@@ -29,7 +29,19 @@ func registerOpenTypeFont(pdf *PDF, font *Font, buf []byte) {
 	} else {
 		shareFontProgram(pdf, font, otf.buf, false, false, otf.numGlyphs)
 	}
-	font.objNumber = pdf.reserveObjNumber()
+	// A font of a face the PDF has already is that font's object: one
+	// Type0 font for both, the pages naming it once; each keeps its own
+	// size, kerning and ligatures for drawing.
+	font.objNumber = 0
+	for _, f := range pdf.fonts {
+		if f.program == font.program {
+			font.objNumber = f.objNumber
+			break
+		}
+	}
+	if font.objNumber == 0 {
+		font.objNumber = pdf.reserveObjNumber()
+	}
 	pdf.fonts = append(pdf.fonts, font)
 }
 

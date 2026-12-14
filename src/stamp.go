@@ -129,8 +129,9 @@ func (s *Stamp) AddFont(font *Font) *Stamp {
 		return s
 	}
 	font.referenced = true
+	// Fonts of one face share one object, named once
 	for _, f := range s.fonts {
-		if f == font {
+		if f.objNumber == font.objNumber {
 			return s
 		}
 	}

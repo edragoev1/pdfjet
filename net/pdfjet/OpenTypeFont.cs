@@ -25,7 +25,19 @@ class OpenTypeFont {
         } else {
             Subset.Share(pdf, font, otf.buf, false, false, otf.numGlyphs);
         }
-        font.objNumber = pdf.ReserveObjNumber();
+        // A font of a face the PDF has already is that font's object: one
+        // Type0 font for both, the pages naming it once; each keeps its own
+        // size, kerning and ligatures for drawing.
+        font.objNumber = 0;
+        foreach (Font f in pdf.fonts) {
+            if (f.program == font.program) {
+                font.objNumber = f.objNumber;
+                break;
+            }
+        }
+        if (font.objNumber == 0) {
+            font.objNumber = pdf.ReserveObjNumber();
+        }
         pdf.fonts.Add(font);
     }
 
