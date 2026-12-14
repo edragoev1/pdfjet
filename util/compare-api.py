@@ -2,8 +2,10 @@
 """Compares the public API of the four ports at a tag and in this checkout,
 the lists check-api.sh writes, and prints what is gone (-), changed (~) and
 added (+) in each. A line marked deprecated, [Obsolete] or [deprecated], or a
-Swift initializer made a convenience one of the same signature, is changed
-rather than gone and added, and does not fail the check.
+Swift initializer made a convenience one of the same signature, or a Go
+function whose last parameter was made variadic (gap float32 now gap
+...float32, which every call of it still compiles with), is changed rather
+than gone and added, and does not fail the check.
 
     python3 util/compare-api.py build/check-api v9.1.5
 """
@@ -23,9 +25,14 @@ if os.path.exists(ALLOWED):
         allowed = {line.rstrip("\n") for line in f if line.strip() and not line.startswith("#")}
 
 
-def key(line):
+def key(line, port):
     """The line without the marks that change no signature."""
-    return re.sub(r"^\[(Obsolete|deprecated)\] |\bconvenience ", "", line)
+    line = re.sub(r"^\[(Obsolete|deprecated)\] |\bconvenience ", "", line)
+    if port == "go":
+        # The last parameter made variadic: a call with it, or with one more
+        # value, compiles as before (TextFlow.AddParagraphs, 9.2.6)
+        line = re.sub(r"(\w+ )\.\.\.([^,()]+\)[^()]*)$", r"\1\2", line)
+    return line
 
 
 gone = False
@@ -34,8 +41,8 @@ for port in ["java", "go", "dotnet", "swift"]:
         old = set(f.read().splitlines()) - {""}
     with open(f"{work}/head-api/{port}.txt") as f:
         new = set(f.read().splitlines()) - {""}
-    old_keys = {key(line): line for line in old - new}
-    new_keys = {key(line): line for line in new - old}
+    old_keys = {key(line, port): line for line in old - new}
+    new_keys = {key(line, port): line for line in new - old}
     changed = sorted(k for k in old_keys if k in new_keys)
     removed = sorted(old_keys[k] for k in old_keys if k not in new_keys)
     added = sorted(new_keys[k] for k in new_keys if k not in old_keys)
