@@ -232,6 +232,17 @@ their tests.
   needs it. Gradients on strokes and on text, drawn in the mean color of
   their stops, are left for the same day.
 
+- **Later (2027): complex scripts in Rust and PDFjet.wasm with HarfRust.**
+  HarfRust (github.com/harfbuzz/harfrust, MIT) is the HarfBuzz project's
+  own port of HarfBuzz to Rust, pure Rust, so it builds for WebAssembly with
+  no C toolchain. PDFjet for Rust draws Hindi, Khmer and the other complex
+  scripts as boxes today, having no shaper; with HarfRust as an optional
+  cargo feature (`shaping`) it would draw them as the other ports do, as
+  Go does with go-text and .NET with PDFjet.HarfBuzz. First measure what it
+  adds to the wasm module (1.7 MB compressed in 1.0.11), then decide whether
+  @pdfjet/core takes it or a separate module does. Its font reader,
+  read-fonts, and HarfRust itself go into the third-party notices.
+
 - **Later, optional: Go with TinyGo.** TinyGo 0.44 (WebAssembly, WASI)
   built Example_51 unchanged on 25 November 2026, the same PDF as standard
   Go once uncompressed. Build and run every Go example with TinyGo and
