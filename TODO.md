@@ -208,19 +208,20 @@ their tests.
   src/pdf/SVG.ts, the editor's preview, svgWarnings.ts), with the sizes
   before and after.
 
-- **Later, maybe: SVG masks.** SVGImage draws gradients as shadings and
-  fades their stops through a soft mask (December 2026), but a mask
-  element is not drawn: the shapes it masks are drawn whole. A mask would
-  be its content, drawn into a transparency group of its own (a form
-  XObject with its own /Resources, its shadings and graphics states), the
-  /SMask of a graphics state with /S /Luminosity, under the mask's
-  maskUnits, maskContentUnits and its x, y, width and height. SVG masks a
-  group as one, where the reader draws path by path, so a masked group
-  would be drawn into a group XObject too. Of the logos tried, only the
-  Thunderbird logo has one, a faint highlight near the head, not seen at
-  the size of a logo (1.9% from Chrome without it). Only when a real file
-  needs it. Gradients on strokes and on text, drawn in the mean color of
-  their stops, are left for the same day.
+- **SVG masks: planned.** They matter for PDFjet itself: a program that
+  draws an SVG with a mask has no other way, where Forms sends such a file
+  to PNG. SVGImage draws gradients as shadings and fades their stops through
+  a soft mask (December 2026), but a mask element is not drawn: the shapes
+  it masks are drawn whole. A mask would be its content, drawn into a
+  transparency group of its own (a form XObject with its own /Resources, its
+  shadings and graphics states), the /SMask of a graphics state with /S
+  /Luminosity, under the mask's maskUnits, maskContentUnits and its x, y,
+  width and height. SVG masks a group as one, where the reader draws path by
+  path, so a masked group would be drawn into a group XObject too. Of the
+  logos tried, only the Thunderbird logo has one, a faint highlight near the
+  head, not seen at the size of a logo (1.9% from Chrome without it).
+  Gradients on strokes and on text, drawn in the mean color of their stops,
+  are left for the same day.
 
 - **Later (2027): complex scripts in Rust and PDFjet.wasm with HarfRust.**
   HarfRust (github.com/harfbuzz/harfrust, MIT) is the HarfBuzz project's
