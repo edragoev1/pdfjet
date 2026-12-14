@@ -82,15 +82,19 @@ their tests.
 
 ## Open
 
-- **9.2.7, the list (the owner, 12 December 2026).**
+- **9.2.9, at the release: Write's reference PDFs.** Move Write's Java jar
+  to the 9.2.9 tag (get-libs.sh) and remake its reference PDFs
+  (WRITE_OUT=... ./test.sh), so that Rust Write's check-pdf passes again:
+  since 9.2.7's grid fix three documents differ, their headings higher.
+
+- **DONE: the 9.2.7 list (the owner, 12 December 2026)**, but for item 2,
+  moved to 9.2.9 above.
   1. DONE 12 December 2026 (pdfjet-rust e80f359, with set_top_line and
      set_border_width): **Rust's BigTable: the setters of the other ports.** A column's text
      alignment (Rust has only `right_align_numbers`) and
      `set_vertical_lines(false)`; the benchmark's Rust statement has the
      vertical lines the other ports' do not. Tests beside the other ports'.
-  2. **Write's reference PDFs.** Bump Write's Java jar to 9.2.7 and remake
-     its reference PDFs, so that Rust Write's check-pdf passes again (three
-     documents differ since the grid fix, their headings higher).
+  2. Write's reference PDFs: moved to 9.2.9, above.
   3. DONE 12 December 2026 (pdf-libs-benchmarks 561955b): **The benchmark's
      version string.** `git describe` in pdf-libs-benchmarks'
      run-all.sh and run.sh scripts takes the `harfbuzz/v9.2.5` tag, and the
@@ -175,12 +179,6 @@ their tests.
   the benchmark's documents and a tagged price list, before and after, the
   peak memory too; checked with qpdf --check and in Acrobat.
 
-- **Not planned: text wrapped around images, in TextFrame.** Decided 7
-  December 2026: TextFrame stays as it is. A page with an image beside its
-  text places the frames beside the image. (A first design, of 26 October
-  2026, had the frame keep clear of rectangles given with
-  `addExclusion(x, y, w, h)`.)
-
 - **How well AI assistants write PDFjet code.** About 10 everyday tasks
   (an invoice with a logo and a table, a 20-page report with page numbers,
   a letter in Bulgarian, a CSV file as a table, a form, a chart), written by
@@ -189,13 +187,16 @@ their tests.
   pages and text are there, PDF/UA passes). Gives the share that works the
   first time, and the traps to add to the guides.
 
-- **The benchmarks again, on the .ttf files.** pdf-libs-benchmarks gave
+- **DONE 13 December 2026: the benchmarks again, on the .ttf files**
+  (pdf-libs-benchmarks a38c7c1 and fdef067: run-2026-12-13-all-ttf and
+  run-2026-12-13-all-otf, which the report's switch shows beside the main
+  run). pdf-libs-benchmarks gave
   PDFjet the .otf files of IBM Plex Sans and Noto Sans and the other
   libraries the .ttf files. The same run with every library on the .ttf
   files, to show beside it, both on the tag of the release, the machine
   otherwise idle.
 
-- **9.2.7, in 2027: the masks and filters of logos made in Illustrator (the
+- **2027: the masks and filters of logos made in Illustrator (the
   owner, 11 December 2026).** So that Forms embeds such logos as SVG, not
   as a PNG of 0.8 MB (the Thunderbird logo: 13 KB as SVG): a filter that
   changes nothing, as Illustrator's Adobe_OpacityMaskFilter, a single
