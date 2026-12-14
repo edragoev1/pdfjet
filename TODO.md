@@ -242,6 +242,21 @@ their tests.
   adds to the wasm module (1.7 MB compressed in 1.0.11), then decide whether
   @pdfjet/core takes it or a separate module does. Its font reader,
   read-fonts, and HarfRust itself go into the third-party notices.
+  With it, one Rust executable or one wasm module draws every script with
+  nothing from the platform (no java.awt.font, Core Text or Android). What
+  the shaper does not do:
+  - Line breaks of Thai, Lao, Khmer and Burmese, written without spaces
+    between words, need a dictionary, as ICU's in Java's
+    DictionaryLineBreaks: in Rust, ICU4X's segmenter (Unicode license), its
+    dictionaries several MB. In wasm, a module of its own, loaded only for
+    such text.
+  - Fonts: each script still needs its font, as the Noto fonts; an
+    executable can carry them all, wasm keeps them as separate npm files,
+    as the world fonts are.
+  - Right to left (Arabic, Hebrew) stays as it is, apart from shaping.
+  To check: the shaper reads the font file PDFjet embeds, so its glyphs
+  may be written as text, with their text attached (ActualText), not as
+  outlines, so that the text can be selected and searched.
 
 - **Later, optional: Go with TinyGo.** TinyGo 0.44 (WebAssembly, WASI)
   built Example_51 unchanged on 25 November 2026, the same PDF as standard
