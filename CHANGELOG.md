@@ -7,6 +7,23 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
+## Unreleased (9.2.9)
+
+- **Java: Hindi, Khmer and the other complex scripts on a server without
+  fonts, as AWS Lambda.** java.awt.font, which shapes them, starts its font
+  manager from the system's fonts through fontconfig, and failed where there
+  are neither: in AWS Lambda's Java 8 (Amazon Linux 2023), 21 and 25 runtimes
+  every document with such text failed with "Problem reading font data."
+  PDFjet now starts it, when it fails so, from a font configuration of its
+  own, of no fonts (a two-line file in the temporary folder, named by the
+  system property `sun.awt.fontconfig`), as PDFjet gives java.awt.font the
+  font files themselves; a program that set `sun.awt.fontconfig` keeps its
+  own. Checked with Example_52 on the Java of Lambda's images, Corretto 8, 11,
+  17, 21 and 25, with no fonts and no fontconfig: each draws the pages it
+  draws with them, pixel for pixel. Where java.awt.font still cannot start
+  (no libfreetype, or a display set without X11's libraries), the document
+  fails saying so and what a server needs, not "Problem reading font data."
+
 ## v9.2.7 — 2026-12-12
 
 - **`ImageData`: an image read once for many PDFs.** A PNG, JPEG or BMP file

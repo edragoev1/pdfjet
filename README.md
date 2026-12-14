@@ -113,7 +113,9 @@ same output come in four languages, and none of them needs a third-party library
   `PDF.attachText` attaches the exact text to the document for anyone who
   needs it. The engine is built in for Java on servers and desktops
   (java.awt.font, HarfBuzz since Java 9), Android 12 and later (Android's
-  own), and Swift on Apple platforms (Core Text). Java 8's java.awt.font has
+  own), and Swift on Apple platforms (Core Text); on a server with no fonts
+  and no fontconfig, as AWS Lambda, PDFjet starts java.awt.font with a font
+  configuration of its own, nothing to install. Java 8's java.awt.font has
   no HarfBuzz: it shapes with the older ICU layout engine, retired since, so
   on Java 8 give the `TextBlock` an `HBShape`. .NET and Go have no text
   engine of their own: add PDFjet's HarfBuzz, nothing to install, on

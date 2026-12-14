@@ -13,6 +13,9 @@ import java.awt.font.TextAttribute;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.text.AttributedCharacterIterator;
 import java.text.AttributedString;
 import java.util.ArrayList;
@@ -32,8 +35,59 @@ final class AwtShaper implements Shaper {
     // The fonts of the font files, read once
     private static final Map<byte[], java.awt.Font> FONTS = new WeakHashMap<byte[], java.awt.Font>();
 
+    // Whether java.awt.font has started, checked once
+    private static boolean started;
+
+    // Starts java.awt.font. Its font manager reads the system's fonts through
+    // fontconfig, and fails on a server that has neither, as AWS Lambda's Java
+    // runtimes: then it starts from a font configuration of PDFjet's own, of
+    // no fonts, as PDFjet gives it the font files themselves. A program that
+    // set sun.awt.fontconfig keeps its own.
+    private static void start() {
+        if (started) {
+            return;
+        }
+        try {
+            fontManager();
+        } catch (RuntimeException | InternalError e) {
+            // InternalError: Java 9 to 17 wrap the font manager's failure in it
+            if (System.getProperty("sun.awt.fontconfig") != null) {
+                throw cannotStart(e);
+            }
+            try {
+                File file = File.createTempFile("pdfjet-fontconfig", ".properties");
+                file.deleteOnExit();
+                OutputStream out = new FileOutputStream(file);
+                try {
+                    out.write("version=1\nsequence.allfonts=latin-1\n".getBytes("UTF-8"));
+                } finally {
+                    out.close();
+                }
+                System.setProperty("sun.awt.fontconfig", file.getPath());
+                fontManager();
+            } catch (Exception | InternalError | LinkageError again) {
+                throw cannotStart(e);
+            }
+        } catch (LinkageError e) {
+            throw cannotStart(e);
+        }
+        started = true;
+    }
+
+    // A font of java.awt.font's own, which starts its font manager
+    private static void fontManager() {
+        new java.awt.Font(java.awt.Font.DIALOG, java.awt.Font.PLAIN, 12).getFamily();
+    }
+
+    private static IllegalStateException cannotStart(Throwable cause) {
+        return new IllegalStateException("Text such as Hindi or Khmer is shaped by Java's text engine, "
+                + "java.awt.font, which could not start here: " + cause + ". A server needs the JDK's java.desktop "
+                + "module and its libfreetype, and runs headless (-Djava.awt.headless=true).", cause);
+    }
+
     private static java.awt.Font font(byte[] file) throws Exception {
         synchronized (FONTS) {
+            start();
             java.awt.Font font = FONTS.get(file);
             if (font == null) {
                 font = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new ByteArrayInputStream(file));
