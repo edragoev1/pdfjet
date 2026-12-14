@@ -2047,7 +2047,7 @@ final public class PDF {
             fail(new IllegalArgumentException("The page belongs to another PDF."));
         }
         if (page.added) {
-            fail(new IllegalStateException("The page was already added to the PDF."));
+            return;     // new Page(pdf, size) adds it: adding it again changes nothing
         }
         if (pagesObjNumber != 0) {
             // The page tree of the objects that addObjects wrote does not list it.

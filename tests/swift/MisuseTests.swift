@@ -143,13 +143,25 @@ import Testing
         #expect(completeMessage(TestSupport.newPDF()) == "A PDF needs at least one page.")
     }
 
-    @Test func aPageIsAddedOnceAndToItsOwnDocument() {
+    @Test func aPageIsAddedOnceAndToItsOwnDocument() throws {
         let pdf = TestSupport.newPDF()
         let page = Page(pdf, Letter.PORTRAIT, Page.DETACHED)
         pdf.addPage(page)
         #expect(pdf.error == nil)
-        pdf.addPage(page)
-        #expect(pdf.error == "The page was already added to the PDF.")
+        pdf.addPage(page)                           // a page added again changes nothing
+        pdf.addPages([page, page])
+        #expect(pdf.error == nil)
+        let stream = OutputStream(toMemory: ())
+        let one = PDF(stream)
+        let attached = Page(one, Letter.PORTRAIT)   // added by the initializer
+        one.addPage(attached)
+        one.addPages([attached])
+        try one.complete(closeStream: false)
+        let data = stream.property(forKey: .dataWrittenToMemoryStreamKey) as? Data
+        let raw = String(decoding: data ?? Data(), as: UTF8.self)
+        #expect(raw.contains("/Count 1\n"))
+        #expect(raw.components(separatedBy: "/Type /Page\n").count == 2)
+        stream.close()
 
         let pdf2 = TestSupport.newPDF()
         let pdf3 = TestSupport.newPDF()

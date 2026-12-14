@@ -186,13 +186,30 @@ func TestMisuseADocumentNeedsAPage(t *testing.T) {
 	testCompleteFails(t, testNewPDF(), "A PDF needs at least one page.")
 }
 
+func TestMisuseAFooterNeedsATextLine(t *testing.T) {
+	message := "AddFooter needs a TextLine, such as NewTextLine(font, \"Page 1 of 3\"): to have no footer, " +
+		"do not call it."
+	pdf := testNewPDF()
+	NewPage(pdf, letter.Portrait()).AddFooter(nil)
+	testRecorded(t, pdf, message)
+	pdf = testNewPDF()
+	NewPage(pdf, letter.Portrait()).AddFooterOffsetBy(nil, 20)
+	testRecorded(t, pdf, message)
+}
+
 func TestMisuseAPageIsAddedOnceAndToItsOwnDocument(t *testing.T) {
 	pdf := testNewPDF()
 	page := NewPageDetached(pdf, letter.Portrait())
 	pdf.AddPage(page)
-	pdf.AddPage(page)
-	testRecorded(t, pdf, "The page was already added to the PDF.")
-	if len(pdf.pages) != 1 {
+	pdf.AddPage(page) // a page added again changes nothing
+	pdf.AddPages([]*Page{page, page})
+	attached := NewPage(pdf, letter.Portrait()) // added by NewPage
+	pdf.AddPage(attached)
+	pdf.AddPages([]*Page{attached})
+	if pdf.err != nil {
+		t.Errorf("recorded %v", pdf.err)
+	}
+	if len(pdf.pages) != 2 {
 		t.Errorf("pages %d", len(pdf.pages))
 	}
 

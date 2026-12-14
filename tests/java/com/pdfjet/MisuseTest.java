@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.pdfjet.encryption.Passwords;
 import com.pdfjet.encryption.Permissions;
 import java.io.ByteArrayOutputStream;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -178,13 +179,35 @@ class MisuseTest {
     }
 
     @Test
+    void aFooterNeedsATextLine() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        final Page page = new Page(pdf, Letter.PORTRAIT);
+        String message = "addFooter needs a TextLine, such as new TextLine(font, \"Page 1 of 3\"): "
+                + "to have no footer, do not call it.";
+        assertEquals(message, fails(IllegalArgumentException.class, new Executable() {
+            public void execute() throws Throwable { page.addFooter((TextLine) null); }
+        }));
+        assertEquals(message, fails(IllegalArgumentException.class, new Executable() {
+            public void execute() throws Throwable { page.addFooter((TextLine) null, 20f); }
+        }));
+    }
+
+    @Test
     void aPageIsAddedOnceAndToItsOwnDocument() throws Exception {
         final PDF pdf = TestSupport.newPDF();
         final Page page = new Page(pdf, Letter.PORTRAIT, Page.DETACHED);
         pdf.addPage(page);
-        assertEquals("The page was already added to the PDF.", fails(IllegalStateException.class, new Executable() {
-            public void execute() throws Throwable { pdf.addPage(page); }
-        }));
+        pdf.addPage(page);                          // a page added again changes nothing
+        pdf.addPages(Arrays.asList(page, page));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PDF one = new PDF(out);
+        Page attached = new Page(one, Letter.PORTRAIT);     // added by the constructor
+        one.addPage(attached);
+        one.addPages(Arrays.asList(attached));
+        one.complete();
+        String raw = TestSupport.latin1(out.toByteArray());
+        assertTrue(raw.contains("/Count 1\n"), "one page");
+        assertEquals(1, raw.split("/Type /Page\n", -1).length - 1);
 
         final PDF pdf2 = TestSupport.newPDF();
         final Page foreign = new Page(TestSupport.newPDF(), Letter.PORTRAIT, Page.DETACHED);

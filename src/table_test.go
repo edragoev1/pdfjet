@@ -89,6 +89,20 @@ func TestTableACellTallerThanAPageThatCannotBeSplitFails(t *testing.T) {
 	}
 }
 
+func TestTableSetTextAlignmentIsBigTablesNameForSetTextAlignmentInColumn(t *testing.T) {
+	pdf := testNewPDF()
+	table := NewTable().SetTableData(testRows(testHelvetica(pdf), 4, 3), 1)
+	table.SetTextAlignment(1, alignment.Right)
+	for r := 0; r < 4; r++ {
+		if a := table.GetRow(r)[0].GetTextAlignment(); a != alignment.Left {
+			t.Errorf("row %d column 0: %v", r, a)
+		}
+		if a := table.GetRow(r)[1].GetTextAlignment(); a != alignment.Right {
+			t.Errorf("row %d column 1: %v", r, a)
+		}
+	}
+}
+
 func TestTableMeasuringAndDrawingReturnTheSameCorner(t *testing.T) {
 	pdf := testNewPDF()
 	table := NewTable().SetTableData(testRows(testHelvetica(pdf), 5, 3), 1)

@@ -3664,11 +3664,19 @@ func (page *Page) AddHeaderOffsetBy(textLine *TextLine, offset float32) [2]float
 
 // AddFooter adds footer to this page.
 func (page *Page) AddFooter(textLine *TextLine) [2]float32 {
+	if textLine == nil {
+		return page.AddFooterOffsetBy(nil, 0)
+	}
 	return page.AddFooterOffsetBy(textLine, textLine.font.GetAscent(textLine.fontSize))
 }
 
 // AddFooterOffsetBy adds footer to this page offset by the specified value.
 func (page *Page) AddFooterOffsetBy(textLine *TextLine, offset float32) [2]float32 {
+	if textLine == nil {
+		page.pdf.fail("AddFooter needs a TextLine, such as NewTextLine(font, \"Page 1 of 3\"): to have no footer, " +
+			"do not call it.")
+		return [2]float32{}
+	}
 	textLine.SetLocation(float32((page.GetWidth()-textLine.GetWidth())/2), page.GetHeight()-offset)
 	// A running footer, like a page number, is no part of the content, which a
 	// screen reader skips.

@@ -9,6 +9,25 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased (9.2.9)
 
+- **A page added twice is added once.** `new Page(pdf, size)` adds the
+  page to the PDF; `pdf.addPage(page)` or `pdf.addPages(...)` with it
+  again now changes nothing, where it threw "The page was already added to
+  the PDF." A page of another PDF, or one added after complete(), is
+  still refused. AI assistants wrote that second call more often than any
+  other mistake, even with the guide that says not to.
+- **Table.setTextAlignment(column, alignment)**, the name BigTable has,
+  beside setTextAlignmentInColumn, so that either table takes the call.
+- **addFooter(null) says what to do**: "addFooter needs a TextLine, such as
+  new TextLine(font, "Page 1 of 3"): to have no footer, do not call it.",
+  where it threw a NullPointerException (Java, C#; Go records it). Swift's
+  addFooter takes no nil.
+- **The guides for AI coding assistants**, llms-java.txt, llms-dotnet.txt,
+  llms-go.txt and llms-swift.txt, have a section of the names that are easy
+  to guess wrong: an image's resizeWidth, setTextColor and setStrokeColor,
+  PageSize, Barcode.CODE_128, ErrorCorrectionLevel, SimpleBarChart's add,
+  and a sample that adds to an existing PDF. check-llms.sh shows that
+  sample and does not run it, as it needs a PDF to read.
+
 - **Fonts of one face are one font in the PDF.** A Font of a face the PDF
   has already (the same name and checksum, from a .otf or a .ttf file) takes
   that font's object: one Type0 font, named once in the resources, where

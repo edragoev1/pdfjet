@@ -4188,6 +4188,11 @@ final public class Page {
      * @throws Exception if an input or output exception occurred.
      */
     public float[] addFooter(TextLine textLine) throws Exception {
+        if (textLine == null) {
+            pdf.fail(new IllegalArgumentException(
+                    "addFooter needs a TextLine, such as new TextLine(font, \"Page 1 of 3\"): "
+                    + "to have no footer, do not call it."));
+        }
         return addFooter(textLine, textLine.font.getAscent(textLine.fontSize));
     }
 
@@ -4200,6 +4205,11 @@ final public class Page {
      * @throws Exception if an input or output exception occurred.
      */
     public float[] addFooter(TextLine textLine, float offset) throws Exception {
+        if (textLine == null) {
+            pdf.fail(new IllegalArgumentException(
+                    "addFooter needs a TextLine, such as new TextLine(font, \"Page 1 of 3\"): "
+                    + "to have no footer, do not call it."));
+        }
         textLine.setLocation((getWidth() - textLine.getWidth())/2, getHeight() - offset);
         // A running footer, like a page number, is no part of the content,
         // which a screen reader skips.

@@ -1932,8 +1932,7 @@ public final class PDF {
             return
         }
         if page.added {
-            fail("The page was already added to the PDF.")
-            return
+            return  // Page(pdf, size) adds it: adding it again changes nothing
         }
         if pagesObjNumber != 0 {
             // The page tree of the objects that addObjects wrote does not list it.

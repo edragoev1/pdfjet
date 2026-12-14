@@ -688,6 +688,19 @@ public class Table : Drawable {
     }
 
     ///
+    /// Sets the text alignment of a column, as setTextAlignmentInColumn does,
+    /// by the name BigTable gives it, so that either table takes the call.
+    /// Call it after setData: it aligns the cells the column has.
+    ///
+    /// - Parameter column: the index of the column.
+    /// - Parameter alignment: Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER or Alignment.JUSTIFY.
+    ///
+    @discardableResult
+    public func setTextAlignment(_ column: Int, _ alignment: Alignment) -> Table {
+        return setTextAlignmentInColumn(column, alignment)
+    }
+
+    ///
     /// Sets the text alignment in the specified column.
     /// Supported values: Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER and Alignment.JUSTIFY.
     ///

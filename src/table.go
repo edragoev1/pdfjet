@@ -681,6 +681,14 @@ func (table *Table) KeepRowWithNext(index int) *Table {
 	return table
 }
 
+// SetTextAlignment sets the text alignment of a column, as
+// SetTextAlignmentInColumn does, by the name BigTable gives it, so that either
+// table takes the call. Call it after SetData: it aligns the cells the column
+// has.
+func (table *Table) SetTextAlignment(column int, textAlignment alignment.Alignment) *Table {
+	return table.SetTextAlignmentInColumn(column, textAlignment)
+}
+
 // SetTextAlignmentInColumn sets the text alignment in the specified column.
 //
 //   - index: the index of the specified column.

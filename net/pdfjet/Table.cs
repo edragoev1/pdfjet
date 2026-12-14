@@ -642,6 +642,17 @@ public class Table : IDrawable {
     }
 
     /// <summary>
+    /// Sets the text alignment of a column, as SetTextAlignmentInColumn does, by the name BigTable gives it, so
+    /// that either table takes the call. Call it after SetData: it aligns the cells the column has.
+    /// </summary>
+    /// <param name="column">the index of the column.</param>
+    /// <param name="alignment">Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER or Alignment.JUSTIFY.</param>
+    /// <returns>this Table object.</returns>
+    public Table SetTextAlignment(int column, Alignment alignment) {
+        return SetTextAlignmentInColumn(column, alignment);
+    }
+
+    /// <summary>
     /// Sets the text alignment in the specified column.
     /// </summary>
     /// <param name="index">the index of the specified column.</param>

@@ -70,9 +70,14 @@ extract() {
 
 # The kind of a block: a program, the Markdown fragment, the preamble of
 # Java and C# (import or using lines alone), or another, such as a Go import
-# block or a Package.swift, which is shown and not run.
+# block, a Package.swift or the sample that adds to an existing PDF, which is
+# shown and not run.
 kind() {   # FILE PORT
-    if case $2 in
+    # A block that adds to an existing PDF, as in.pdf, is shown and not run:
+    # there is no in.pdf here.
+    if grep -qE 'pdf\.(read|Read)\(' "$1"; then
+        echo other
+    elif case $2 in
             java) grep -q 'static void main' "$1" ;;
             dotnet) grep -q 'static void Main' "$1" ;;
             go) grep -q '^func main()' "$1" ;;

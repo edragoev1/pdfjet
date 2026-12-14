@@ -1955,8 +1955,7 @@ func (pdf *PDF) AddPage(page *Page) {
 		return
 	}
 	if page.added {
-		pdf.fail("The page was already added to the PDF.")
-		return
+		return // NewPage(pdf, size) adds it: adding it again changes nothing
 	}
 	if pdf.pagesObjNumber != 0 {
 		// The page tree of the objects that AddObjects wrote does not list it.

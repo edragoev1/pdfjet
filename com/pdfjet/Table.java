@@ -658,6 +658,20 @@ public class Table implements Drawable {
     }
 
     /**
+     * Sets the text alignment of a column, as setTextAlignmentInColumn does,
+     * by the name BigTable gives it, so that either table takes the call.
+     * Call it after setData: it aligns the cells the column has.
+     *
+     * @param column    the index of the column.
+     * @param alignment Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER or
+     *                  Alignment.JUSTIFY.
+     * @return this Table object.
+     */
+    public Table setTextAlignment(int column, Alignment alignment) {
+        return setTextAlignmentInColumn(column, alignment);
+    }
+
+    /**
      * Sets the text alignment in the specified column.
      *
      * @param index     the index of the specified column.

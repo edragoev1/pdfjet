@@ -30,6 +30,17 @@ public sealed class TableTest : IDisposable {
     }
 
     [Fact]
+    public void SetTextAlignmentIsBigTablesNameForSetTextAlignmentInColumn() {
+        PDF pdf = TestSupport.NewPDF();
+        Table table = new Table().SetTableData(Rows(TestSupport.Helvetica(pdf), 4, 3), 1);
+        table.SetTextAlignment(1, Alignment.RIGHT);
+        for (int r = 0; r < 4; r++) {
+            Assert.Equal(Alignment.LEFT, table.GetRow(r)[0].GetTextAlignment());
+            Assert.Equal(Alignment.RIGHT, table.GetRow(r)[1].GetTextAlignment());
+        }
+    }
+
+    [Fact]
     public void MeasuringAndDrawingReturnTheSameCorner() {
         PDF pdf = TestSupport.NewPDF();
         Font font = TestSupport.Helvetica(pdf);

@@ -539,12 +539,22 @@ public class Page {
 
     /// <summary>Draws the text line centered at the bottom of the page.</summary>
     public float[] AddFooter(TextLine textLine) {
+        if (textLine == null) {
+            pdf.Fail(new ArgumentException(
+                    "AddFooter needs a TextLine, such as new TextLine(font, \"Page 1 of 3\"): "
+                    + "to have no footer, do not call it."));
+        }
         return AddFooter(textLine, textLine.font.GetAscent(textLine.fontSize));
     }
 
     /// <summary>Draws the text line centered at the bottom of the page, with its baseline at the specified offset from
     /// the bottom.</summary>
     public float[] AddFooter(TextLine textLine, float offset) {
+        if (textLine == null) {
+            pdf.Fail(new ArgumentException(
+                    "AddFooter needs a TextLine, such as new TextLine(font, \"Page 1 of 3\"): "
+                    + "to have no footer, do not call it."));
+        }
         textLine.SetLocation((GetWidth() - textLine.GetWidth())/2, GetHeight() - offset);
         // A running footer, like a page number, is no part of the content,
         // which a screen reader skips.

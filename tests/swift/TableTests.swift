@@ -86,6 +86,16 @@ import Testing
         try memory.pdf.complete()
     }
 
+    @Test func setTextAlignmentIsBigTablesNameForSetTextAlignmentInColumn() {
+        let pdf = TestSupport.newPDF()
+        let table = Table().setTableData(rows(TestSupport.helvetica(pdf), 4, 3), 1)
+        table.setTextAlignment(1, Alignment.RIGHT)
+        for r in 0..<4 {
+            #expect(table.getRow(r)[0].getTextAlignment() == Alignment.LEFT)
+            #expect(table.getRow(r)[1].getTextAlignment() == Alignment.RIGHT)
+        }
+    }
+
     @Test func measuringAndDrawingReturnTheSameCorner() {
         let pdf = TestSupport.newPDF()
         let font = TestSupport.helvetica(pdf)

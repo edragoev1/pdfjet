@@ -49,6 +49,17 @@ class TableTest {
     }
 
     @Test
+    void setTextAlignmentIsBigTablesNameForSetTextAlignmentInColumn() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Table table = new Table().setTableData(rows(TestSupport.helvetica(pdf), 4, 3), 1);
+        table.setTextAlignment(1, Alignment.RIGHT);
+        for (int r = 0; r < 4; r++) {
+            assertEquals(Alignment.LEFT, table.getRow(r).get(0).getTextAlignment());
+            assertEquals(Alignment.RIGHT, table.getRow(r).get(1).getTextAlignment());
+        }
+    }
+
+    @Test
     void measuringAndDrawingReturnTheSameCorner() throws Exception {
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);

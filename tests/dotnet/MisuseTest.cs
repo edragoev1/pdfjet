@@ -144,12 +144,31 @@ public class MisuseTest {
     }
 
     [Fact]
+    public void AFooterNeedsATextLine() {
+        PDF pdf = TestSupport.NewPDF();
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        string message = "AddFooter needs a TextLine, such as new TextLine(font, \"Page 1 of 3\"): "
+                + "to have no footer, do not call it.";
+        Assert.Equal(message, Assert.Throws<ArgumentException>(() => page.AddFooter((TextLine) null)).Message);
+        Assert.Equal(message, Assert.Throws<ArgumentException>(() => page.AddFooter((TextLine) null, 20f)).Message);
+    }
+
+    [Fact]
     public void APageIsAddedOnceAndToItsOwnDocument() {
         PDF pdf = TestSupport.NewPDF();
         Page page = new Page(pdf, Letter.PORTRAIT, Page.DETACHED);
         pdf.AddPage(page);
-        Assert.Equal("The page was already added to the PDF.",
-                Assert.Throws<InvalidOperationException>(() => pdf.AddPage(page)).Message);
+        pdf.AddPage(page);                          // a page added again changes nothing
+        pdf.AddPages(new List<Page> { page, page });
+        MemoryStream output = new MemoryStream();
+        PDF one = new PDF(output);
+        Page attached = new Page(one, Letter.PORTRAIT);     // added by the constructor
+        one.AddPage(attached);
+        one.AddPages(new List<Page> { attached });
+        one.Complete();
+        string raw = TestSupport.Latin1(output.ToArray());
+        Assert.Contains("/Count 1\n", raw);
+        Assert.Equal(1, raw.Split("/Type /Page\n").Length - 1);
 
         PDF pdf2 = TestSupport.NewPDF();
         Page foreign = new Page(TestSupport.NewPDF(), Letter.PORTRAIT, Page.DETACHED);
