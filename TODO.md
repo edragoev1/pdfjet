@@ -159,20 +159,11 @@ their tests.
   November 2026, 718a8ae05 and b37e2bbee.) To do once a Korean reader has
   confirmed keep-all: Korean named on purpose, and a test of each case.
 
-- **Large documents.** Two parts:
-  1. DONE 7 December 2026 (in 9.2.3): smaller tagged documents. A cell holds
-     its text, with no P in it, and an element has no /Type: the price list
-     of 3,000 rows of 6 columns, PDF/A-3a and PDF/UA-1, from 4.9 MB to
-     2.5 MB. The rest, about 120 bytes a cell, is the TD and its line of the
-     xref table: object streams, below, would take most of it.
-  2. Not planned (14 December 2026): PDF/A-1 at any size, its page tree,
-     parent tree and resources written as trees within PDF/A-1's limits of
-     8,191 array and 4,095 dictionary entries. Only a document made as
-     PDF/A-1 has them; it is refused past them with a message that says to
-     use PDF/A-2 or PDF/A-3, which have no such limits, and the default is
-     plain PDF 1.7. Left for later, only if a real document needs it: a
-     tagged document that keeps less of each page until complete, and a
-     bookmark tree of thousands of levels or siblings built in linear time.
+- **DONE 7 December 2026 (in 9.2.3): smaller tagged documents.** A cell
+  holds its text, with no P in it, and an element has no /Type: the price
+  list of 3,000 rows of 6 columns, PDF/A-3a and PDF/UA-1, from 4.9 MB to
+  2.5 MB. The rest, about 120 bytes a cell, is the TD and its line of the
+  xref table: object streams, below, would take most of it.
 
 - **Object streams, an option off by default.** With
   `PDF.setObjectStreams(true)`, the objects that are not streams (structure
