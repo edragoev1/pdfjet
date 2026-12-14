@@ -30,6 +30,7 @@ Every class is in the one namespace `PDFjet.NET`, the fonts and the barcodes too
 8. **Wrap the output stream:** `new PDF(new BufferedStream(new FileStream("out.pdf", FileMode.Create)))`, or any `Stream`. `Complete()` closes it, so no `using` is needed; `pdf.Complete(true)` flushes it and leaves it open, for a `MemoryStream` you read afterwards. ASP.NET Core forbids synchronous writes to `Response.Body`, and PDFjet writes synchronously: write to a `MemoryStream` with `Complete(true)`, then set its `Position` to 0 and copy it to the response.
 9. **Names that clash:** `PDFjet.NET.Path` has the name of `System.IO.Path`, which the implicit usings of a project made with `dotnet new` bring in, so `Path` alone does not compile: write `PDFjet.NET.Path`, or `using Path = PDFjet.NET.Path;`. In a project that uses `System.Drawing`, `Font`, `Color`, `Image` and `Point` clash in the same way.
 10. **Errors:** a mistake in the calling code throws, an `ArgumentException` for a bad value and an `InvalidOperationException` for a call at the wrong time, with a message that says what to change, rather than writing a broken PDF. `Complete()` then refuses to finish the document, even when the exception was caught. A font file that is not there throws a `FileNotFoundException`. Read the message.
+11. **Text in any language goes in the source as it is**, `"春には桜が咲きます"` (C# source files are UTF-8). Do not turn it into `\u` escapes: one wrong digit is another character, and the PDF shows it.
 
 ## Names that are easy to guess wrong
 

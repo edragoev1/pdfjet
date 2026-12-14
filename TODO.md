@@ -187,7 +187,18 @@ their tests.
   the benchmark's documents and a tagged price list, before and after, the
   peak memory too; checked with qpdf --check and in Acrobat.
 
-- **How well AI assistants write PDFjet code.** About 10 everyday tasks
+- **DONE 14 December 2026: how well AI assistants write PDFjet code.**
+  10 tasks, Java and C#, Haiku and Sonnet, with the guide and without (the
+  harness is local, not in this repo). With the guide, before the work: 26
+  of 40 programs passed; without it 7 of 40. After the guides' "Names that
+  are easy to guess wrong" and three library changes for 9.2.9 (a page
+  added twice is added once, Table.setTextAlignment, addFooter(null)
+  explained): 78 of 80, two tries each; Sonnet 40 of 40, Haiku 38 of 40.
+  The two failures were Haiku's own: a helper method without `throws
+  Exception`, and a kanji mistyped in a `\u` escape, which two rules of
+  the guides now cover. To run again before each release.
+  The task as it was planned:
+  About 10 everyday tasks
   (an invoice with a logo and a table, a 20-page report with page numbers,
   a letter in Bulgarian, a CSV file as a table, a form, a chart), written by
   a small model once with the language's llms guide and once without; a

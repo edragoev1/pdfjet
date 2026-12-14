@@ -34,6 +34,8 @@ import com.pdfjet.fonts.*;
 7. **Accessible and archival documents, the default to write:** `pdf.setCompliance(Compliance.PDF_A_3A_UA_1)` and `pdf.setTitle(...)` right after `new PDF(...)`: PDF/A-3a and PDF/UA-1, for any document people read, keep or send, e-invoices included. Give headings `setStructureType(StructElem.H1)` (H2, …) and every image `setAltDescription("...")`. Leave the compliance out only for a document that must be encrypted or use a core font, which PDF/A forbids. Accessible only: `Compliance.PDF_UA_1`; archival only: `Compliance.PDF_A_1B`, `PDF_A_2B`, `PDF_A_3B`.
 8. **Wrap the output stream:** `new PDF(new BufferedOutputStream(new FileOutputStream("out.pdf")))`, or any `OutputStream`, such as a servlet response.
 9. **Errors:** a mistake in the calling code throws with a message that says what to change, rather than writing a broken PDF. Read the message.
+10. **`throws Exception`:** most constructors and `drawOn` methods declare `throws Exception`, so a method of your own that calls them declares it too, as `main` does.
+11. **Text in any language goes in the source as it is**, `"春には桜が咲きます"`, in a file saved as UTF-8 and compiled with `javac -encoding UTF-8` (the default since Java 18). Do not turn it into `\u` escapes: one wrong digit is another character, and the PDF shows it.
 
 ## Names that are easy to guess wrong
 

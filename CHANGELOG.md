@@ -27,6 +27,11 @@ This is the first entry in this file; earlier releases were not tracked here.
   PageSize, Barcode.CODE_128, ErrorCorrectionLevel, SimpleBarChart's add,
   and a sample that adds to an existing PDF. check-llms.sh shows that
   sample and does not run it, as it needs a PDF to read.
+- **Two more rules in the guides**: text in any language goes in the source
+  as it is, not as `\u` escapes, where one wrong digit is another
+  character; and, for Java, a method of your own that draws declares
+  `throws Exception`. With the guides, AI assistants (Haiku and Sonnet,
+  Java and C#) wrote 78 of 80 everyday programs that work the first time.
 - **Pages of an existing PDF: rotate, delete, keep the title.**
   `PDFobj.setRotation(degrees)` and `getRotation()` turn a page that was
   read, as `Page.setRotation` turns a new one: a page scanned on its side
