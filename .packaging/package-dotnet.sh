@@ -108,6 +108,9 @@ if ! [[ "$RELEASE_DAY" =~ ^[0-9]{8}$ ]]; then
 fi
 export TZ=UTC
 RELEASE_TIME=${RELEASE_DAY}1700.00
+# The time of the commit, the time of the SBOM of each package
+# (util/make-sbom.py), so that it too is the same in two builds.
+SBOM_TIME=$(git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)
 stamp() {
     find "$1" -exec touch -h -t "$RELEASE_TIME" {} +
 }
@@ -119,7 +122,7 @@ if [ -n "$(git status --porcelain)" ]; then
     echo "Warning: uncommitted changes are left out; the package is made from $(git rev-parse --short HEAD)."
 fi
 
-rm -rf "$(dirname "$STAGE")" "$ZIP" "$CORE_ZIP"
+rm -rf "$(dirname "$STAGE")" "$ZIP" "$CORE_ZIP" "${CORE_ZIP%.zip}.cdx.json"
 mkdir -p "$STAGE" .commercial-packages
 
 # Through a file, not a pipe, so that a failing git archive stops the script.
@@ -195,6 +198,8 @@ net48/build.sh -p:SignAssembly=true -p:AssemblyOriginatorKeyFile="$PDFJET_SNK" \
     -p:FileVersion="${VERSION#v}" -p:InformationalVersion="${VERSION#v}"
 mkdir -p net48-dll
 cp net48/bin/release/net48/*.dll net48-dll/
+# The versions NuGet restored of the DLLs beside it, for the SBOM
+cp net48/obj/project.assets.json ../net48-assets.json
 rm -rf net48
 mv net48-dll net48
 
@@ -239,6 +244,13 @@ cd ..
 # License.
 cp -a "$NAME" "$CORE_NAME"
 mv LICENSE-MIT "$CORE_NAME/LICENSE"
+# The SBOM of the package, SBOM.cdx.json, and a copy beside the zip for the
+# GitHub release, where it describes the PDFjet.dll of the release too.
+(cd "$CORE_NAME" && python3 "$REPO/util/make-sbom.py" --platform dotnet --edition core \
+    --version "${VERSION#v}" --timestamp "$SBOM_TIME" --main PDFjet.dll \
+    --fonts resources/fonts --fonts resources/fonts/world \
+    --net48 net48 --net48-assets ../net48-assets.json --harfbuzz PDFjet.HarfBuzz.dll --out SBOM.cdx.json)
+cp "$CORE_NAME/SBOM.cdx.json" "${CORE_ZIP%.zip}.cdx.json"
 stamp "$CORE_NAME"
 zip_sorted "$CORE_ZIP" "$CORE_NAME"
 
@@ -305,6 +317,11 @@ rm -rf ../dotnet-pro
 # Creates the PDFs of PDFjet Pro with the package's own script.
 ./build-pro.sh
 rm -rf examples/pro/*/bin examples/pro/*/obj
+# The SBOM of PDFjet Pro, of its PDFjet.dll, in place of that of the Core.
+python3 "$REPO/util/make-sbom.py" --platform dotnet --edition pro \
+    --version "${VERSION#v}" --timestamp "$SBOM_TIME" --main PDFjet.dll \
+    --fonts resources/fonts --fonts resources/fonts/world \
+    --net48 net48 --net48-assets ../net48-assets.json --harfbuzz PDFjet.HarfBuzz.dll --out SBOM.cdx.json
 for pdf in Pro_SignDocument Pro_WriteInvoice Pro_DrawSwissQRBill Pro_DrawEPCQRCode Pro_HyphenateText Pro_FillTemplate \
         Pro_SignLongTerm_B-LT Pro_SignLongTerm_B-LTA Pro_SignLongTerm_B-LTA-renewed; do
     if ! tail -c 32 "$pdf.pdf" 2>/dev/null | grep -q '%%EOF'; then
@@ -330,6 +347,7 @@ fi
 
 echo "Created $ZIP"
 echo "Created $CORE_ZIP"
+echo "Created ${CORE_ZIP%.zip}.cdx.json, its SBOM, for the GitHub release"
 if [ -z "$DRAFT" ]; then
     echo "Created $LATEST_ZIP, the same, for the GitHub release"
 fi

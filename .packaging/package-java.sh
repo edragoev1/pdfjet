@@ -93,6 +93,9 @@ if ! [[ "$RELEASE_DAY" =~ ^[0-9]{8}$ ]]; then
 fi
 export TZ=UTC
 RELEASE_TIME=${RELEASE_DAY}1700.00
+# The time of the commit, the time of the SBOM of each package
+# (util/make-sbom.py), so that it too is the same in two builds.
+SBOM_TIME=$(git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)
 stamp() {
     find "$1" -exec touch -h -t "$RELEASE_TIME" {} +
 }
@@ -104,7 +107,7 @@ if [ -n "$(git status --porcelain)" ]; then
     echo "Warning: uncommitted changes are left out; the package is made from $(git rev-parse --short HEAD)."
 fi
 
-rm -rf "$(dirname "$STAGE")" "$ZIP" "$CORE_ZIP"
+rm -rf "$(dirname "$STAGE")" "$ZIP" "$CORE_ZIP" "${CORE_ZIP%.zip}.cdx.json"
 mkdir -p "$STAGE" .commercial-packages
 
 # Through a file, not a pipe, so that a failing git archive stops the script.
@@ -207,6 +210,12 @@ cd ..
 # License.
 cp -a "$NAME" "$CORE_NAME"
 mv LICENSE-MIT "$CORE_NAME/LICENSE"
+# The SBOM of the package, SBOM.cdx.json, and a copy beside the zip for the
+# GitHub release, where it describes the PDFjet.jar of the release too.
+(cd "$CORE_NAME" && python3 "$REPO/util/make-sbom.py" --platform java --edition core \
+    --version "${VERSION#v}" --timestamp "$SBOM_TIME" --main PDFjet.jar \
+    --fonts resources/fonts --fonts resources/fonts/world --out SBOM.cdx.json)
+cp "$CORE_NAME/SBOM.cdx.json" "${CORE_ZIP%.zip}.cdx.json"
 stamp "$CORE_NAME"
 zip_sorted "$CORE_ZIP" "$CORE_NAME"
 
@@ -312,6 +321,10 @@ for pdf in Pro_SignDocument Pro_WriteInvoice Pro_DrawSwissQRBill Pro_DrawEPCQRCo
         exit 1
     fi
 done
+# The SBOM of PDFjet Pro, of its PDFjet.jar, in place of that of the Core.
+python3 "$REPO/util/make-sbom.py" --platform java --edition pro \
+    --version "${VERSION#v}" --timestamp "$SBOM_TIME" --main PDFjet.jar \
+    --fonts resources/fonts --fonts resources/fonts/world --out SBOM.cdx.json
 
 cd ..
 stamp "$NAME"
@@ -330,6 +343,7 @@ fi
 
 echo "Created $ZIP"
 echo "Created $CORE_ZIP"
+echo "Created ${CORE_ZIP%.zip}.cdx.json, its SBOM, for the GitHub release"
 if [ -z "$DRAFT" ]; then
     echo "Created $LATEST_ZIP, the same, for the GitHub release"
 fi

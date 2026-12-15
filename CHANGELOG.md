@@ -69,6 +69,18 @@ This is the first entry in this file; earlier releases were not tracked here.
   (no libfreetype, or a display set without X11's libraries), the document
   fails saying so and what a server needs, not "Problem reading font data."
 
+- **An SBOM with each package.** The Java and .NET packages, PDFjet Core
+  and PDFjet Pro, carry `SBOM.cdx.json`, a CycloneDX 1.6 software bill of
+  materials: the library with the SHA-256 of its PDFjet.jar or PDFjet.dll,
+  the code and data of others built into it (as THIRD-PARTIES.TXT names
+  them), each font family it carries with its version, and, for .NET, the
+  System.Memory DLLs beside net48/PDFjet.dll and the HarfBuzzSharp packages
+  that PDFjet.HarfBuzz asks NuGet for, each with its license. The library
+  itself depends on no other package, and the SBOM says so. The GitHub
+  release has the Core's SBOM beside its zips, and Maven Central has
+  `pdfjet-X.Y.Z-cyclonedx.json` beside the jar. Made by
+  `util/make-sbom.py`; two builds of a release give the same file.
+
 ## v9.2.7 — 2026-12-12
 
 - **`ImageData`: an image read once for many PDFs.** A PNG, JPEG or BMP file
