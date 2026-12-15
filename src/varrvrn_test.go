@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"os"
+	"slices"
 	"testing"
 	"time"
 )
@@ -314,4 +315,65 @@ func TestRvrnSubstitutionsOfTooManyLookupsLeftOut(t *testing.T) {
 		}
 	}()
 	rvrnSubstitutions(sfntData(gsub), nil, 0xFFFF)
+}
+
+// testRvrnSeedTables returns the tables of the tag of Fraunces, Fraunces
+// Italic and IBM Plex Sans Variable, the fuzzers' seeds.
+func testRvrnSeedTables(f *testing.F, tag string) [][]byte {
+	var tables [][]byte
+	for _, path := range []string{testFrauncesFont, "../tests/fonts/Fraunces-Italic-Variable.ttf",
+		"../tests/fonts/IBMPlexSans-Variable.ttf"} {
+		font, err := os.ReadFile(path)
+		if err != nil {
+			f.Fatal(err)
+		}
+		in := &fontInstancer{font: sfntData(font)}
+		in.readTables()
+		tables = append(tables, append([]byte(nil), in.tables[tag]...))
+	}
+	return tables
+}
+
+// testRvrnRecover lets a varFontError pass, the error of a table that
+// cannot be read, and fails on any other panic.
+func testRvrnRecover(t *testing.T) {
+	if r := recover(); r != nil {
+		if _, ok := r.(varFontError); !ok {
+			t.Fatalf("a panic that is not a varFontError: %v", r)
+		}
+	}
+}
+
+// Any GSUB table and coordinates: the glyphs rvrn swaps, or a varFontError,
+// never another panic, and each swap a glyph of the font.
+func FuzzRvrnSubstitutions(f *testing.F) {
+	for _, gsub := range testRvrnSeedTables(f, "GSUB") {
+		f.Add(gsub, 0.0, 0.0, 0.0, -1.0, 3000)
+		f.Add(gsub, 1.0, -1.0, 0.5, 0.0, 3000)
+	}
+	f.Fuzz(func(t *testing.T, gsub []byte, a, b, c, d float64, numGlyphs int) {
+		numGlyphs &= 0xFFFF
+		defer testRvrnRecover(t)
+		for from, to := range rvrnSubstitutions(sfntData(gsub), []float64{a, b, c, d}, numGlyphs) {
+			if from < 0 || from >= numGlyphs || to < 0 || to >= numGlyphs || from == to {
+				t.Fatalf("a swap of %d to %d, of %d glyphs", from, to, numGlyphs)
+			}
+		}
+	})
+}
+
+// Any cmap table: its characters and glyphs, or a varFontError, never
+// another panic; and the cmap written of them is read as the same.
+func FuzzUnicodeCmap(f *testing.F) {
+	for _, cmap := range testRvrnSeedTables(f, "cmap") {
+		f.Add(cmap)
+	}
+	f.Fuzz(func(t *testing.T, cmap []byte) {
+		defer testRvrnRecover(t)
+		chars, gids := readUnicodeCmap(sfntData(cmap))
+		again, againGids := readUnicodeCmap(sfntData(writeUnicodeCmap(chars, gids)))
+		if !slices.Equal(chars, again) || !slices.Equal(gids, againGids) {
+			t.Fatalf("%d characters read, %d read again", len(chars), len(again))
+		}
+	})
 }
