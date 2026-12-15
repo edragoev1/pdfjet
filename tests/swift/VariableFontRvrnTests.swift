@@ -81,4 +81,100 @@ import Testing
         let b = try VFShape.readTables(instance)[vfTag("cmap")].map { Array(instance[$0.0..<$0.1]) }
         #expect(a != nil && a == b)
     }
+
+    // A cmap of format 12 whose 20,000 groups each map U+0020 to U+10FFFF, a font made to be read for hours, is read
+    // once: each group maps only the characters past those of the groups before it, as src/varrvrn_test.go
+    @Test
+    func aCmapOfRepeatedGroupsIsReadOnce() throws {
+        let groups = 20000
+        var cmap: [UInt8] = []
+        for v in [0, 1, 3, 10] {
+            u16(&cmap, v)
+        }
+        u32(&cmap, 12)
+        u16(&cmap, 12)
+        u16(&cmap, 0)
+        u32(&cmap, 16 + 12 * groups)
+        u32(&cmap, 0)
+        u32(&cmap, groups)
+        for _ in 0..<groups {
+            u32(&cmap, 0x20)
+            u32(&cmap, 0x10FFFF)
+            u32(&cmap, 0)
+        }
+        let path = TestSupport.path(VariableFontRvrnTests.fraunces)
+        let font = withCmap(Array(try Data(contentsOf: URL(fileURLWithPath: path))), cmap)
+        let start = Date()
+        _ = try VariableFont.instanceFont(font, axes: ["WONK": 0])
+        let took = Date().timeIntervalSince(start)
+        #expect(took < 10, "the instance took \(took) s")
+    }
+
+    // A GSUB whose rvrn feature names 32,000 lookups, each of a subtable that covers every glyph, which would pass
+    // over 65,535 glyphs 32,000 times, has its rvrn left out: more work than its size allows
+    @Test
+    func anRvrnOfTooManyLookupsIsLeftOut() throws {
+        let lookups = 32000 // as many as the 16-bit offsets of the lookup list reach
+        let featureList = 12
+        let feature = featureList + 8
+        let lookupList = feature + 4 + 2 * lookups
+        let lookup = lookupList + 2 + 2 * lookups
+        let subtable = lookup + 8
+        let coverage = subtable + 6
+        var gsub: [UInt8] = []
+        for v in [1, 0, 10, featureList, lookupList, 0, 1] {
+            u16(&gsub, v)
+        }
+        gsub += Array("rvrn".utf8)
+        u16(&gsub, feature - featureList)
+        u16(&gsub, 0)
+        u16(&gsub, lookups)
+        for i in 0..<lookups {
+            u16(&gsub, i)
+        }
+        u16(&gsub, lookups)
+        for _ in 0..<lookups {
+            u16(&gsub, lookup - lookupList) // every lookup the same
+        }
+        for v in [1, 0, 1, subtable - lookup, 1, coverage - subtable, 1, 2, 1, 0, 0xFFFF, 0] {
+            u16(&gsub, v)
+        }
+        let start = Date()
+        #expect(throws: PDFjetError.self) {
+            _ = try rvrnSubstitutions(VFData(gsub), [], 0xFFFF)
+        }
+        let took = Date().timeIntervalSince(start)
+        #expect(took < 10, "rvrn took \(took) s")
+    }
+
+    private func u16(_ b: inout [UInt8], _ v: Int) {
+        b.append(UInt8(truncatingIfNeeded: v >> 8))
+        b.append(UInt8(truncatingIfNeeded: v))
+    }
+
+    private func u32(_ b: inout [UInt8], _ v: Int) {
+        u16(&b, v >> 16 & 0xFFFF)
+        u16(&b, v & 0xFFFF)
+    }
+
+    // The font with its cmap table pointed at the table given, appended at its end
+    private func withCmap(_ font: [UInt8], _ cmap: [UInt8]) -> [UInt8] {
+        var b = font
+        while b.count % 4 != 0 {
+            b.append(0)
+        }
+        let at = b.count
+        b += cmap
+        let n = Int(b[4]) << 8 | Int(b[5])
+        for i in 0..<n {
+            let r = 12 + 16 * i
+            if b[r..<r + 4].elementsEqual("cmap".utf8) {
+                for k in 0..<4 {
+                    b[r + 8 + k] = UInt8(truncatingIfNeeded: at >> (24 - 8 * k))
+                    b[r + 12 + k] = UInt8(truncatingIfNeeded: cmap.count >> (24 - 8 * k))
+                }
+            }
+        }
+        return b
+    }
 }

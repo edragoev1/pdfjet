@@ -64,6 +64,30 @@ final class FontInstancerRvrn {
         }
     }
 
+    // The work the rvrn feature may take, per byte of the GSUB table, past a
+    // floor: the conditions checked, the glyphs looked up and the glyphs of
+    // the coverages read. Fraunces takes a few thousand; a GSUB made to take
+    // more, as one with thousands of lookups that each pass over every
+    // glyph, has its rvrn left out, and the font is kept as it is. As Go.
+    private static final long WORK_PER_BYTE = 16;
+    private static final long WORK_FLOOR = 1 << 20;
+
+    // The work left to the rvrn feature
+    static final class Work {
+        private long left;
+
+        Work(long left) {
+            this.left = left;
+        }
+
+        void spend(long n) throws IOException {
+            left -= n;
+            if (left < 0) {
+                throw FontInstancer.bad("a GSUB table whose rvrn takes more work than its size allows");
+            }
+        }
+    }
+
     // The glyphs the rvrn feature swaps at the coordinates. The first
     // FeatureVariation record whose conditions the coordinates meet replaces
     // the lookups of the features it names; the lookups of each rvrn feature
@@ -76,6 +100,7 @@ final class FontInstancerRvrn {
         if (gsub.u16(0) != 1) {
             return swap;
         }
+        Work work = new Work(WORK_PER_BYTE*gsub.length + WORK_FLOOR);
         long featureList = gsub.u16(6);
         long lookupList = gsub.u16(8);
         // The rvrn features, by their index in the feature list, with the
@@ -95,7 +120,7 @@ final class FontInstancerRvrn {
         if (gsub.u16(2) >= 1) {
             long variations = gsub.u32(10);
             if (variations != 0) {
-                for (Map.Entry<Integer, Long> e : matchedFeatureTables(gsub, variations, coords).entrySet()) {
+                for (Map.Entry<Integer, Long> e : matchedFeatureTables(gsub, variations, coords, work).entrySet()) {
                     if (features.containsKey(e.getKey())) {
                         features.put(e.getKey(), e.getValue());
                     }
@@ -113,7 +138,7 @@ final class FontInstancerRvrn {
             if (index >= gsub.u16(lookupList)) {
                 throw FontInstancer.bad("a lookup index past the GSUB lookup list");
             }
-            applySingleLookup(gsub, lookupList + gsub.u16(lookupList + 2 + 2*index), numGlyphs, swap);
+            applySingleLookup(gsub, lookupList + gsub.u16(lookupList + 2 + 2*index), numGlyphs, swap, work);
         }
         swap.entrySet().removeIf(e -> e.getKey().equals(e.getValue()));
         return swap;
@@ -123,8 +148,8 @@ final class FontInstancerRvrn {
     // coordinates meet, the offsets in GSUB of the feature tables that
     // replace the features of the feature list, by their index; none when no
     // record matches.
-    static Map<Integer, Long> matchedFeatureTables(FontInstancer.Sfnt gsub, long variations, double[] coords)
-            throws IOException {
+    static Map<Integer, Long> matchedFeatureTables(FontInstancer.Sfnt gsub, long variations, double[] coords,
+            Work work) throws IOException {
         Map<Integer, Long> tables = new TreeMap<>();
         if (gsub.u16(variations) != 1) {
             return tables;
@@ -133,7 +158,7 @@ final class FontInstancerRvrn {
         for (long i = 0; i < records; i++) {
             long record = variations + 8 + 8*i;
             long conditionSet = gsub.u32(record);
-            if (conditionSet != 0 && !conditionsMet(gsub, variations + conditionSet, coords)) {
+            if (conditionSet != 0 && !conditionsMet(gsub, variations + conditionSet, coords, work)) {
                 continue;
             }
             long substitution = gsub.u32(record + 4);
@@ -153,9 +178,11 @@ final class FontInstancerRvrn {
     // axis in its range, bounds included. A condition of a format other than
     // 1, the only one OpenType defines, or of an axis the font has not, is
     // not met, as the specification asks.
-    static boolean conditionsMet(FontInstancer.Sfnt gsub, long set, double[] coords) throws IOException {
+    static boolean conditionsMet(FontInstancer.Sfnt gsub, long set, double[] coords, Work work)
+            throws IOException {
         long n = gsub.u16(set);
         for (int i = 0; i < n; i++) {
+            work.spend(1);
             long at = set + gsub.u32(set + 2 + 4*i);
             if (gsub.u16(at) != 1) {
                 return false;
@@ -178,7 +205,7 @@ final class FontInstancerRvrn {
     // subtable of another type is passed over, and a substitute past the
     // glyphs of the font is not taken.
     static void applySingleLookup(FontInstancer.Sfnt gsub, long lookup, int numGlyphs,
-            Map<Integer, Integer> swap) throws IOException {
+            Map<Integer, Integer> swap, Work work) throws IOException {
         long lookupType = gsub.u16(lookup);
         List<Map<Integer, Integer>> subtables = new ArrayList<>();
         long n = gsub.u16(lookup + 4);
@@ -193,12 +220,13 @@ final class FontInstancerRvrn {
                 at += gsub.u32(at + 4);
             }
             if (kind == 1) {
-                subtables.add(singleSubstitutions(gsub, at));
+                subtables.add(singleSubstitutions(gsub, at, work));
             }
         }
         if (subtables.isEmpty()) {
             return;
         }
+        work.spend(numGlyphs);
         for (int from = 0; from < numGlyphs; from++) {
             int now = swap.getOrDefault(from, from);
             for (Map<Integer, Integer> subst : subtables) {
@@ -214,9 +242,11 @@ final class FontInstancerRvrn {
     }
 
     // The glyphs a single substitution subtable, of format 1 or 2, swaps
-    static Map<Integer, Integer> singleSubstitutions(FontInstancer.Sfnt gsub, long at) throws IOException {
+    static Map<Integer, Integer> singleSubstitutions(FontInstancer.Sfnt gsub, long at, Work work)
+            throws IOException {
         long format = gsub.u16(at);
         List<Integer> covered = coverageGlyphs(gsub, at + gsub.u16(at + 2));
+        work.spend(covered.size() + 1);
         Map<Integer, Integer> subst = new HashMap<>();
         if (format == 1) {
             long delta = gsub.i16(at + 4);
@@ -261,6 +291,10 @@ final class FontInstancerRvrn {
     // Unicode subtable of format 12 (platform 3, encoding 10, or platform 0,
     // encoding 4 or 6), else of format 4 (platform 3, encoding 1, or
     // platform 0, encoding 3): the ones PDFjet reads. Each is {char, glyph}.
+    // As PDFjet's font reader, a group or a segment maps only the characters
+    // past those of the ones before it: the first wins, and no font is read
+    // for longer than its characters take, as one whose groups each cover
+    // all of Unicode would be.
     static List<int[]> readUnicodeCmap(FontInstancer.Sfnt cmap) throws IOException {
         long n = cmap.u16(2);
         long format12 = -1;
@@ -281,6 +315,7 @@ final class FontInstancerRvrn {
         TreeMap<Integer, Integer> mapped = new TreeMap<>();
         if (format12 != -1) {
             long groups = cmap.u32(format12 + 12);
+            long next = 0;
             for (long i = 0; i < groups; i++) {
                 long record = format12 + 16 + 12*i;
                 long start = cmap.u32(record);
@@ -289,9 +324,10 @@ final class FontInstancerRvrn {
                 if (end < start || end > 0x10FFFF) {
                     throw FontInstancer.bad("a cmap group out of order");
                 }
-                for (long c = start; c <= end; c++) {
+                for (long c = Math.max(start, next); c <= end; c++) {
                     mapped.put((int) c, (int) (gid + c - start));
                 }
+                next = Math.max(next, end + 1);
             }
         } else if (format4 != -1) {
             int segCount = (int) cmap.u16(format4 + 6) / 2;
@@ -299,12 +335,13 @@ final class FontInstancerRvrn {
             long starts = ends + 2*segCount + 2;
             long deltas = starts + 2*segCount;
             long ranges = deltas + 2*segCount;
+            int next = 0;
             for (int i = 0; i < segCount; i++) {
                 int start = (int) cmap.u16(starts + 2*i);
                 int end = (int) cmap.u16(ends + 2*i);
                 long delta = cmap.u16(deltas + 2*i);
                 long rangeOffset = cmap.u16(ranges + 2*i);
-                for (int c = start; c <= end && c != 0xFFFF; c++) {
+                for (int c = Math.max(start, next); c <= end && c != 0xFFFF; c++) {
                     long gid = 0;
                     if (rangeOffset == 0) {
                         gid = (c + delta) & 0xFFFF;
@@ -318,6 +355,7 @@ final class FontInstancerRvrn {
                         mapped.put(c, (int) gid);
                     }
                 }
+                next = Math.max(next, end + 1);
             }
         } else {
             throw FontInstancer.bad("no Unicode cmap subtable");

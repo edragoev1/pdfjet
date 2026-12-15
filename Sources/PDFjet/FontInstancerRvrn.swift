@@ -46,6 +46,30 @@ extension VFInstancer {
     }
 }
 
+// The work the rvrn feature may take, per byte of the GSUB table, past a
+// floor: the conditions checked, the glyphs looked up and the glyphs of the
+// coverages read. Fraunces takes a few thousand; a GSUB made to take more, as
+// one with thousands of lookups that each pass over every glyph, has its rvrn
+// left out, and the font is kept as it is. As Go.
+let rvrnWorkPerByte: Int64 = 16
+let rvrnWorkFloor: Int64 = 1 << 20
+
+// The work left to the rvrn feature
+final class RvrnWork {
+    private var left: Int64
+
+    init(_ left: Int64) {
+        self.left = left
+    }
+
+    func spend(_ n: Int64) throws {
+        left -= n
+        if left < 0 {
+            throw badVarFont("a GSUB table whose rvrn takes more work than its size allows")
+        }
+    }
+}
+
 // The glyphs the rvrn feature swaps at the coordinates, normalized after avar
 // in the order of the fvar axes. The first FeatureVariation record whose
 // conditions the coordinates meet replaces the lookups of the features it
@@ -57,6 +81,7 @@ func rvrnSubstitutions(_ gsub: VFData, _ coords: [Double], _ numGlyphs: Int) thr
     if try gsub.u16(0) != 1 {
         return swap
     }
+    let work = RvrnWork(rvrnWorkPerByte * gsub.len + rvrnWorkFloor)
     let featureList = try gsub.u16(6)
     let lookupList = try gsub.u16(8)
     // The rvrn features, by their index in the feature list, with the offsets
@@ -78,7 +103,7 @@ func rvrnSubstitutions(_ gsub: VFData, _ coords: [Double], _ numGlyphs: Int) thr
     if try gsub.u16(2) >= 1 {
         let variations = try gsub.u32(10)
         if variations != 0 {
-            for (index, at) in try rvrnMatchedFeatureTables(gsub, variations, coords)
+            for (index, at) in try rvrnMatchedFeatureTables(gsub, variations, coords, work)
                 where features[index] != nil {
                 features[index] = at
             }
@@ -98,7 +123,7 @@ func rvrnSubstitutions(_ gsub: VFData, _ coords: [Double], _ numGlyphs: Int) thr
             throw badVarFont("a lookup index past the GSUB lookup list")
         }
         let lookup = lookupList + (try gsub.u16(lookupList + 2 + 2 * Int64(index)))
-        try rvrnApplySingleLookup(gsub, lookup, numGlyphs, &swap)
+        try rvrnApplySingleLookup(gsub, lookup, numGlyphs, &swap, work)
     }
     for (from, to) in swap where from == to {
         swap[from] = nil
@@ -109,7 +134,8 @@ func rvrnSubstitutions(_ gsub: VFData, _ coords: [Double], _ numGlyphs: Int) thr
 // Of the first FeatureVariation record whose condition set the coordinates
 // meet, the offsets in GSUB of the feature tables that replace the features
 // of the feature list, by their index; none when no record matches.
-func rvrnMatchedFeatureTables(_ gsub: VFData, _ variations: Int64, _ coords: [Double]) throws -> [Int: Int64] {
+func rvrnMatchedFeatureTables(_ gsub: VFData, _ variations: Int64, _ coords: [Double],
+                              _ work: RvrnWork) throws -> [Int: Int64] {
     var tables: [Int: Int64] = [:]
     if try gsub.u16(variations) != 1 {
         return tables
@@ -120,7 +146,7 @@ func rvrnMatchedFeatureTables(_ gsub: VFData, _ variations: Int64, _ coords: [Do
         let record = variations + 8 + 8 * i
         i += 1
         let conditionSet = try gsub.u32(record)
-        if try conditionSet != 0 && !rvrnConditionsMet(gsub, variations + conditionSet, coords) {
+        if try conditionSet != 0 && !rvrnConditionsMet(gsub, variations + conditionSet, coords, work) {
             continue
         }
         let substitution = try gsub.u32(record + 4)
@@ -142,10 +168,11 @@ func rvrnMatchedFeatureTables(_ gsub: VFData, _ variations: Int64, _ coords: [Do
 // in its range, bounds included. A condition of a format other than 1, the
 // only one OpenType defines, or of an axis the font has not, is not met, as
 // the specification asks.
-func rvrnConditionsMet(_ gsub: VFData, _ set: Int64, _ coords: [Double]) throws -> Bool {
+func rvrnConditionsMet(_ gsub: VFData, _ set: Int64, _ coords: [Double], _ work: RvrnWork) throws -> Bool {
     let n = try gsub.u16(set)
     var i: Int64 = 0
     while i < n {
+        try work.spend(1)
         let at = set + (try gsub.u32(set + 2 + 4 * i))
         i += 1
         if try gsub.u16(at) != 1 {
@@ -168,7 +195,8 @@ func rvrnConditionsMet(_ gsub: VFData, _ set: Int64, _ coords: [Double]) throws 
 // glyph it became, and the first subtable that covers it swaps it. A subtable
 // of another type is passed over, and a substitute past the glyphs of the
 // font is not taken.
-func rvrnApplySingleLookup(_ gsub: VFData, _ lookup: Int64, _ numGlyphs: Int, _ swap: inout [Int: Int]) throws {
+func rvrnApplySingleLookup(_ gsub: VFData, _ lookup: Int64, _ numGlyphs: Int, _ swap: inout [Int: Int],
+                           _ work: RvrnWork) throws {
     let lookupType = try gsub.u16(lookup)
     var subtables: [[Int: Int]] = []
     let n = try gsub.u16(lookup + 4)
@@ -185,12 +213,13 @@ func rvrnApplySingleLookup(_ gsub: VFData, _ lookup: Int64, _ numGlyphs: Int, _ 
             at += try gsub.u32(at + 4)
         }
         if kind == 1 {
-            subtables.append(try rvrnSingleSubstitutions(gsub, at))
+            subtables.append(try rvrnSingleSubstitutions(gsub, at, work))
         }
     }
     if subtables.isEmpty {
         return
     }
+    try work.spend(Int64(numGlyphs))
     for from in 0..<numGlyphs {
         let now = swap[from] ?? from
         for subst in subtables {
@@ -205,9 +234,10 @@ func rvrnApplySingleLookup(_ gsub: VFData, _ lookup: Int64, _ numGlyphs: Int, _ 
 }
 
 // The glyphs a single substitution subtable, of format 1 or 2, swaps
-func rvrnSingleSubstitutions(_ gsub: VFData, _ at: Int64) throws -> [Int: Int] {
+func rvrnSingleSubstitutions(_ gsub: VFData, _ at: Int64, _ work: RvrnWork) throws -> [Int: Int] {
     let format = try gsub.u16(at)
     let covered = try rvrnCoverageGlyphs(gsub, at + (try gsub.u16(at + 2)))
+    try work.spend(Int64(covered.count) + 1)
     var subst: [Int: Int] = [:]
     if format == 1 {
         let delta = try gsub.i16(at + 4)
@@ -252,7 +282,10 @@ func rvrnCoverageGlyphs(_ gsub: VFData, _ at: Int64) throws -> [Int] {
 // The characters the font maps and their glyphs, by character, from its
 // Unicode subtable of format 12 (platform 3, encoding 10, or platform 0,
 // encoding 4 or 6), else of format 4 (platform 3, encoding 1, or platform 0,
-// encoding 3): the ones PDFjet reads.
+// encoding 3): the ones PDFjet reads. As PDFjet's font reader, a group or a
+// segment maps only the characters past those of the ones before it: the
+// first wins, and no font is read for longer than its characters take, as one
+// whose groups each cover all of Unicode would be.
 func readUnicodeCmap(_ cmap: VFData) throws -> [(Int, Int)] {
     let n = try cmap.u16(2)
     var format12: Int64 = -1
@@ -275,6 +308,7 @@ func readUnicodeCmap(_ cmap: VFData) throws -> [(Int, Int)] {
     var mapped: [Int: Int] = [:]
     if format12 != -1 {
         let groups = try cmap.u32(format12 + 12)
+        var next: Int64 = 0
         var g: Int64 = 0
         while g < groups {
             let record = format12 + 16 + 12 * g
@@ -285,9 +319,12 @@ func readUnicodeCmap(_ cmap: VFData) throws -> [(Int, Int)] {
             if end < start || end > 0x10FFFF {
                 throw badVarFont("a cmap group out of order")
             }
-            for c in start...end {
+            var c = Swift.max(start, next)
+            while c <= end {
                 mapped[Int(c)] = Int(gid + c - start)
+                c += 1
             }
+            next = Swift.max(next, end + 1)
         }
     } else if format4 != -1 {
         let segCount = try cmap.u16(format4 + 6) / 2
@@ -295,13 +332,14 @@ func readUnicodeCmap(_ cmap: VFData) throws -> [(Int, Int)] {
         let starts = ends + 2 * segCount + 2
         let deltas = starts + 2 * segCount
         let ranges = deltas + 2 * segCount
+        var next: Int64 = 0
         var s: Int64 = 0
         while s < segCount {
             let start = try cmap.u16(starts + 2 * s)
             let end = try cmap.u16(ends + 2 * s)
             let delta = try cmap.u16(deltas + 2 * s)
             let rangeOffset = try cmap.u16(ranges + 2 * s)
-            var c = start
+            var c = Swift.max(start, next)
             while c <= end && c != 0xFFFF {
                 var gid: Int64 = 0
                 if rangeOffset == 0 {
@@ -317,6 +355,7 @@ func readUnicodeCmap(_ cmap: VFData) throws -> [(Int, Int)] {
                 }
                 c += 1
             }
+            next = Swift.max(next, end + 1)
             s += 1
         }
     } else {

@@ -60,6 +60,27 @@ func (in *fontInstancer) rvrnCmap() (cmap []byte) {
 	return writeUnicodeCmap(chars, gids)
 }
 
+// rvrnWorkPerByte is the work the rvrn feature may take, per byte of the
+// GSUB table, past a floor of rvrnWorkFloor: the conditions checked, the
+// glyphs looked up and the glyphs of the coverages read. Fraunces takes a
+// few thousand; a GSUB made to take more, as one with thousands of lookups
+// that each pass over every glyph, has its rvrn left out, and the font is
+// kept as it is.
+const (
+	rvrnWorkPerByte = 16
+	rvrnWorkFloor   = 1 << 20
+)
+
+// rvrnWork is the work left to the rvrn feature.
+type rvrnWork struct{ left int }
+
+func (w *rvrnWork) spend(n int) {
+	w.left -= n
+	if w.left < 0 {
+		badVarFont("a GSUB table whose rvrn takes more work than its size allows")
+	}
+}
+
 // rvrnSubstitutions returns the glyphs the rvrn feature swaps at the
 // coordinates, normalized after avar, in the order of the fvar axes. The
 // first FeatureVariation record whose conditions the coordinates meet
@@ -71,6 +92,7 @@ func rvrnSubstitutions(gsub sfntData, coords []float64, numGlyphs int) map[int]i
 	if gsub.u16(0) != 1 {
 		return nil
 	}
+	work := &rvrnWork{rvrnWorkPerByte*len(gsub) + rvrnWorkFloor}
 	featureList := gsub.u16(6)
 	lookupList := gsub.u16(8)
 	// The rvrn features, by their index in the feature list, with the
@@ -88,7 +110,7 @@ func rvrnSubstitutions(gsub sfntData, coords []float64, numGlyphs int) map[int]i
 	}
 	if gsub.u16(2) >= 1 {
 		if variations := gsub.u32(10); variations != 0 {
-			for index, at := range matchedFeatureTables(gsub, variations, coords) {
+			for index, at := range matchedFeatureTables(gsub, variations, coords, work) {
 				if _, ok := features[index]; ok {
 					features[index] = at
 				}
@@ -113,7 +135,7 @@ func rvrnSubstitutions(gsub sfntData, coords []float64, numGlyphs int) map[int]i
 		if index >= gsub.u16(lookupList) {
 			badVarFont("a lookup index past the GSUB lookup list")
 		}
-		applySingleLookup(gsub, lookupList+gsub.u16(lookupList+2+2*index), numGlyphs, swap)
+		applySingleLookup(gsub, lookupList+gsub.u16(lookupList+2+2*index), numGlyphs, swap, work)
 	}
 	for from, to := range swap {
 		if from == to {
@@ -127,7 +149,7 @@ func rvrnSubstitutions(gsub sfntData, coords []float64, numGlyphs int) map[int]i
 // condition set the coordinates meet, the offsets in GSUB of the feature
 // tables that replace the features of the feature list, by their index;
 // none when no record matches.
-func matchedFeatureTables(gsub sfntData, variations int, coords []float64) map[int]int {
+func matchedFeatureTables(gsub sfntData, variations int, coords []float64, work *rvrnWork) map[int]int {
 	if gsub.u16(variations) != 1 {
 		return nil
 	}
@@ -135,7 +157,7 @@ func matchedFeatureTables(gsub sfntData, variations int, coords []float64) map[i
 	for i := 0; i < records; i++ {
 		record := variations + 8 + 8*i
 		conditionSet := gsub.u32(record)
-		if conditionSet != 0 && !conditionsMet(gsub, variations+conditionSet, coords) {
+		if conditionSet != 0 && !conditionsMet(gsub, variations+conditionSet, coords, work) {
 			continue
 		}
 		tables := make(map[int]int)
@@ -155,9 +177,10 @@ func matchedFeatureTables(gsub sfntData, variations int, coords []float64) map[i
 // value of its axis in its range, bounds included. A condition of a format
 // other than 1, the only one OpenType defines, or of an axis the font has
 // not, is not met, as the specification asks.
-func conditionsMet(gsub sfntData, set int, coords []float64) bool {
+func conditionsMet(gsub sfntData, set int, coords []float64, work *rvrnWork) bool {
 	n := gsub.u16(set)
 	for i := 0; i < n; i++ {
+		work.spend(1)
 		at := set + gsub.u32(set+2+4*i)
 		if gsub.u16(at) != 1 {
 			return false
@@ -178,7 +201,7 @@ func conditionsMet(gsub sfntData, set int, coords []float64) bool {
 // looked up as the glyph it became, and the first subtable that covers it
 // swaps it. A subtable of another type is passed over, and a substitute
 // past the glyphs of the font is not taken.
-func applySingleLookup(gsub sfntData, lookup, numGlyphs int, swap map[int]int) {
+func applySingleLookup(gsub sfntData, lookup, numGlyphs int, swap map[int]int, work *rvrnWork) {
 	lookupType := gsub.u16(lookup)
 	var subtables []map[int]int
 	n := gsub.u16(lookup + 4)
@@ -193,12 +216,13 @@ func applySingleLookup(gsub sfntData, lookup, numGlyphs int, swap map[int]int) {
 			at += gsub.u32(at + 4)
 		}
 		if kind == 1 {
-			subtables = append(subtables, singleSubstitutions(gsub, at))
+			subtables = append(subtables, singleSubstitutions(gsub, at, work))
 		}
 	}
 	if len(subtables) == 0 {
 		return
 	}
+	work.spend(numGlyphs)
 	for from := 0; from < numGlyphs; from++ {
 		now, ok := swap[from]
 		if !ok {
@@ -217,9 +241,10 @@ func applySingleLookup(gsub sfntData, lookup, numGlyphs int, swap map[int]int) {
 
 // singleSubstitutions returns the glyphs a single substitution subtable,
 // of format 1 or 2, swaps.
-func singleSubstitutions(gsub sfntData, at int) map[int]int {
+func singleSubstitutions(gsub sfntData, at int, work *rvrnWork) map[int]int {
 	format := gsub.u16(at)
 	covered := coverageGlyphs(gsub, at+gsub.u16(at+2))
+	work.spend(len(covered) + 1)
 	subst := make(map[int]int, len(covered))
 	switch format {
 	case 1:
@@ -266,7 +291,11 @@ func coverageGlyphs(gsub sfntData, at int) []int {
 // readUnicodeCmap returns the characters the font maps and their glyphs,
 // by character, from its Unicode subtable of format 12 (platform 3,
 // encoding 10, or platform 0, encoding 4 or 6), else of format 4 (platform
-// 3, encoding 1, or platform 0, encoding 3): the ones PDFjet reads.
+// 3, encoding 1, or platform 0, encoding 3): the ones PDFjet reads. As
+// PDFjet's font reader (otf.go), a group or a segment maps only the
+// characters past those of the ones before it: the first wins, and no font
+// is read for longer than its characters take, as one whose groups each
+// cover all of Unicode would be.
 func readUnicodeCmap(cmap sfntData) (chars []int, gids []int) {
 	n := cmap.u16(2)
 	format12, format4 := -1, -1
@@ -285,15 +314,17 @@ func readUnicodeCmap(cmap sfntData) (chars []int, gids []int) {
 	mapped := make(map[int]int)
 	if format12 != -1 {
 		groups := cmap.u32(format12 + 12)
+		next := 0
 		for i := 0; i < groups; i++ {
 			record := format12 + 16 + 12*i
 			start, end, gid := cmap.u32(record), cmap.u32(record+4), cmap.u32(record+8)
 			if end < start || end > 0x10FFFF {
 				badVarFont("a cmap group out of order")
 			}
-			for c := start; c <= end; c++ {
+			for c := max(start, next); c <= end; c++ {
 				mapped[c] = gid + c - start
 			}
+			next = max(next, end+1)
 		}
 	} else if format4 != -1 {
 		segCount := cmap.u16(format4+6) / 2
@@ -301,10 +332,11 @@ func readUnicodeCmap(cmap sfntData) (chars []int, gids []int) {
 		starts := ends + 2*segCount + 2
 		deltas := starts + 2*segCount
 		ranges := deltas + 2*segCount
+		next := 0
 		for i := 0; i < segCount; i++ {
 			start, end := cmap.u16(starts+2*i), cmap.u16(ends+2*i)
 			delta, rangeOffset := cmap.u16(deltas+2*i), cmap.u16(ranges+2*i)
-			for c := start; c <= end && c != 0xFFFF; c++ {
+			for c := max(start, next); c <= end && c != 0xFFFF; c++ {
 				gid := 0
 				if rangeOffset == 0 {
 					gid = (c + delta) & 0xFFFF
@@ -315,6 +347,7 @@ func readUnicodeCmap(cmap sfntData) (chars []int, gids []int) {
 					mapped[c] = gid
 				}
 			}
+			next = max(next, end+1)
 		}
 	} else {
 		badVarFont("no Unicode cmap subtable")

@@ -8,7 +8,12 @@ package com.pdfjet;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -92,6 +97,81 @@ class VariableFontRvrnTest {
         byte[] font = TestSupport.fontBytes(FRAUNCES);
         byte[] instance = instance(FRAUNCES, "opsz", 72, "wght", 400, "WONK", 1);
         assertArrayEquals(table(font, "cmap"), table(instance, "cmap"));
+    }
+
+    // A cmap of format 12 whose 20,000 groups each map U+0020 to U+10FFFF, a
+    // font made to be read for hours, is read once: each group maps only the
+    // characters past those of the groups before it, as src/varrvrn_test.go
+    @Test
+    void aCmapOfRepeatedGroupsIsReadOnce() throws Exception {
+        int groups = 20000;
+        ByteBuffer cmap = ByteBuffer.allocate(28 + 12*groups);
+        cmap.putShort((short) 0).putShort((short) 1).putShort((short) 3).putShort((short) 10).putInt(12);
+        cmap.putShort((short) 12).putShort((short) 0).putInt(16 + 12*groups).putInt(0).putInt(groups);
+        for (int i = 0; i < groups; i++) {
+            cmap.putInt(0x20).putInt(0x10FFFF).putInt(0);
+        }
+        byte[] font = withCmap(TestSupport.fontBytes(FRAUNCES), cmap.array());
+        Map<String, Float> axes = new HashMap<>();
+        axes.put("WONK", 0f);
+        long start = System.nanoTime();
+        VariableFont.instanceFont(font, axes);
+        long took = (System.nanoTime() - start) / 1000000;
+        assertTrue(took < 10000, "the instance took " + took + " ms");
+    }
+
+    // A GSUB whose rvrn feature names 32,000 lookups, each of a subtable that
+    // covers every glyph, which would pass over 65,535 glyphs 32,000 times, has
+    // its rvrn left out: more work than its size allows
+    @Test
+    void anRvrnOfTooManyLookupsIsLeftOut() throws Exception {
+        int lookups = 32000; // as many as the 16-bit offsets of the lookup list reach
+        int featureList = 12;
+        int feature = featureList + 8;
+        int lookupList = feature + 4 + 2*lookups;
+        int lookup = lookupList + 2 + 2*lookups;
+        int subtable = lookup + 8;
+        int coverage = subtable + 6;
+        ByteBuffer gsub = ByteBuffer.allocate(coverage + 10);
+        gsub.putShort((short) 1).putShort((short) 0).putShort((short) 10).putShort((short) featureList)
+                .putShort((short) lookupList).putShort((short) 0);
+        gsub.putShort((short) 1).put("rvrn".getBytes("ISO-8859-1")).putShort((short) (feature - featureList));
+        gsub.putShort((short) 0).putShort((short) lookups);
+        for (int i = 0; i < lookups; i++) {
+            gsub.putShort((short) i);
+        }
+        gsub.putShort((short) lookups);
+        for (int i = 0; i < lookups; i++) {
+            gsub.putShort((short) (lookup - lookupList)); // every lookup the same
+        }
+        gsub.putShort((short) 1).putShort((short) 0).putShort((short) 1).putShort((short) (subtable - lookup));
+        gsub.putShort((short) 1).putShort((short) (coverage - subtable)).putShort((short) 1);
+        gsub.putShort((short) 2).putShort((short) 1).putShort((short) 0).putShort((short) 0xFFFF).putShort((short) 0);
+        long start = System.nanoTime();
+        assertThrows(IOException.class, () -> FontInstancerRvrn.substitutions(
+                new FontInstancer.Sfnt(gsub.array()), new double[0], 0xFFFF));
+        long took = (System.nanoTime() - start) / 1000000;
+        assertTrue(took < 10000, "rvrn of " + lookups + " lookups took " + took + " ms");
+    }
+
+    // The font with its cmap table pointed at the table given, appended at its end
+    private static byte[] withCmap(byte[] font, byte[] cmap) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(font);
+        while (out.size() % 4 != 0) {
+            out.write(0);
+        }
+        int at = out.size();
+        out.write(cmap);
+        ByteBuffer b = ByteBuffer.wrap(out.toByteArray());
+        int n = b.getShort(4) & 0xFFFF;
+        for (int i = 0; i < n; i++) {
+            int r = 12 + 16*i;
+            if (new String(font, r, 4, "ISO-8859-1").equals("cmap")) {
+                b.putInt(r + 8, at).putInt(r + 12, cmap.length);
+            }
+        }
+        return b.array();
     }
 
     // The table of the tag in a font

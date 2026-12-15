@@ -56,6 +56,30 @@ internal sealed partial class FontInstancer {
         }
     }
 
+    // The work the rvrn feature may take, per byte of the GSUB table, past a
+    // floor: the conditions checked, the glyphs looked up and the glyphs of
+    // the coverages read. Fraunces takes a few thousand; a GSUB made to take
+    // more, as one with thousands of lookups that each pass over every
+    // glyph, has its rvrn left out, and the font is kept as it is. As Go.
+    private const long RVRN_WORK_PER_BYTE = 16;
+    private const long RVRN_WORK_FLOOR = 1 << 20;
+
+    // The work left to the rvrn feature
+    internal sealed class RvrnWork {
+        private long left;
+
+        internal RvrnWork(long left) {
+            this.left = left;
+        }
+
+        internal void Spend(long n) {
+            left -= n;
+            if (left < 0) {
+                throw Bad("a GSUB table whose rvrn takes more work than its size allows");
+            }
+        }
+    }
+
     // The glyphs the rvrn feature swaps at the coordinates, normalized after
     // avar in the order of the fvar axes. The first FeatureVariation record
     // whose conditions the coordinates meet replaces the lookups of the
@@ -67,6 +91,7 @@ internal sealed partial class FontInstancer {
         if (gsub.U16(0) != 1) {
             return swap;
         }
+        RvrnWork work = new RvrnWork(RVRN_WORK_PER_BYTE*gsub.length + RVRN_WORK_FLOOR);
         long featureList = gsub.U16(6);
         long lookupList = gsub.U16(8);
         // The rvrn features, by their index in the feature list, with the
@@ -85,7 +110,7 @@ internal sealed partial class FontInstancer {
         if (gsub.U16(2) >= 1) {
             long variations = gsub.U32(10);
             if (variations != 0) {
-                foreach (KeyValuePair<int, long> e in MatchedFeatureTables(gsub, variations, coords)) {
+                foreach (KeyValuePair<int, long> e in MatchedFeatureTables(gsub, variations, coords, work)) {
                     if (features.ContainsKey(e.Key)) {
                         features[e.Key] = e.Value;
                     }
@@ -103,7 +128,7 @@ internal sealed partial class FontInstancer {
             if (index >= gsub.U16(lookupList)) {
                 throw Bad("a lookup index past the GSUB lookup list");
             }
-            ApplySingleLookup(gsub, lookupList + gsub.U16(lookupList + 2 + 2*index), numGlyphs, swap);
+            ApplySingleLookup(gsub, lookupList + gsub.U16(lookupList + 2 + 2*index), numGlyphs, swap, work);
         }
         List<int> same = new List<int>();
         foreach (KeyValuePair<int, int> e in swap) {
@@ -121,7 +146,8 @@ internal sealed partial class FontInstancer {
     // coordinates meet, the offsets in GSUB of the feature tables that
     // replace the features of the feature list, by their index; none when no
     // record matches.
-    private static SortedDictionary<int, long> MatchedFeatureTables(Sfnt gsub, long variations, double[] coords) {
+    private static SortedDictionary<int, long> MatchedFeatureTables(Sfnt gsub, long variations, double[] coords,
+            RvrnWork work) {
         SortedDictionary<int, long> tables = new SortedDictionary<int, long>();
         if (gsub.U16(variations) != 1) {
             return tables;
@@ -130,7 +156,7 @@ internal sealed partial class FontInstancer {
         for (long i = 0; i < records; i++) {
             long record = variations + 8 + 8*i;
             long conditionSet = gsub.U32(record);
-            if (conditionSet != 0 && !ConditionsMet(gsub, variations + conditionSet, coords)) {
+            if (conditionSet != 0 && !ConditionsMet(gsub, variations + conditionSet, coords, work)) {
                 continue;
             }
             long substitution = gsub.U32(record + 4);
@@ -150,9 +176,10 @@ internal sealed partial class FontInstancer {
     // axis in its range, bounds included. A condition of a format other than
     // 1, the only one OpenType defines, or of an axis the font has not, is
     // not met, as the specification asks.
-    private static bool ConditionsMet(Sfnt gsub, long set, double[] coords) {
+    private static bool ConditionsMet(Sfnt gsub, long set, double[] coords, RvrnWork work) {
         long n = gsub.U16(set);
         for (int i = 0; i < n; i++) {
+            work.Spend(1);
             long at = set + gsub.U32(set + 2 + 4*i);
             if (gsub.U16(at) != 1) {
                 return false;
@@ -174,7 +201,8 @@ internal sealed partial class FontInstancer {
     // glyph it became, and the first subtable that covers it swaps it. A
     // subtable of another type is passed over, and a substitute past the
     // glyphs of the font is not taken.
-    private static void ApplySingleLookup(Sfnt gsub, long lookup, int numGlyphs, SortedDictionary<int, int> swap) {
+    private static void ApplySingleLookup(Sfnt gsub, long lookup, int numGlyphs, SortedDictionary<int, int> swap,
+            RvrnWork work) {
         long lookupType = gsub.U16(lookup);
         List<Dictionary<int, int>> subtables = new List<Dictionary<int, int>>();
         long n = gsub.U16(lookup + 4);
@@ -189,12 +217,13 @@ internal sealed partial class FontInstancer {
                 at += gsub.U32(at + 4);
             }
             if (kind == 1) {
-                subtables.Add(SingleSubstitutions(gsub, at));
+                subtables.Add(SingleSubstitutions(gsub, at, work));
             }
         }
         if (subtables.Count == 0) {
             return;
         }
+        work.Spend(numGlyphs);
         for (int from = 0; from < numGlyphs; from++) {
             int now;
             if (!swap.TryGetValue(from, out now)) {
@@ -213,9 +242,10 @@ internal sealed partial class FontInstancer {
     }
 
     // The glyphs a single substitution subtable, of format 1 or 2, swaps
-    private static Dictionary<int, int> SingleSubstitutions(Sfnt gsub, long at) {
+    private static Dictionary<int, int> SingleSubstitutions(Sfnt gsub, long at, RvrnWork work) {
         long format = gsub.U16(at);
         List<int> covered = CoverageGlyphs(gsub, at + gsub.U16(at + 2));
+        work.Spend(covered.Count + 1);
         Dictionary<int, int> subst = new Dictionary<int, int>();
         if (format == 1) {
             long delta = gsub.I16(at + 4);
@@ -260,6 +290,10 @@ internal sealed partial class FontInstancer {
     // Unicode subtable of format 12 (platform 3, encoding 10, or platform 0,
     // encoding 4 or 6), else of format 4 (platform 3, encoding 1, or
     // platform 0, encoding 3): the ones PDFjet reads. Each is {char, glyph}.
+    // As PDFjet's font reader, a group or a segment maps only the characters
+    // past those of the ones before it: the first wins, and no font is read
+    // for longer than its characters take, as one whose groups each cover
+    // all of Unicode would be.
     internal static List<int[]> ReadUnicodeCmap(Sfnt cmap) {
         long n = cmap.U16(2);
         long format12 = -1;
@@ -280,6 +314,7 @@ internal sealed partial class FontInstancer {
         SortedDictionary<int, int> mapped = new SortedDictionary<int, int>();
         if (format12 != -1) {
             long groups = cmap.U32(format12 + 12);
+            long next = 0;
             for (long i = 0; i < groups; i++) {
                 long record = format12 + 16 + 12*i;
                 long start = cmap.U32(record);
@@ -288,9 +323,10 @@ internal sealed partial class FontInstancer {
                 if (end < start || end > 0x10FFFF) {
                     throw Bad("a cmap group out of order");
                 }
-                for (long c = start; c <= end; c++) {
+                for (long c = Math.Max(start, next); c <= end; c++) {
                     mapped[(int) c] = (int) (gid + c - start);
                 }
+                next = Math.Max(next, end + 1);
             }
         } else if (format4 != -1) {
             int segCount = (int) cmap.U16(format4 + 6) / 2;
@@ -298,12 +334,13 @@ internal sealed partial class FontInstancer {
             long starts = ends + 2*segCount + 2;
             long deltas = starts + 2*segCount;
             long ranges = deltas + 2*segCount;
+            int next = 0;
             for (int i = 0; i < segCount; i++) {
                 int start = (int) cmap.U16(starts + 2*i);
                 int end = (int) cmap.U16(ends + 2*i);
                 long delta = cmap.U16(deltas + 2*i);
                 long rangeOffset = cmap.U16(ranges + 2*i);
-                for (int c = start; c <= end && c != 0xFFFF; c++) {
+                for (int c = Math.Max(start, next); c <= end && c != 0xFFFF; c++) {
                     long gid = 0;
                     if (rangeOffset == 0) {
                         gid = (c + delta) & 0xFFFF;
@@ -317,6 +354,7 @@ internal sealed partial class FontInstancer {
                         mapped[c] = (int) gid;
                     }
                 }
+                next = Math.Max(next, end + 1);
             }
         } else {
             throw Bad("no Unicode cmap subtable");

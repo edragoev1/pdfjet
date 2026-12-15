@@ -8,8 +8,10 @@ package pdfjet
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"os"
 	"testing"
+	"time"
 )
 
 // Fraunces, from Google Fonts, of the axes opsz 9..144, wght 100..900,
@@ -200,4 +202,116 @@ func TestInstanceFontRvrnBytes(t *testing.T) {
 			t.Errorf("%s %v: %#x, %d bytes", test.path, test.axes, hash, len(instance))
 		}
 	}
+}
+
+// testFrauncesWithCmap returns Fraunces with its cmap table pointed at the
+// table given, appended at the end of the file.
+func testFrauncesWithCmap(t *testing.T, cmap []byte) []byte {
+	font, err := os.ReadFile(testFrauncesFont)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := int(binary.BigEndian.Uint16(font[4:]))
+	for i := 0; i < n; i++ {
+		record := 12 + 16*i
+		if string(font[record:record+4]) == "cmap" {
+			for len(font)%4 != 0 {
+				font = append(font, 0)
+			}
+			binary.BigEndian.PutUint32(font[record+8:], uint32(len(font)))
+			binary.BigEndian.PutUint32(font[record+12:], uint32(len(cmap)))
+			return append(font, cmap...)
+		}
+	}
+	t.Fatal("no cmap")
+	return nil
+}
+
+// A cmap of format 12 whose 20,000 groups each map U+0020 to U+10FFFF, a
+// font made to be read for hours, is read once: each group maps only the
+// characters past those of the groups before it, as PDFjet's font reader
+// reads it. The first group wins, so n is the glyph of its place in it.
+func TestInstanceFontRvrnCmapOfRepeatedGroupsReadOnce(t *testing.T) {
+	const groups = 20000
+	cmap := binary.BigEndian.AppendUint16(nil, 0)
+	cmap = binary.BigEndian.AppendUint16(cmap, 1)
+	cmap = binary.BigEndian.AppendUint16(cmap, 3)
+	cmap = binary.BigEndian.AppendUint16(cmap, 10)
+	cmap = binary.BigEndian.AppendUint32(cmap, 12)
+	cmap = binary.BigEndian.AppendUint16(cmap, 12)
+	cmap = binary.BigEndian.AppendUint16(cmap, 0)
+	cmap = binary.BigEndian.AppendUint32(cmap, 16+12*groups)
+	cmap = binary.BigEndian.AppendUint32(cmap, 0)
+	cmap = binary.BigEndian.AppendUint32(cmap, groups)
+	for i := 0; i < groups; i++ {
+		cmap = binary.BigEndian.AppendUint32(cmap, 0x20)
+		cmap = binary.BigEndian.AppendUint32(cmap, 0x10FFFF)
+		cmap = binary.BigEndian.AppendUint32(cmap, 0)
+	}
+	font := testFrauncesWithCmap(t, cmap)
+	start := time.Now()
+	if _, err := InstanceFont(font, map[string]float32{"WONK": 0}); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("the instance took %v", took)
+	}
+}
+
+// A GSUB whose rvrn feature names 32,000 lookups, each of a subtable that
+// covers every glyph, which would pass over 65,535 glyphs 32,000 times, has
+// its rvrn left out: more work than its size allows, and the font's cmap is
+// kept.
+func TestRvrnSubstitutionsOfTooManyLookupsLeftOut(t *testing.T) {
+	const lookups = 32000 // as many as the 16-bit offsets of the lookup list reach
+	u16 := binary.BigEndian.AppendUint16
+	// The header, version 1.0: the script list, unused, at 10, the feature
+	// list after it, then the lookup list
+	featureList := 10 + 2
+	feature := featureList + 2 + 6
+	lookupList := feature + 4 + 2*lookups
+	lookup := lookupList + 2 + 2*lookups
+	subtable := lookup + 8
+	coverage := subtable + 6
+	gsub := u16(nil, 1)
+	gsub = u16(gsub, 0)
+	gsub = u16(gsub, 10)
+	gsub = u16(gsub, uint16(featureList))
+	gsub = u16(gsub, uint16(lookupList))
+	gsub = u16(gsub, 0) // the script list: no scripts
+	gsub = u16(gsub, 1)
+	gsub = append(gsub, "rvrn"...)
+	gsub = u16(gsub, uint16(feature-featureList))
+	gsub = u16(gsub, 0)
+	gsub = u16(gsub, lookups)
+	for i := 0; i < lookups; i++ {
+		gsub = u16(gsub, uint16(i))
+	}
+	gsub = u16(gsub, lookups)
+	for i := 0; i < lookups; i++ {
+		gsub = u16(gsub, uint16(lookup-lookupList)) // every lookup the same
+	}
+	gsub = u16(gsub, 1) // single substitution
+	gsub = u16(gsub, 0)
+	gsub = u16(gsub, 1)
+	gsub = u16(gsub, uint16(subtable-lookup))
+	gsub = u16(gsub, 1) // format 1: a delta of 1
+	gsub = u16(gsub, uint16(coverage-subtable))
+	gsub = u16(gsub, 1)
+	gsub = u16(gsub, 2) // coverage format 2: one range, 0 to 65,535
+	gsub = u16(gsub, 1)
+	gsub = u16(gsub, 0)
+	gsub = u16(gsub, 0xFFFF)
+	gsub = u16(gsub, 0)
+	start := time.Now()
+	defer func() {
+		r := recover()
+		if _, ok := r.(varFontError); !ok {
+			t.Errorf("rvrn of %d lookups: %v, not left out", lookups, r)
+		}
+		if took := time.Since(start); took > 10*time.Second {
+			t.Errorf("rvrn of %d lookups took %v", lookups, took)
+		}
+	}()
+	rvrnSubstitutions(sfntData(gsub), nil, 0xFFFF)
 }

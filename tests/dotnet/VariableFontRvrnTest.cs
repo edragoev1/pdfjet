@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Diagnostics;
 using System.Text;
 using Xunit;
 
@@ -87,6 +88,98 @@ public class VariableFontRvrnTest {
         byte[] font = File.ReadAllBytes(TestSupport.RepoPath(FRAUNCES));
         byte[] instance = Instance(FRAUNCES, "opsz", 72, "wght", 400, "WONK", 1);
         Assert.Equal(Table(font, "cmap"), Table(instance, "cmap"));
+    }
+
+    // A cmap of format 12 whose 20,000 groups each map U+0020 to U+10FFFF, a
+    // font made to be read for hours, is read once: each group maps only the
+    // characters past those of the groups before it, as src/varrvrn_test.go
+    [Fact]
+    public void ACmapOfRepeatedGroupsIsReadOnce() {
+        const int groups = 20000;
+        MemoryStream cmap = new MemoryStream();
+        foreach (int v in new int[] {0, 1, 3, 10}) {
+            U16(cmap, v);
+        }
+        U32(cmap, 12);
+        U16(cmap, 12);
+        U16(cmap, 0);
+        U32(cmap, 16 + 12*groups);
+        U32(cmap, 0);
+        U32(cmap, groups);
+        for (int i = 0; i < groups; i++) {
+            U32(cmap, 0x20);
+            U32(cmap, 0x10FFFF);
+            U32(cmap, 0);
+        }
+        byte[] font = WithCmap(File.ReadAllBytes(TestSupport.RepoPath(FRAUNCES)), cmap.ToArray());
+        Stopwatch watch = Stopwatch.StartNew();
+        VariableFont.InstanceFont(font, new Dictionary<string, float> {{"WONK", 0}});
+        Assert.True(watch.ElapsedMilliseconds < 10000, "the instance took " + watch.ElapsedMilliseconds + " ms");
+    }
+
+    // A GSUB whose rvrn feature names 32,000 lookups, each of a subtable that
+    // covers every glyph, which would pass over 65,535 glyphs 32,000 times,
+    // has its rvrn left out: more work than its size allows
+    [Fact]
+    public void AnRvrnOfTooManyLookupsIsLeftOut() {
+        const int lookups = 32000; // as many as the 16-bit offsets of the lookup list reach
+        int featureList = 12;
+        int feature = featureList + 8;
+        int lookupList = feature + 4 + 2*lookups;
+        int lookup = lookupList + 2 + 2*lookups;
+        int subtable = lookup + 8;
+        int coverage = subtable + 6;
+        MemoryStream gsub = new MemoryStream();
+        foreach (int v in new int[] {1, 0, 10, featureList, lookupList, 0, 1}) {
+            U16(gsub, v);
+        }
+        gsub.Write(Encoding.ASCII.GetBytes("rvrn"), 0, 4);
+        U16(gsub, feature - featureList);
+        U16(gsub, 0);
+        U16(gsub, lookups);
+        for (int i = 0; i < lookups; i++) {
+            U16(gsub, i);
+        }
+        U16(gsub, lookups);
+        for (int i = 0; i < lookups; i++) {
+            U16(gsub, lookup - lookupList); // every lookup the same
+        }
+        foreach (int v in new int[] {1, 0, 1, subtable - lookup, 1, coverage - subtable, 1, 2, 1, 0, 0xFFFF, 0}) {
+            U16(gsub, v);
+        }
+        Stopwatch watch = Stopwatch.StartNew();
+        Assert.Throws<InvalidDataException>(() =>
+                FontInstancer.RvrnSubstitutions(new FontInstancer.Sfnt(gsub.ToArray()), new double[0], 0xFFFF));
+        Assert.True(watch.ElapsedMilliseconds < 10000, "rvrn took " + watch.ElapsedMilliseconds + " ms");
+    }
+
+    private static void U16(MemoryStream s, int v) {
+        s.WriteByte((byte) (v >> 8));
+        s.WriteByte((byte) v);
+    }
+
+    private static void U32(MemoryStream s, int v) {
+        U16(s, v >> 16 & 0xFFFF);
+        U16(s, v & 0xFFFF);
+    }
+
+    // The font with its cmap table pointed at the table given, appended at its end
+    private static byte[] WithCmap(byte[] font, byte[] cmap) {
+        int at = (font.Length + 3) / 4 * 4;
+        byte[] b = new byte[at + cmap.Length];
+        Array.Copy(font, b, font.Length);
+        Array.Copy(cmap, 0, b, at, cmap.Length);
+        int n = b[4] << 8 | b[5];
+        for (int i = 0; i < n; i++) {
+            int r = 12 + 16*i;
+            if (Encoding.ASCII.GetString(b, r, 4) == "cmap") {
+                foreach (int k in new int[] {0, 1, 2, 3}) {
+                    b[r + 8 + k] = (byte) (at >> (24 - 8*k));
+                    b[r + 12 + k] = (byte) (cmap.Length >> (24 - 8*k));
+                }
+            }
+        }
+        return b;
     }
 
     // The bytes of the table of the tag in a font
