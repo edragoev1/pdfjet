@@ -222,7 +222,7 @@ func applySingleLookup(gsub sfntData, lookup, numGlyphs int, swap map[int]int, w
 	if len(subtables) == 0 {
 		return
 	}
-	work.spend(numGlyphs)
+	work.spend(numGlyphs * len(subtables)) // each glyph is looked up in each subtable
 	for from := 0; from < numGlyphs; from++ {
 		now, ok := swap[from]
 		if !ok {

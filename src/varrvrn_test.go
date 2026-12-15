@@ -377,3 +377,43 @@ func FuzzUnicodeCmap(f *testing.F) {
 		}
 	})
 }
+
+// A GSUB whose rvrn lookup has 32,000 subtables, the same one each time,
+// which covers one glyph, so that each of 65,535 glyphs would be looked up
+// in all of them, has its rvrn left out: the work of a lookup is its glyphs
+// times its subtables. It took 16 s when only the glyphs were counted.
+func TestRvrnSubstitutionsOfTooManySubtablesLeftOut(t *testing.T) {
+	const subtables = 32000 // as many as the 16-bit offsets of the lookup reach
+	u16 := func(b []byte, v int) []byte { return binary.BigEndian.AppendUint16(b, uint16(v)) }
+	featureList := 12
+	feature := featureList + 8
+	lookupList := feature + 6
+	lookup := lookupList + 4
+	subtable := lookup + 6 + 2*subtables
+	coverage := subtable + 6
+	var gsub []byte
+	for _, v := range []int{1, 0, 10, featureList, lookupList, 0, 1} {
+		gsub = u16(gsub, v)
+	}
+	gsub = append(gsub, "rvrn"...)
+	for _, v := range []int{feature - featureList, 0, 1, 0, 1, lookup - lookupList, 1, 0, subtables} {
+		gsub = u16(gsub, v)
+	}
+	for i := 0; i < subtables; i++ {
+		gsub = u16(gsub, subtable-lookup) // every subtable the same
+	}
+	for _, v := range []int{1, coverage - subtable, 1, 1, 1, 0} { // a delta of 1, of glyph 0 only
+		gsub = u16(gsub, v)
+	}
+	start := time.Now()
+	defer func() {
+		r := recover()
+		if _, ok := r.(varFontError); !ok {
+			t.Errorf("rvrn of %d subtables: %v, not left out", subtables, r)
+		}
+		if took := time.Since(start); took > 10*time.Second {
+			t.Errorf("rvrn of %d subtables took %v", subtables, took)
+		}
+	}()
+	rvrnSubstitutions(sfntData(gsub), nil, 0xFFFF)
+}

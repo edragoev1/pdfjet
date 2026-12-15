@@ -219,7 +219,7 @@ func rvrnApplySingleLookup(_ gsub: VFData, _ lookup: Int64, _ numGlyphs: Int, _ 
     if subtables.isEmpty {
         return
     }
-    try work.spend(Int64(numGlyphs))
+    try work.spend(Int64(numGlyphs) * Int64(subtables.count)) // each glyph is looked up in each subtable
     for from in 0..<numGlyphs {
         let now = swap[from] ?? from
         for subst in subtables {

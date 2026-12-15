@@ -223,7 +223,7 @@ internal sealed partial class FontInstancer {
         if (subtables.Count == 0) {
             return;
         }
-        work.Spend(numGlyphs);
+        work.Spend((long) numGlyphs * subtables.Count); // each glyph is looked up in each subtable
         for (int from = 0; from < numGlyphs; from++) {
             int now;
             if (!swap.TryGetValue(from, out now)) {
@@ -311,7 +311,9 @@ internal sealed partial class FontInstancer {
                 format4 = offset;
             }
         }
-        SortedDictionary<int, int> mapped = new SortedDictionary<int, int>();
+        // A hash map, sorted once at the end, as a tree of a million
+        // characters, all of Unicode, is slow to fill
+        Dictionary<int, int> mapped = new Dictionary<int, int>();
         if (format12 != -1) {
             long groups = cmap.U32(format12 + 12);
             long next = 0;
@@ -363,6 +365,7 @@ internal sealed partial class FontInstancer {
         foreach (KeyValuePair<int, int> e in mapped) {
             list.Add(new int[] {e.Key, e.Value});
         }
+        list.Sort((a, b) => a[0].CompareTo(b[0]));
         return list;
     }
 

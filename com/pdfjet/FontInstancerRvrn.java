@@ -226,7 +226,7 @@ final class FontInstancerRvrn {
         if (subtables.isEmpty()) {
             return;
         }
-        work.spend(numGlyphs);
+        work.spend((long) numGlyphs * subtables.size()); // each glyph is looked up in each subtable
         for (int from = 0; from < numGlyphs; from++) {
             int now = swap.getOrDefault(from, from);
             for (Map<Integer, Integer> subst : subtables) {
