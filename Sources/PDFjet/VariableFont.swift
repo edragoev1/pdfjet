@@ -91,7 +91,8 @@ public final class VariableFont: @unchecked Sendable {
     /// for `Font(pdf, fontFile)`.
     ///
     /// The outlines, the advance widths, the GPOS kerning and mark positions and the metrics of the MVAR table
-    /// are those of the instance; the PostScript name names it, as IBMPlexSansRoman_350wght, so that two
+    /// are those of the instance, and its characters map to the glyphs the font's rvrn feature swaps in at the
+    /// values, as Fraunces' upright h, m, n and s with WONK 0; the PostScript name names it, as IBMPlexSansRoman_350wght, so that two
     /// instances of one font are two fonts in the PDF. Hinting is left out. Making an instance takes a
     /// millisecond or two: a program that uses one many times keeps it, or uses a VariableFont. An avar table of
     /// version 2 is refused.
@@ -756,6 +757,9 @@ struct VFInstancer {
         }
         if let name = table("name") {
             tables[vfTag("name")] = try writeName(name)[...]
+        }
+        if let cmap = rvrnCmap() {
+            tables[vfTag("cmap")] = cmap[...]
         }
         return writeSfnt(tables)
     }

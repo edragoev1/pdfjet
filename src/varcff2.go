@@ -1067,5 +1067,8 @@ func (in *fontInstancer) cff2Instance() []byte {
 	if gpos := in.tables["GPOS"]; gpos != nil {
 		tables["GPOS"] = in.patchGpos(gpos)
 	}
+	if cmap := in.rvrnCmap(); cmap != nil {
+		tables["cmap"] = cmap
+	}
 	return writeSfnt(tables)
 }

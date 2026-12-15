@@ -1279,6 +1279,9 @@ extension VFInstancer {
         if let gpos = table("GPOS") {
             tables[vfTag("GPOS")] = try patchGpos(gpos)[...]
         }
+        if let cmap = rvrnCmap() {
+            tables[vfTag("cmap")] = cmap[...]
+        }
         return writeSfnt(tables)
     }
 }

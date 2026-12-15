@@ -1319,6 +1319,10 @@ internal sealed partial class FontInstancer {
         if (!gpos.IsNull()) {
             tables["GPOS"] = PatchGpos(gpos);
         }
+        byte[] cmap = RvrnCmap();
+        if (cmap != null) {
+            tables["cmap"] = cmap;
+        }
         return WriteSfnt(tables);
     }
 

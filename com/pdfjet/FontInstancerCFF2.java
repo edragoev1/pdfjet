@@ -1391,6 +1391,10 @@ final class FontInstancerCFF2 {
         if (gpos != null) {
             tables.put("GPOS", in.patchGpos(gpos));
         }
+        byte[] cmap = FontInstancerRvrn.cmap(in.shape, in.coords);
+        if (cmap != null) {
+            tables.put("cmap", cmap);
+        }
         return FontInstancer.writeSfnt(tables);
     }
 }

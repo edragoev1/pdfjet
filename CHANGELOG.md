@@ -89,6 +89,20 @@ This is the first entry in this file; earlier releases were not tracked here.
   signature by the GPG key that signs PDFjet on Maven Central: `gpg --verify
   SHA256SUMS.asc SHA256SUMS`, then `sha256sum --check --ignore-missing
   SHA256SUMS`. Made by `util/release-checksums.sh`.
+- **Variable fonts: the glyphs a font swaps at some values of its axes.**
+  An instance applies the font's `rvrn` feature, the FeatureVariations of
+  its GSUB table, as a browser does: its cmap maps each character to the
+  glyph the font swaps in at the instance's values. Fraunces draws its
+  leaning ("wonky") h, m, n and s by default; with `WONK` 0, and at its
+  smallest optical sizes, its instances now draw the upright ones, which
+  they could not before. Checked against HarfBuzz over a grid of the axes
+  of Fraunces, Fraunces Italic and IBM Plex Sans Variable: the same glyph
+  for every character. In the four ports, and in PDFjet for Rust
+  (pdfjet-rust b22d129).
+  Behavior change: an instance of IBM Plex Sans Variable at its lightest
+  weights or narrowest widths draws its own fraction slash (U+2044,
+  U+2215) and naira and won signs (U+20A6, U+20A9) for those weights, as a
+  browser does, where it drew the regular ones; its bytes differ.
 
 ## v9.2.7 — 2026-12-12
 

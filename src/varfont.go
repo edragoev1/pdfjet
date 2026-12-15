@@ -34,7 +34,9 @@ import (
 //	font := pdfjet.NewFontFromBytes(pdf, instance)
 //
 // The outlines, the advance widths, the GPOS kerning and mark positions and
-// the metrics of the MVAR table are those of the instance; the PostScript
+// the metrics of the MVAR table are those of the instance, and its
+// characters map to the glyphs the font's rvrn feature swaps in at the
+// values, as Fraunces' upright h, m, n and s with WONK 0; the PostScript
 // name names it, as IBMPlexSansRoman_350wght, so two instances of one font
 // are two fonts in the PDF. Hinting is left out, as viewers draw a PDF's
 // text at any size. Making an instance takes a millisecond or two, 1.5 for
@@ -408,6 +410,9 @@ func (in *fontInstancer) instance() []byte {
 	}
 	if name := in.tables["name"]; name != nil {
 		tables["name"] = in.writeName(name)
+	}
+	if cmap := in.rvrnCmap(); cmap != nil {
+		tables["cmap"] = cmap
 	}
 	return writeSfnt(tables)
 }

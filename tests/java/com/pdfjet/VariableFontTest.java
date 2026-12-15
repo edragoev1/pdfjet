@@ -84,11 +84,12 @@ class VariableFontTest {
 
     @Test
     void theBytesOfGo() throws Exception {
-        // FNV-1a of Go's instances, of the same font and values
+        // FNV-1a of Go's instances, of the same font and values; at wght 100 the
+        // font's rvrn swaps the fraction slash and the naira and won signs
         Object[][] cases = {
             {new Object[] {"wght", 350}, 0x2c0b8f855c019283L, 320492},
             {new Object[] {"wght", 550, "wdth", 87.5}, 0x2d1d3dec195f5b08L, 320396},
-            {new Object[] {"wght", 100}, 0x280b718313edde8fL, 320584},
+            {new Object[] {"wght", 100}, 0x109469223de26d02L, 331780},
             {new Object[] {}, 0x6a6f289795f7ae43L, 320484},
         };
         for (Object[] c : cases) {

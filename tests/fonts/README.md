@@ -52,5 +52,11 @@ For the instances of variable fonts (`InstanceFont`):
   `.otf` of release 3.052R, of CFF2 outlines, of the axis `wght` 200 to
   900, with the `avar`, `HVAR`, `MVAR` and `GPOS` variations. SIL Open Font
   License 1.1, in `SourceSans3-OFL.txt`.
+- Fraunces (`Fraunces-Variable.ttf`) and Fraunces Italic
+  (`Fraunces-Italic-Variable.ttf`), Google Fonts' variable TrueType
+  editions, of the axes `opsz` 9 to 144, `wght` 100 to 900, `SOFT` 0 to 100
+  and `WONK` 0 to 1, for the `rvrn` feature: its FeatureVariations swap the
+  leaning h, m, n and s for upright ones when `WONK` is off and at the
+  smallest optical sizes. SIL Open Font License 1.1, in `Fraunces-OFL.txt`.
 
 They are test data only.

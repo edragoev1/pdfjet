@@ -675,6 +675,10 @@ final class FontInstancer {
             if (name != null) {
                 tables.put("name", writeName(name));
             }
+            byte[] cmap = FontInstancerRvrn.cmap(shape, coords);
+            if (cmap != null) {
+                tables.put("cmap", cmap);
+            }
             return writeSfnt(tables);
         }
 

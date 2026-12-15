@@ -67,10 +67,11 @@ public class VariableFontTest {
 
     [Fact]
     public void TheBytesOfGo() {
-        // FNV-1a of Go's instances, of the same font and values
+        // FNV-1a of Go's instances, of the same font and values; at wght 100 the
+        // font's rvrn swaps the fraction slash and the naira and won signs
         Assert.Equal((0x2c0b8f855c019283UL, 320492), Hashed(Axes("wght", 350)));
         Assert.Equal((0x2d1d3dec195f5b08UL, 320396), Hashed(Axes("wght", 550, "wdth", 87.5)));
-        Assert.Equal((0x280b718313edde8fUL, 320584), Hashed(Axes("wght", 100)));
+        Assert.Equal((0x109469223de26d02UL, 331780), Hashed(Axes("wght", 100)));
         Assert.Equal((0x6a6f289795f7ae43UL, 320484), Hashed(null));
     }
 

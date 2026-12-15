@@ -595,6 +595,10 @@ internal sealed partial class FontInstancer {
         if (!name.IsNull()) {
             tables["name"] = WriteName(name);
         }
+        byte[] cmap = RvrnCmap();
+        if (cmap != null) {
+            tables["cmap"] = cmap;
+        }
         return WriteSfnt(tables);
     }
 
