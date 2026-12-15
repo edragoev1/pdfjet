@@ -84,6 +84,11 @@ This is the first entry in this file; earlier releases were not tracked here.
   dictionary break engines, the ICU dictionaries with their licenses, the
   Noto fonts of resources/fonts/world and the Unicode data of the line
   breaks, the general categories and the mirrored characters.
+- **A signed list of the release's files.** The GitHub release has
+  `SHA256SUMS`, the SHA-256 of each of its files, and `SHA256SUMS.asc`, its
+  signature by the GPG key that signs PDFjet on Maven Central: `gpg --verify
+  SHA256SUMS.asc SHA256SUMS`, then `sha256sum --check --ignore-missing
+  SHA256SUMS`. Made by `util/release-checksums.sh`.
 
 ## v9.2.7 — 2026-12-12
 
