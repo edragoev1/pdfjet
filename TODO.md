@@ -94,6 +94,14 @@ their tests.
   to the 9.2.9 tag (get-libs.sh) and remake its reference PDFs
   (WRITE_OUT=... ./test.sh), so that Rust Write's check-pdf passes again:
   since 9.2.7's grid fix three documents differ, their headings higher.
+  Dry run 15 December 2026, with the jar built from main (bf8790810) in a
+  scratch worktree: test.sh 44/44, check-pdf all 13 the same (12 and the
+  password one), PDF/A-3a and UA-1. Note: get-libs.sh is still on v9.2.5,
+  not v9.2.7. The steps, in pdfjet-write:
+  1. get-libs.sh: `PDFJET_TAG=v9.2.9`, and its comment; `./get-libs.sh`.
+  2. `WRITE_OUT=$PWD/rust/tests/data/java ./test.sh` (44 passed).
+  3. `mv rust/tests/data/java/password.pdf rust/tests/data/other/`.
+  4. `rust/check-pdf.sh`: exit 0. Commit get-libs.sh and the 13 PDFs.
 
 - **DONE: the 9.2.7 list (the owner, 12 December 2026)**, but for item 2,
   moved to 9.2.9 above.
