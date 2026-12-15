@@ -124,6 +124,10 @@ fi
 
 rm -rf "$(dirname "$STAGE")" "$ZIP" "$CORE_ZIP" "${CORE_ZIP%.zip}.cdx.json"
 mkdir -p "$STAGE" .commercial-packages
+# The SBOM's generator as it is in the commit the package is made from, as
+# the rest of the package is, not as it is in the working tree.
+SBOM_TOOL=$PWD/$(dirname "$STAGE")/make-sbom.py
+git show HEAD:util/make-sbom.py > "$SBOM_TOOL"
 
 # Through a file, not a pipe, so that a failing git archive stops the script.
 TAR=$PWD/$STAGE.tar
@@ -182,6 +186,8 @@ dotnet build nuget/harfbuzz/PDFjet.HarfBuzz.csproj -c release -p:TreatWarningsAs
     -p:SignAssembly=true -p:AssemblyOriginatorKeyFile="$PDFJET_SNK" \
     -p:FileVersion="${VERSION#v}" -p:InformationalVersion="${VERSION#v}"
 cp nuget/harfbuzz/bin/release/netstandard2.0/PDFjet.HarfBuzz.dll .
+# The packages NuGet restored for it, for the SBOM
+cp nuget/harfbuzz/obj/project.assets.json ../harfbuzz-assets.json
 rm -rf nuget
 perl -0pi -e 's|<ProjectReference Include="../../nuget/harfbuzz/PDFjet.HarfBuzz.csproj" />|<Reference Include="PDFjet.HarfBuzz">\n      <HintPath>../../PDFjet.HarfBuzz.dll</HintPath>\n    </Reference>\n    <PackageReference Include="HarfBuzzSharp" Version="8.3.1.1" />\n    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="8.3.1.1" />|' \
     examples/Example_52/Example_52.csproj
@@ -246,10 +252,10 @@ cp -a "$NAME" "$CORE_NAME"
 mv LICENSE-MIT "$CORE_NAME/LICENSE"
 # The SBOM of the package, SBOM.cdx.json, and a copy beside the zip for the
 # GitHub release, where it describes the PDFjet.dll of the release too.
-(cd "$CORE_NAME" && python3 "$REPO/util/make-sbom.py" --platform dotnet --edition core \
+(cd "$CORE_NAME" && python3 "$SBOM_TOOL" --platform dotnet --edition core \
     --version "${VERSION#v}" --timestamp "$SBOM_TIME" --main PDFjet.dll \
     --fonts resources/fonts --fonts resources/fonts/world \
-    --net48 net48 --net48-assets ../net48-assets.json --harfbuzz PDFjet.HarfBuzz.dll --out SBOM.cdx.json)
+    --net48 net48 --net48-assets ../net48-assets.json --harfbuzz PDFjet.HarfBuzz.dll --harfbuzz-assets ../harfbuzz-assets.json --out SBOM.cdx.json)
 cp "$CORE_NAME/SBOM.cdx.json" "${CORE_ZIP%.zip}.cdx.json"
 stamp "$CORE_NAME"
 zip_sorted "$CORE_ZIP" "$CORE_NAME"
@@ -318,10 +324,10 @@ rm -rf ../dotnet-pro
 ./build-pro.sh
 rm -rf examples/pro/*/bin examples/pro/*/obj
 # The SBOM of PDFjet Pro, of its PDFjet.dll, in place of that of the Core.
-python3 "$REPO/util/make-sbom.py" --platform dotnet --edition pro \
+python3 "$SBOM_TOOL" --platform dotnet --edition pro \
     --version "${VERSION#v}" --timestamp "$SBOM_TIME" --main PDFjet.dll \
     --fonts resources/fonts --fonts resources/fonts/world \
-    --net48 net48 --net48-assets ../net48-assets.json --harfbuzz PDFjet.HarfBuzz.dll --out SBOM.cdx.json
+    --net48 net48 --net48-assets ../net48-assets.json --harfbuzz PDFjet.HarfBuzz.dll --harfbuzz-assets ../harfbuzz-assets.json --out SBOM.cdx.json
 for pdf in Pro_SignDocument Pro_WriteInvoice Pro_DrawSwissQRBill Pro_DrawEPCQRCode Pro_HyphenateText Pro_FillTemplate \
         Pro_SignLongTerm_B-LT Pro_SignLongTerm_B-LTA Pro_SignLongTerm_B-LTA-renewed; do
     if ! tail -c 32 "$pdf.pdf" 2>/dev/null | grep -q '%%EOF'; then

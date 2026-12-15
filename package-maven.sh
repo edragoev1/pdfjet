@@ -229,7 +229,8 @@ echo "Without com.pdfjet:pdfjet-fonts-world: $without"
 # others built into it (util/make-sbom.py, at the tag).
 git show "$commit:util/make-sbom.py" > "$work/make-sbom.py"
 python3 "$work/make-sbom.py" --platform java --edition core --version "$packageVersion" \
-    --timestamp "$date" --main "$base.jar" --fonts "$work/fonts/com/pdfjet/fonts" \
+    --timestamp "$date" --main "$base.jar" --purl "pkg:maven/com.pdfjet/pdfjet@$packageVersion" \
+    --fonts "$work/fonts/com/pdfjet/fonts" \
     --out "$base-cyclonedx.json"
 
 files=("$base.jar" "$base-sources.jar" "$base-javadoc.jar" "$base.pom" "$base-cyclonedx.json")

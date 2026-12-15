@@ -135,6 +135,20 @@ under the following license:
     dealings in these Data Files or Software without prior written
     authorization of the copyright holder.
 
+The line breaks of Thai, Lao, Khmer and Burmese, DictionaryBreaks in the
+four ports, are a port of ICU's dictionary break engines
+(icu4c/source/common/dictbe.cpp and dictionarydata.cpp), Copyright (C) 2016
+and later: Unicode, Inc. and others, under the Unicode License V3 above. The
+word lists they read, in resources/fonts/world/ICUDictionaries, come
+unchanged from ICU, with their notices in license.txt beside them: the
+Unicode License V3; the Lao dictionary also under a BSD 2-clause license
+(Copyright (C) 2013 Brian Eugene Wilson, Robert Martin Campbell) and the
+Burmese one under a BSD 3-clause license (Copyright (c) 2013, LeRoy Benjamin
+Sharon). The general categories of the Java port (UnicodeCategories) are of
+Unicode 15.0, the characters of line break class SA of Unicode 18.0, and the
+mirrored characters of right-to-left text from BidiMirroring.txt: all from
+the Unicode Character Database, under the same license.
+
 The icons of the examples and the tests, the files named *_FILL0_* in
 resources/images/svg, are Material Symbols of Google,
 licensed under the Apache License, Version 2.0. A copy of the license is in
@@ -154,7 +168,10 @@ http://scripts.sil.org/OFL
 
 This software includes, unmodified, the fonts in resources/fonts: IBM Plex
 Sans and Serif and Cascadia Mono, and, in resources/fonts/world, IBM Plex
-Sans Arabic, Sans Hebrew, Sans Thai, Sans JP, Sans KR, Sans SC and Sans TC.
+Sans Arabic, Sans Hebrew, Sans Thai, Sans JP, Sans KR, Sans SC and Sans TC,
+and Noto Sans Bengali, Devanagari, Gujarati, Gurmukhi, Kannada, Khmer, Lao,
+Malayalam, Myanmar, Oriya, Sinhala, Tamil and Telugu (Copyright Google Inc.
+and the Noto Project Authors).
 A font path names one of them, and the text of SVG images is drawn in them.
 They are licensed under the SIL Open Font License, Version 1.1, whose text,
 with the copyright of each, is beside each family, and goes with them

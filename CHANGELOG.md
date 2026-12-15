@@ -71,15 +71,19 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 - **An SBOM with each package.** The Java and .NET packages, PDFjet Core
   and PDFjet Pro, carry `SBOM.cdx.json`, a CycloneDX 1.6 software bill of
-  materials: the library with the SHA-256 of its PDFjet.jar or PDFjet.dll,
-  the code and data of others built into it (as THIRD-PARTIES.TXT names
-  them), each font family it carries with its version, and, for .NET, the
-  System.Memory DLLs beside net48/PDFjet.dll and the HarfBuzzSharp packages
-  that PDFjet.HarfBuzz asks NuGet for, each with its license. The library
-  itself depends on no other package, and the SBOM says so. The GitHub
-  release has the Core's SBOM beside its zips, and Maven Central has
-  `pdfjet-X.Y.Z-cyclonedx.json` beside the jar. Made by
-  `util/make-sbom.py`; two builds of a release give the same file.
+  materials of the library: PDFjet.jar or PDFjet.dll with its SHA-256, the
+  code and data of others built into it, and the fonts and dictionaries it
+  reads at run time, each with its version and license; for .NET also
+  net48/PDFjet.dll with the System.Memory DLLs beside it, and PDFjet.HarfBuzz
+  with the HarfBuzzSharp packages NuGet fetches for it. The examples, their
+  fonts and data, and the API reference pages are not in it, and it says so.
+  PDFjet.jar and the .NET 8 PDFjet.dll load no other package. The GitHub
+  release has the Core's SBOMs beside its zips, and Maven Central has
+  `pdfjet-X.Y.Z-cyclonedx.json` beside the jar; NuGet has no place for one.
+  Made by `util/make-sbom.py`. THIRD-PARTIES.TXT names now the port of ICU's
+  dictionary break engines, the ICU dictionaries with their licenses, the
+  Noto fonts of resources/fonts/world and the Unicode data of the line
+  breaks, the general categories and the mirrored characters.
 
 ## v9.2.7 — 2026-12-12
 

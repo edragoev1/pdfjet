@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 """Writes the SBOM of a PDFjet package: a CycloneDX 1.6 JSON file that names
-what the package ships, with the license and version of each part.
+the parts of the library, with the license and version of each.
 
-PDFjet has no dependencies, so the SBOM is short: the library itself, with
-the SHA-256 of its binary; the code and data of others built into it, as
-THIRD-PARTIES.TXT names them; the fonts the package carries, each family's
-version read from its files; and, for .NET, the System.Memory DLLs beside
-net48/PDFjet.dll and the PDFjet.HarfBuzz add-on with the HarfBuzzSharp
-package it asks NuGet for. PDFjet Pro adds itself, the PDFjet library it is
-built with, and the hyphenation patterns.
+What it covers: the library (PDFjet.jar or PDFjet.dll), with the SHA-256 of
+its binary; the code and data of others built into it, as THIRD-PARTIES.TXT
+names them; the fonts and dictionaries it reads at run time, each family's
+version read from its files; and, for .NET, net48/PDFjet.dll with the
+System.Memory DLLs beside it and the PDFjet.HarfBuzz add-on with the
+HarfBuzzSharp packages NuGet fetches for it, from the project.assets.json of
+their builds. PDFjet Pro adds itself and the hyphenation patterns. The
+examples, the fonts and data they read, and the API reference pages are not
+part of the library, and the SBOM leaves them out: it says so in its
+metadata.
 
 Keep the parts below in step with THIRD-PARTIES.TXT and with pdfjet-pro's
 NOTICE: a part added there is added here.
 
-The output is the same for the same input (no clock, no random number), so
-that two builds of a release give the same SBOM, as they give the same zip.
+The output depends only on its input (no clock, no random number): the same
+files give the same SBOM.
 
 Usage, as the package scripts call it:
-  util/make-sbom.py --platform java --edition core --version 9.2.9 \\
+  make-sbom.py --platform java --edition core --version 9.2.9 \\
       --timestamp 2026-12-20T17:00:00Z --main PDFjet.jar \\
       --fonts resources/fonts --fonts resources/fonts/world --out SBOM.cdx.json
 """
@@ -32,8 +35,12 @@ import sys
 import uuid
 
 SUPPLIER = {"name": "PDFjet Software", "url": ["https://pdfjet.com"]}
+MICROSOFT = {"name": "Microsoft"}
 WEBSITE = "https://pdfjet.com"
 REPOSITORY = "https://github.com/edragoev1/pdfjet"
+SCOPE = ("The library and the files it reads at run time: the fonts and dictionaries of resources/fonts, "
+         "and for .NET the DLLs beside PDFjet.dll. Not the examples, the fonts and data they read, "
+         "or the API reference pages.")
 
 
 def spdx(license_id):
@@ -47,6 +54,10 @@ def named(name, url=None):
     return [{"license": license}]
 
 
+def authors(*names):
+    return [{"name": name} for name in names]
+
+
 # The code and data of others built into the library, in the four ports
 # (THIRD-PARTIES.TXT). None is a package the library loads: each is part of
 # PDFjet's own source.
@@ -55,7 +66,7 @@ BUILT_IN = [
         "type": "library",
         "bom-ref": "built-in:qrcode",
         "name": "QRCode for Java",
-        "author": "Kazuhiko Arase",
+        "authors": authors("Kazuhiko Arase"),
         "description": "The QR code encoder, modified and carried in each port of PDFjet.",
         "licenses": spdx("MIT"),
         "pedigree": {"notes": "Modified, and translated into C#, Go and Swift."},
@@ -70,10 +81,21 @@ BUILT_IN = [
         "pedigree": {"notes": "Based in part on; not the IJG library itself."},
     },
     {
+        "type": "library",
+        "bom-ref": "built-in:icu-dictbe",
+        "name": "ICU dictionary break engines",
+        "authors": authors("Unicode, Inc. and others"),
+        "description": "How lines of Thai, Lao, Khmer and Burmese break between words (DictionaryBreaks).",
+        "licenses": spdx("Unicode-3.0"),
+        "pedigree": {"notes": "Ported from icu4c/source/common/dictbe.cpp and dictionarydata.cpp "
+                              "into Java, C#, Go and Swift."},
+        "externalReferences": [{"type": "website", "url": "https://icu.unicode.org"}],
+    },
+    {
         "type": "data",
         "bom-ref": "built-in:afm",
         "name": "Adobe Core 14 AFM font metrics",
-        "author": "Adobe Systems",
+        "authors": authors("Adobe Systems"),
         "description": "Font metrics machine-extracted from the 14 PostScript AFM files.",
         "licenses": spdx("APAFML"),
     },
@@ -81,25 +103,64 @@ BUILT_IN = [
         "type": "data",
         "bom-ref": "built-in:icc-srgb",
         "name": "sRGB IEC61966-2-1 black scaled",
-        "author": "International Color Consortium",
+        "authors": authors("International Color Consortium"),
         "description": "The ICC color profile embedded, unchanged, in every PDF/A document PDFjet writes.",
         "licenses": named("ICC profile license: use, copy and distribute unchanged", "https://www.color.org"),
     },
     {
         "type": "data",
-        "bom-ref": "built-in:unicode-3.2",
+        "bom-ref": "built-in:ucd-3.2.0",
         "name": "Unicode Character Database",
         "version": "3.2.0",
-        "author": "Unicode, Inc.",
-        "description": "The SASLprep tables of the passwords of encryption are made from it and RFC 3454.",
+        "authors": authors("Unicode, Inc."),
+        "description": "The SASLprep tables of the passwords of encryption, with RFC 3454.",
+        "licenses": spdx("Unicode-3.0"),
+    },
+    {
+        "type": "data",
+        "bom-ref": "built-in:ucd-15.0.0",
+        "name": "Unicode Character Database",
+        "version": "15.0.0",
+        "authors": authors("Unicode, Inc."),
+        "description": "The general categories of the Java port (UnicodeCategories).",
+        "licenses": spdx("Unicode-3.0"),
+    },
+    {
+        "type": "data",
+        "bom-ref": "built-in:ucd-18.0.0",
+        "name": "Unicode Character Database",
+        "version": "18.0.0",
+        "authors": authors("Unicode, Inc."),
+        "description": "The characters of line break class SA (LineBreak.txt).",
+        "licenses": spdx("Unicode-3.0"),
+    },
+    {
+        "type": "data",
+        "bom-ref": "built-in:ucd-bidi-mirroring",
+        "name": "Unicode Character Database, BidiMirroring.txt",
+        "authors": authors("Unicode, Inc."),
+        "description": "The mirrored characters of right-to-left text (Bidi).",
         "licenses": spdx("Unicode-3.0"),
     },
 ]
 
+# The ICU dictionaries beside the fonts of the world
+# (resources/fonts/world/ICUDictionaries/license.txt, which has each notice).
+ICU_DICTIONARIES = {
+    "type": "data",
+    "name": "ICU word break dictionaries of Thai, Lao, Khmer and Burmese",
+    "authors": authors("Unicode, Inc. and others", "Brian Eugene Wilson, Robert Martin Campbell (Lao)",
+                       "LeRoy Benjamin Sharon (Burmese)"),
+    "description": "The word lists by which lines of these scripts break between words, unchanged from ICU.",
+    "licenses": [{"expression": "Unicode-3.0 AND BSD-2-Clause AND BSD-3-Clause"}],
+}
+
 # The hyphenation patterns of PDFjet Pro, unchanged from the hyph-utf8 project
-# (pdfjet-pro's NOTICE and src/hyphenation/patterns/LICENSES.txt).
+# (pdfjet-pro's NOTICE and src/hyphenation/patterns/LICENSES.txt). The
+# American English notice is the FSF all-permissive one without its
+# disclaimer.
 HYPHENATION = [
-    ("en-us", "American English", "Gerard D.C. Kuiken", "FSFAP"),
+    ("en-us", "American English", "Gerard D.C. Kuiken", "FSFAP-no-warranty-disclaimer"),
     ("en-gb", "British English", "Dominik Wujastyk, Graham Toal", "MIT"),
     ("fr", "French", "Daniel Flipo, Bernard Gaulle, Arthur Reutenauer", "MIT"),
     ("es", "Spanish", "Javier Bezos, CervanTeX", "MIT"),
@@ -124,6 +185,8 @@ def font_names(path):
     font, in the Windows names if it has them, else in the Mac ones."""
     with open(path, "rb") as f:
         data = f.read()
+    if len(data) < 12:
+        raise ValueError(f"{path} is not a font")
     num_tables = struct.unpack(">H", data[4:6])[0]
     name_offset = None
     for i in range(num_tables):
@@ -155,25 +218,23 @@ def font_names(path):
 def font_families(directory):
     """One component for each folder of fonts in directory, with the
     version and copyright of its Regular face, or of its first one; and one
-    for the ICU dictionaries, which are beside the fonts of the world."""
+    for the ICU dictionaries, which are beside the fonts of the world. Any
+    other folder stops the SBOM, as it would be a part left out."""
     components = []
     for entry in sorted(os.listdir(directory)):
         folder = os.path.join(directory, entry)
-        if not os.path.isdir(folder):
+        if not os.path.isdir(folder) or entry == "world":
             continue
-        files = sorted(f for f in os.listdir(folder) if f.endswith((".otf", ".ttf")))
+        names = os.listdir(folder)
+        files = sorted(f for f in names if f.lower().endswith((".otf", ".ttf")))
         if not files:
-            if any(f.endswith("dict.txt") for f in os.listdir(folder)):
-                components.append({
-                    "type": "data",
-                    "bom-ref": f"data:{entry}",
-                    "name": "ICU dictionaries of Thai, Lao, Khmer and Burmese",
-                    "author": "Unicode, Inc.",
-                    "description": "The word lists by which lines of these scripts break between words.",
-                    "licenses": spdx("Unicode-3.0"),
-                })
-            continue
-        regular = [f for f in files if re.search(r"-Regular\.(otf|ttf)$", f)]
+            if any(f.endswith("dict.txt") for f in names):
+                component = dict(ICU_DICTIONARIES)
+                component["bom-ref"] = f"data:{entry}"
+                components.append(component)
+                continue
+            raise ValueError(f"{folder} has neither fonts nor dictionaries: what is it?")
+        regular = [f for f in files if re.search(r"-Regular\.(otf|ttf)$", f, re.IGNORECASE)]
         family, version, copyright = font_names(os.path.join(folder, (regular or files)[0]))
         component = {
             "type": "file",
@@ -192,36 +253,78 @@ def font_families(directory):
     return components
 
 
-def net48_components(folder, assets):
-    """The NuGet packages whose DLLs are beside net48/PDFjet.dll, with the
-    versions NuGet restored (project.assets.json of the build)."""
+def nuget_graph(assets, folder=None, scope=None):
+    """The NuGet packages of a build, from its project.assets.json: those its
+    project asks for (not the build-only ones, such as reference
+    assemblies) and those they need in turn, each with the version NuGet
+    restored and its own dependencies. A package whose DLL is in folder
+    gets the DLL's hash; scope is for packages the zip does not have.
+    Returns the components, the dependency entries, and the refs of the
+    packages the project asks for."""
     with open(assets, encoding="utf-8") as f:
-        targets = json.load(f)["targets"]
+        data = json.load(f)
+    if len(data["targets"]) != 1:
+        raise ValueError(f"{assets} has more than one target")
+    target = next(iter(data["targets"].values()))
+    framework = next(iter(data["project"]["frameworks"].values()))
+    asked = framework.get("dependencies") or {}
     restored = {}
-    for target in targets.values():
-        for key in target:
-            name, version = key.split("/")
-            restored[name] = version
-    components = []
-    for dll in sorted(os.listdir(folder)):
-        if not dll.endswith(".dll") or dll == "PDFjet.dll":
+    for key, package in target.items():
+        name, version = key.split("/")
+        if package.get("type") == "package":
+            restored[name] = (version, package.get("dependencies") or {})
+    direct = [name for name, d in asked.items()
+              if not d.get("autoReferenced") and d.get("suppressParent") != "All"]
+
+    def ref(name):
+        return f"pkg:nuget/{name}@{restored[name][0]}"
+
+    components, dependencies, seen = [], [], set()
+    todo = list(direct)
+    while todo:
+        name = todo.pop(0)
+        if name in seen:
             continue
-        name = dll[:-4]
+        seen.add(name)
         if name not in restored:
-            raise ValueError(f"net48/{dll} is not a package of {assets}")
-        version = restored[name]
-        components.append({
+            raise ValueError(f"{name} is not restored in {assets}")
+        version, needs = restored[name]
+        component = {
             "type": "library",
-            "bom-ref": f"pkg:nuget/{name}@{version}",
-            "supplier": {"name": "Microsoft"},
+            "bom-ref": ref(name),
+            "supplier": MICROSOFT,
             "name": name,
             "version": version,
-            "purl": f"pkg:nuget/{name}@{version}",
-            "description": "Beside net48/PDFjet.dll, the build of PDFjet for .NET Framework 4.8.",
+            "purl": ref(name),
             "licenses": spdx("MIT"),
-            "hashes": hashes(os.path.join(folder, dll)),
-        })
-    return components
+        }
+        dll = os.path.join(folder, name + ".dll") if folder else None
+        if dll and os.path.isfile(dll):
+            component["hashes"] = hashes(dll)
+        elif scope:
+            component["scope"] = scope
+        components.append(component)
+        dependencies.append({"ref": ref(name), "dependsOn": [ref(n) for n in sorted(needs)]})
+        todo += sorted(needs)
+    # Each package restored is one of these, or is reached only from a
+    # build-only one (reference assemblies, or .NET Standard's own
+    # NETStandard.Library), which no program gets.
+    build_only = set()
+    todo = [name for name in asked if name not in direct]
+    while todo:
+        name = todo.pop(0)
+        if name in build_only or name not in restored:
+            continue
+        build_only.add(name)
+        todo += sorted(restored[name][1])
+    for name in restored:
+        if name not in seen and name not in build_only:
+            raise ValueError(f"{name} of {assets} is not reached from the project's packages")
+    if folder:
+        for f in sorted(os.listdir(folder)):
+            if f.endswith(".dll") and f != "PDFjet.dll" and f[:-4] not in seen:
+                raise ValueError(f"{folder}/{f} is not a package of {assets}")
+    return components, dependencies, [ref(n) for n in direct]
 
 
 def main():
@@ -232,32 +335,39 @@ def main():
     parser.add_argument("--timestamp", required=True,
                         help="the time of the release commit, such as 2026-12-20T17:00:00Z")
     parser.add_argument("--main", required=True, help="PDFjet.jar or PDFjet.dll")
+    parser.add_argument("--purl", help="the purl of the main file, only when it is that file: "
+                                       "the Maven jar, not the jar of the zip")
     parser.add_argument("--fonts", action="append", default=[],
-                        help="a folder of font families the package carries; given again for another")
+                        help="a folder of font families the library reads; given again for another")
     parser.add_argument("--net48", help="the folder of net48/PDFjet.dll and the DLLs beside it")
     parser.add_argument("--net48-assets", help="the project.assets.json of the net48 build")
     parser.add_argument("--harfbuzz", help="PDFjet.HarfBuzz.dll, the add-on of .NET")
+    parser.add_argument("--harfbuzz-assets", help="the project.assets.json of the add-on's build")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
     if not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", args.version):
         sys.exit(f"--version {args.version} is not a version such as 9.2.9")
-    if bool(args.net48) != bool(args.net48_assets):
-        sys.exit("--net48 and --net48-assets go together")
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", args.timestamp):
+        sys.exit(f"--timestamp {args.timestamp} is not a time such as 2026-12-20T17:00:00Z")
+    if bool(args.net48) != bool(args.net48_assets) or bool(args.harfbuzz) != bool(args.harfbuzz_assets):
+        sys.exit("--net48 and --net48-assets go together, as do --harfbuzz and --harfbuzz-assets")
 
     version = args.version
+    year = args.timestamp[:4]
     java = args.platform == "java"
-    core_purl = f"pkg:maven/com.pdfjet/pdfjet@{version}" if java else f"pkg:nuget/PDFjet@{version}"
+    language = "Java" if java else ".NET"
+    binary = "PDFjet.jar" if java else "PDFjet.dll"
+    core_ref = f"pdfjet-{args.platform}@{version}"
     core = {
         "type": "library",
-        "bom-ref": core_purl,
+        "bom-ref": core_ref,
         "supplier": SUPPLIER,
         "name": "PDFjet",
         "version": version,
-        "purl": core_purl,
-        "description": "PDFjet, the library, for " + ("Java" if java else ".NET") + ".",
+        "description": f"PDFjet, the library, for {language}.",
         "licenses": spdx("MIT"),
-        "copyright": "Copyright (c) 2000-2025 Innovatics Inc. Copyright (c) 2025-2026 PDFjet Software.",
+        "copyright": f"Copyright (c) 2000-2025 Innovatics Inc. Copyright (c) 2025-{year} PDFjet Software.",
         "externalReferences": [
             {"type": "website", "url": WEBSITE},
             {"type": "vcs", "url": REPOSITORY},
@@ -265,48 +375,52 @@ def main():
     }
 
     components = []
+    dependencies = []
     if args.edition == "core":
         root = core
+        if args.purl:
+            root["purl"] = args.purl
     else:
-        pro_ref = f"pkg:maven/com.pdfjet/pdfjet-pro@{version}" if java else f"pdfjet-pro-dotnet@{version}"
+        if args.purl:
+            sys.exit("--purl is for the Core: PDFjet Pro is not published")
         root = {
             "type": "library",
-            "bom-ref": pro_ref,
+            "bom-ref": f"pdfjet-pro-{args.platform}@{version}",
             "supplier": SUPPLIER,
-            "name": "PDFjet Pro for " + ("Java" if java else ".NET"),
+            "name": f"PDFjet Pro for {language}",
             "version": version,
-            "description": "PDFjet with PDFjet Pro, compiled into one "
-                           + ("PDFjet.jar." if java else "PDFjet.dll."),
+            "description": f"PDFjet with PDFjet Pro, compiled into one {binary}.",
             "licenses": named("PDFjet Pro commercial license (LICENSE of the package)"),
-            "copyright": "Copyright (c) 2026 PDFjet Software",
+            "copyright": "Copyright (c) 2026 PDFjet Software" if year == "2026"
+                         else f"Copyright (c) 2026-{year} PDFjet Software",
             "externalReferences": [{"type": "website", "url": WEBSITE}],
         }
-        if java:
-            root["purl"] = pro_ref
         core = dict(core)
-        core["description"] = "The PDFjet library, compiled into " + (
-            "PDFjet.jar" if java else "PDFjet.dll") + " with PDFjet Pro."
+        core["description"] = f"The PDFjet library, compiled into {binary} with PDFjet Pro."
         components.append(core)
-        for code, language, authors, license_id in HYPHENATION:
+        for code, name, by, license_id in HYPHENATION:
             components.append({
                 "type": "data",
                 "bom-ref": f"hyph-utf8:{code}",
-                "name": f"hyph-utf8 hyphenation patterns, {language}",
-                "author": authors,
+                "name": f"hyph-utf8 hyphenation patterns, {name}",
+                "authors": authors(by),
                 "description": "Unchanged, from the hyph-utf8 project; built into PDFjet Pro.",
                 "licenses": spdx(license_id),
                 "externalReferences": [{"type": "website", "url": "https://github.com/hyphenation/tex-hyphen"}],
             })
     root["hashes"] = hashes(args.main)
+    # The library loads no package: what it is built from is in it.
+    dependencies.append({"ref": root["bom-ref"], "dependsOn": []})
+    if args.edition == "pro":
+        dependencies.append({"ref": core_ref, "dependsOn": []})
 
     components += [dict(c) for c in BUILT_IN]
     for folder in args.fonts:
         components += font_families(folder)
 
-    dependencies = []
     if args.net48:
-        net48_ref = f"pkg:nuget/PDFjet@{version}?tfm=net48"
-        net48 = net48_components(args.net48, args.net48_assets)
+        net48_ref = f"pdfjet-dotnet-net48@{version}"
+        packages, edges, direct = nuget_graph(args.net48_assets, folder=args.net48)
         components.append({
             "type": "library",
             "bom-ref": net48_ref,
@@ -317,54 +431,46 @@ def main():
             "licenses": spdx("MIT"),
             "hashes": hashes(os.path.join(args.net48, "PDFjet.dll")),
         })
-        components += net48
-        dependencies.append({"ref": net48_ref, "dependsOn": [c["bom-ref"] for c in net48]})
-        dependencies += [{"ref": c["bom-ref"], "dependsOn": []} for c in net48]
+        components += packages
+        dependencies.append({"ref": net48_ref, "dependsOn": direct})
+        dependencies += edges
     if args.harfbuzz:
-        harfbuzz_ref = f"pkg:nuget/PDFjet.HarfBuzz@{version}"
-        # The version of HarfBuzzSharp that the add-on's NuGet package asks for
-        csproj = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "nuget", "harfbuzz",
-                              "PDFjet.HarfBuzz.csproj")
-        with open(csproj, encoding="utf-8") as f:
-            found = re.findall(r'<PackageReference Include="HarfBuzzSharp" Version="([^"]+)"', f.read())
-        if len(found) != 1:
-            sys.exit(f"{csproj} does not name one version of HarfBuzzSharp")
-        sharp = found[0]
+        harfbuzz_ref = f"pdfjet-harfbuzz@{version}"
+        # The packages NuGet fetches for the add-on are not in the zip.
+        packages, edges, direct = nuget_graph(args.harfbuzz_assets, scope="optional")
         components.append({
             "type": "library",
             "bom-ref": harfbuzz_ref,
             "supplier": SUPPLIER,
             "name": "PDFjet.HarfBuzz",
             "version": version,
-            "purl": harfbuzz_ref,
-            "scope": "optional",
-            "description": "PDFjet.HarfBuzz.dll, the add-on by which TextBlock and TextLine shape with HarfBuzz.",
+            "description": "PDFjet.HarfBuzz.dll, the add-on by which TextBlock and TextLine shape with "
+                           "HarfBuzz; PDFjet.dll loads it by name, when a program has it.",
             "licenses": spdx("MIT"),
             "hashes": hashes(args.harfbuzz),
         })
-        sharp_refs = []
-        for name in ("HarfBuzzSharp", "HarfBuzzSharp.NativeAssets.Linux"):
-            ref = f"pkg:nuget/{name}@{sharp}"
-            sharp_refs.append(ref)
-            components.append({
-                "type": "library",
-                "bom-ref": ref,
-                "supplier": {"name": "Microsoft"},
-                "name": name,
-                "version": sharp,
-                "purl": ref,
-                "scope": "optional",
-                "description": "Not in the package: NuGet fetches it for a program that uses PDFjet.HarfBuzz.",
-                "licenses": spdx("MIT"),
-            })
-        dependencies.append({"ref": harfbuzz_ref, "dependsOn": [core_purl] + sharp_refs})
-        dependencies += [{"ref": ref, "dependsOn": []} for ref in sharp_refs]
-
-    # The library itself loads no other package: its dependsOn is empty.
-    head = [{"ref": root["bom-ref"], "dependsOn": []}]
-    if args.edition == "pro":
-        head.append({"ref": core_purl, "dependsOn": []})
-    dependencies = head + dependencies
+        # A package of net48's too, System.Memory, keeps the dependencies
+        # of net48's build, as it is that one the zip has; what then is
+        # reached from neither is left out.
+        dependencies.append({"ref": harfbuzz_ref, "dependsOn": direct})
+        known = {d["ref"] for d in dependencies}
+        dependencies += [e for e in edges if e["ref"] not in known]
+        graph = {d["ref"]: d["dependsOn"] for d in dependencies}
+        reached, todo = set(), [harfbuzz_ref]
+        while todo:
+            ref = todo.pop()
+            if ref not in reached:
+                reached.add(ref)
+                todo += graph.get(ref, [])
+        have = {c["bom-ref"] for c in components}
+        for package in packages:
+            if package["bom-ref"] in have or package["bom-ref"] not in reached:
+                continue
+            package["description"] = ("Not in the package: NuGet fetches it for a program that uses "
+                                      "PDFjet.HarfBuzz.")
+            components.append(package)
+        have = {c["bom-ref"] for c in components} | {root["bom-ref"]}
+        dependencies = [d for d in dependencies if d["ref"] in have]
 
     refs = [root["bom-ref"]] + [c["bom-ref"] for c in components]
     if len(refs) != len(set(refs)):
@@ -374,14 +480,9 @@ def main():
             if ref not in refs:
                 sys.exit(f"The dependency {ref} is not a part of the SBOM")
 
-    # The same name for the same package: a UUID made from the name and
-    # the hash of the binary, not a random one.
-    serial = uuid.uuid5(uuid.NAMESPACE_URL,
-                        f"{WEBSITE}/sbom/{args.platform}/{args.edition}/{version}/{root['hashes'][0]['content']}")
     bom = {
         "bomFormat": "CycloneDX",
         "specVersion": "1.6",
-        "serialNumber": f"urn:uuid:{serial}",
         "version": 1,
         "metadata": {
             "timestamp": args.timestamp,
@@ -390,10 +491,18 @@ def main():
             "supplier": SUPPLIER,
             "manufacturer": SUPPLIER,
             "component": root,
+            "properties": [{"name": "pdfjet:sbom-scope", "value": SCOPE}],
         },
         "components": components,
         "dependencies": dependencies,
     }
+    # The serial number is made from all of the SBOM but itself, not drawn at
+    # random: the same SBOM has the same one, and one that differs in any
+    # part has another.
+    content = json.dumps(bom, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    serial = uuid.uuid5(uuid.NAMESPACE_URL, f"{WEBSITE}/sbom/{hashlib.sha256(content).hexdigest()}")
+    bom = {"bomFormat": bom.pop("bomFormat"), "specVersion": bom.pop("specVersion"),
+           "serialNumber": f"urn:uuid:{serial}", **bom}
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         json.dump(bom, f, indent=2, ensure_ascii=False)
         f.write("\n")

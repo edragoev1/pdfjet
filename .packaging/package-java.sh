@@ -109,6 +109,10 @@ fi
 
 rm -rf "$(dirname "$STAGE")" "$ZIP" "$CORE_ZIP" "${CORE_ZIP%.zip}.cdx.json"
 mkdir -p "$STAGE" .commercial-packages
+# The SBOM's generator as it is in the commit the package is made from, as
+# the rest of the package is, not as it is in the working tree.
+SBOM_TOOL=$PWD/$(dirname "$STAGE")/make-sbom.py
+git show HEAD:util/make-sbom.py > "$SBOM_TOOL"
 
 # Through a file, not a pipe, so that a failing git archive stops the script.
 TAR=$PWD/$STAGE.tar
@@ -212,7 +216,7 @@ cp -a "$NAME" "$CORE_NAME"
 mv LICENSE-MIT "$CORE_NAME/LICENSE"
 # The SBOM of the package, SBOM.cdx.json, and a copy beside the zip for the
 # GitHub release, where it describes the PDFjet.jar of the release too.
-(cd "$CORE_NAME" && python3 "$REPO/util/make-sbom.py" --platform java --edition core \
+(cd "$CORE_NAME" && python3 "$SBOM_TOOL" --platform java --edition core \
     --version "${VERSION#v}" --timestamp "$SBOM_TIME" --main PDFjet.jar \
     --fonts resources/fonts --fonts resources/fonts/world --out SBOM.cdx.json)
 cp "$CORE_NAME/SBOM.cdx.json" "${CORE_ZIP%.zip}.cdx.json"
@@ -322,7 +326,7 @@ for pdf in Pro_SignDocument Pro_WriteInvoice Pro_DrawSwissQRBill Pro_DrawEPCQRCo
     fi
 done
 # The SBOM of PDFjet Pro, of its PDFjet.jar, in place of that of the Core.
-python3 "$REPO/util/make-sbom.py" --platform java --edition pro \
+python3 "$SBOM_TOOL" --platform java --edition pro \
     --version "${VERSION#v}" --timestamp "$SBOM_TIME" --main PDFjet.jar \
     --fonts resources/fonts --fonts resources/fonts/world --out SBOM.cdx.json
 
