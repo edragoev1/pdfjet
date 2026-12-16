@@ -9,7 +9,7 @@ new features go to PDFjet Pro.
 
 ## The numbers
 
-Releases are odd: 9.1.5, 9.1.7, 9.1.9, 9.2.1, 9.2.3, 9.2.5, then 9.2.7. PDFjet Pro is released
+Releases are odd: 9.1.5, 9.1.7, 9.1.9, 9.2.1, 9.2.3, 9.2.5, 9.2.7, then 9.2.9. PDFjet Pro is released
 with the library, the same day, with the same number.
 
 After each release, main is the next even number, for customer builds: after

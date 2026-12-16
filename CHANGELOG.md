@@ -7,6 +7,8 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
+## v9.2.10 — customer builds, not released
+
 ## v9.2.9 — 2026-12-15
 
 - **A page added twice is added once.** `new Page(pdf, size)` adds the
