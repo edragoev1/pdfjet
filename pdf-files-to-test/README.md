@@ -152,6 +152,14 @@ says which files to copy (17 October 2026, for 9.1.1).
 Build them again from the frozen main
 before the pass of Oct 15-20.
 
+## The pass of 9.2.9 (15 December 2026)
+
+The ten files of `pac/`, built from main at fdf57ec99 (still "PDFjet 9.2.7"
+in Producer, the version set at the release): all pass veraPDF's PDF/UA-1
+and PAC, in Wine (the owner). Against 9.2.3's the same pages and text, but
+Example_22's one sentence after its figure, not before (the line grid).
+Acrobat and NVDA: not yet.
+
 ## The pass of 9.2.3 (7 December 2026)
 
 The ten files of `pac/`, built from the frozen main (17:55): all pass PAC,
