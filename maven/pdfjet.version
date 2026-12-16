@@ -1,0 +1,7 @@
+# The version of com.pdfjet:pdfjet on Maven Central, when a release is not
+# published there: 9.2.9 was not (the owner, 15 December 2026, as Maven
+# Central limits what is published in a month). The Maven and Gradle lines of
+# README.md and llms-java.txt name this version, which util/check-version.sh
+# checks; NuGet, SwiftPM and go get name the release. Remove this file, or
+# set it to the release, when the release goes to Maven Central again.
+9.2.7

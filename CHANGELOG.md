@@ -7,7 +7,7 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
-## Unreleased (9.2.9)
+## v9.2.9 — 2026-12-15
 
 - **A page added twice is added once.** `new Page(pdf, size)` adds the
   page to the PDF; `pdf.addPage(page)` or `pdf.addPages(...)` with it
@@ -78,8 +78,10 @@ This is the first entry in this file; earlier releases were not tracked here.
   with the HarfBuzzSharp packages NuGet fetches for it. The examples, their
   fonts and data, and the API reference pages are not in it, and it says so.
   PDFjet.jar and the .NET 8 PDFjet.dll load no other package. The GitHub
-  release has the Core's SBOMs beside its zips, and Maven Central has
+  release has the Core's SBOMs beside its zips, and the Maven bundle has
   `pdfjet-X.Y.Z-cyclonedx.json` beside the jar; NuGet has no place for one.
+  9.2.9 is not on Maven Central, which stays at 9.2.7: its jar is on the
+  GitHub release and in PDFjet-ForJava-Core.zip.
   Made by `util/make-sbom.py`. THIRD-PARTIES.TXT names now the port of ICU's
   dictionary break engines, the ICU dictionaries with their licenses, the
   Noto fonts of resources/fonts/world and the Unicode data of the line
@@ -103,6 +105,16 @@ This is the first entry in this file; earlier releases were not tracked here.
   weights or narrowest widths draws its own fraction slash (U+2044,
   U+2215) and naira and won signs (U+20A6, U+20A9) for those weights, as a
   browser does, where it drew the regular ones; its bytes differ.
+- **Variable fonts made to take long no longer do.** A font's cmap
+  read for an instance reads each character once, the first group that maps
+  it, as the font reader does, where a cmap of many groups over the same
+  characters took one step for each; and the rvrn feature has a budget of
+  work from the size of its GSUB table, of its conditions, its coverage
+  glyphs and each lookup's glyphs times its subtables. A GSUB of 64 KB made
+  to take 16 seconds takes 0.03. A font over the budget keeps its cmap,
+  without the rvrn swaps, and is not refused. Fuzzed for an hour: the cmap
+  reader, the rvrn reader and the instance. In the four ports and in PDFjet
+  for Rust.
 
 ## v9.2.7 — 2026-12-12
 

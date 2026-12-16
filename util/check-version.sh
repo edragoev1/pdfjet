@@ -65,9 +65,14 @@ else
     WORLD=$NUMBER
 fi
 
+# The version of Maven's com.pdfjet:pdfjet, from maven/pdfjet.version when a
+# release is not published there (9.2.9, 15 December 2026); else the release.
+MAVEN=$(content maven/pdfjet.version 2> /dev/null | grep -v '^#' | cut -d' ' -f1)
+[ -n "$MAVEN" ] || MAVEN=$NUMBER
+
 # Each version in the install lines of a file is the one of its package:
 # WORLD for com.pdfjet:pdfjet-fonts-world (a <version> belongs to the
-# <artifactId> before it), else NUMBER. The second argument, 1, asks for at
+# <artifactId> before it), MAVEN for com.pdfjet:pdfjet, else NUMBER. The second argument, 1, asks for at
 # least one install line.
 checkInstallLines() {
     local found
@@ -85,7 +90,8 @@ checkInstallLines() {
             if (m ~ /^<version>/) package = artifact
             if (m ~ /^com\.pdfjet:/) { split(m, part, ":"); package = part[2] }
             match(m, /[0-9]+(\.[0-9]+)+/)
-            print NR, (package == "pdfjet-fonts-world" ? "world" : "main"), substr(m, RSTART, RLENGTH)
+            kind = package == "pdfjet-fonts-world" ? "world" : (package == "pdfjet" ? "maven" : "main")
+            print NR, kind, substr(m, RSTART, RLENGTH)
         }
     }')
     if [ -z "$found" ] && [ "${2:-}" = 1 ]; then
@@ -96,6 +102,7 @@ checkInstallLines() {
         [ -z "$n" ] && continue
         want=$NUMBER
         [ "$kind" = world ] && want=$WORLD
+        [ "$kind" = maven ] && want=$MAVEN
         if [ "$v" != "$want" ]; then
             echo "$1 line $n names $v, not $want" >&2
             failed=1
