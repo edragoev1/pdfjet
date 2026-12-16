@@ -158,7 +158,10 @@ The ten files of `pac/`, built from main at fdf57ec99 (still "PDFjet 9.2.7"
 in Producer, the version set at the release): all pass veraPDF's PDF/UA-1
 and PAC, in Wine (the owner). Against 9.2.3's the same pages and text, but
 Example_22's one sentence after its figure, not before (the line grid).
-Acrobat and NVDA: not yet.
+In Acrobat Reader on Windows with NVDA (the owner, the same day), all pass:
+Example_01's three languages, Example_21's header read once, Example_23's
+table cell by cell, Example_42's shapes at 50% and its annotation over the
+50% square (Example_01 built from the same main).
 
 ## The pass of 9.2.3 (7 December 2026)
 
