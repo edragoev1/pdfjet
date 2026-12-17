@@ -276,6 +276,10 @@ func (markdown *Markdown) DrawOnPages(pdf *PDF, text string, pages *[]*Page, pag
 func (markdown *Markdown) newPage() {
 	if markdown.page != nil {
 		markdown.finishQuoteBars()
+		// The page left behind is in no container any more: what is drawn on it
+		// afterwards, such as a footer, is not a kid of a list or a quote that
+		// goes on (PDF/UA-1, 7.2-19)
+		markdown.page.structParent = nil
 	}
 	markdown.page = NewPageDetached(markdown.pdf, markdown.pageSize)
 	*markdown.pages = append(*markdown.pages, markdown.page)

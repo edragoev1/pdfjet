@@ -157,6 +157,21 @@ public class MarkdownTest {
         Assert.Equal(80, Count(drawn.pdf, "LI"));
     }
 
+    // A page the list goes on from is left outside it: a footer drawn there afterwards is not in the list
+    // (PDF/UA-1, 7.2-19: md2pdf's footer was a P inside the L).
+    [Fact]
+    public void APageTheListGoesOnFromIsLeftOutsideIt() {
+        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 80; i++) {
+            text.Append("- item ").Append(i).Append('\n');
+        }
+        Drawn drawn = Draw(text.ToString(), null);
+        foreach (Page page in drawn.pages) {
+            Assert.Null(page.structParent);
+        }
+    }
+
     // The font selected last before the text is drawn: the Tf of its line.
     private static String FontBefore(String content, String text) {
         int at = content.IndexOf("<" + TestSupport.Hex(text) + ">", StringComparison.Ordinal);

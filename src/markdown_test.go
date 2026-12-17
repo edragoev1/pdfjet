@@ -174,6 +174,22 @@ func TestMarkdownAListOverPagesIsOneList(t *testing.T) {
 	testAssertStructures(t, drawn, "L", 1, "LI", 80)
 }
 
+// A page the list goes on from is left outside it: a footer drawn there afterwards is not in the list
+// (PDF/UA-1, 7.2-19: md2pdf's footer was a P inside the L).
+func TestMarkdownAPageTheListGoesOnFromIsLeftOutsideIt(t *testing.T) {
+	testAllowCoreFonts(t)
+	var text strings.Builder
+	for i := 0; i < 80; i++ {
+		text.WriteString("- item " + strconv.Itoa(i) + "\n")
+	}
+	drawn := testDrawMarkdown(text.String(), "")
+	for i, page := range drawn.pages {
+		if page.structParent != nil {
+			t.Errorf("page %d is still inside a structure element", i+1)
+		}
+	}
+}
+
 // testFontBefore returns the font selected last before the text is drawn: the
 // Tf of its line.
 func testFontBefore(t *testing.T, content, text string) string {

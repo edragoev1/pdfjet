@@ -298,8 +298,12 @@ public class Markdown {
     // --- The flow of the blocks down the pages -----------------------------
 
     private func newPage() {
-        if page != nil {
+        if let left = page {
             finishQuoteBars()
+            // The page left behind is in no container any more: what is drawn on it
+            // afterwards, such as a footer, is not a kid of a list or a quote that
+            // goes on (PDF/UA-1, 7.2-19)
+            left.structParent = nil
         }
         let page = Page(pdf, pageSize, Page.DETACHED)
         self.page = page

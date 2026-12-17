@@ -272,6 +272,10 @@ public class Markdown {
     private void newPage() throws Exception {
         if (page != null) {
             finishQuoteBars();
+            // The page left behind is in no container any more: what is drawn on it
+            // afterwards, such as a footer, is not a kid of a list or a quote that
+            // goes on (PDF/UA-1, 7.2-19)
+            page.structParent = null;
         }
         page = new Page(pdf, pageSize, Page.DETACHED);
         pages.add(page);

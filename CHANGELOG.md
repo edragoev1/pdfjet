@@ -9,6 +9,14 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## v9.2.10 — customer builds, not released
 
+- **Markdown: a list or a quote over pages no longer takes in what is drawn
+  on its pages afterwards.** Markdown left each page it went on from inside
+  the list or quote still open, so a footer or page number drawn on those
+  pages after DrawOnPages became a paragraph inside the list, which PDF/UA-1
+  refuses (7.2-19, "L element may contain only L, LI and Caption"). md2pdf's
+  footer did this on every page a list ran over. In all four ports and in
+  pdfjet-rust.
+
 ## v9.2.9 — 2026-12-15
 
 - **A page added twice is added once.** `new Page(pdf, size)` adds the

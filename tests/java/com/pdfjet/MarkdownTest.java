@@ -9,6 +9,7 @@ package com.pdfjet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -176,6 +177,21 @@ class MarkdownTest {
         assertTrue(drawn.pages.size() >= 2, drawn.pages.size() + " pages");
         assertEquals(1, count(drawn.pdf, "L"));
         assertEquals(80, count(drawn.pdf, "LI"));
+    }
+
+    // A page the list goes on from is left outside it: a footer drawn there afterwards is not in the list
+    // (PDF/UA-1, 7.2-19: md2pdf's footer was a P inside the L).
+    @Test
+    void aPageTheListGoesOnFromIsLeftOutsideIt() throws Exception {
+        TestSupport.allowCoreFonts(true);
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 80; i++) {
+            text.append("- item ").append(i).append('\n');
+        }
+        Drawn drawn = draw(text.toString(), null);
+        for (int i = 0; i < drawn.pages.size(); i++) {
+            assertNull(drawn.pages.get(i).structParent, "page " + (i + 1) + " is still inside a structure element");
+        }
     }
 
     // The font selected last before the text is drawn: the Tf of its line.

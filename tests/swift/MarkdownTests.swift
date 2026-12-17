@@ -147,6 +147,19 @@ import Testing
         #expect(MarkdownTests.count(drawn.pdf, "LI") == 80)
     }
 
+    // A page the list goes on from is left outside it: a footer drawn there afterwards is not in the list
+    // (PDF/UA-1, 7.2-19: md2pdf's footer was a P inside the L).
+    @Test func aPageTheListGoesOnFromIsLeftOutsideIt() throws {
+        var text = ""
+        for i in 0..<80 {
+            text += "- item \(i)\n"
+        }
+        let drawn = try MarkdownTests.draw(text, nil)
+        for (i, page) in drawn.pages.enumerated() {
+            #expect(page.structParent == nil, "page \(i + 1) is still inside a structure element")
+        }
+    }
+
     // The right-aligned header of the last column is drawn at the right end of
     // the table: near the text's right margin, 72 pt from the edge of the
     // page, only when the tables are as wide as the text.
