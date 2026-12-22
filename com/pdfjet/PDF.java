@@ -123,6 +123,28 @@ final public class PDF {
     private final Map<String, Integer> uriActions = new HashMap<String, Integer>();
     private OutputStream os = null;
     private final List<Long> objOffset = new ArrayList<Long>();
+    // The structure elements of a compressed document, packed in object
+    // streams (ISO 32000-1, 7.5.7), and the cross-reference table then a
+    // stream too (7.5.8): a tagged table of 3,000 cells wrote as many objects
+    // of their own, uncompressed, with a line of the table each, 340 KB of a
+    // 407 KB document (22 December 2026). Uncompressed, and in PDF/A-1, which
+    // is PDF 1.4 and has no object streams, the document is written as before.
+    // At most as many objects in one as other writers put, so that a reader
+    // decompresses little to find one object.
+    private static final int PACKED_PER_STREAM = 200;
+    // The object stream being filled: the objects written so far, each its
+    // number and where it starts, and, while one is written, the output, the
+    // count and the encryption of the document, which it stands in for
+    private final ByteArrayOutputStream pack = new ByteArrayOutputStream();
+    private final List<int[]> packObjects = new ArrayList<int[]>();
+    private boolean inPackedObj = false;
+    private OutputStream packSavedOs = null;
+    private long packSavedCount = 0;
+    private Encryption packSavedEncryption = null;
+    // Of each object packed, by its number, its object stream and its index
+    private final Map<Integer, int[]> packed = new HashMap<Integer, int[]>();
+    // For the tests that read the elements in the bytes of the file
+    boolean objectStreamsOff = false;
     private static final String producer = "PDFjet 9.2.10";
     // The version of the library, such as 9.1.7, of the producer string
     static final String VERSION = producer.substring("PDFjet ".length());
@@ -1021,9 +1043,7 @@ final public class PDF {
     // made.
     private void addStructElementObject(StructElement element) throws IOException {
         {
-            setObjOffset(element.objNumber, byteCount);
-            append(element.objNumber);
-            append(" 0 obj\n");
+            beginPackedObj(element.objNumber);
             for (String[] role : roleMapOfCompliance()) {
                 if (role[0].equals(element.structure)) {
                     roles.add(role[0]);
@@ -1150,8 +1170,178 @@ final public class PDF {
             }
 
             append(">>\n");
-            endObj();
+            endPackedObj();
         }
+    }
+
+    // Whether the structure elements are packed in object streams: in a
+    // compressed document that is not of PDF/A-1
+    private boolean packsObjects() {
+        return contentStreamsCompression && !isPDFA1() && !objectStreamsOff;
+    }
+
+    // Begins an object with no stream, under the number it was given, in the
+    // object stream being filled, or as any other object when the document
+    // packs none; endPackedObj ends it. What is written until then goes into
+    // the object stream, its strings not encrypted on their own: the object
+    // stream is (7.6.1).
+    private void beginPackedObj(int number) throws IOException {
+        if (!packsObjects()) {
+            setObjOffset(number, byteCount);
+            append(number);
+            append(" 0 obj\n");
+            return;
+        }
+        while (objOffset.size() < number) {
+            objOffset.add(0L);
+        }
+        packSavedOs = os;
+        packSavedCount = byteCount;
+        packSavedEncryption = encryption;
+        os = pack;
+        byteCount = pack.size();
+        encryption = null;
+        packObjects.add(new int[] {number, pack.size()});
+        inPackedObj = true;
+    }
+
+    // Ends an object begun with beginPackedObj, and writes the object stream
+    // when it is full.
+    private void endPackedObj() throws IOException {
+        if (!inPackedObj) {
+            endObj();
+            return;
+        }
+        append("\n");
+        os = packSavedOs;
+        byteCount = packSavedCount;
+        encryption = packSavedEncryption;
+        packSavedOs = null;
+        packSavedEncryption = null;
+        inPackedObj = false;
+        if (packObjects.size() >= PACKED_PER_STREAM) {
+            writeObjectStream();
+        }
+    }
+
+    // Writes the object stream being filled: the numbers of its objects and
+    // where each starts, then the objects, compressed, and encrypted when the
+    // document is.
+    private void writeObjectStream() throws IOException {
+        if (packObjects.isEmpty()) {
+            return;
+        }
+        StringBuilder header = new StringBuilder(12 * packObjects.size());
+        for (int[] o : packObjects) {
+            header.append(o[0]).append(' ').append(o[1]).append(' ');
+        }
+        byte[] head = Util.utf8(header.toString());
+        byte[] objects = pack.toByteArray();
+        byte[] all = new byte[head.length + objects.length];
+        System.arraycopy(head, 0, all, 0, head.length);
+        System.arraycopy(objects, 0, all, head.length, objects.length);
+        byte[] data = Compressor.deflate(all);
+        if (encryption != null) {
+            data = AES256.encrypt(data, encryption.getKey());
+        }
+        newObj();
+        int stream = getObjNumber();
+        for (int i = 0; i < packObjects.size(); i++) {
+            packed.put(packObjects.get(i)[0], new int[] {stream, i});
+        }
+        append("<<\n/Type /ObjStm\n/N ");
+        append(packObjects.size());
+        append("\n/First ");
+        append(head.length);
+        append("\n/Filter /FlateDecode\n");
+        appendStreamBody(data);
+        pack.reset();
+        packObjects.clear();
+    }
+
+    // Writes the cross-reference stream, last: of each object where it starts,
+    // or its object stream and its index there, in as few bytes as the largest
+    // of them needs, each row after a byte of PNG's Up predictor; the
+    // trailer's entries in its dictionary. It is not encrypted (7.6.1).
+    private void addXRefStream(int infoObjNumber, int rootObjNumber) throws IOException {
+        newObj();
+        int number = getObjNumber();
+        long start = objOffset.get(number - 1);
+        long largest = 0;
+        for (long offset : objOffset) {
+            largest = Math.max(largest, offset);
+        }
+        for (int[] place : packed.values()) {
+            largest = Math.max(largest, place[0]);
+        }
+        int width = 1;
+        while (width < 8 && largest >= (1L << (8 * width))) {
+            width++;
+        }
+        int columns = width + 3;
+        ByteArrayOutputStream rows = new ByteArrayOutputStream((objOffset.size() + 1) * (columns + 1));
+        byte[] above = new byte[columns];
+        byte[] row = new byte[columns];
+        for (int i = 0; i <= objOffset.size(); i++) {
+            int kind;
+            long value;
+            int last;
+            int[] place = i == 0 ? null : packed.get(i);
+            if (i == 0) {
+                kind = 0;
+                value = 0;
+                last = 65535;
+            } else if (place != null) {
+                kind = 2;
+                value = place[0];
+                last = place[1];
+            } else if (objOffset.get(i - 1) == 0) {     // A number that no object was written for.
+                kind = 0;
+                value = 0;
+                last = 65535;
+            } else {
+                kind = 1;
+                value = objOffset.get(i - 1);
+                last = 0;
+            }
+            row[0] = (byte) kind;
+            for (int b = 0; b < width; b++) {
+                row[1 + b] = (byte) (value >>> (8 * (width - 1 - b)));
+            }
+            row[1 + width] = (byte) (last >>> 8);
+            row[2 + width] = (byte) last;
+            rows.write(2);
+            for (int c = 0; c < columns; c++) {
+                rows.write(row[c] - above[c]);
+            }
+            System.arraycopy(row, 0, above, 0, columns);
+        }
+        byte[] data = Compressor.deflate(rows.toByteArray());
+        append("<<\n/Type /XRef\n/Size ");
+        append(number + 1);
+        append("\n/W [1 ");
+        append(width);
+        append(" 2]\n/ID[<");
+        append(uuid);
+        append("><");
+        append(uuid);
+        append(">]\n");
+        if (encryption != null) {
+            append("/Encrypt ");
+            append(encryption.getObjNumber());
+            append(" 0 R\n");
+        }
+        append("/Info ");
+        append(infoObjNumber);
+        append(" 0 R\n/Root ");
+        append(rootObjNumber);
+        append(" 0 R\n/Filter /FlateDecode\n/DecodeParms <</Columns ");
+        append(columns);
+        append(" /Predictor 12>>\n");
+        appendStreamBody(data);
+        append("startxref\n");
+        append(Long.toString(start));
+        append("\n%%EOF\n");
     }
 
     private void addNumsParentTree() throws IOException {
@@ -2771,6 +2961,7 @@ final public class PDF {
             structTreeRootObjNumber = addStructTreeRootObject();
             addNumsParentTree();
             addStructDocumentObject(structTreeRootObjNumber);
+            writeObjectStream();
         }
 
         // A tagged document with headings, or a document with a Markdown
@@ -2796,6 +2987,10 @@ final public class PDF {
             // 2026, W1)
             fail(new IllegalStateException("PDF/A limits a document to " + MAX_PDFA_OBJECTS
                     + " objects, and this one has " + objOffset.size() + "."));
+        }
+        if (!packed.isEmpty()) {
+            addXRefStream(infoObjNumber, rootObjNumber);
+            return;
         }
         long startxref = byteCount;
 

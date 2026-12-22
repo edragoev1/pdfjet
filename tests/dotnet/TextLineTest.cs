@@ -16,6 +16,7 @@ public class TextLineTest {
         // "Underlined text: " and the text, is read after the text again.
         System.IO.MemoryStream output = new System.IO.MemoryStream();
         PDF pdf = new PDF(output, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Page page = new Page(pdf, Letter.PORTRAIT);
         TextLine line = new TextLine(TestSupport.Helvetica(pdf), "Hello");

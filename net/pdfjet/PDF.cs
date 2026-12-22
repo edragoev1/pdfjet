@@ -128,6 +128,28 @@ public sealed class PDF {
     private String uuid = Guid.NewGuid().ToString("N");
     private Stream os = null;
     private readonly List<long> objOffset = new List<long>(); // Required by the xref section
+    // The structure elements of a compressed document, packed in object
+    // streams (ISO 32000-1, 7.5.7), and the cross-reference table then a
+    // stream too (7.5.8): a tagged table of 3,000 cells wrote as many objects
+    // of their own, uncompressed, with a line of the table each, 340 KB of a
+    // 407 KB document (22 December 2026). Uncompressed, and in PDF/A-1, which
+    // is PDF 1.4 and has no object streams, the document is written as before.
+    // At most as many objects in one as other writers put, so that a reader
+    // decompresses little to find one object.
+    private const int PACKED_PER_STREAM = 200;
+    // The object stream being filled: the objects written so far, each its
+    // number and where it starts, and, while one is written, the output, the
+    // count and the encryption of the document, which it stands in for
+    private readonly MemoryStream pack = new MemoryStream();
+    private readonly List<int[]> packObjects = new List<int[]>();
+    private bool inPackedObj = false;
+    private Stream packSavedOs = null;
+    private long packSavedCount = 0;
+    private Encryption packSavedEncryption = null;
+    // Of each object packed, by its number, its object stream and its index
+    private readonly Dictionary<int, int[]> packed = new Dictionary<int, int[]>();
+    // For the tests that read the elements in the bytes of the file
+    internal bool objectStreamsOff = false;
     private const String producer = "PDFjet 9.2.10";
     // The version of the library, such as 9.1.7, of the producer string
     internal static readonly String VERSION = producer.Substring("PDFjet ".Length);
@@ -987,9 +1009,7 @@ public sealed class PDF {
     // made.
     private void AddStructElementObject(StructElement element) {
         {
-            SetObjOffset(element.objNumber, byteCount);
-            Append(element.objNumber);
-            Append(Token.NewObj);
+            BeginPackedObj(element.objNumber);
             foreach (String[] role in RoleMapOfCompliance()) {
                 if (role[0].Equals(element.structure)) {
                     roles.Add(role[0]);
@@ -1111,8 +1131,175 @@ public sealed class PDF {
             }
 
             Append(">>\n");
-            EndObj();
+            EndPackedObj();
         }
+    }
+
+    // Whether the structure elements are packed in object streams: in a
+    // compressed document that is not of PDF/A-1
+    private bool PacksObjects() {
+        return contentStreamsCompression && !IsPDFA1() && !objectStreamsOff;
+    }
+
+    // Begins an object with no stream, under the number it was given, in the
+    // object stream being filled, or as any other object when the document
+    // packs none; EndPackedObj ends it. What is written until then goes into
+    // the object stream, its strings not encrypted on their own: the object
+    // stream is (7.6.1).
+    private void BeginPackedObj(int number) {
+        if (!PacksObjects()) {
+            SetObjOffset(number, byteCount);
+            Append(number);
+            Append(Token.NewObj);
+            return;
+        }
+        while (objOffset.Count < number) {
+            objOffset.Add(0);
+        }
+        packSavedOs = os;
+        packSavedCount = byteCount;
+        packSavedEncryption = encryption;
+        os = pack;
+        byteCount = pack.Length;
+        encryption = null;
+        packObjects.Add(new int[] {number, (int) pack.Length});
+        inPackedObj = true;
+    }
+
+    // Ends an object begun with BeginPackedObj, and writes the object stream
+    // when it is full.
+    private void EndPackedObj() {
+        if (!inPackedObj) {
+            EndObj();
+            return;
+        }
+        Append("\n");
+        os = packSavedOs;
+        byteCount = packSavedCount;
+        encryption = packSavedEncryption;
+        packSavedOs = null;
+        packSavedEncryption = null;
+        inPackedObj = false;
+        if (packObjects.Count >= PACKED_PER_STREAM) {
+            WriteObjectStream();
+        }
+    }
+
+    // Writes the object stream being filled: the numbers of its objects and
+    // where each starts, then the objects, compressed, and encrypted when the
+    // document is.
+    private void WriteObjectStream() {
+        if (packObjects.Count == 0) {
+            return;
+        }
+        StringBuilder header = new StringBuilder(12 * packObjects.Count);
+        foreach (int[] o in packObjects) {
+            header.Append(o[0].ToString(CultureInfo.InvariantCulture)).Append(' ')
+                    .Append(o[1].ToString(CultureInfo.InvariantCulture)).Append(' ');
+        }
+        byte[] head = Encoding.UTF8.GetBytes(header.ToString());
+        byte[] all = new byte[head.Length + pack.Length];
+        Buffer.BlockCopy(head, 0, all, 0, head.Length);
+        Buffer.BlockCopy(pack.GetBuffer(), 0, all, head.Length, (int) pack.Length);
+        byte[] data = Encrypted(Compressor.Deflate(all));
+        NewObj();
+        int stream = GetObjNumber();
+        for (int i = 0; i < packObjects.Count; i++) {
+            packed[packObjects[i][0]] = new int[] {stream, i};
+        }
+        Append("<<\n/Type /ObjStm\n/N ");
+        Append(packObjects.Count);
+        Append("\n/First ");
+        Append(head.Length);
+        Append("\n/Filter /FlateDecode\n");
+        AppendStreamBody(data);
+        pack.SetLength(0);
+        packObjects.Clear();
+    }
+
+    // Writes the cross-reference stream, last: of each object where it starts,
+    // or its object stream and its index there, in as few bytes as the largest
+    // of them needs, each row after a byte of PNG's Up predictor; the
+    // trailer's entries in its dictionary. It is not encrypted (7.6.1).
+    private void AddXRefStream(int infoObjNumber, int rootObjNumber) {
+        NewObj();
+        int number = GetObjNumber();
+        long start = objOffset[number - 1];
+        long largest = 0;
+        foreach (long offset in objOffset) {
+            largest = Math.Max(largest, offset);
+        }
+        foreach (int[] place in packed.Values) {
+            largest = Math.Max(largest, place[0]);
+        }
+        int width = 1;
+        while (width < 8 && largest >= (1L << (8 * width))) {
+            width++;
+        }
+        int columns = width + 3;
+        MemoryStream rows = new MemoryStream((objOffset.Count + 1) * (columns + 1));
+        byte[] above = new byte[columns];
+        byte[] row = new byte[columns];
+        for (int i = 0; i <= objOffset.Count; i++) {
+            int kind;
+            long value;
+            int last;
+            int[] place = null;
+            if (i == 0) {
+                kind = 0;
+                value = 0;
+                last = 65535;
+            } else if (packed.TryGetValue(i, out place)) {
+                kind = 2;
+                value = place[0];
+                last = place[1];
+            } else if (objOffset[i - 1] == 0) {     // A number that no object was written for.
+                kind = 0;
+                value = 0;
+                last = 65535;
+            } else {
+                kind = 1;
+                value = objOffset[i - 1];
+                last = 0;
+            }
+            row[0] = (byte) kind;
+            for (int b = 0; b < width; b++) {
+                row[1 + b] = (byte) (value >> (8 * (width - 1 - b)));
+            }
+            row[1 + width] = (byte) (last >> 8);
+            row[2 + width] = (byte) last;
+            rows.WriteByte(2);
+            for (int c = 0; c < columns; c++) {
+                rows.WriteByte((byte) (row[c] - above[c]));
+            }
+            Buffer.BlockCopy(row, 0, above, 0, columns);
+        }
+        byte[] data = Compressor.Deflate(rows.ToArray());
+        Append("<<\n/Type /XRef\n/Size ");
+        Append(number + 1);
+        Append("\n/W [1 ");
+        Append(width);
+        Append(" 2]\n/ID[<");
+        Append(uuid);
+        Append("><");
+        Append(uuid);
+        Append(">]\n");
+        if (encryption != null) {
+            Append("/Encrypt ");
+            Append(encryption.GetObjNumber());
+            Append(" 0 R\n");
+        }
+        Append("/Info ");
+        Append(infoObjNumber);
+        Append(" 0 R\n/Root ");
+        Append(rootObjNumber);
+        Append(" 0 R\n/Filter /FlateDecode\n/DecodeParms <</Columns ");
+        Append(columns);
+        Append(" /Predictor 12>>\n");
+        AppendStreamBody(data);
+        Append("startxref\n");
+        Append(start.ToString(CultureInfo.InvariantCulture));
+        Append("\n%%EOF\n");
     }
 
     private void AddNumsParentTree() {
@@ -2669,6 +2856,7 @@ public sealed class PDF {
             structTreeRootObjNumber = AddStructTreeRootObject();
             AddNumsParentTree();
             AddStructDocumentObject(structTreeRootObjNumber);
+            WriteObjectStream();
         }
 
         // A tagged document with headings, or a document with a Markdown
@@ -2695,6 +2883,10 @@ public sealed class PDF {
             Fail(new InvalidOperationException("PDF/A limits a document to "
                     + MAX_PDFA_OBJECTS.ToString(CultureInfo.InvariantCulture) + " objects, and this one has "
                     + objOffset.Count.ToString(CultureInfo.InvariantCulture) + "."));
+        }
+        if (packed.Count > 0) {
+            AddXRefStream(infoObjNumber, rootObjNumber);
+            return;
         }
         long startxref = byteCount;
 

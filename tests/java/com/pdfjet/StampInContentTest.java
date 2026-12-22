@@ -39,6 +39,7 @@ class StampInContentTest {
         TestSupport.allowCoreFonts(true);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Title");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Page page = new Page(pdf, Letter.PORTRAIT);
         Stamp stamp = letter(pdf);
         page.addBDC(StructElem.P, "km", "AAA", "AAA");

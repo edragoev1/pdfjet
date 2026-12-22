@@ -108,6 +108,7 @@ class ReviewLayoutTest {
 
     private static PDF taggedPDF(ByteArrayOutputStream bos) throws Exception {
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1);
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.setTitle("Title");
         return pdf;
     }

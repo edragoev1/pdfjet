@@ -357,6 +357,7 @@ public class TextFrameTest {
         // reads before the text of the item and not after all of the text.
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Font font = TestSupport.Helvetica(pdf);
         List<Paragraph> paragraphs = new List<Paragraph>();
@@ -1131,6 +1132,7 @@ public class TextFrameTest {
     public void ATextLineInATaggedParagraphKeepsItsDescription() {
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = TestSupport.PlexSans(pdf);
         Paragraph paragraph = new Paragraph().Add(new TextLine(font, "Before"))
                 .Add(new TextLine(font, "H2O is a very long formula").SetAltDescription("Water"))

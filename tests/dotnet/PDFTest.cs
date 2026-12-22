@@ -213,6 +213,7 @@ public class PDFTest {
     public void AShapeWithoutADescriptionWritesNoAltText() {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Page page = new Page(pdf, Letter.PORTRAIT);
         new Line(10f, 10f, 100f, 10f).DrawOn(page);
@@ -243,6 +244,7 @@ public class PDFTest {
     public void ALinkIsInALinkElementAndAnyOtherAnnotationInAnAnnotElement() {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
@@ -287,6 +289,7 @@ public class PDFTest {
     public void ALinkedTextLineIsTheLinkOfItsParagraph() {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
@@ -312,6 +315,7 @@ public class PDFTest {
     public void ALinkedWordIsALinkAmongTheWordsOfItsParagraph() {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Paragraph paragraph = new Paragraph()
@@ -341,6 +345,7 @@ public class PDFTest {
     public void ALinkedImageIsTheFigureOfItsLink() {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
@@ -468,6 +473,7 @@ public class PDFTest {
     public void AnAnnotationIsDescribedByWhatItSays() {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
@@ -524,6 +530,7 @@ public class PDFTest {
     public void TheStructureTreeFollowsThePagesNotTheOrderTheyWereDrawnIn() {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page second = new Page(pdf, Letter.PORTRAIT, Page.DETACHED);

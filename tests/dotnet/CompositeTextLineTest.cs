@@ -108,6 +108,7 @@ public class CompositeTextLineTest {
         // and "6".
         System.IO.MemoryStream output = new System.IO.MemoryStream();
         PDF pdf = new PDF(output, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Page page = new Page(pdf, Letter.PORTRAIT);
         CompositeTextLine composite = new CompositeTextLine(50f, 100f);

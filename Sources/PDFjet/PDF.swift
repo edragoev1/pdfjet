@@ -135,6 +135,27 @@ public final class PDF {
     // The digits of the number append(Int) writes, the most an Int has and its sign.
     private var digits = [UInt8](repeating: 0, count: 20)
     private var objOffset = [Int]()
+    // The structure elements of a compressed document, packed in object
+    // streams (ISO 32000-1, 7.5.7), and the cross-reference table then a
+    // stream too (7.5.8): a tagged table of 3,000 cells wrote as many objects
+    // of their own, uncompressed, with a line of the table each, 340 KB of a
+    // 407 KB document (22 December 2026). Uncompressed, and in PDF/A-1, which
+    // is PDF 1.4 and has no object streams, the document is written as before.
+    // At most as many objects in one as other writers put, so that a reader
+    // decompresses little to find one object.
+    private static let PACKED_PER_STREAM = 200
+    // The object stream being filled: its objects so far, and the objects of
+    // it, each its number and where it starts; while one is written, append
+    // writes to it, and the count and the encryption of the document wait.
+    private var pack = [UInt8]()
+    private var packObjects = [(Int, Int)]()
+    private var inPackedObj = false
+    private var packSavedCount = 0
+    private var packSavedEncryption: Encryption?
+    // Of each object packed, by its number, its object stream and its index
+    private var packed = [Int: (Int, Int)]()
+    // For the tests that read the elements in the bytes of the file
+    internal var objectStreamsOff = false
     private var producer = "PDFjet 9.2.10"
     private var title: String?
     private var author: String?
@@ -984,9 +1005,7 @@ public final class PDF {
     // made.
     private func addStructElementObject(_ element: StructElement) {
         do {
-            setObjOffset(element.objNumber ?? 0, byteCount)
-            append(element.objNumber ?? 0)
-            append(" 0 obj\n")
+            beginPackedObj(element.objNumber ?? 0)
             for role in roleMapOfCompliance() where role.0 == element.structure {
                 roles.insert(role.0)
             }
@@ -1100,8 +1119,164 @@ public final class PDF {
             }
 
             append(">>\n")
-            endObj()
+            endPackedObj()
         }
+    }
+
+    // Whether the structure elements are packed in object streams: in a
+    // compressed document that is not of PDF/A-1
+    private func packsObjects() -> Bool {
+        return contentStreamsCompression && !isPDFA1() && !objectStreamsOff
+    }
+
+    // Begins an object with no stream, under the number it was given, in the
+    // object stream being filled, or as any other object when the document
+    // packs none; endPackedObj ends it. What is written until then goes into
+    // the object stream, its strings not encrypted on their own: the object
+    // stream is (7.6.1).
+    private func beginPackedObj(_ number: Int) {
+        if !packsObjects() {
+            setObjOffset(number, byteCount)
+            append(number)
+            append(" 0 obj\n")
+            return
+        }
+        while objOffset.count < number {
+            objOffset.append(0)
+        }
+        packSavedCount = byteCount
+        packSavedEncryption = encryption
+        encryption = nil
+        packObjects.append((number, pack.count))
+        inPackedObj = true
+        byteCount = pack.count
+    }
+
+    // Ends an object begun with beginPackedObj, and writes the object stream
+    // when it is full.
+    private func endPackedObj() {
+        if !inPackedObj {
+            endObj()
+            return
+        }
+        append("\n")
+        inPackedObj = false
+        byteCount = packSavedCount
+        encryption = packSavedEncryption
+        packSavedEncryption = nil
+        if packObjects.count >= PDF.PACKED_PER_STREAM {
+            writeObjectStream()
+        }
+    }
+
+    // Writes the object stream being filled: the numbers of its objects and
+    // where each starts, then the objects, compressed, and encrypted when the
+    // document is.
+    private func writeObjectStream() {
+        if packObjects.isEmpty {
+            return
+        }
+        var header = String()
+        for (number, offset) in packObjects {
+            header.append(String(number))
+            header.append(" ")
+            header.append(String(offset))
+            header.append(" ")
+        }
+        let head = Array(header.utf8)
+        var data = [UInt8]()
+        FlateEncode(&data, head + pack, flateMemory)
+        data = encrypted(data)
+        newObj()
+        let stream = getObjNumber()
+        for (i, object) in packObjects.enumerated() {
+            packed[object.0] = (stream, i)
+        }
+        append("<<\n/Type /ObjStm\n/N ")
+        append(packObjects.count)
+        append("\n/First ")
+        append(head.count)
+        append("\n/Filter /FlateDecode\n")
+        appendStreamBody(data)
+        pack.removeAll(keepingCapacity: true)
+        packObjects.removeAll(keepingCapacity: true)
+    }
+
+    // Writes the cross-reference stream, last: of each object where it starts,
+    // or its object stream and its index there, in as few bytes as the largest
+    // of them needs, each row after a byte of PNG's Up predictor; the
+    // trailer's entries in its dictionary. It is not encrypted (7.6.1).
+    private func addXRefStream(_ infoObjNumber: Int, _ rootObjNumber: Int) {
+        newObj()
+        let number = getObjNumber()
+        let start = objOffset[number - 1]
+        var largest = objOffset.max() ?? 0
+        for place in packed.values {
+            largest = max(largest, place.0)
+        }
+        var width = 1
+        while width < 8 && largest >= (1 << (8 * width)) {
+            width += 1
+        }
+        let columns = width + 3
+        var rows = [UInt8]()
+        rows.reserveCapacity((objOffset.count + 1) * (columns + 1))
+        var above = [UInt8](repeating: 0, count: columns)
+        var row = [UInt8](repeating: 0, count: columns)
+        for i in 0...objOffset.count {
+            var kind = 0
+            var value = 0
+            var last = 65535
+            if i > 0 {
+                if let place = packed[i] {
+                    kind = 2
+                    value = place.0
+                    last = place.1
+                } else if objOffset[i - 1] != 0 {
+                    kind = 1
+                    value = objOffset[i - 1]
+                    last = 0
+                }   // Else a number that no object was written for.
+            }
+            row[0] = UInt8(kind)
+            for b in 0..<width {
+                row[1 + b] = UInt8(truncatingIfNeeded: value >> (8 * (width - 1 - b)))
+            }
+            row[1 + width] = UInt8(truncatingIfNeeded: last >> 8)
+            row[2 + width] = UInt8(truncatingIfNeeded: last)
+            rows.append(2)
+            for c in 0..<columns {
+                rows.append(row[c] &- above[c])
+            }
+            above = row
+        }
+        var data = [UInt8]()
+        FlateEncode(&data, rows, flateMemory)
+        append("<<\n/Type /XRef\n/Size ")
+        append(number + 1)
+        append("\n/W [1 ")
+        append(width)
+        append(" 2]\n/ID[<")
+        append(uuid)
+        append("><")
+        append(uuid)
+        append(">]\n")
+        if let encryption = encryption {
+            append("/Encrypt ")
+            append(encryption.getObjNumber())
+            append(" 0 R\n")
+        }
+        append("/Info ")
+        append(infoObjNumber)
+        append(" 0 R\n/Root ")
+        append(rootObjNumber)
+        append(" 0 R\n/Filter /FlateDecode\n/DecodeParms <</Columns ")
+        append(columns)
+        append(" /Predictor 12>>\n")
+        appendStreamBody(data)
+        append("startxref\n")
+        append(start)
+        append("\n%%EOF\n")
     }
 
     private func addNumsParentTree() {
@@ -2119,6 +2294,7 @@ public final class PDF {
             structTreeRootObjNumber = addStructTreeRootObject()
             addNumsParentTree()
             addStructDocumentObject(structTreeRootObjNumber)
+            writeObjectStream()
         }
 
         // A tagged document with headings, or a document with a Markdown
@@ -2145,6 +2321,13 @@ public final class PDF {
             // The limit of PDF/A, which was not checked (review of 12 October
             // 2026, W1)
             fail("PDF/A limits a document to \(PDF.MAX_PDFA_OBJECTS) objects, and this one has \(objOffset.count).")
+        }
+        if !packed.isEmpty {
+            addXRefStream(infoObjNumber, rootObjNumber)
+            if let error = error {  // Found when the rest of the document was written.
+                throw PDFjetError(message: error)
+            }
+            return
         }
         let startxref = byteCount
 
@@ -2440,12 +2623,20 @@ public final class PDF {
     }
 
     func append(_ buf: [UInt8], _ off: Int, _ len: Int) {
-        os!.write(buf, off, len)
+        if inPackedObj {
+            pack.append(contentsOf: buf[off..<(off + len)])
+        } else {
+            os!.write(buf, off, len)
+        }
         self.byteCount += len
     }
 
     func append(_ buf: [UInt8]) {
-        os!.write(buf)
+        if inPackedObj {
+            pack.append(contentsOf: buf)
+        } else {
+            os!.write(buf)
+        }
         self.byteCount += buf.count
     }
 

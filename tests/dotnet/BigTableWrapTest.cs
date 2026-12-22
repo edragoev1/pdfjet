@@ -165,6 +165,7 @@ public sealed class BigTableWrapTest {
         using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = new Font(pdf, CoreFont.HELVETICA).SetSize(12f);
         string text = Repeat("a note that runs on and on ", 400).Trim();
         List<Page> pages = WrapTable(pdf, font, true, new string[] {"No", "Notes"},

@@ -374,6 +374,7 @@ class TextFrameTest {
         // reads before the text of the item and not after all of the text.
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.setTitle("Title");
         Font font = TestSupport.helvetica(pdf);
         List<Paragraph> paragraphs = new ArrayList<Paragraph>();
@@ -1164,6 +1165,7 @@ class TextFrameTest {
     void aTextLineInATaggedParagraphKeepsItsDescription() throws Exception {
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = TestSupport.plexSans(pdf);
         Paragraph paragraph = new Paragraph().add(new TextLine(font, "Before"))
                 .add(new TextLine(font, "H2O is a very long formula").setAltDescription("Water"))

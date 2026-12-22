@@ -62,6 +62,7 @@ public sealed class ReviewLayoutTest : IDisposable {
 
     private static PDF TaggedPDF(MemoryStream stream) {
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1);
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         return pdf;
     }

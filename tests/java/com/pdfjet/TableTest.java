@@ -362,6 +362,7 @@ class TableTest {
         TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.setTitle("Title");
         Font font = TestSupport.helvetica(pdf);
         List<List<Cell>> data = new ArrayList<List<Cell>>();
@@ -400,6 +401,7 @@ class TableTest {
         for (String text : new String[] {"short", "a note long enough to wrap to four lines"}) {
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
             PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+            pdf.objectStreamsOff = true; // Its elements read in its bytes
             Font font = TestSupport.helvetica(pdf);
             Cell marked = new Cell(font, text);
             marked.setMarker(new Point(0f, 0f).setURIAction("https://pdfjet.com").setAltDescription("PDFjet"),
@@ -422,6 +424,7 @@ class TableTest {
         TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.setTitle("Title");
         Table table = new Table().setTableData(rows(TestSupport.helvetica(pdf), 60, 2), 1).setLocation(20f, 20f);
         List<Page> pages = new ArrayList<Page>();
@@ -671,6 +674,7 @@ class TableTest {
         TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.setTitle("Title");
         Font font = TestSupport.helvetica(pdf);
         List<List<Cell>> data = spanning(font, 3, 2, 2);
@@ -998,6 +1002,7 @@ class TableTest {
         TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = TestSupport.helvetica(pdf);
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 200; i++) {
@@ -1190,6 +1195,7 @@ class TableTest {
         TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.setTitle("Title");
         List<Page> pages = withFooter(pdf, "total", "sum");
         assertEquals(2, pages.size());

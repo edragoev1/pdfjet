@@ -303,6 +303,7 @@ class PageTest {
         // and LBody for the label and the body of the item.
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.setTitle("Title");
         Font font = TestSupport.helvetica(pdf);
         Page page = new Page(pdf, Letter.PORTRAIT);

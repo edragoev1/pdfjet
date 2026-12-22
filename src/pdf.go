@@ -41,6 +41,9 @@ type PDF struct {
 	writer                *bufio.Writer
 	byteCount             int64
 	objOffsets            []int64
+	pack                  objectPack    // The object stream being filled (objectstreams.go)
+	packed                []packedPlace // Of each object packed, by its number less one, where it is
+	objectStreamsOff      bool          // For the tests that read the elements in the bytes of the file
 	fonts                 []*Font
 	images                []*Image
 	pages                 []*Page
@@ -913,9 +916,7 @@ func (pdf *PDF) reserveStructTreeNumbers() {
 // given when it was made.
 func (pdf *PDF) addStructElementObject(element *structElement) {
 	{
-		pdf.setObjOffset(element.objNumber, pdf.byteCount)
-		pdf.appendInteger(element.objNumber)
-		pdf.appendString(" 0 obj\n")
+		pdf.beginPackedObj(element.objNumber)
 		for _, role := range pdf.roleMapOfCompliance() {
 			if element.structure == role[0] {
 				if pdf.roles == nil {
@@ -1038,7 +1039,7 @@ func (pdf *PDF) addStructElementObject(element *structElement) {
 		}
 
 		pdf.appendString(">>\n")
-		pdf.endObj()
+		pdf.endPackedObj()
 	}
 }
 
@@ -2641,6 +2642,7 @@ func (pdf *PDF) complete() error {
 		structTreeRootObjNumber = pdf.addStructTreeRootObject()
 		pdf.addNumsParentTree()
 		pdf.addStructDocumentObject(structTreeRootObjNumber)
+		pdf.writeObjectStream()
 	}
 
 	// A tagged document with headings, or a document with a Markdown text,
@@ -2665,6 +2667,14 @@ func (pdf *PDF) complete() error {
 		// 2026, W1)
 		pdf.fail("PDF/A limits a document to " + strconv.Itoa(maxPDFAObjects) + " objects, and this one has " +
 			strconv.Itoa(len(pdf.objOffsets)) + ".")
+	}
+	if pdf.hasPackedObjects() {
+		pdf.addXRefStream(infoObjNumber, rootObjNumber)
+		pdf.ended = true
+		if pdf.err != nil {
+			return pdf.err
+		}
+		return pdf.writer.Flush()
 	}
 	startxref := pdf.byteCount
 

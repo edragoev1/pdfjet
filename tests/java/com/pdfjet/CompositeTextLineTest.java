@@ -175,6 +175,7 @@ class CompositeTextLineTest {
         // and "6".
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.setTitle("Title");
         Page page = new Page(pdf, Letter.PORTRAIT);
         CompositeTextLine composite = new CompositeTextLine(50f, 100f);

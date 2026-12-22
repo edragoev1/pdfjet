@@ -236,6 +236,7 @@ class BigTableWrapTest {
         TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = new Font(pdf, CoreFont.HELVETICA).setSize(12f);
         String text = repeat("a note that runs on and on ", 400).trim();
         List<String[]> rows = new ArrayList<String[]>();

@@ -320,6 +320,7 @@ public sealed class TableTest : IDisposable {
         using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Font font = TestSupport.Helvetica(pdf);
         List<List<Cell>> data = new List<List<Cell>>();
@@ -359,6 +360,7 @@ public sealed class TableTest : IDisposable {
         foreach (string text in new string[] {"short", "a note long enough to wrap to four lines"}) {
             System.IO.MemoryStream stream = new System.IO.MemoryStream();
             PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+            pdf.objectStreamsOff = true; // Its elements read in its bytes
             Font font = TestSupport.Helvetica(pdf);
             Cell marked = new Cell(font, text);
             marked.SetMarker(new Point(0f, 0f).SetURIAction("https://pdfjet.com").SetAltDescription("PDFjet"),
@@ -381,6 +383,7 @@ public sealed class TableTest : IDisposable {
         using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Table table = new Table().SetTableData(Rows(TestSupport.Helvetica(pdf), 60, 2), 1).SetLocation(20f, 20f);
         List<Page> pages = new List<Page>();
@@ -634,6 +637,7 @@ public sealed class TableTest : IDisposable {
         using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Font font = TestSupport.Helvetica(pdf);
         List<List<Cell>> data = Spanning(font, 3, 2, 2);
@@ -966,6 +970,7 @@ public sealed class TableTest : IDisposable {
         using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = TestSupport.Helvetica(pdf);
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 200; i++) {
@@ -1159,6 +1164,7 @@ public sealed class TableTest : IDisposable {
         using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         List<Page> pages = WithFooter(pdf, "total", "sum");
         Assert.Equal(2, pages.Count);

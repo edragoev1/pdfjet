@@ -33,6 +33,7 @@ public class StampInContentTest {
     public void AnUndescribedStampInAParagraphIsPartOfIt() {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Title");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Page page = new Page(pdf, PDFjet.NET.Letter.PORTRAIT);
         Stamp stamp = Letter(pdf);
         page.AddBDC(StructElem.P, "km", "AAA", "AAA");

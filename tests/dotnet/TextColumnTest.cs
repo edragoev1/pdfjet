@@ -163,6 +163,7 @@ public class TextColumnTest {
         // element of its own, so a reader read every word as a paragraph.
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Title");
         Font font = TestSupport.Helvetica(pdf);
         TextColumn column = new TextColumn();

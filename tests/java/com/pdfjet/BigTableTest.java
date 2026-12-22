@@ -396,6 +396,7 @@ class BigTableTest {
         // drawn or a TD for each field of a row, each holding its own text.
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.setTitle("Title");
         Font font = TestSupport.helvetica(pdf);
         BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT);
@@ -713,6 +714,7 @@ class BigTableTest {
         // read the whole of it: the cell of the structure tree keeps it.
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.setTitle("Title");
         Font font = new Font(pdf, CoreFont.HELVETICA).setSize(24f);
         String text = "A string that is far too long to fit across the width of a letter page";

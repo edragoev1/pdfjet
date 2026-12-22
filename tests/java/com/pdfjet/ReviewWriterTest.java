@@ -43,6 +43,7 @@ class ReviewWriterTest {
     private static String document(Compliance compliance, Drawing drawing) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos, compliance).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Page page = new Page(pdf, Letter.PORTRAIT);
         new TextLine(TestSupport.helvetica(pdf), "Heading")
                 .setStructureType(StructElem.H1).setLocation(50f, 50f).drawOn(page);

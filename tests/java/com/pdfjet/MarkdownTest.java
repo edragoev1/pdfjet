@@ -45,6 +45,7 @@ class MarkdownTest {
             throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.setTitle("Markdown");
         Font regular = new Font(pdf, CoreFont.HELVETICA);
         Font bold = new Font(pdf, CoreFont.HELVETICA_BOLD);

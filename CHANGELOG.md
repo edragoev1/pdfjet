@@ -9,6 +9,18 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## v9.2.10 — customer builds, not released
 
+- **Tagged PDFs are much smaller: their structure elements are packed in
+  object streams.** Each element of a tagged document was an uncompressed
+  object of its own, with a line of the cross-reference table each; a table
+  of 3,000 cells made 340 KB of a 407 KB document. A compressed document now
+  packs them 200 to an object stream (ISO 32000-1, 7.5.7), and its
+  cross-reference table is a stream (7.5.8). Uncompressed documents, and
+  PDF/A-1, which is PDF 1.4 and has no object streams, are written as before.
+  In an encrypted document the object stream is encrypted as a whole, and its
+  strings are not encrypted one by one (7.6.1). Behavior change: a compressed
+  tagged PDF ends with a cross-reference stream, not an `xref` table, and its
+  elements cannot be found by searching the file's bytes. In all four ports,
+  as in pdfjet-rust.
 - **Markdown: a list or a quote over pages no longer takes in what is drawn
   on its pages afterwards.** Markdown left each page it went on from inside
   the list or quote still open, so a footer or page number drawn on those

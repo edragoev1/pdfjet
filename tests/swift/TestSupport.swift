@@ -407,6 +407,9 @@ final class MemoryPDF {
     init(_ compliance: Compliance = Compliance.PDF_1_7) {
         stream = OutputStream(toMemory: ())
         pdf = PDF(stream, compliance)
+        // Its elements as plain objects, which the tests read in its bytes;
+        // ObjectStreamsTests checks them packed.
+        pdf.objectStreamsOff = true
     }
 
     var bytes: [UInt8] {

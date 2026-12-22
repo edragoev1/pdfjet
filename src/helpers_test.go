@@ -42,7 +42,11 @@ type testDoc struct {
 func testNewDoc() *testDoc {
 	buf := new(bytes.Buffer)
 	writer := bufio.NewWriter(buf)
-	return &testDoc{pdf: NewPDF(writer), buf: buf, writer: writer}
+	pdf := NewPDF(writer)
+	// Its structure elements objects of their own, which the tests find in
+	// its bytes; objectstreams_test.go checks the elements packed
+	pdf.objectStreamsOff = true
+	return &testDoc{pdf: pdf, buf: buf, writer: writer}
 }
 
 // complete completes the PDF and returns its bytes.

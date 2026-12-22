@@ -31,6 +31,7 @@ public class MarkdownTest {
     private static Drawn Draw(String text, String imageDirectory, Action<Markdown> change) {
         MemoryStream bos = new MemoryStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         pdf.SetTitle("Markdown");
         Font regular = new Font(pdf, CoreFont.HELVETICA);
         Font bold = new Font(pdf, CoreFont.HELVETICA_BOLD);

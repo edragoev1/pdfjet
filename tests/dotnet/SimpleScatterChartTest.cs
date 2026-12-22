@@ -97,6 +97,7 @@ public class SimpleScatterChartTest {
     public void ALinkedPointIsAFigureInItsLink() {
         MemoryStream output = new MemoryStream();
         PDF pdf = new PDF(output, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
         new SimpleScatterChart(font, font).SetSize(300f, 200f).SetLocation(50f, 50f)
@@ -178,6 +179,7 @@ public class SimpleScatterChartTest {
     public void ALinkedDotIsAFigureInItsLink(bool withSeries) {
         MemoryStream output = new MemoryStream();
         PDF pdf = new PDF(output, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
         page.SetStrokeDashPattern("[3 3] 0");
@@ -237,6 +239,7 @@ public class SimpleScatterChartTest {
     public void ALinkedDotWithoutANameOrAURI() {
         MemoryStream output = new MemoryStream();
         PDF pdf = new PDF(output, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
         new SimpleScatterChart(font, font).SetSize(300f, 200f).SetLocation(50f, 50f).SetXAxisRange(0f, 5f)
@@ -564,6 +567,7 @@ public class SimpleScatterChartTest {
     public void TheNoteIsInTheFigure() {
         MemoryStream bos = new MemoryStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
         new SimpleScatterChart(font, font).SetSize(300f, 200f).Add(1f, 1f).Add(50f, 1f)

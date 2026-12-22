@@ -103,6 +103,7 @@ class SimpleScatterChartTest {
     void aLinkedPointIsAFigureInItsLink() throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = new Font(pdf, TestSupport.open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
         new SimpleScatterChart(font, font).setSize(300f, 200f).setLocation(50f, 50f)
@@ -183,6 +184,7 @@ class SimpleScatterChartTest {
         for (boolean withSeries : new boolean[] {false, true}) {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+            pdf.objectStreamsOff = true; // Its elements read in its bytes
             Font font = new Font(pdf, TestSupport.open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
             Page page = new Page(pdf, Letter.PORTRAIT);
             page.setStrokeDashPattern("[3 3] 0");
@@ -240,6 +242,7 @@ class SimpleScatterChartTest {
     void aLinkedDotWithoutANameOrAURI() throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = new Font(pdf, TestSupport.open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
         new SimpleScatterChart(font, font).setSize(300f, 200f).setLocation(50f, 50f).setXAxisRange(0f, 5f)
@@ -563,6 +566,7 @@ class SimpleScatterChartTest {
     void theNoteIsInTheFigure() throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Font font = new Font(pdf, TestSupport.open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
         Page page = new Page(pdf, Letter.PORTRAIT);
         new SimpleScatterChart(font, font).setSize(300f, 200f).add(1f, 1f).add(50f, 1f)

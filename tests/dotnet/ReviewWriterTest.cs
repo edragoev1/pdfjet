@@ -21,6 +21,7 @@ public class ReviewWriterTest {
     private static string Document(Compliance compliance, Action<PDF, Page> draw) {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream, compliance).SetTitle("Test");
+        pdf.objectStreamsOff = true; // Its elements read in its bytes
         Page page = new Page(pdf, Letter.PORTRAIT);
         new TextLine(TestSupport.Helvetica(pdf), "Heading")
                 .SetStructureType(StructElem.H1).SetLocation(50f, 50f).DrawOn(page);
