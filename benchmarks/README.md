@@ -76,6 +76,23 @@ go run ./src/examples/example24 $EV                                # Go: 7 times
 
 Each prints the time of the document in milliseconds; the PDF is checked
 too: 2,546 pages, the last footer "Page 2546 of 2546". The figures of
+23 December 2026, for the tags v9.2.9 and v9.3.1 (object streams for the
+structure elements, Markdown's lists and quotes over pages), on the same
+machine with nothing else running, the two alternated run by run, 7 runs
+of each, the median, each port's own time:
+
+| Port | v9.2.9 | 9.3.1 | |
+|---|---|---|---|
+| Go | 920 ms | 921 ms | +0.1% |
+| Java | 1,532 ms | 1,534 ms | +0.1% |
+| C# | 2,226 ms | 2,220 ms | -0.3% |
+| Swift | 2,289 ms | 2,295 ms | +0.3% |
+
+Every port within the 5%, every PDF 2,546 pages, the last footer "Page
+2546 of 2546". Example_24 is untagged, so the object streams, which are
+for the structure elements of a tagged PDF, do not change its file.
+
+The figures of
 15 December 2026, before 9.2.9, for main at bf8790810 (rvrn in the
 instances of variable fonts, the SBOM, a page added twice added once) and
 v9.2.7 from its tag, on the same machine with nothing else running, the two
