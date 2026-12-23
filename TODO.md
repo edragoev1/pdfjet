@@ -46,7 +46,7 @@ in step, and Rust (pdfjet-rust, also PDFjet.wasm and @pdfjet/core), which
 was the smaller one. Go leads; a feature is done when every column has it,
 or the row says why one does not. Rust's API is its own (JSON first, a
 builder, and drawing classes), so a row is about what the PDF can have, not
-about the same class names. ✓ has it, — does not, ? to check.
+about the same class names. ✓ has it, — does not.
 
 Checked 22 December 2026, against pdfjet main (9.2.10) and pdfjet-rust main
 (1.0.13).
@@ -70,23 +70,32 @@ Checked 22 December 2026, against pdfjet main (9.2.10) and pdfjet-rust main
 | SVG, with gradients | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Paths, lines, shapes, arcs | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Barcodes: QR, Code 128, EAN-13, UPC-A | ✓ | ✓ | ✓ | ✓ | ✓ |
-| GS1 (application identifiers) | ✓ | ✓ | ✓ | ✓ | ? |
+| GS1-128 barcodes and GS1 Digital Link (GS1.digitalLink) | ✓ | ✓ | ✓ | ✓ | — |
+| Data Matrix | ✓ | ✓ | ✓ | ✓ | — |
+| PDF417 | ✓ | ✓ | ✓ | ✓ | — |
 | Bar chart | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Donut, line and scatter charts | ✓ | ✓ | ✓ | ✓ | — |
 | Bookmarks (outline) | ✓ | ✓ | ✓ | ✓ | ✓ from the headings |
-| Links and annotations | ✓ | ✓ | ✓ | ✓ | ✓ links; ? the other annotations |
+| Links | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Annotations: text notes, circles, squares, polygons | ✓ | ✓ | ✓ | ✓ | — |
 | File attachments | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Form fields: check boxes, radio buttons, text fields | ✓ | ✓ | ✓ | ✓ | — |
 | Optional content (layers) | ✓ | ✓ | ✓ | ✓ | — |
-| Stamp (content drawn once, used on many pages) | ✓ | ✓ | ✓ | ✓ | ? |
+| Stamp (content drawn once as a form XObject, placed on many pages) | ✓ | ✓ | ✓ | ✓ | — (PDF.edit draws each page's overlay as a form XObject of its own) |
+| Blend modes | ✓ | ✓ | ✓ | ✓ | — |
+| Viewer settings: page layout, page mode | ✓ | ✓ | ✓ | ✓ | — |
 | Encryption (AES-128, AES-256) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Reading: merge, split, stamp existing pages | ✓ | ✓ | ✓ | ✓ | ✓ (PDF.edit) |
 | Page sizes of any [width, height] | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-The Rust gaps, in the order to close them: complex scripts (the four ports'
-HarfBuzz port and dictionary breaks), the three charts, form fields,
-optional content; the ? rows checked first. Each is a port of the Go code,
-with the four ports' tests and example PDFs as its check.
+The Rust gaps, in the order to close them: the three charts; the
+barcodes (GS1-128 and GS1 Digital Link, Data Matrix, PDF417); complex
+scripts, after deciding on rustybuzz (MIT, HarfBuzz in Rust; the Go port
+has go-text/typesetting) and measuring what it adds to pdfjet.wasm; then
+Stamp, the annotations, blend modes, viewer settings, form fields and
+optional content. TextColumn and TextFlow stay out: Rust's flow does what
+they do. Each is a port of the Go code, with the four ports' tests and
+example PDFs as its check.
 
 ## Checks before each release
 
