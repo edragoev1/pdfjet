@@ -294,10 +294,20 @@ example PDFs as its check.
   PDF/UA-1, the same fonts: the Rust program compiled to WebAssembly, its
   data made inside the module, takes 1.13 ms for the invoice and 4.83 for
   the statement; PDFjet.wasm's JSON pdf() 1.39 and 6.28; the drawing API
-  (@pdfjet/core/draw) 1.60 and 6.86, each drawOn its settings as JSON. The
-  difference is the crossing, not the layout: JSON.stringify, the copy into
-  the module, the parse and the text made Rust's. Profiled and made
-  cheaper where it can be, for pdf() and the drawing API both (Forms too).
+  (@pdfjet/core/draw) 1.60 and 6.86, each drawOn its settings as JSON.
+  Profiled the same day (Node --cpu-prof, a module with its names; the
+  JSON documents natively too, as slow as in WebAssembly): not the parse
+  (0.01 ms the invoice, 0.23 the statement) nor JSON.stringify (0.09), but
+  1. the JSON engine's text: refuse_unshaped and needs_shaping decode
+     every character of every paragraph for nine ranges, where one look
+     at the bytes (none from 0xE0 up) settles most text; and the text
+     made characters more than once (markup::str_of and runes_of,
+     font::runes_of, ligated_runes): some 14% of the report, 0.8 ms;
+  2. the fonts and images copied into the module for each document (put,
+     writeDocument): 4-7%, which prepareFont and prepareImage save;
+  3. a table's checks of each field (is_number, the split of its text):
+     some 3% of the statement.
+  Made cheaper for pdf() and the drawing API both (Forms too).
 
 - **The drawing API (@pdfjet/core/draw): what it lacks for the benchmark's
   documents.** It makes the invoice and the statement (BigTable); not the
