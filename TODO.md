@@ -90,8 +90,9 @@ Checked 22 December 2026, against pdfjet main (9.2.10) and pdfjet-rust main
 
 The Rust gaps, in the order to close them: the three charts; the
 barcodes (GS1-128 and GS1 Digital Link, Data Matrix, PDF417); complex
-scripts, after deciding on rustybuzz (MIT, HarfBuzz in Rust; the Go port
-has go-text/typesetting) and measuring what it adds to pdfjet.wasm; then
+scripts, with HarfRust ("Later (2027): complex scripts in Rust and
+PDFjet.wasm with HarfRust" below), after measuring what it adds to
+pdfjet.wasm; then
 Stamp, the annotations, blend modes, viewer settings, form fields and
 optional content. TextColumn and TextFlow stay out: Rust's flow does what
 they do. Each is a port of the Go code, with the four ports' tests and
@@ -252,15 +253,50 @@ example PDFs as its check.
   2.5 MB. The rest, about 120 bytes a cell, is the TD and its line of the
   xref table: object streams, below, would take most of it.
 
-- **Object streams, an option off by default.** With
-  `PDF.setObjectStreams(true)`, the objects that are not streams (structure
-  elements, annotations, fonts' dictionaries) are written compressed in
-  object streams, and the cross-reference table becomes a cross-reference
-  stream. Off by default, so the readable xref table stays. Refused for
-  PDF/A-1, which forbids both. An object stream is closed every 100 to 200
-  objects, so one batch of small dictionaries is held at a time. Measured on
-  the benchmark's documents and a tagged price list, before and after, the
-  peak memory too; checked with qpdf --check and in Acrobat.
+- **DONE 22 December 2026 (for 9.3.1): object streams.** Not the option
+  planned here but on by default where they matter: a tagged PDF writes its
+  structure elements 200 to a compressed object stream, with a
+  cross-reference stream, when compression is on and the PDF is not PDF/A-1;
+  in all five ports (Rust first, then Java, C#, Go and Swift, f085aff45).
+  CHANGELOG.md, v9.2.10.
+
+- **From Write: what its code does that the library should (22 December
+  2026).** Write, the word processor on PDFjet for Rust, does four things
+  of its own that belong in the library, in Go first and then the other
+  ports, as the parity list asks:
+  1. **The characters a font lacks, reported.** A character no font of its
+     text has is drawn as an empty box, with no error; the library knows
+     which (Font.lacks in Rust), and Write finds them again itself
+     (check.rs, user_fonts.rs). The PDF is made as it is now, and the
+     characters drawn as boxes are given with it, each with its font and
+     where it is: in Java, C#, Go and Swift a list on the PDF after
+     complete(), in Rust and @pdfjet/core beside the bytes. A fix of what
+     the library tells, so the library's, not Pro's.
+  2. **A font's details read from its file.** Family, weight, italic and a
+     variable font's axes and their ranges, from the font's own tables,
+     which the library already parses: fontInfo(bytes). Write reads them
+     with skrifa (user_fonts.rs); a JavaScript program needs them for a
+     font picker or to check a font uploaded. To decide: the library or
+     Pro (it is a new feature).
+  3. **Web and email addresses made links.** Write turns an address typed
+     in the text into a link, tagged as PDF/UA asks and drawn blue and
+     underlined (links.rs): http://, https://, www. and email addresses.
+     In the library, off unless asked for, for paragraphs and Markdown.
+     To decide: the library or Pro.
+  4. **Maybe, Pro: the accessibility check of a document.** Write's
+     check.rs: an image without a description, headings out of order, a
+     language's letters in another alphabet; the warnings given back, not
+     refused, beside what the library refuses already (an image with
+     neither alt nor decorative).
+
+- **Before the crate `pdfjet` is published on crates.io: what is public.**
+  Write builds on the crate's source folder and uses parts of it that were
+  never meant as its API: pdf_obj::PdfObj, bytes::crc32,
+  strings::trim_space, markdown::detached, pdf::joined and base. Once on
+  crates.io, every public module is a promise to its users. Each of these
+  is made an API of its own, documented and tested, or private, and Write
+  has its own copy; then `cargo public-api` (or a list kept as check-api.sh
+  keeps the four ports') shows what the crate promises.
 
 - **DONE 14 December 2026: how well AI assistants write PDFjet code.**
   10 tasks, Java and C#, Haiku and Sonnet, with the guide and without (the
