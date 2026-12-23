@@ -308,6 +308,13 @@ example PDFs as its check.
   3. a table's checks of each field (is_number, the split of its text):
      some 3% of the statement.
   Made cheaper for pdf() and the drawing API both (Forms too).
+  **1 and 3 DONE 23 December 2026, for 9.3.1** (pdfjet-rust c5ee5df): the
+  shaping check by bytes, a paragraph's direction read up to its first
+  letter, ASCII a byte a character, a large table's fields not split and
+  joined. The same PDFs; natively 9% fewer instructions for the report and
+  10% for the statement; in Wasm the JSON report about 10% faster, the
+  statement 11%. Left: 2, for which the benchmark's rule (each document
+  given its bytes) leaves no room.
 
 - **DONE 23 December 2026, for 9.3.1: the drawing API (@pdfjet/core/draw)
   draws the benchmark's documents.** pdfjet-rust 8256679: Paragraph and
