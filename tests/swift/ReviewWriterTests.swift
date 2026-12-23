@@ -402,7 +402,7 @@ import Testing
         let memory = MemoryPDF()
         _ = Page(memory.pdf, Letter.PORTRAIT)
         try memory.pdf.complete()
-        #expect(TestSupport.latin1(memory.bytes).contains("/Producer <" + memory.pdf.textString("PDFjet 9.2.10") + ">"))
+        #expect(TestSupport.latin1(memory.bytes).contains("/Producer <" + memory.pdf.textString("PDFjet 9.3.1") + ">"))
     }
 
     @Test func aNumberIsWrittenWithItsSign() throws {

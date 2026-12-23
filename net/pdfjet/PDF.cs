@@ -150,7 +150,7 @@ public sealed class PDF {
     private readonly Dictionary<int, int[]> packed = new Dictionary<int, int[]>();
     // For the tests that read the elements in the bytes of the file
     internal bool objectStreamsOff = false;
-    private const String producer = "PDFjet 9.2.10";
+    private const String producer = "PDFjet 9.3.1";
     // The version of the library, such as 9.1.7, of the producer string
     internal static readonly String VERSION = producer.Substring("PDFjet ".Length);
     private String title;

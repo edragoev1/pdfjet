@@ -160,7 +160,7 @@ public class Example_37 {
         caption.SetLocation(300f, xy[1] + 20f);
         caption.DrawOn(page);
 
-        barcode = new DataMatrix("PDFjet 9.2.10", DataMatrix.RECTANGLE);
+        barcode = new DataMatrix("PDFjet 9.3.1", DataMatrix.RECTANGLE);
         barcode.SetLocation(50f, 250f);
         barcode.SetModuleLength(4f);
         barcode.SetModuleColor(Color.blue);

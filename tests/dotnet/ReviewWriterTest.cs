@@ -462,7 +462,7 @@ public class ReviewWriterTest {
         PDF pdf = new PDF(stream);
         new Page(pdf, Letter.PORTRAIT);
         pdf.Complete();
-        Assert.Contains("/Producer " + TextString("PDFjet 9.2.10"), TestSupport.Latin1(stream.ToArray()));
+        Assert.Contains("/Producer " + TextString("PDFjet 9.3.1"), TestSupport.Latin1(stream.ToArray()));
     }
 
     [Fact]

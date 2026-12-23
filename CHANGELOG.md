@@ -7,8 +7,13 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
-## v9.2.10 — customer builds, not released
+## v9.3.1 — 2026-12-23
 
+- **One number for PDFjet in every language.** From 9.3.1, PDFjet for
+  Rust (the crate `pdfjet`) and PDFjet for JavaScript (`@pdfjet/core` on
+  npm), 1.0.13 until now, have the number of the four ports: "PDFjet
+  9.3.1" is the same release in Java, C#, Go, Swift, Rust and JavaScript,
+  and in PDFjet Pro. After 9.2.9 comes 9.3.1, not 9.2.11.
 - **Tagged PDFs are much smaller: their structure elements are packed in
   object streams.** Each element of a tagged document was an uncompressed
   object of its own, with a line of the cross-reference table each; a table
