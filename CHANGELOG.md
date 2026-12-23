@@ -7,6 +7,18 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
+## Unreleased
+
+- **Swift: text and SVG drawn faster, the PDFs the same.** In the fair test
+  a report of 18 pages takes 13.1 ms, not 19.4, 1,000 letters with an SVG
+  logo 1.24 s, not 1.66, and the statement and the other letters about 10%
+  less. TextFrame copied each row's last text to trim spaces it mostly did
+  not have, and measured rows whose width nothing used; TextLine took the
+  spaces off text one by one before measuring it; SVG path data was read by
+  Characters, and is read by bytes; the pieces of a tagged document's
+  structure elements were each copied to an array; and Deflate's codes were
+  written to the output one by one. In the Swift port alone.
+
 ## v9.3.1 — 2026-12-23
 
 - **One number for PDFjet in every language.** From 9.3.1, PDFjet for

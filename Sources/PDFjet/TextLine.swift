@@ -288,7 +288,12 @@ public class TextLine : BaselineDrawable {
     // shaped is measured as text; drawOn says why it cannot be drawn.
     func widthOf(_ text: String) -> Float {
         // A shaper's width leaves out the spaces at the end of the line, which
-        // a TextFrame's word is measured with: they are measured in the font
+        // a TextFrame's word is measured with: they are measured in the font.
+        // Text that needs no shaper, most text, is measured in the font as it
+        // is: its spaces taken off one by one were a tenth of a report's time.
+        if !Shaping.needsShaper(text) {
+            return font!.stringWidth(fallbackFont, fontSize, text)
+        }
         var core = text
         while core.hasSuffix(" ") {
             core.removeLast()

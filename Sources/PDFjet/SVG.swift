@@ -9,51 +9,26 @@ import Foundation
 /// Converts SVG path data to PDF path operations.
 class SVG {
 
-    static func isCommand(_ ch: Character) -> Bool {
-        // Capital letter commands use absolute coordinates
-        // Small letter commands use relative coordinates
-        switch ch {
-        case "M", "m":  // moveto
-            return true
-        case "L", "l":  // lineto
-            return true
-        case "H", "h":  // horizontal lineto
-            return true
-        case "V", "v":  // vertical lineto
-            return true
-        case "Q", "q":  // quadratic curveto
-            return true
-        case "T", "t":  // smooth quadratic curveto
-            return true
-        case "C", "c":  // cubic curveto
-            return true
-        case "S", "s":  // smooth cubic curveto
-            return true
-        case "A", "a":  // elliptical arc
-            return true
-        case "Z", "z":  // close path
+    // Capital letter commands use absolute coordinates, small letter commands
+    // relative ones: moveto, lineto, horizontal and vertical lineto, quadratic
+    // curveto and the smooth one, cubic curveto and the smooth one, elliptical
+    // arc and close path.
+    private static func isCommand(_ ch: UInt8) -> Bool {
+        switch ch | 0x20 {      // In lower case; no other character becomes one of these letters
+        case UInt8(ascii: "m"), UInt8(ascii: "l"), UInt8(ascii: "h"), UInt8(ascii: "v"),
+                UInt8(ascii: "q"), UInt8(ascii: "t"), UInt8(ascii: "c"), UInt8(ascii: "s"),
+                UInt8(ascii: "a"), UInt8(ascii: "z"):
             return true
         default:
             return false
         }
     }
 
-    /// Parses SVG path data into a list of path operations.
     // Returns true when the character separates the numbers of path data: the
     // white space of SVG 1.1 section 8.3.9, which is the white space of XML.
-    // Path data is often written over several lines. The path is read by
-    // Characters, and "\r\n" is one of them, which is white space too: as
-    // two, d="M0 0\r\nL10 10" was not read (review of 11 October 2026, #22).
-    private static func isSpace(_ ch: Character) -> Bool {
-        return ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == "\r\n"
-    }
-
-    // Returns true when the number so far ends with the e of an exponent, so
-    // that the sign of the exponent belongs to it: the numbers of path data
-    // are written as SVG 1.1 section 8.3.9 gives them, sign, digits, point
-    // and exponent.
-    private static func afterExponent(_ buf: String) -> Bool {
-        return buf.hasSuffix("e") || buf.hasSuffix("E")
+    // Path data is often written over several lines.
+    private static func isSpace(_ ch: UInt8) -> Bool {
+        return ch == 0x20 || ch == 0x09 || ch == 0x0A || ch == 0x0D
     }
 
     // Returns true when the next argument of the operation is one of the two
@@ -68,54 +43,58 @@ class SVG {
         return argument == 3 || argument == 4
     }
 
+    /// Parses SVG path data into a list of path operations.
+    // The path is read by its bytes, as every character of path data is ASCII:
+    // read by Characters, it took a sixth of the time of a letter with an SVG
+    // logo. A number is the bytes from where it starts to what ends it.
     static func getOperations(_ path: String) -> [PathOp] {
+        let bytes = Array(path.utf8)
         var operations = [PathOp]()
         // Path data starts with a command; the numbers before the first one
         // belong to this operation, which is not added to the list.
         var op = PathOp(" ")
-        var buf = String()
-        var token = false
-        for ch in path {
+        var start = -1              // Where the number being read starts, or -1
+        var point = false           // Whether it has its decimal point
+        func endNumber(_ end: Int) {
+            if start >= 0 {
+                op.args.append(String(decoding: bytes[start..<end], as: UTF8.self))
+                start = -1
+            }
+            point = false
+        }
+        for (i, ch) in bytes.enumerated() {
             if isCommand(ch) {          // open path
-                if token {
-                    op.args.append(buf)
-                    buf = ""
-                }
-                token = false
-                op = PathOp(ch)
+                endNumber(i)
+                op = PathOp(Character(Unicode.Scalar(ch)))
                 operations.append(op)
-            } else if isSpace(ch) || ch == "," {
-                if token {
-                    op.args.append(buf)
-                    buf = ""
-                }
-                token = false
-            } else if ch == "-" || ch == "+" {
+            } else if isSpace(ch) || ch == UInt8(ascii: ",") {
+                endNumber(i)
+            } else if ch == UInt8(ascii: "-") || ch == UInt8(ascii: "+") {
                 // The sign starts a number, unless it is the sign of an
-                // exponent: 1e-3 is one number, and 10-3 is two.
-                if token && !afterExponent(buf) {
-                    op.args.append(buf)
-                    buf = ""
+                // exponent, after its e: 1e-3 is one number, and 10-3 is two.
+                if start >= 0 && bytes[i - 1] | 0x20 != UInt8(ascii: "e") {
+                    endNumber(i)
                 }
-                token = true
-                buf.append(ch)
-            } else if ch == "." {
-                if buf.contains(".") {
-                    op.args.append(buf)
-                    buf = ""
+                if start < 0 {
+                    start = i
                 }
-                token = true
-                buf.append(ch)
-            } else if !token && isArcFlag(op) && (ch == "0" || ch == "1") {
-                op.args.append(String(ch))
-            } else {
-                token = true
-                buf.append(ch)
+            } else if ch == UInt8(ascii: ".") {
+                if point {
+                    endNumber(i)
+                }
+                if start < 0 {
+                    start = i
+                }
+                point = true
+            } else if start < 0 {
+                if (ch == UInt8(ascii: "0") || ch == UInt8(ascii: "1")) && isArcFlag(op) {
+                    op.args.append(ch == UInt8(ascii: "0") ? "0" : "1")
+                } else {
+                    start = i
+                }
             }
         }
-        if token {  // The last number of a path that does not end with Z
-            op.args.append(buf)
-        }
+        endNumber(bytes.count)  // The last number of a path that does not end with Z
         return operations
     }
 

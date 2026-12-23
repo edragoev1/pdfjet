@@ -1099,17 +1099,16 @@ public class TextFrame : Drawable {
         }
         let paragraph = row[0].paragraph
         let alignment = paragraph.explicitAlignment ? paragraph.alignment : Alignment.LEFT
-        let last = row[row.count - 1]
-        let rowWidth = last.x + TextFrame.width(last.textLine, TextFrame.trimTrailingSpaces(last.text)) - x
-
         if alignment == Alignment.JUSTIFY && !lastRowOfParagraph {
             drawJustifiedRow(page, endSpace)
         } else {
             var shift: Float = 0.0
-            if alignment == Alignment.RIGHT {
-                shift = w - rowWidth
-            } else if alignment == Alignment.CENTER {
-                shift = (w - rowWidth) / 2.0
+            if alignment == Alignment.RIGHT || alignment == Alignment.CENTER {
+                // The width of the row, which no other alignment needs
+                let last = row[row.count - 1]
+                let rowWidth = last.x
+                        + TextFrame.width(last.textLine, TextFrame.trimTrailingSpaces(last.text)) - x
+                shift = (alignment == Alignment.RIGHT) ? w - rowWidth : (w - rowWidth) / 2.0
             }
             // A row wider than the frame, as one character wider than a narrow
             // column, starts at the frame's left and runs past its right, as a word
@@ -1246,12 +1245,14 @@ public class TextFrame : Drawable {
         return false
     }
 
+    // The text itself, with nothing copied, when it does not end with a space,
+    // as the last word of most rows does not
     private static func trimTrailingSpaces(_ text: String) -> String {
-        var scalars = Array(text.unicodeScalars)
-        while let last = scalars.last, last == " " {
-            scalars.removeLast()
+        guard let end = text.utf8.lastIndex(where: { $0 != 0x20 }) else {
+            return ""
         }
-        return String(String.UnicodeScalarView(scalars))
+        let next = text.utf8.index(after: end)
+        return next == text.endIndex ? text : String(text[..<next])
     }
 
     private static func width(_ textLine: TextLine, _ text: String) -> Float {

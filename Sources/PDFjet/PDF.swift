@@ -1176,14 +1176,13 @@ public final class PDF {
         if packObjects.isEmpty {
             return
         }
-        var header = String()
+        var head = [UInt8]()
         for (number, offset) in packObjects {
-            header.append(String(number))
-            header.append(" ")
-            header.append(String(offset))
-            header.append(" ")
+            head.append(contentsOf: String(number).utf8)
+            head.append(Token.space)
+            head.append(contentsOf: String(offset).utf8)
+            head.append(Token.space)
         }
-        let head = Array(header.utf8)
         var data = [UInt8]()
         FlateEncode(&data, head + pack, flateMemory)
         data = encrypted(data)
@@ -2584,7 +2583,12 @@ public final class PDF {
     }
 
     func append(_ number: UInt8) {
-        append([UInt8](arrayLiteral: number))
+        if inPackedObj {
+            pack.append(number)
+            byteCount += 1
+        } else {
+            append([UInt8](arrayLiteral: number))
+        }
     }
 
     func append(_ number: Int32) {
@@ -2619,7 +2623,15 @@ public final class PDF {
         if str.isEmpty {
             return
         }
-        append(Array(str.utf8))
+        if inPackedObj {
+            // With no array made of each piece of an object: a large tagged
+            // table has tens of thousands of them
+            let start = pack.count
+            pack.append(contentsOf: str.utf8)
+            byteCount += pack.count - start
+        } else {
+            append(Array(str.utf8))
+        }
     }
 
     func append(_ buf: [UInt8], _ off: Int, _ len: Int) {

@@ -37,6 +37,7 @@ internal final class FlateEncode {
     private static let MAX_CODE_BITS = 15
     private static let MAX_CODE_LENGTH_BITS = 7
     private static let MAX_STORED = 65535
+    private static let TOKEN_BYTES = 4096   // Written before they go to the output
 
     // The literals and matches of the block being filled. A distance of zero
     // marks a literal, whose byte is held where a match length would be.
@@ -119,6 +120,8 @@ internal final class FlateEncode {
         let bitsInBuffer = UnsafeMutablePointer<UInt32>.allocate(capacity: 1)
         let tokenValue = UnsafeMutablePointer<UInt16>.allocate(capacity: FlateEncode.BLOCK_TOKENS)
         let tokenDistance = UnsafeMutablePointer<UInt16>.allocate(capacity: FlateEncode.BLOCK_TOKENS)
+        // The bytes of a block's tokens, on their way to the output
+        let bytes = UnsafeMutablePointer<UInt8>.allocate(capacity: FlateEncode.TOKEN_BYTES)
         let literalFrequency = UnsafeMutablePointer<Int32>.allocate(capacity: FlateEncode.LITERAL_CODES)
         let distanceFrequency = UnsafeMutablePointer<Int32>.allocate(capacity: FlateEncode.DISTANCE_CODES)
 
@@ -139,6 +142,7 @@ internal final class FlateEncode {
             bitsInBuffer.deallocate()
             tokenValue.deallocate()
             tokenDistance.deallocate()
+            bytes.deallocate()
             literalFrequency.deallocate()
             distanceFrequency.deallocate()
         }
@@ -292,10 +296,7 @@ internal final class FlateEncode {
         blockStart = end
     }
 
-    // The literals and matches of the block, in the codes given. The code of a
-    // symbol and the extra bits that follow it are written separately: a
-    // dynamic code of 15 bits and a distance of 13 extra bits do not fit the
-    // bit buffer together.
+    // The literals and matches of the block, in the codes given.
     private func writeTokens(
             _ output: inout [UInt8],
             _ literalCodes: [UInt32],
@@ -310,29 +311,47 @@ internal final class FlateEncode {
         let lengthBase = tables.lengthBase
         let distanceExtra = tables.distanceExtra
         let distanceBase = tables.distanceBase
+        // The bits are gathered in a local of 64 and the bytes written to plain
+        // memory, and appended to the output many at a time: a token has at
+        // most 48 bits, two codes of 15 with 5 and 13 extra bits, beside the 7
+        // that may wait, so it completes no more than 6 bytes.
+        let bytes = memory.bytes
+        var written = 0
+        var buffer = UInt64(bitBuffer.pointee)
+        var count = UInt64(bitsInBuffer.pointee)
         for token in 0..<tokens {
+            if written > FlateEncode.TOKEN_BYTES - 8 {
+                output.append(contentsOf: UnsafeBufferPointer(start: bytes, count: written))
+                written = 0
+            }
             let distance = Int(tokenDistance[token])
             if distance == 0 {
                 let literal = Int(tokenValue[token])
-                writeCode(&output, literalCodes[literal], literalLengths[literal])
+                buffer |= UInt64(literalCodes[literal]) &<< count
+                count += UInt64(literalLengths[literal])
             } else {
                 let length = Int(tokenValue[token])
                 let lengthSymbol = Int(lengthCode[length - FlateEncode.MIN_MATCH])
-                writeCode(&output, literalCodes[257 + lengthSymbol],
-                        literalLengths[257 + lengthSymbol])
-                if lengthExtra[lengthSymbol] > 0 {
-                    writeCode(&output, UInt32(length - lengthBase[lengthSymbol]),
-                            lengthExtra[lengthSymbol])
-                }
+                buffer |= UInt64(literalCodes[257 + lengthSymbol]) &<< count
+                count += UInt64(literalLengths[257 + lengthSymbol])
+                buffer |= UInt64(length - lengthBase[lengthSymbol]) &<< count
+                count += UInt64(lengthExtra[lengthSymbol])
                 let distanceSymbol = FlateTables.distanceCode(distance)
-                writeCode(&output,
-                        distanceCodes[distanceSymbol], distanceLengths[distanceSymbol])
-                if distanceExtra[distanceSymbol] > 0 {
-                    writeCode(&output, UInt32(distance - distanceBase[distanceSymbol]),
-                            distanceExtra[distanceSymbol])
-                }
+                buffer |= UInt64(distanceCodes[distanceSymbol]) &<< count
+                count += UInt64(distanceLengths[distanceSymbol])
+                buffer |= UInt64(distance - distanceBase[distanceSymbol]) &<< count
+                count += UInt64(distanceExtra[distanceSymbol])
+            }
+            while count >= 8 {
+                bytes[written] = UInt8(truncatingIfNeeded: buffer)
+                written += 1
+                buffer >>= 8
+                count -= 8
             }
         }
+        bitBuffer.pointee = UInt32(buffer)
+        bitsInBuffer.pointee = UInt32(count)
+        output.append(contentsOf: UnsafeBufferPointer(start: bytes, count: written))
         writeCode(&output, literalCodes[256], literalLengths[256])
     }
 
