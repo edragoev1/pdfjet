@@ -309,15 +309,16 @@ example PDFs as its check.
      some 3% of the statement.
   Made cheaper for pdf() and the drawing API both (Forms too).
 
-- **The drawing API (@pdfjet/core/draw): what it lacks for the benchmark's
-  documents.** It makes the invoice and the statement (BigTable); not the
-  report, the letters or the notice:
-  1. **TextFrame and Paragraph**: paragraphs over a frame that goes on to
-     the next page (has more text, the bottom of its text, the gap between
-     paragraphs), as the other ports' TextFrame.
-  2. **Artifact** for a TextLine, as for a footer drawn by hand on each
-     page (the report's "Page n", a Table's pages).
-  3. **A cell's border width** (Cell.setBorderWidth), as Java's.
+- **DONE 23 December 2026, for 9.3.1: the drawing API (@pdfjet/core/draw)
+  draws the benchmark's documents.** pdfjet-rust 8256679: Paragraph and
+  TextFrame (a frame going on over pages, skip()), StructElem.ARTIFACT,
+  Cell.setBorderWidth and setBorderColor, and Table.setFooter (as
+  BigTable's: drawn before its pages are written). The benchmark's Wasm
+  program draws with them (pdf-libs-benchmarks, branch wasm-draw-api, until
+  9.3.1 is on npm); its pages are the Rust port's, pixel for pixel. Left: a
+  Table of thousands of cells is slow through the API, 21.9 ms for the
+  statement against Rust's 5.2: the cells cross as JSON, JSON.stringify and
+  serde's Value about 45% of it.
 
 - **Before the crate `pdfjet` is published on crates.io: what is public.**
   Write builds on the crate's source folder and uses parts of it that were
