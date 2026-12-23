@@ -29,6 +29,64 @@ their tests.
 2. The even number is released as the next odd one: its CHANGELOG section
    becomes "v9.2.7 — the date", the version moves to 9.2.7, and the release
    goes out as any release does; then main becomes 9.2.8.
+3. After 9.2.9 the next release is 9.3.1, not 9.2.11 (the owner, 22
+   December 2026): object streams in all four ports. Main stays 9.2.10
+   until then.
+4. From 9.3.1 the five versions have one number: PDFjet for Rust (the
+   crate `pdfjet`) and PDFjet for JavaScript (@pdfjet/core), at 1.0.x
+   until then, are released as 9.3.1 too, a jump made once (the owner, 22
+   December 2026). After it, "PDFjet 9.3.1" is the same engine in Java,
+   C#, Go, Swift, Rust and JavaScript, and in Pro. pdfjet-rust stays a
+   repository of its own; its tags become v9.3.1 and after.
+
+## Parity: the five ports
+
+The aim is the same features in all five: Java, C#, Go and Swift, which are
+in step, and Rust (pdfjet-rust, also PDFjet.wasm and @pdfjet/core), which
+was the smaller one. Go leads; a feature is done when every column has it,
+or the row says why one does not. Rust's API is its own (JSON first, a
+builder, and drawing classes), so a row is about what the PDF can have, not
+about the same class names. ✓ has it, — does not, ? to check.
+
+Checked 22 December 2026, against pdfjet main (9.2.10) and pdfjet-rust main
+(1.0.13).
+
+| Feature | Java | C# | Go | Swift | Rust |
+|---|---|---|---|---|---|
+| PDF/UA-1 and PDF/A tagging | ✓ | ✓ | ✓ | ✓ | ✓ every PDF |
+| Object streams for tagged PDFs | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Fonts: OpenType CFF and TrueType, subset | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Variable fonts (instances, rvrn) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Kerning (GPOS) and ligatures | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Right to left: Hebrew, Arabic | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Complex scripts: Indic, Thai, Khmer, Lao, Burmese (shaping, dictionary line breaks) | ✓ | ✓ | ✓ | ✓ | — |
+| CJK line breaking | ✓ | ✓ | ✓ | ✓ | ✓ |
+| TextLine, TextBlock, Paragraph | ✓ | ✓ | ✓ | ✓ | ✓ |
+| TextFrame | ✓ | ✓ | ✓ | ✓ | ✓ |
+| TextColumn, TextFlow | ✓ | ✓ | ✓ | ✓ | — (its own flow of headings and paragraphs) |
+| Table, BigTable | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Markdown | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Images: PNG, JPEG, BMP; ImageData once for many PDFs | ✓ | ✓ | ✓ | ✓ | ✓ (prepareImage) |
+| SVG, with gradients | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Paths, lines, shapes, arcs | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Barcodes: QR, Code 128, EAN-13, UPC-A | ✓ | ✓ | ✓ | ✓ | ✓ |
+| GS1 (application identifiers) | ✓ | ✓ | ✓ | ✓ | ? |
+| Bar chart | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Donut, line and scatter charts | ✓ | ✓ | ✓ | ✓ | — |
+| Bookmarks (outline) | ✓ | ✓ | ✓ | ✓ | ✓ from the headings |
+| Links and annotations | ✓ | ✓ | ✓ | ✓ | ✓ links; ? the other annotations |
+| File attachments | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Form fields: check boxes, radio buttons, text fields | ✓ | ✓ | ✓ | ✓ | — |
+| Optional content (layers) | ✓ | ✓ | ✓ | ✓ | — |
+| Stamp (content drawn once, used on many pages) | ✓ | ✓ | ✓ | ✓ | ? |
+| Encryption (AES-128, AES-256) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Reading: merge, split, stamp existing pages | ✓ | ✓ | ✓ | ✓ | ✓ (PDF.edit) |
+| Page sizes of any [width, height] | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+The Rust gaps, in the order to close them: complex scripts (the four ports'
+HarfBuzz port and dictionary breaks), the three charts, form fields,
+optional content; the ? rows checked first. Each is a port of the Go code,
+with the four ports' tests and example PDFs as its check.
 
 ## Checks before each release
 
