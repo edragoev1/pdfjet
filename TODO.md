@@ -74,7 +74,8 @@ Checked 22 December 2026, against pdfjet main (9.2.10) and pdfjet-rust main
 | Data Matrix | ✓ | ✓ | ✓ | ✓ | — |
 | PDF417 | ✓ | ✓ | ✓ | ✓ | — |
 | Bar chart | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Donut, line and scatter charts | ✓ | ✓ | ✓ | ✓ | — |
+| Line chart | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Donut and scatter charts | ✓ | ✓ | ✓ | ✓ | — |
 | Bookmarks (outline) | ✓ | ✓ | ✓ | ✓ | ✓ from the headings |
 | Links | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Annotations: text notes, circles, squares, polygons | ✓ | ✓ | ✓ | ✓ | — |
@@ -88,7 +89,8 @@ Checked 22 December 2026, against pdfjet main (9.2.10) and pdfjet-rust main
 | Reading: merge, split, stamp existing pages | ✓ | ✓ | ✓ | ✓ | ✓ (PDF.edit) |
 | Page sizes of any [width, height] | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-The Rust gaps, in the order to close them: the three charts; the
+The Rust gaps, in the order to close them: the donut and scatter charts
+(the line chart DONE 22 December 2026, pdfjet-rust 645f5ff); the
 barcodes (GS1-128 and GS1 Digital Link, Data Matrix, PDF417); complex
 scripts, with HarfRust ("Later (2027): complex scripts in Rust and
 PDFjet.wasm with HarfRust" below), after measuring what it adds to
@@ -158,7 +160,7 @@ example PDFs as its check.
   change; the most valued of the editing ideas of 14 December. Editing the
   text already on a page and true redaction stay out.
 
-- **9.2.9, at the release: Write's reference PDFs.** Move Write's Java jar
+- **DONE (pdfjet-write 370390d, the Java Write on 9.2.9): Write's reference PDFs.** Move Write's Java jar
   to the 9.2.9 tag (get-libs.sh) and remake its reference PDFs
   (WRITE_OUT=... ./test.sh), so that Rust Write's check-pdf passes again:
   since 9.2.7's grid fix three documents differ, their headings higher.
