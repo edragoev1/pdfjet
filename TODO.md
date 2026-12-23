@@ -289,6 +289,26 @@ example PDFs as its check.
      refused, beside what the library refuses already (an image with
      neither alt nor decorative).
 
+- **@pdfjet/core: the cost of getting a document into the module (22
+  December 2026).** Measured on the benchmark's documents, PDF/A-3a and
+  PDF/UA-1, the same fonts: the Rust program compiled to WebAssembly, its
+  data made inside the module, takes 1.13 ms for the invoice and 4.83 for
+  the statement; PDFjet.wasm's JSON pdf() 1.39 and 6.28; the drawing API
+  (@pdfjet/core/draw) 1.60 and 6.86, each drawOn its settings as JSON. The
+  difference is the crossing, not the layout: JSON.stringify, the copy into
+  the module, the parse and the text made Rust's. Profiled and made
+  cheaper where it can be, for pdf() and the drawing API both (Forms too).
+
+- **The drawing API (@pdfjet/core/draw): what it lacks for the benchmark's
+  documents.** It makes the invoice and the statement (BigTable); not the
+  report, the letters or the notice:
+  1. **TextFrame and Paragraph**: paragraphs over a frame that goes on to
+     the next page (has more text, the bottom of its text, the gap between
+     paragraphs), as the other ports' TextFrame.
+  2. **Artifact** for a TextLine, as for a footer drawn by hand on each
+     page (the report's "Page n", a Table's pages).
+  3. **A cell's border width** (Cell.setBorderWidth), as Java's.
+
 - **Before the crate `pdfjet` is published on crates.io: what is public.**
   Write builds on the crate's source folder and uses parts of it that were
   never meant as its API: pdf_obj::PdfObj, bytes::crc32,
