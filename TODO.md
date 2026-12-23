@@ -315,10 +315,10 @@ example PDFs as its check.
   Cell.setBorderWidth and setBorderColor, and Table.setFooter (as
   BigTable's: drawn before its pages are written). The benchmark's Wasm
   program draws with them (pdf-libs-benchmarks, branch wasm-draw-api, until
-  9.3.1 is on npm); its pages are the Rust port's, pixel for pixel. Left: a
-  Table of thousands of cells is slow through the API, 21.9 ms for the
-  statement against Rust's 5.2: the cells cross as JSON, JSON.stringify and
-  serde's Value about 45% of it.
+  9.3.1 is on npm); its pages are the Rust port's, pixel for pixel. A
+  Table's cells crossed as JSON, each with its style, 21.9 ms for the
+  statement against Rust's 5.2; since pdfjet-rust def8c0c each style is
+  sent once, about 9 ms (Java 8.3, C# 9.2, Go 7.8).
 
 - **Before the crate `pdfjet` is published on crates.io: what is public.**
   Write builds on the crate's source folder and uses parts of it that were
