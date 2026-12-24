@@ -18,6 +18,13 @@ This is the first entry in this file; earlier releases were not tracked here.
   Characters, and is read by bytes; the pieces of a tagged document's
   structure elements were each copied to an array; and Deflate's codes were
   written to the output one by one. In the Swift port alone.
+- **Rust: TextFrame::set_word_processor_layout, one setting for four.**
+  True lays paragraphs out as a word processor does. Behavior change: it
+  replaces set_first_row_hangs, set_empty_line_between_paragraphs,
+  set_headings_with_their_text and set_long_words_fill_rows, which are
+  removed; a program that calls one of them no longer compiles, and the new
+  setting is all four together. A frame that set none of them is laid out as
+  before. In pdfjet-rust alone.
 
 ## v9.3.1 — 2026-12-23
 
