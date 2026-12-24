@@ -75,7 +75,8 @@ Checked 22 December 2026, against pdfjet main (9.2.10) and pdfjet-rust main
 | PDF417 | ✓ | ✓ | ✓ | ✓ | — |
 | Bar chart | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Line chart | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Donut and scatter charts | ✓ | ✓ | ✓ | ✓ | — |
+| Donut and pie charts | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Scatter chart | ✓ | ✓ | ✓ | ✓ | — |
 | Bookmarks (outline) | ✓ | ✓ | ✓ | ✓ | ✓ from the headings |
 | Links | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Annotations: text notes, circles, squares, polygons | ✓ | ✓ | ✓ | ✓ | — |
@@ -89,9 +90,9 @@ Checked 22 December 2026, against pdfjet main (9.2.10) and pdfjet-rust main
 | Reading: merge, split, stamp existing pages | ✓ | ✓ | ✓ | ✓ | ✓ (PDF.edit) |
 | Page sizes of any [width, height] | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-The Rust gaps, in the order to close them: the donut and scatter charts
-(the line chart DONE 22 December 2026, pdfjet-rust 645f5ff); the
-barcodes (GS1-128 and GS1 Digital Link, Data Matrix, PDF417); complex
+The Rust gaps, in the order to close them: the scatter chart (the line
+chart DONE 22 December 2026, pdfjet-rust 645f5ff, the donut chart 24
+December, 4847366); the barcodes (GS1-128 and GS1 Digital Link, Data Matrix, PDF417); complex
 scripts, with HarfRust ("Later (2027): complex scripts in Rust and
 PDFjet.wasm with HarfRust" below), after measuring what it adds to
 pdfjet.wasm; then

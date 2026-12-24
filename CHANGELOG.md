@@ -25,6 +25,13 @@ This is the first entry in this file; earlier releases were not tracked here.
   removed; a program that calls one of them no longer compiles, and the new
   setting is all four together. A frame that set none of them is laid out as
   before. In pdfjet-rust alone.
+- **Rust and JavaScript: donut and pie charts.** A new element of the JSON,
+  `{ "donutChart": "Crates sold", "slices": [{ "name": "Apples", "value": 25 }] }`,
+  and `donutChart(title).slice(name, value)` in @pdfjet/core's builder: the
+  DonutChart of Java, C#, Go and Swift, drawn alike. The percentages add up
+  to 100; the names are beside the circle, or in a legend under it; a text
+  in the hole; a hole of 0 makes a pie chart. One figure, which a screen
+  reader hears as each slice's name and percentage. In pdfjet-rust alone.
 
 ## v9.3.1 — 2026-12-23
 
