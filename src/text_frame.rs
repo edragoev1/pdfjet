@@ -390,7 +390,7 @@ impl TextFrame {
     ///
     /// False unless set. With set_paragraph_gap, whose rows are off the
     /// grid, only the headings kept with their text, the long words and the
-    /// lists are so. Rust only, for PDFjet Write.
+    /// lists are so.
     pub fn set_word_processor_layout(&mut self, on: bool) {
         self.word_processor = on;
     }
@@ -400,7 +400,7 @@ impl TextFrame {
     /// lower than its text needs, and the grid of the rows after it as much
     /// lower, so that the rows of frames side by side are level from the
     /// first: each frame given the most that get_first_row_ascent tells of
-    /// them. 0, or NaN, for as low as its own text needs. Rust only.
+    /// them. 0, or NaN, for as low as its own text needs.
     pub fn set_first_row_ascent(&mut self, ascent: f64) {
         self.first_row_ascent = if ascent > 0.0 { f(ascent) } else { 0.0 };
     }
@@ -408,7 +408,7 @@ impl TextFrame {
     /// GetFirstRowAscent: how far under the top of the frame the baseline of
     /// the first row had to be for its own text, whatever
     /// set_first_row_ascent says, when the frame was last drawn, measured or
-    /// skipped; 0 when it had no row, or one that does not hang. Rust only.
+    /// skipped; 0 when it had no row, or one that does not hang.
     pub fn get_first_row_ascent(&self) -> f64 {
         self.first_row_needs
     }
@@ -475,7 +475,7 @@ impl TextFrame {
         if self.word_processor {
             let g = self.grid_ref();
             let body = fonts[g.font].get_body_height(g.font_size);
-            extra = f(extra - f(f(step - body).max(0.0) + f(0.15 * g.font_size)));
+            extra = f(extra - f(f(step - body).max(0.0) + f(f(0.15) * g.font_size)));
         }
         if extra.is_nan() || extra <= 0.0 || step.is_nan() || step <= 0.0 {
             return 0;
@@ -658,6 +658,7 @@ impl TextFrame {
         let start_token = self.token_index;
         let start_token_start = self.token_start;
         let start_begun = self.begun_paragraph;
+        let start_in_long_word = self.in_long_word;
         self.element_paragraph = None;
         self.element = None;
         self.continued_paragraph = if continued { Some(start_paragraph) } else { None };
@@ -677,6 +678,7 @@ impl TextFrame {
             self.token_index = start_token;
             self.token_start = start_token_start;
             self.begun_paragraph = start_begun;
+            self.in_long_word = start_in_long_word;
         }
         (f(self.x + self.w), bottom)
     }
@@ -688,7 +690,7 @@ impl TextFrame {
         if !self.word_processor || p.list_label.is_none() {
             return 0.0;
         }
-        p.list_label_indent.max(0.0).min(f(width / 2.0))
+        p.list_label_indent.min(f(width / 2.0)).max(0.0)
     }
 
     fn draw_paragraphs(&mut self, fonts: &[Font], mut page: Option<&mut PageRef>) -> f64 {
@@ -968,8 +970,10 @@ impl TextFrame {
                 && !reserved
                 && (self.in_long_word
                     || joins_next && {
-                        let whole = self.joined_width(fonts, pi, self.line_index, token_width, self.w);
-                        f(token_width + whole) > self.w
+                        // Measured up to a row, not only up to the room left
+                        // on this one
+                        let own = width_within(fonts, m, token, self.w);
+                        f(own + self.joined_width(fonts, pi, self.line_index, own, self.w)) > self.w
                     });
             self.in_long_word = never_fits;
             if never_fits {

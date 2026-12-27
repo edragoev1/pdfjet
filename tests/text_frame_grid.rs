@@ -396,7 +396,7 @@ fn set_paragraph_gap_is_from_the_text_in_any_font_and_size() {
     }
 }
 
-/// set_word_processor_layout (Rust only, for PDFjet Write): the first row of a
+/// set_word_processor_layout: the first row of a
 /// frame just under its top, as low as its largest text needs, at every
 /// size; the rows after it back on the grid, under it
 #[test]
@@ -483,7 +483,7 @@ fn first_rows_of_frames_side_by_side_are_level() {
     }
 }
 
-/// set_word_processor_layout (Rust only, for PDFjet Write):
+/// set_word_processor_layout:
 /// the next paragraph on the next line of the grid, as a wrapped line, an
 /// empty paragraph the empty line, a larger heading on whole lines, and so
 /// every row on the grid at every line spacing
@@ -526,7 +526,7 @@ fn heading(line: TextLine, tag: &str) -> Paragraph {
     p
 }
 
-/// set_word_processor_layout (Rust only, for PDFjet Write): an empty
+/// set_word_processor_layout: an empty
 /// line of the grid above a heading, none at the top or after an empty
 /// paragraph, the text under it on the next line, a word a little larger
 /// on its line; every row on the grid but the first, which hangs
@@ -718,4 +718,21 @@ fn a_long_word_of_joined_lines_fills_its_rows() {
     // Short, the joined lines stay together on one row either way
     let short = ["hello".to_string(), "αβψ".into(), " and more".into()];
     assert_eq!(row_texts(&mut pdf, &mut frame_of(&short, true)).len(), 1);
+}
+
+/// A word of joined lines whose first is more than 64 characters and narrower
+/// than the frame, begun in the middle of a row, fills that row too
+#[test]
+fn a_long_word_begun_in_a_row_fills_it() {
+    let (mut pdf, font) = pdf();
+    let run = "i".repeat(100);
+    let width = pdf.fonts[font].string_width(12.0, &format!("{run}wwwww").chars().map(u32::from).collect::<Vec<_>>());
+    let mut p = paragraph(TextLine::new(font, 12.0, &format!("wwwwwwwwwwwwwwwwwwww {run}")));
+    p.add_joined(TextLine::new(font, 12.0, "wwwwwwwwww end"));
+    let mut frame = TextFrame::new(vec![p]);
+    frame.set_width(width);
+    frame.set_word_processor_layout(true);
+    let rows = row_texts(&mut pdf, &mut frame);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows[0].starts_with("wwwwwwwwwwwwwwwwwwww iiiiiiiiii"), "{rows:?}");
 }
