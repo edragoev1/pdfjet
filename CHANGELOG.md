@@ -9,6 +9,13 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **Font.setItalic is deprecated, in Java, C#, Go and Swift.** It slants the
+  glyphs of a regular font, in horizontal text only; PDFjet has real italics
+  of Plex Sans, Plex Serif and Cascadia Mono. Use the italic font of the
+  family. It works as before, and will be removed in the next major version;
+  a build that treats warnings as errors stops at a call of it in Java, C# or
+  Swift.
+
 - **Swift: text and SVG drawn faster, the PDFs the same.** In the fair test
   a report of 18 pages takes 13.1 ms, not 19.4, 1,000 letters with an SVG
   logo 1.24 s, not 1.66, and the statement and the other letters about 10%

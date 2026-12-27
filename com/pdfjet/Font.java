@@ -1447,18 +1447,17 @@ final public class Font {
     }
 
     /**
-     * Sets the skew15 private variable.
-     * When the variable is set to 'true' all glyphs in the font are skewed on 15
-     * degrees.
-     * This makes a regular font look like an italic type font.
-     * Use this method when you don't have real italic font in the font family,
-     * or when you want to generate smaller PDF files.
-     * For example you could embed only the Regular and Bold fonts and synthesize
-     * the RegularItalic and BoldItalic.
+     * Slants the glyphs of this font by about 15 degrees, so that a regular
+     * font looks like an italic one. Horizontal text only: text drawn at an
+     * angle is not slanted.
      *
-     * @param skew15 the skew flag.
+     * @param skew15 true to slant the glyphs.
      * @return this Font object.
+     * @deprecated Use the italic font of the family, like
+     * IBMPlexSans-Italic.otf, whose letters are drawn as italics. This method
+     * will be removed in the next major version.
      */
+    @Deprecated
     public Font setItalic(boolean skew15) {
         this.skew15 = skew15;
         return this;
