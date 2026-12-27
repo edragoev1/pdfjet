@@ -532,6 +532,8 @@ export class TextLine {
 /** A paragraph of a TextFrame, as Java's: new Paragraph(new TextLine(font, text)), more lines added after it */
 export class Paragraph {
     #lines = [];
+    #joined = new Set();
+    #label = null;
     #o = {};
     constructor(text = undefined) {
         if (text !== undefined) this.add(text);
@@ -540,6 +542,20 @@ export class Paragraph {
     add(text) {
         if (!(text instanceof TextLine)) throw new TypeError("Paragraph.add: a TextLine");
         this.#lines.push(text);
+        return this;
+    }
+    /** A text line that goes on from the one before it, with no space between: a word partly bold */
+    addJoined(text) {
+        if (!(text instanceof TextLine)) throw new TypeError("Paragraph.addJoined: a TextLine");
+        this.#joined.add(this.#lines.length);
+        this.#lines.push(text);
+        return this;
+    }
+    /** Makes it an item of a list: its label, "•" or "1.", drawn the indent, in points, left of its text */
+    setListLabel(label, indent) {
+        if (!(label instanceof TextLine)) throw new TypeError("Paragraph.setListLabel: a TextLine");
+        this.#label = label;
+        this.#o.listIndent = indent;
         return this;
     }
     /** What a screen reader announces it as: StructElem.P unless set, or H1, H2... for a heading */
@@ -557,11 +573,13 @@ export class Paragraph {
     }
     /** What the engine draws: internal */
     get data() {
-        return { ...this.#o, lines: this.#lines.map((l) => l.data) };
+        const lines = this.#lines.map((l, i) => (this.#joined.has(i) ? { ...l.data, joined: true } : l.data));
+        return { ...this.#o, lines, ...(this.#label && { listLabel: this.#label.data }) };
     }
-    /** Its fonts: internal */
+    /** Its fonts, its label's last: internal */
     get fonts() {
-        return this.#lines.map((l) => l.font);
+        const lines = this.#lines.map((l) => l.font);
+        return lines.length > 0 && this.#label ? [...lines, this.#label.font] : lines;
     }
 }
 
@@ -576,6 +594,7 @@ export class TextFrame {
     #o = { x: 0, y: 0, width: 500, height: 0 };
     #more = true;
     #bottom = 0;
+    #ascent = 0;
     constructor(paragraphs) {
         if (!Array.isArray(paragraphs) || !paragraphs.every((p) => p instanceof Paragraph)) {
             throw new TypeError("TextFrame: an array of Paragraphs");
@@ -612,6 +631,20 @@ export class TextFrame {
         this.#o.lineSpacing = spacing;
         return this;
     }
+    /** True for the layout of a word processor; as the paragraphs, read at the first drawOn or skip */
+    setWordProcessorLayout(on) {
+        this.#o.wordProcessorLayout = on;
+        return this;
+    }
+    /** The first row's baseline at least this far under the frame's top, in the word processor's layout */
+    setFirstRowAscent(ascent) {
+        this.#o.firstRowAscent = ascent;
+        return this;
+    }
+    /** How far under the frame's top its first row's own text needed it, when last drawn or skipped */
+    getFirstRowAscent() {
+        return this.#ascent;
+    }
     #draw(page, skip) {
         // Its paragraphs read at its first drawOn or skip, with the lines
         // they have then (23 December 2026: read when it was made, a frame
@@ -633,8 +666,9 @@ export class TextFrame {
             if (page.pdf !== this.#pdf) throw new TypeError("TextFrame: a page of another PDF");
             op.page = page.id;
         }
-        const { frame, x, y, bottom, more } = call(this.#pdf, op);
+        const { frame, x, y, bottom, more, firstRowAscent } = call(this.#pdf, op);
         this.#id = frame;
+        this.#ascent = firstRowAscent;
         this.#bottom = bottom;
         this.#more = more;
         return [x, y];

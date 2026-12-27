@@ -250,6 +250,11 @@ new Table()
 await writeFile("terms.pdf", pdf.complete());
 ```
 
+`setWordProcessorLayout(true)` lays a `TextFrame` out as a word processor does:
+a paragraph on the next line, an empty line above a heading, which stays with
+its text. `setListLabel(new TextLine(text, "1."), 20)` makes a `Paragraph` an
+item of a list, and `addJoined` goes on from the text before it with no space.
+
 A `Table`'s cells set alike share their style, which goes into the PDF
 engine once, so a table of thousands of cells is quick to draw.
 

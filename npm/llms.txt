@@ -145,7 +145,7 @@ await writeFile("label.pdf", pdf.complete());
 
 ## Drawing text over pages: TextFrame
 
-Paragraphs longer than a page go in a `TextFrame`: each `drawOn(page)` draws what fits its height, and the next goes on from there while `hasMoreText()`. A footer drawn by hand is a `TextLine` with `StructElem.ARTIFACT`; a paragraph is never an artifact (refused). A `Table` over pages writes its footer itself, as a `BigTable` does: `setFooter("Page {page} of {pages}")`.
+Paragraphs longer than a page go in a `TextFrame`: each `drawOn(page)` draws what fits its height, and the next goes on from there while `hasMoreText()`. A footer drawn by hand is a `TextLine` with `StructElem.ARTIFACT`; a paragraph is never an artifact (refused). A `Table` over pages writes its footer itself, as a `BigTable` does: `setFooter("Page {page} of {pages}")`. For the layout of a word processor (no empty line between paragraphs, headings kept with their text), `setWordProcessorLayout(true)`; a list's item is `new Paragraph(line).setListLabel(new TextLine(font, "1."), 20)`.
 
 ```ts
 import { PDF, Font, Page, TextLine, Paragraph, TextFrame, StructElem } from "@pdfjet/core/draw";

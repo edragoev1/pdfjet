@@ -230,6 +230,10 @@ export declare class Paragraph {
     constructor(text?: TextLine);
     /** A text line, after a space, its own font, size and color */
     add(text: TextLine): this;
+    /** A text line that goes on from the one before it, with no space between: a word partly bold */
+    addJoined(text: TextLine): this;
+    /** Makes it an item of a list: its label, "•" or "1.", drawn the indent, in points, left of its text */
+    setListLabel(label: TextLine, indent: number): this;
     /** What a screen reader announces it as: StructElem.P unless set, or H1, H2... for a heading */
     setStructureType(type: StructureType): this;
     /** "left" unless set, "center", "right" or "justify" */
@@ -255,6 +259,20 @@ export declare class TextFrame {
     setParagraphGap(gap: number): this;
     /** The spacing of its lines, 1 unless set */
     setLineSpacing(spacing: number): this;
+    /**
+     * True lays its paragraphs out as a word processor does: a paragraph on the next line, with no empty line
+     * between; an empty line above a heading, which is never the last row of a frame; a list's items indented,
+     * their labels at the frame's left, a numbered list tagged so. False unless set; read at the first drawOn
+     * or skip
+     */
+    setWordProcessorLayout(on: boolean): this;
+    /**
+     * In the word processor's layout, the baseline of the first row at least this far under the frame's top, so
+     * that the rows of frames side by side are level: the largest getFirstRowAscent of them. 0 unless set
+     */
+    setFirstRowAscent(ascent: number): this;
+    /** How far under the frame's top its first row's own text needed it, when last drawn or skipped; 0 before */
+    getFirstRowAscent(): number;
     /** Drawn, as much as fits, from where the last drawOn or skip stopped: [x, y], the frame's bottom */
     drawOn(page: Page): XY;
     /** As drawOn, drawing nothing: what fits passed over, for the next drawOn to go on after */

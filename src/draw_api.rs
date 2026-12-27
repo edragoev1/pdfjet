@@ -796,8 +796,9 @@ impl Session {
     /// A TextFrame drawn on a page from where its last drawOn stopped, or
     /// skipped past what fits with "skip": the paragraphs, each of text
     /// lines, the first time, then its number, "frame"; its location, width
-    /// and height (0, as tall as its text) each time. Where it ended, the
-    /// bottom of its text, and whether it has more
+    /// and height (0, as tall as its text) each time, and the ascent of its
+    /// first row in the word processor's layout. Where it ended, the bottom
+    /// of its text, whether it has more, and the ascent its first row needs
     fn text_frame(&mut self, op: &Value) -> Result<Value, String> {
         let id = match op.get("frame") {
             Some(v) if !v.is_null() => {
@@ -818,12 +819,23 @@ impl Session {
                                        as a TextLine"
                             .to_string()
                     };
-                    for line in p.get("lines").and_then(Value::as_array).ok_or_else(bad)? {
-                        let line = self.line_of(line)?;
+                    for op in p.get("lines").and_then(Value::as_array).ok_or_else(bad)? {
+                        let line = self.line_of(op)?;
                         if line.structure_type == "Artifact" {
                             return Err(artifact());
                         }
-                        paragraph.add(line);
+                        if flag(op, "joined")? {
+                            paragraph.add_joined(line);
+                        } else {
+                            paragraph.add(line);
+                        }
+                    }
+                    if let Some(label) = p.get("listLabel").filter(|v| !v.is_null()) {
+                        let label = self.line_of(label)?;
+                        if label.structure_type == "Artifact" {
+                            return Err(artifact());
+                        }
+                        paragraph.set_list_label(label, num(p, "listIndent", 0.0)?);
                     }
                     let structure = text(p, "structureType")?;
                     if structure == "Artifact" {
@@ -849,6 +861,7 @@ impl Session {
                 if op.get("paragraphGap").is_some_and(|v| !v.is_null()) {
                     frame.set_paragraph_gap(num(op, "paragraphGap", 0.0)?);
                 }
+                frame.set_word_processor_layout(flag(op, "wordProcessorLayout")?);
                 self.frames.push(frame);
                 self.frames.len() - 1
             }
@@ -857,7 +870,9 @@ impl Session {
         let page = if skip { None } else { Some(self.page_of(op)?) };
         let (x, y) = (num(op, "x", 0.0)?, num(op, "y", 0.0)?);
         let (w, h) = (num(op, "width", 500.0)?, num(op, "height", 0.0)?);
+        let ascent = num(op, "firstRowAscent", 0.0)?;
         let frame = &mut self.frames[id];
+        frame.set_first_row_ascent(ascent);
         frame.set_location(x, y);
         frame.set_width(w);
         frame.set_height(h);
@@ -870,7 +885,8 @@ impl Session {
             }
         };
         let (bottom, more) = (frame.get_text_bottom(), frame.has_more_text());
-        Ok(json!({"frame": id, "x": x, "y": y, "bottom": bottom, "more": more}))
+        let ascent = frame.get_first_row_ascent();
+        Ok(json!({"frame": id, "x": x, "y": y, "bottom": bottom, "more": more, "firstRowAscent": ascent}))
     }
 
     /// A TextLine of the op's font, size, text and settings

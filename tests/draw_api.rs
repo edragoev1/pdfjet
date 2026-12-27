@@ -376,3 +376,58 @@ fn a_text_frames_paragraph_is_not_an_artifact() {
     s.call(&json!({"op": "textFrame", "page": page, "paragraphs": [{"lines": [line]}]})).unwrap();
     assert!(pdfjet::pdf_reader::read_pdf(&joined(s.complete().unwrap())).is_ok());
 }
+
+/// The word processor's layout, a list's label and a joined line, sent to the
+/// session, make the PDF of the engine's TextFrame, and its first row's ascent
+#[test]
+fn a_frame_in_the_word_processors_layout_is_the_engines() {
+    let mut s = Session::new(&json!({"title": "Frame"}), face, Some(DATE.into()), Some(UUID.into())).unwrap();
+    let font = s.call(&json!({"op": "font", "family": "Plex Sans"})).unwrap()["font"].clone();
+    let line = |size: u32, text: &str| json!({"font": font, "size": size, "text": text});
+    let mut joined_line = line(12, "joined");
+    joined_line["joined"] = json!(true);
+    let page = s.call(&json!({"op": "page"})).unwrap()["page"].clone();
+    let r = s
+        .call(&json!({"op": "textFrame", "page": page, "x": 50, "y": 50, "width": 200,
+            "wordProcessorLayout": true, "firstRowAscent": 40, "paragraphs": [
+                {"structureType": "H1", "lines": [line(20, "A heading")]},
+                {"lines": [line(12, "Its text, "), joined_line]},
+                {"lines": [line(12, "an item of a list")], "listLabel": line(12, "1."), "listIndent": 20}]}))
+        .unwrap();
+    let drawn = joined(s.complete().unwrap());
+
+    let options = PdfOptions {
+        compliance: Compliance::PdfA3aUa1,
+        create_date: Some(DATE.into()),
+        uuid: Some(UUID.into()),
+        ..PdfOptions::default()
+    };
+    let mut pdf = Pdf::new(options);
+    pdf.set_title("Frame");
+    pdf.set_language("en-US");
+    let font = pdf.add_font(face("IBMPlexSans-Regular").unwrap()).unwrap();
+    let paragraph = |size: f64, text: &str| {
+        let mut p = Paragraph::new();
+        p.add(TextLine::new(font, size, text));
+        p
+    };
+    let mut heading = paragraph(20.0, "A heading");
+    heading.set_structure_type("H1");
+    let mut body = paragraph(12.0, "Its text, ");
+    body.add_joined(TextLine::new(font, 12.0, "joined"));
+    let mut item = paragraph(12.0, "an item of a list");
+    item.set_list_label(TextLine::new(font, 12.0, "1."), 20.0);
+    let mut frame = TextFrame::new(vec![heading, body, item]);
+    frame.set_word_processor_layout(true);
+    frame.set_first_row_ascent(40.0);
+    frame.set_location(50.0, 50.0);
+    frame.set_width(200.0);
+    let page = pdf.new_page(612.0, 792.0).unwrap();
+    let mut p = pdf.page(page);
+    let fonts = p.fonts;
+    frame.draw_on(fonts, Some(&mut p));
+    let needs = frame.get_first_row_ascent();
+    assert!(needs > 0.0 && needs < 40.0, "{needs}");
+    assert_eq!(r["firstRowAscent"].as_f64(), Some(needs));
+    assert!(drawn == joined(pdf.complete().unwrap()), "the session's frame is not the engine's");
+}

@@ -895,6 +895,45 @@ await refused("images-let-go", invoice, {}, 'no image "logo" was given');
         verapdf(name, file);
     }
     {
+        // The word processor's layout: paragraphs with no empty line between,
+        // a list tagged as numbered, a word of joined lines whole, and two
+        // frames side by side level from the first row
+        const doc = await PDF.create({ title: "Word processor layout", language: "en" });
+        const font = new Font(doc, "Plex Sans", { size: 12 });
+        const line = (text, fontSize = 12) => new TextLine(font, text, { fontSize });
+        const make = (...paragraphs) => new draw.TextFrame(paragraphs).setWidth(200).setWordProcessorLayout(true);
+        const item = (label) => new draw.Paragraph(line("an item")).setListLabel(line(label), 20);
+        const page = new Page(doc);
+        const large = make(new draw.Paragraph(line("Large", 30)), item("1."), item("2."));
+        const before = large.getFirstRowAscent();
+        large.setLocation(50, 50).drawOn(page);
+        const prefix = () => new draw.Paragraph(line("pre")).addJoined(line("fix"));
+        const small = () => make(prefix(), new draw.Paragraph(line("next")));
+        const ascent = large.getFirstRowAscent();
+        const alone = small().setLocation(300, 400);
+        alone.drawOn(page);
+        const level = small().setLocation(300, 50).setFirstRowAscent(ascent);
+        level.drawOn(page);
+        const spaced = new draw.TextFrame([new draw.Paragraph(line("one")), new draw.Paragraph(line("two"))])
+            .setWidth(200).setLocation(50, 400);
+        spaced.drawOn(page);
+        const file = path.join(work, "word-processor.pdf");
+        fs.writeFileSync(file, doc.complete());
+        const text = execFileSync("pdftotext", [file, "-"], { encoding: "utf8" });
+        const lower = level.getTextBottom() - 50 - (alone.getTextBottom() - 400);
+        const wrong = [
+            before === 0 || "an ascent before it is drawn",
+            ascent > level.getFirstRowAscent() || "the ascent of the large text",
+            Math.abs(lower - (ascent - level.getFirstRowAscent())) < 0.01 || `lower by ${lower}`,
+            alone.getTextBottom() < spaced.getTextBottom() || "an empty line between paragraphs",
+            text.includes("prefix") || "the joined word",
+            (text.includes("1.") && text.includes("2.")) || "the labels",
+        ].filter((w) => w !== true);
+        const name = "draw: a TextFrame in the word processor's layout";
+        wrong.length === 0 ? pass(name) : fail(name, wrong.join(", "));
+        verapdf(name, file);
+    }
+    {
         // Barcodes, as examples/barcodes_draw.rs draws them with the engine's
         // own functions: the same PDF
         const name = "draw: barcodes and a QR code";
