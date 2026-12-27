@@ -35,6 +35,10 @@ This is the first entry in this file; earlier releases were not tracked here.
   it, in Rust: a word of joined text lines, the first of more than 64
   characters, begun in the middle of a wide row went on the next row and did
   not fill that one.
+- **JavaScript: the layout of a word processor, and lists.** In
+  @pdfjet/core/draw, TextFrame has setWordProcessorLayout, setFirstRowAscent
+  and getFirstRowAscent, and Paragraph has setListLabel and addJoined, as in
+  the other ports.
 - **Rust and JavaScript: donut and pie charts.** A new element of the JSON,
   `{ "donutChart": "Crates sold", "slices": [{ "name": "Apples", "value": 25 }] }`,
   and `donutChart(title).slice(name, value)` in @pdfjet/core's builder: the
