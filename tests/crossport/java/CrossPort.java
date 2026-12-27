@@ -10,6 +10,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The Java port's side of the cross-port check,
@@ -115,7 +117,7 @@ public class CrossPort {
             Page page = new Page(pdf, Letter.PORTRAIT);
             int shapes = 1 + below(4);
             for (int k = 0; k < shapes; k++) {
-                switch (below(8)) {
+                switch (below(9)) {
                 case 0: {
                     Arc arc = new Arc();
                     arc.setLocation(place(0f, 612f), place(0f, 792f));
@@ -210,6 +212,10 @@ public class CrossPort {
                     point.drawOn(page);
                     break;
                 }
+                case 7: {
+                    drawFrame(font, page);
+                    break;
+                }
                 default: {
                     TextLine line = new TextLine(font, "Text " + k);
                     line.setFontSize(between(4f, 40f));
@@ -232,6 +238,80 @@ public class CrossPort {
                 message = message.substring(EARLIER.length());
             }
             return ("error: " + message + "\n").getBytes(StandardCharsets.UTF_8);
+        }
+    }
+
+    // Flows paragraphs of random words through frames on the page: headings,
+    // lists, joined text lines, words longer than a row, every alignment, with
+    // setWordProcessorLayout three times in four.
+    private void drawFrame(Font font, Page page) throws Exception {
+        float[] sizes = {8f, 12f, 12f, 12f, 20f, 32f};
+        Alignment[] alignments = {Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER, Alignment.JUSTIFY};
+        List<Paragraph> paragraphs = new ArrayList<Paragraph>();
+        int count = 1 + below(8);
+        for (int i = 0; i < count; i++) {
+            Paragraph paragraph = new Paragraph();
+            int lines = 1 + below(3);
+            for (int j = 0; j < lines; j++) {
+                StringBuilder text = new StringBuilder();
+                int words = below(8);
+                for (int k = 0; k < words; k++) {
+                    int length = below(12) == 0 ? 20 + below(90) : 1 + below(9);
+                    if (k > 0) {
+                        text.append(' ');
+                    }
+                    for (int c = 0; c < length; c++) {
+                        text.append((char) ('a' + below(26)));
+                    }
+                }
+                if (j > 0 && below(4) == 0) {
+                    text.insert(0, ' ');
+                }
+                TextLine line = new TextLine(font, text.toString());
+                line.setFontSize(sizes[below(6)]);
+                if (j > 0 && below(2) == 0) {
+                    paragraph.addJoined(line);
+                } else {
+                    paragraph.add(line);
+                }
+            }
+            if (below(4) == 0) {
+                paragraph.setStructureType(StructElem.H2);
+            }
+            if (below(3) == 0) {
+                String label = below(2) == 0 ? (1 + below(3)) + "." : "-";
+                paragraph.setListLabel(new TextLine(font, label), between(0f, 60f));
+            }
+            paragraph.setTextAlignment(alignments[below(4)]);
+            paragraphs.add(paragraph);
+        }
+        TextFrame frame = new TextFrame(paragraphs);
+        frame.setWidth(between(20f, 300f));
+        if (below(3) == 0) {
+            frame.setLineSpacing(between(0.8f, 3f));
+        }
+        if (below(4) == 0) {
+            frame.setParagraphGap(between(0f, 20f));
+        }
+        frame.setWordProcessorLayout(below(4) != 0);
+        frame.setHeight(between(10f, 300f));
+        for (int i = 0; i < 8 && frame.hasMoreText(); i++) {
+            float x = between(0f, 500f);
+            frame.setLocation(x, between(0f, 600f));
+            switch (below(4)) {
+            case 0:
+                frame.drawOn(null);
+                break;
+            case 1:
+                frame.skip();
+                break;
+            case 2:
+                frame.setFirstRowAscent(frame.getFirstRowAscent() + between(0f, 10f));
+                break;
+            default:
+                break;
+            }
+            frame.drawOn(page);
         }
     }
 }

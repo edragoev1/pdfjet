@@ -5,6 +5,7 @@
  * Licensed under the MIT License. See LICENSE file in the project root.
  */
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -120,7 +121,7 @@ public class CrossPort {
             Page page = new Page(pdf, Letter.PORTRAIT);
             int shapes = 1 + Below(4);
             for (int k = 0; k < shapes; k++) {
-                switch (Below(8)) {
+                switch (Below(9)) {
                 case 0: {
                     Arc arc = new Arc();
                     arc.SetLocation(Place(0f, 612f), Place(0f, 792f));
@@ -214,6 +215,10 @@ public class CrossPort {
                     point.DrawOn(page);
                     break;
                 }
+                case 7: {
+                    DrawFrame(font, page);
+                    break;
+                }
                 default: {
                     TextLine line = new TextLine(font, "Text " + k.ToString(CultureInfo.InvariantCulture));
                     line.SetFontSize(Between(4f, 40f));
@@ -236,6 +241,80 @@ public class CrossPort {
                 message = message.Substring(EARLIER.Length);
             }
             return Encoding.UTF8.GetBytes("error: " + message + "\n");
+        }
+    }
+
+    // Flows paragraphs of random words through frames on the page: headings,
+    // lists, joined text lines, words longer than a row, every alignment, with
+    // SetWordProcessorLayout three times in four.
+    private void DrawFrame(Font font, Page page) {
+        float[] sizes = {8f, 12f, 12f, 12f, 20f, 32f};
+        Alignment[] alignments = {Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER, Alignment.JUSTIFY};
+        List<Paragraph> paragraphs = new List<Paragraph>();
+        int count = 1 + Below(8);
+        for (int i = 0; i < count; i++) {
+            Paragraph paragraph = new Paragraph();
+            int lines = 1 + Below(3);
+            for (int j = 0; j < lines; j++) {
+                StringBuilder text = new StringBuilder();
+                int words = Below(8);
+                for (int k = 0; k < words; k++) {
+                    int length = Below(12) == 0 ? 20 + Below(90) : 1 + Below(9);
+                    if (k > 0) {
+                        text.Append(' ');
+                    }
+                    for (int c = 0; c < length; c++) {
+                        text.Append((char) ('a' + Below(26)));
+                    }
+                }
+                if (j > 0 && Below(4) == 0) {
+                    text.Insert(0, ' ');
+                }
+                TextLine line = new TextLine(font, text.ToString());
+                line.SetFontSize(sizes[Below(6)]);
+                if (j > 0 && Below(2) == 0) {
+                    paragraph.AddJoined(line);
+                } else {
+                    paragraph.Add(line);
+                }
+            }
+            if (Below(4) == 0) {
+                paragraph.SetStructureType(StructElem.H2);
+            }
+            if (Below(3) == 0) {
+                string label = Below(2) == 0 ? (1 + Below(3)).ToString(CultureInfo.InvariantCulture) + "." : "-";
+                paragraph.SetListLabel(new TextLine(font, label), Between(0f, 60f));
+            }
+            paragraph.SetTextAlignment(alignments[Below(4)]);
+            paragraphs.Add(paragraph);
+        }
+        TextFrame frame = new TextFrame(paragraphs);
+        frame.SetWidth(Between(20f, 300f));
+        if (Below(3) == 0) {
+            frame.SetLineSpacing(Between(0.8f, 3f));
+        }
+        if (Below(4) == 0) {
+            frame.SetParagraphGap(Between(0f, 20f));
+        }
+        frame.SetWordProcessorLayout(Below(4) != 0);
+        frame.SetHeight(Between(10f, 300f));
+        for (int i = 0; i < 8 && frame.HasMoreText(); i++) {
+            float x = Between(0f, 500f);
+            frame.SetLocation(x, Between(0f, 600f));
+            switch (Below(4)) {
+            case 0:
+                frame.DrawOn(null);
+                break;
+            case 1:
+                frame.Skip();
+                break;
+            case 2:
+                frame.SetFirstRowAscent(frame.GetFirstRowAscent() + Between(0f, 10f));
+                break;
+            default:
+                break;
+            }
+            frame.DrawOn(page);
         }
     }
 }

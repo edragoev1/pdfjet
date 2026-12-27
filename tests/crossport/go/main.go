@@ -24,9 +24,11 @@ import (
 	"strings"
 
 	pdfjet "github.com/edragoev1/pdfjet/v9/src"
+	"github.com/edragoev1/pdfjet/v9/src/alignment"
 	"github.com/edragoev1/pdfjet/v9/src/corefont"
 	"github.com/edragoev1/pdfjet/v9/src/letter"
 	"github.com/edragoev1/pdfjet/v9/src/shape"
+	"github.com/edragoev1/pdfjet/v9/src/structelem"
 )
 
 // random is SplitMix64, which every port computes the same.
@@ -126,7 +128,7 @@ func drawCase(r *random) []byte {
 	page := pdfjet.NewPage(pdf, letter.Portrait())
 	shapes := 1 + r.below(4)
 	for k := 0; k < shapes; k++ {
-		switch r.below(8) {
+		switch r.below(9) {
 		case 0:
 			arc := pdfjet.NewArc()
 			arc.SetLocation(r.place(0, 612), r.place(0, 792))
@@ -206,6 +208,8 @@ func drawCase(r *random) []byte {
 			}
 			point.SetStrokeColor(r.color())
 			point.DrawOn(page)
+		case 7:
+			drawFrame(r, font, page)
 		default:
 			line := pdfjet.NewTextLine(font, "Text "+strconv.Itoa(k))
 			line.SetFontSize(r.between(4, 40))
@@ -219,4 +223,81 @@ func drawCase(r *random) []byte {
 		return []byte("error: " + strings.TrimPrefix(err.Error(), earlier) + "\n")
 	}
 	return append(content, '\n')
+}
+
+// drawFrame flows paragraphs of random words through frames on the page:
+// headings, lists, joined text lines, words longer than a row, every alignment,
+// with SetWordProcessorLayout three times in four.
+func drawFrame(r *random, font *pdfjet.Font, page *pdfjet.Page) {
+	sizes := []float32{8, 12, 12, 12, 20, 32}
+	alignments := []alignment.Alignment{alignment.Left, alignment.Right, alignment.Center, alignment.Justify}
+	var paragraphs []*pdfjet.Paragraph
+	count := 1 + r.below(8)
+	for i := 0; i < count; i++ {
+		paragraph := pdfjet.NewParagraph()
+		lines := 1 + r.below(3)
+		for j := 0; j < lines; j++ {
+			text := ""
+			words := r.below(8)
+			for k := 0; k < words; k++ {
+				length := 0
+				if r.below(12) == 0 {
+					length = 20 + r.below(90)
+				} else {
+					length = 1 + r.below(9)
+				}
+				if k > 0 {
+					text += " "
+				}
+				for c := 0; c < length; c++ {
+					text += string(rune('a' + r.below(26)))
+				}
+			}
+			if j > 0 && r.below(4) == 0 {
+				text = " " + text
+			}
+			line := pdfjet.NewTextLine(font, text)
+			line.SetFontSize(sizes[r.below(6)])
+			if j > 0 && r.below(2) == 0 {
+				paragraph.AddJoined(line)
+			} else {
+				paragraph.Add(line)
+			}
+		}
+		if r.below(4) == 0 {
+			paragraph.SetStructureType(structelem.H2)
+		}
+		if r.below(3) == 0 {
+			label := "-"
+			if r.below(2) == 0 {
+				label = strconv.Itoa(1+r.below(3)) + "."
+			}
+			paragraph.SetListLabel(pdfjet.NewTextLine(font, label), r.between(0, 60))
+		}
+		paragraph.SetTextAlignment(alignments[r.below(4)])
+		paragraphs = append(paragraphs, paragraph)
+	}
+	frame := pdfjet.NewTextFrameFromParagraphs(paragraphs)
+	frame.SetWidth(r.between(20, 300))
+	if r.below(3) == 0 {
+		frame.SetLineSpacing(r.between(0.8, 3))
+	}
+	if r.below(4) == 0 {
+		frame.SetParagraphGap(r.between(0, 20))
+	}
+	frame.SetWordProcessorLayout(r.below(4) != 0)
+	frame.SetHeight(r.between(10, 300))
+	for i := 0; i < 8 && frame.HasMoreText(); i++ {
+		x := r.between(0, 500)
+		frame.SetLocation(x, r.between(0, 600))
+		switch r.below(4) {
+		case 0:
+			frame.DrawOn(nil)
+		case 1:
+			frame.Skip()
+		case 2:
+			frame.SetFirstRowAscent(frame.GetFirstRowAscent() + r.between(0, 10))
+		}
+		frame.DrawOn(page)
+	}
 }

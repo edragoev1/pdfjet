@@ -18,13 +18,23 @@ This is the first entry in this file; earlier releases were not tracked here.
   Characters, and is read by bytes; the pieces of a tagged document's
   structure elements were each copied to an array; and Deflate's codes were
   written to the output one by one. In the Swift port alone.
-- **Rust: TextFrame::set_word_processor_layout, one setting for four.**
-  True lays paragraphs out as a word processor does. Behavior change: it
-  replaces set_first_row_hangs, set_empty_line_between_paragraphs,
-  set_headings_with_their_text and set_long_words_fill_rows, which are
-  removed; a program that calls one of them no longer compiles, and the new
-  setting is all four together. A frame that set none of them is laid out as
-  before. In pdfjet-rust alone.
+- **TextFrame: setWordProcessorLayout, in every port.** True lays paragraphs
+  out as a word processor does, on the grid: a paragraph on the next line,
+  with no empty line between; the first row just under the top of the frame;
+  an empty line above a heading, which is never the last row of a frame; a
+  list's items hanging, its numbered lists tagged so (/ListNumbering); long
+  words of joined text lines filling their rows. setFirstRowAscent and
+  getFirstRowAscent make the first rows of frames side by side level. Off
+  unless set: a frame that does not set it is laid out as before. In Java, C#,
+  Go and Swift, as in pdfjet-rust, which had it first, for PDFjet Write;
+  tests/crossport compares the four ports on random frames. Behavior change,
+  in Rust alone: it replaces set_first_row_hangs,
+  set_empty_line_between_paragraphs, set_headings_with_their_text and
+  set_long_words_fill_rows, which are removed; a program that calls one of
+  them no longer compiles, and the new setting is all four together. Fixed in
+  it, in Rust: a word of joined text lines, the first of more than 64
+  characters, begun in the middle of a wide row went on the next row and did
+  not fill that one.
 - **Rust and JavaScript: donut and pie charts.** A new element of the JSON,
   `{ "donutChart": "Crates sold", "slices": [{ "name": "Apples", "value": 25 }] }`,
   and `donutChart(title).slice(name, value)` in @pdfjet/core's builder: the

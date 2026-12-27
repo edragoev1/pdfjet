@@ -15,6 +15,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/edragoev1/pdfjet/v9/src/alignment"
@@ -63,12 +64,23 @@ type TextFrame struct {
 	borderPattern string
 	// The text line that sets the grid of the lines, found the first time
 	// the frame places a row, and whether it was looked for
-	gridLine  *TextLine
-	gridFound bool
+	gridLine      *TextLine
+	gridFound     bool
+	gridInHeading bool // Whether it is a heading's
 	// The space between paragraphs that SetParagraphGap sets, in points,
 	// and whether it was set: the rows are then off the grid
 	paragraphGap    float32
 	hasParagraphGap bool
+	// SetWordProcessorLayout: the paragraphs laid out as in a word processor
+	wordProcessor bool
+	// SetFirstRowAscent: how far under the frame's top the baseline of a first
+	// row that hangs is at least; and how far the last one drawn needed to be
+	// for its own text
+	firstRowAscent float32
+	firstRowNeeds  float32
+	// Whether the token is the rest of a word longer than a row, of text lines
+	// joined with no space between, begun on a row before
+	inLongWord bool
 
 	// The text that is not drawn yet starts at this paragraph, at this text
 	// line of the paragraph and at this token of the text line. The tokens are
@@ -87,10 +99,16 @@ type TextFrame struct {
 	// The paragraph that an earlier frame drew the start of and this one goes
 	// on with, or nil: its label and its heading are not drawn or noted again.
 	continuedParagraph *Paragraph
+	// The paragraph, its index from 1, that has text drawn, and so its label, by
+	// this DrawOn or one before (SetWordProcessorLayout): a first row of spaces
+	// only, justified, draws nothing, and the label goes with the next
+	begunParagraph int
 	// Whether a list, and an item of it, are open: a run of paragraphs that
 	// have a label is one list.
 	inList bool
-	inItem bool
+	// Whether the open list is a numbered one (SetWordProcessorLayout)
+	listNumbered bool
+	inItem       bool
 
 	// The row of text being drawn: where the text goes next, whether the row
 	// can take more text, whether the frame has a row yet, and where the next
@@ -100,6 +118,9 @@ type TextFrame struct {
 	rowPlaced    bool
 	// firstRow is true while the open row is the first of the frame.
 	firstRow bool
+	// rowHangs is true while the open row is the first of the frame, just
+	// under its top.
+	rowHangs bool
 	// The rows are on the lines of the grid, counted from 0 at the top of
 	// the frame. The open row, or the row drawn last, is on line rowIndex,
 	// and the next row goes on line nextIndex or lower: one line under the
@@ -239,6 +260,60 @@ func (tf *TextFrame) SetParagraphGap(paragraphGap float32) *TextFrame {
 	return tf
 }
 
+// SetWordProcessorLayout sets whether the paragraphs are laid out as a word
+// processor does, the rows after the first on the grid, so the lines of frames
+// side by side line up; false unless set:
+//   - A paragraph goes on the next line, as a wrapped line does, and an empty
+//     paragraph is the empty line.
+//   - The first row hangs just under the top of the frame, as low as its
+//     tallest text needs, off the grid; the next is on the first line of the
+//     grid with room under it.
+//   - A heading (structure type H1 to H6) has one empty line above it, none at
+//     the top of the frame, after an empty paragraph, or when it is all smaller
+//     than the frame's main text; and it goes on in the next frame with the
+//     first line of its text, never last in a frame.
+//   - Larger text lowers its row only for what it needs past the room its line
+//     has spare: what the line spacing adds, and 0.15 of the size of the grid's
+//     text, of the room fonts keep for accents. Smaller text under larger
+//     leaves it the room it does not need.
+//   - A word longer than a row fills each row, also when it is of text lines
+//     joined with no space between (another language or style).
+//   - A list's item is its indent (Paragraph.SetListLabel) in from the left of
+//     the frame, every row of it, its label at the left of the frame and not
+//     outside it; at most half the width. The list is tagged as numbered
+//     (/ListNumbering) when its labels start with a digit; a bulleted and a
+//     numbered one in a row are two lists, and so is a numbered one from "1."
+//     after another.
+//
+// With SetParagraphGap, whose rows are off the grid, only the headings kept
+// with their text, the long words and the lists are so.
+func (tf *TextFrame) SetWordProcessorLayout(wordProcessorLayout bool) *TextFrame {
+	tf.wordProcessor = wordProcessorLayout
+	return tf
+}
+
+// SetFirstRowAscent sets how far under the top of the frame, in points, the
+// baseline of a first row that hangs (SetWordProcessorLayout) is at least,
+// lower than its text needs, and the grid of the rows after it as much lower,
+// so that the rows of frames side by side are level from the first: each frame
+// given the most that GetFirstRowAscent tells of them. 0, or NaN, for as low as
+// the text of the row needs.
+func (tf *TextFrame) SetFirstRowAscent(ascent float32) *TextFrame {
+	if !(ascent > 0) {
+		ascent = 0
+	}
+	tf.firstRowAscent = ascent
+	return tf
+}
+
+// GetFirstRowAscent returns how far under the top of the frame, in points, the
+// baseline of the first row had to be for its own text, whatever
+// SetFirstRowAscent says, when the frame was last drawn, measured or skipped; 0
+// when the frame had no row, or one that does not hang.
+func (tf *TextFrame) GetFirstRowAscent() float32 {
+	return tf.firstRowNeeds
+}
+
 // draw draws a line of text, a piece of the source, and tells the listener;
 // not when the frame only measures (no page), as nothing is drawn then, and
 // not of an empty piece, which draws nothing: the part a text line leaves at
@@ -258,6 +333,11 @@ func (tf *TextFrame) grid() *TextLine {
 	if !tf.gridFound {
 		tf.gridLine = gridText(tf.paragraphs)
 		tf.gridFound = true
+		for _, paragraph := range tf.paragraphs {
+			if isHeading(paragraph) && slices.Contains(paragraph.lines, tf.gridLine) {
+				tf.gridInHeading = true
+			}
+		}
 	}
 	return tf.gridLine
 }
@@ -266,9 +346,19 @@ func (tf *TextFrame) grid() *TextLine {
 // Found from the index each time, and not by adding a line to the baseline
 // before, so that the baselines of a long text do not drift.
 func (tf *TextFrame) baselineAt(index int) float32 {
+	origin := tf.y + tf.gridAscent()
+	return origin + float32(float32(index)*tf.lineAdvance(tf.grid()))
+}
+
+// gridAscent returns how far under the frame's top the first line of the grid
+// is: the ascent of the grid's text, or lower (SetFirstRowAscent).
+func (tf *TextFrame) gridAscent() float32 {
 	line := tf.grid()
-	origin := tf.y + line.font.GetAscent(line.fontSize)
-	return origin + float32(float32(index)*tf.lineAdvance(line))
+	ascent := line.font.GetAscent(line.fontSize)
+	if tf.wordProcessor && !tf.hasParagraphGap {
+		return max(ascent, tf.firstRowAscent)
+	}
+	return ascent
 }
 
 // placeFor returns the line of the grid of the open row, and how far below
@@ -281,15 +371,26 @@ func (tf *TextFrame) placeFor(above float32) (int, float32) {
 	if tf.hasParagraphGap {
 		return tf.rowBase, tf.rowShift + extra
 	}
+	if tf.rowHangs {
+		g := tf.grid()
+		lowered := tf.gridAscent() - g.font.GetAscent(g.fontSize)
+		return tf.rowBase, tf.rowShift + max(0, extra-lowered)
+	}
 	room := float32(float32(tf.rowEmpty) * tf.lineAdvance(tf.grid()) / 2)
 	return tf.rowBase + tf.linesFor(extra-room), tf.rowShift
 }
 
 // linesFor returns how many lines of the grid the extra height takes: none
 // for none, and a whole line for a part of one. An extra within a thousandth
-// of a line of whole lines takes those lines.
+// of a line of whole lines takes those lines. With SetWordProcessorLayout, the
+// room a line has spare is taken first.
 func (tf *TextFrame) linesFor(extra float32) int {
-	step := tf.lineAdvance(tf.grid())
+	g := tf.grid()
+	step := tf.lineAdvance(g)
+	if tf.wordProcessor {
+		spare := max(0, step-g.GetHeight())
+		extra -= spare + float32(0.15*g.fontSize)
+	}
 	if !(extra > 0) || !(step > 0) {
 		return 0
 	}
@@ -302,16 +403,22 @@ func (tf *TextFrame) linesFor(extra float32) int {
 // code or a word in another font, never moves a row. With SetParagraphGap,
 // whose rows are off the grid, it is the difference of the two ascents for
 // any text, less than 0 for text that rises less: the gap is from the text
-// itself, in any font and size, not from the grid's.
+// itself, in any font and size, not from the grid's. With
+// SetWordProcessorLayout, it is less than 0 for smaller text, what that rises
+// less, which the larger text of the row before may take.
 func (tf *TextFrame) extraAbove(textLine *TextLine) float32 {
 	g := tf.grid()
+	extra := textLine.font.GetAscent(textLine.fontSize) - g.font.GetAscent(g.fontSize)
 	if tf.hasParagraphGap {
-		return textLine.font.GetAscent(textLine.fontSize) - g.font.GetAscent(g.fontSize)
+		return extra
+	}
+	if tf.wordProcessor && textLine.fontSize < g.fontSize {
+		return min(0, extra)
 	}
 	if textLine.fontSize <= g.fontSize {
 		return 0
 	}
-	return max(0, textLine.font.GetAscent(textLine.fontSize)-g.font.GetAscent(g.fontSize))
+	return max(0, extra)
 }
 
 // extraBelow returns how far the text line reaches below the descent of the
@@ -517,6 +624,8 @@ func (tf *TextFrame) flow(page *Page, measured bool) [2]float32 {
 		copy(startTokens, tf.tokens)
 	}
 	startToken := tf.tokenIndex
+	startBegun := tf.begunParagraph
+	startInLongWord := tf.inLongWord
 
 	tf.elementParagraph = nil
 	tf.element = nil
@@ -524,7 +633,10 @@ func (tf *TextFrame) flow(page *Page, measured bool) [2]float32 {
 	if continued {
 		tf.continuedParagraph = tf.paragraphs[startParagraph]
 	}
+	x, w := tf.x, tf.w
 	bottom := tf.drawParagraphs(page)
+	// Back from the last paragraph's, a list's item (inset)
+	tf.x, tf.w = x, w
 	tf.closeList(page)
 	tf.textBottom = bottom
 	if tf.h > 0 {
@@ -543,8 +655,54 @@ func (tf *TextFrame) flow(page *Page, measured bool) [2]float32 {
 		tf.lineIndex = startLine
 		tf.tokens = startTokens
 		tf.tokenIndex = startToken
+		tf.begunParagraph = startBegun
+		tf.inLongWord = startInLongWord
 	}
 	return [2]float32{tf.x + tf.w, bottom}
+}
+
+// inset returns how far in from the left of the frame of the width the rows of
+// the paragraph are: a list's item's, with SetWordProcessorLayout.
+func (tf *TextFrame) inset(paragraph *Paragraph, width float32) float32 {
+	if !tf.wordProcessor || paragraph.listLabel == nil || !(paragraph.listLabelIndent > 0) {
+		return 0
+	}
+	return max(0, min(paragraph.listLabelIndent, width/2))
+}
+
+// isNumbered reports whether the paragraph is an item of a numbered list: its
+// label starts with a digit.
+func isNumbered(paragraph *Paragraph) bool {
+	label := paragraph.listLabel.text
+	return label != "" && label[0] >= '0' && label[0] <= '9'
+}
+
+// isEmptyParagraph reports whether the paragraph has no text but white space,
+// as an empty line is (a word processor's may hold a no-break space, to keep
+// its line's height).
+func isEmptyParagraph(paragraph *Paragraph) bool {
+	for _, line := range paragraph.lines {
+		for _, ch := range line.text {
+			if !unicode.IsSpace(ch) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// isSmallerHeading reports whether the heading is all smaller than the text of
+// the frame, of the grid: it sets off nothing, and the empty line above it would
+// look like a line of the text left out. Not when the grid's text is itself a
+// heading, a long title over a few words.
+func (tf *TextFrame) isSmallerHeading(heading *Paragraph) bool {
+	g := tf.grid()
+	for _, line := range heading.lines {
+		if line.fontSize >= g.fontSize {
+			return false
+		}
+	}
+	return !tf.gridInHeading
 }
 
 // drawParagraphs draws the text that is left, as much of it as fits in the
@@ -556,6 +714,8 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 	tf.rowOpen = false
 	tf.rowPlaced = false
 	tf.firstRow = false
+	tf.rowHangs = false
+	tf.firstRowNeeds = 0
 	tf.rowIndex = 0
 	tf.nextIndex = 0
 	tf.belowExtra = 0
@@ -566,8 +726,12 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 	tf.row = tf.row[:0]
 	tf.rowBottom = tf.y
 	bottom := tf.y
+	x, w := tf.x, tf.w
 	for tf.paragraphIndex < len(tf.paragraphs) {
 		paragraph := tf.paragraphs[tf.paragraphIndex]
+		inset := tf.inset(paragraph, w)
+		tf.x, tf.w = x+inset, w-inset
+		tf.xText = tf.x
 		for tf.lineIndex < len(paragraph.lines) {
 			textLine := paragraph.lines[tf.lineIndex]
 			if !tf.rowOpen && !tf.openRow(textLine) {
@@ -610,9 +774,19 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 		tf.xText = tf.x
 		tf.rowOpen = false
 		if len(paragraph.lines) > 0 {
-			// The next paragraph after an empty line of the grid, or after
-			// the gap: from the bottom of the grid's text to its top
+			// The next paragraph after an empty line of the grid, on the next
+			// line without it, or after the gap: from the bottom of the
+			// grid's text to its top
 			tf.nextIndex = tf.rowIndex + 2
+			if tf.wordProcessor {
+				tf.nextIndex = tf.rowIndex + 1
+				// A heading after an empty line of its own, unless the
+				// paragraph before is empty, an empty line already
+				if next := tf.paragraphIndex + 1; next < len(tf.paragraphs) && isHeading(tf.paragraphs[next]) &&
+					!isEmptyParagraph(paragraph) && !tf.isSmallerHeading(tf.paragraphs[next]) {
+					tf.nextIndex++
+				}
+			}
 			if tf.hasParagraphGap {
 				g := tf.grid()
 				tf.nextIndex = tf.rowIndex + 1
@@ -632,12 +806,19 @@ func (tf *TextFrame) drawParagraphs(page *Page) float32 {
 // frame. The first row of a frame always fits, so the text keeps flowing.
 func (tf *TextFrame) openRow(textLine *TextLine) bool {
 	first := !tf.rowPlaced
+	tf.rowHangs = first && tf.wordProcessor && !tf.hasParagraphGap
 	tf.rowBase, tf.rowBelow, tf.rowShift = tf.nextIndex, tf.belowExtra, tf.shift
 	tf.rowEmpty = tf.nextIndex - tf.rowIndex - 1
 	if first {
 		tf.rowBase, tf.rowBelow, tf.rowShift, tf.rowEmpty = 0, 0, 0, 0
 	}
 	if !first && !tf.fits(tf.extraAbove(textLine), textLine.font.GetDescent(textLine.fontSize)) {
+		return false
+	}
+	// A heading kept with the first line of the text it heads: one that would
+	// be the last of the frame goes on in the next with it
+	if !first && tf.wordProcessor && tf.lineIndex == 0 && tf.tokens == nil &&
+		!tf.fitsWithNext(tf.extraAbove(textLine)) {
 		return false
 	}
 	tf.rowAbove = tf.extraAbove(textLine)
@@ -650,6 +831,24 @@ func (tf *TextFrame) openRow(textLine *TextLine) bool {
 	tf.firstRow = first
 	tf.rowPlaced = true
 	return true
+}
+
+// fitsWithNext reports whether the heading of the paragraph, on the row about to
+// open, and the first line of the paragraph after it, as on the next row, both
+// fit in the frame; true for any other paragraph, and for a heading with no text
+// after it.
+func (tf *TextFrame) fitsWithNext(above float32) bool {
+	if tf.h <= 0 || tf.paragraphIndex+1 >= len(tf.paragraphs) {
+		return true
+	}
+	heading, next := tf.paragraphs[tf.paragraphIndex], tf.paragraphs[tf.paragraphIndex+1]
+	if !isHeading(heading) || isEmptyParagraph(next) {
+		return true
+	}
+	nextLine := next.lines[0]
+	index, shift := tf.placeFor(above)
+	nextRow := index + 1 + tf.linesFor(tf.extraBelow(heading.lines[0])+tf.extraAbove(nextLine))
+	return tf.baselineAt(nextRow)+shift+nextLine.font.GetDescent(nextLine.fontSize) <= tf.y+tf.h
 }
 
 // fits reports whether the open row, or the row about to open, fits in the
@@ -733,6 +932,37 @@ func (tf *TextFrame) drawTokens(page *Page, paragraph *Paragraph, textLine *Text
 		if joinsNext {
 			joined = tf.joinedWidth(paragraph, tf.lineIndex, runLength+tokenWidth, available)
 		}
+		// A word no row holds, of text lines joined: each piece where there is
+		// room, the next on after it, the row's end broken between characters
+		// (SetWordProcessorLayout); and the rest of such a word begun on a row
+		// before, its last piece too
+		neverFits := tf.wordProcessor && !leading && !reserved &&
+			(tf.inLongWord || joinsNext && tf.longerThanRow(paragraph, textLine, token))
+		tf.inLongWord = neverFits
+		if neverFits {
+			if runLength+tokenWidth <= available {
+				text := text()
+				buf.WriteString(text)
+				runLength += textWidth(textLine, text)
+				tf.tokenIndex++
+				tf.inLongWord = joinsNext
+				tf.leadingSpace = spaceToNext
+				continue
+			}
+			head := headWithin(textLine, token, available-runLength)
+			if head != "" && len(head) < len(token) {
+				buf.WriteString(head)
+				tf.tokens[tf.tokenIndex] = token[len(head):]
+				tf.addToRow(paragraph, textLine, buf.String(), false)
+				tf.drawRow(page, false)
+				buf.Reset()
+				runLength = 0
+				tf.xText = tf.x
+				tf.rowOpen = false
+				tf.nextIndex = tf.rowIndex + 1
+				continue
+			}
+		}
 		if reserved || (runLength+tokenWidth+joined) <= available {
 			text := text()
 			buf.WriteString(text)
@@ -798,6 +1028,13 @@ func (tf *TextFrame) drawTokens(page *Page, paragraph *Paragraph, textLine *Text
 	return true
 }
 
+// longerThanRow reports whether the token, the last of the text line, and the
+// words joined to it are wider than a row of the frame.
+func (tf *TextFrame) longerThanRow(paragraph *Paragraph, textLine *TextLine, token string) bool {
+	width := widthWithin(textLine, token, tf.w)
+	return width+tf.joinedWidth(paragraph, tf.lineIndex, width, tf.w) > tf.w
+}
+
 // joinedWidth returns the width of the text joined to the end of the text
 // line at the index: the first word of each text line that goes on from it, up
 // to the first of them that has more than one word. It stops as soon as the
@@ -849,10 +1086,25 @@ func widthWithin(textLine *TextLine, text string, limit float32) float32 {
 // Thai vowel that stays with the letter before it (review of 11 October
 // 2026, #14).
 func (tf *TextFrame) headThatFits(textLine *TextLine, token string) string {
+	return headUpTo(textLine, token, tf.w)
+}
+
+// headWithin returns the longest start of the token that fits in the width;
+// empty when its first character is wider.
+func headWithin(textLine *TextLine, token string, limit float32) string {
+	if textWidth(textLine, token[:nextCharacterBreakIn(token, 0)]) > limit {
+		return ""
+	}
+	return headUpTo(textLine, token, limit)
+}
+
+// headUpTo returns the longest start of the token that fits in the width, and
+// at least its first character.
+func headUpTo(textLine *TextLine, token string, limit float32) string {
 	end := nextCharacterBreakIn(token, 0)
 	for end < len(token) {
 		next := nextCharacterBreakIn(token, end)
-		if textLine.widthOf(token[:next]) > tf.w {
+		if textLine.widthOf(token[:next]) > limit {
 			break
 		}
 		end = next
@@ -913,7 +1165,11 @@ func (tf *TextFrame) drawRow(page *Page, lastRowOfParagraph bool) {
 	rowWidth := last.x + textWidth(last.textLine, trimTrailingSpaces(last.text)) - tf.x
 
 	if textAlignment == alignment.Justify && !lastRowOfParagraph {
+		begins := tf.hasWordAfter(0, 0)
 		tf.drawJustifiedRow(page, endSpace)
+		if begins {
+			tf.begunParagraph = tf.paragraphIndex + 1
+		}
 	} else {
 		var shift float32
 		if textAlignment == alignment.Right {
@@ -954,6 +1210,7 @@ func (tf *TextFrame) drawRow(page *Page, lastRowOfParagraph bool) {
 				part.paragraph.x2 = part.x + textWidth(part.textLine, part.text) + shift
 			}
 		}
+		tf.begunParagraph = tf.paragraphIndex + 1
 	}
 	tf.row = tf.row[:0]
 }
@@ -1007,6 +1264,15 @@ func (tf *TextFrame) placeRow() {
 	tf.shift = shift
 	tf.belowExtra = below
 	tf.yText = tf.baselineAt(index) + shift
+	if tf.rowHangs {
+		// The rows after the hanging one back on the grid: what it hangs
+		// below its line counted as extra below it, which the next row takes
+		// whole lines of the grid for
+		tf.belowExtra = below + shift
+		tf.shift = 0
+		g := tf.grid()
+		tf.firstRowNeeds = g.font.GetAscent(g.fontSize) + max(0, above)
+	}
 	for _, part := range tf.row {
 		line := part.textLine
 		if part.text != "" {
@@ -1041,15 +1307,35 @@ func (tf *TextFrame) beginParagraphElement(page *Page, paragraph *Paragraph, x, 
 		if paragraph.listLabel != nil {
 			// The label of the item is drawn where the item begins, so that a
 			// reader reads it before the text of the item.
+			numbered := tf.wordProcessor && isNumbered(paragraph)
+			// One from 1 right after an item is another list's first
+			starts := numbered && !continued && paragraph.listLabel.text == "1."
+			if tf.inList && (tf.listNumbered != numbered || starts) {
+				tf.closeList(page)
+			}
 			if !tf.inList {
-				page.BeginStructElement(structelem.L)
+				attributes := ""
+				if numbered {
+					attributes = "<</O /List /ListNumbering /Decimal>>"
+				}
+				page.beginStructElement(structelem.L, attributes)
 				tf.inList = true
+				tf.listNumbered = numbered
 			}
 			page.BeginStructElement(structelem.LI)
-			if !continued {
+			labeled := continued
+			if tf.wordProcessor {
+				labeled = tf.begunParagraph == tf.paragraphIndex+1
+			}
+			if !labeled {
+				// Of a narrow frame, no farther than its rows are in
+				indent := paragraph.listLabelIndent
+				if tf.wordProcessor && !(indent <= tf.w) {
+					indent = tf.w
+				}
 				label := paragraph.listLabel
 				label.SetStructureType(structelem.Lbl)
-				label.SetLocation(x-paragraph.listLabelIndent, y)
+				label.SetLocation(x-indent, y)
 				tf.draw(label, nil, page)
 			}
 			page.BeginStructElement(structelem.LBody)

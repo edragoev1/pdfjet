@@ -104,7 +104,7 @@ func drawCase(_ r: inout Random) -> [UInt8] {
         let page = Page(pdf, Letter.PORTRAIT)
         let shapes = 1 + r.below(4)
         for k in 0..<shapes {
-            switch r.below(8) {
+            switch r.below(9) {
             case 0:
                 let arc = Arc()
                 arc.setLocation(r.place(0, 612), r.place(0, 792))
@@ -186,6 +186,8 @@ func drawCase(_ r: inout Random) -> [UInt8] {
                 }
                 point.setStrokeColor(r.color())
                 point.drawOn(page)
+            case 7:
+                drawFrame(&r, font, page)
             default:
                 let line = TextLine(font, "Text \(k)")
                 line.setFontSize(r.between(4, 40))
@@ -205,6 +207,79 @@ func drawCase(_ r: inout Random) -> [UInt8] {
             message = String(message.dropFirst(earlier.count))
         }
         return Array("error: \(message)\n".utf8)
+    }
+}
+
+// Flows paragraphs of random words through frames on the page: headings,
+// lists, joined text lines, words longer than a row, every alignment, with
+// setWordProcessorLayout three times in four.
+func drawFrame(_ r: inout Random, _ font: Font, _ page: Page) {
+    let sizes: [Float] = [8, 12, 12, 12, 20, 32]
+    let alignments = [Alignment.LEFT, Alignment.RIGHT, Alignment.CENTER, Alignment.JUSTIFY]
+    var paragraphs = [Paragraph]()
+    let count = 1 + r.below(8)
+    for _ in 0..<count {
+        let paragraph = Paragraph()
+        let lines = 1 + r.below(3)
+        for j in 0..<lines {
+            var text = ""
+            let words = r.below(8)
+            for k in 0..<words {
+                let length = r.below(12) == 0 ? 20 + r.below(90) : 1 + r.below(9)
+                if k > 0 {
+                    text += " "
+                }
+                for _ in 0..<length {
+                    text.unicodeScalars.append(Unicode.Scalar(UInt8(97 + r.below(26))))
+                }
+            }
+            if j > 0 && r.below(4) == 0 {
+                text = " " + text
+            }
+            let line = TextLine(font, text)
+            line.setFontSize(sizes[r.below(6)])
+            if j > 0 && r.below(2) == 0 {
+                paragraph.addJoined(line)
+            } else {
+                paragraph.add(line)
+            }
+        }
+        if r.below(4) == 0 {
+            paragraph.setStructureType(StructElem.H2)
+        }
+        if r.below(3) == 0 {
+            let label = r.below(2) == 0 ? "\(1 + r.below(3))." : "-"
+            paragraph.setListLabel(TextLine(font, label), r.between(0, 60))
+        }
+        paragraph.setTextAlignment(alignments[r.below(4)])
+        paragraphs.append(paragraph)
+    }
+    let frame = TextFrame(paragraphs)
+    frame.setWidth(r.between(20, 300))
+    if r.below(3) == 0 {
+        frame.setLineSpacing(r.between(0.8, 3))
+    }
+    if r.below(4) == 0 {
+        frame.setParagraphGap(r.between(0, 20))
+    }
+    frame.setWordProcessorLayout(r.below(4) != 0)
+    frame.setHeight(r.between(10, 300))
+    var i = 0
+    while i < 8 && frame.hasMoreText() {
+        let x = r.between(0, 500)
+        frame.setLocation(x, r.between(0, 600))
+        switch r.below(4) {
+        case 0:
+            frame.drawOn(nil)
+        case 1:
+            frame.skip()
+        case 2:
+            frame.setFirstRowAscent(frame.getFirstRowAscent() + r.between(0, 10))
+        default:
+            break
+        }
+        frame.drawOn(page)
+        i += 1
     }
 }
 

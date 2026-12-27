@@ -3314,7 +3314,13 @@ func (page *Page) addStructElement(parent *structElement, structure structelem.S
 //	}
 //	page.EndStructElement()
 func (page *Page) BeginStructElement(structure structelem.StructElem) {
-	element := page.addStructElement(page.structParent, structure, "")
+	page.beginStructElement(structure, "")
+}
+
+// beginStructElement is BeginStructElement, the element with attributes, as a
+// list's /ListNumbering.
+func (page *Page) beginStructElement(structure structelem.StructElem, attributes string) {
+	element := page.addStructElement(page.structParent, structure, attributes)
 	page.structElementStack = append(page.structElementStack, page.structParent)
 	if element != nil {
 		page.structParent = element

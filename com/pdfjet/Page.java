@@ -3875,7 +3875,13 @@ final public class Page {
      * @param structure the structure element type.
      */
     public void beginStructElement(StructElem structure) {
-        StructElement element = addStructElement(structParent, structure, null);
+        beginStructElement(structure, null);
+    }
+
+    // beginStructElement, the element with attributes, as a list's
+    // /ListNumbering.
+    void beginStructElement(StructElem structure, String attributes) {
+        StructElement element = addStructElement(structParent, structure, attributes);
         structElementStack.add(structParent);
         if (element != null) {
             structParent = element;

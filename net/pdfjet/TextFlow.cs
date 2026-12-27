@@ -388,7 +388,7 @@ public class TextFlow {
     }
 
     // Whether the paragraph is a heading, StructElem.H1 to H6.
-    private static bool IsHeading(Paragraph paragraph) {
+    internal static bool IsHeading(Paragraph paragraph) {
         switch (paragraph.structureType) {
         case StructElem.H1: case StructElem.H2: case StructElem.H3:
         case StructElem.H4: case StructElem.H5: case StructElem.H6:

@@ -46,6 +46,16 @@ public class TextFrame : IDrawable {
     // whether it was set: the rows are then off the grid
     private float paragraphGap;
     private bool hasParagraphGap;
+    // SetWordProcessorLayout: the paragraphs laid out as in a word processor
+    private bool wordProcessor = false;
+    // SetFirstRowAscent: how far under the frame's top the baseline of a first
+    // row that hangs is at least; and how far the last one drawn needed to be
+    // for its own text
+    private float firstRowAscent = 0f;
+    private float firstRowNeeds = 0f;
+    // Whether the token is the rest of a word longer than a row, of text lines
+    // joined with no space between, begun on a row before
+    private bool inLongWord = false;
     private List<Paragraph> paragraphs;
     private float x;
     private float y;
@@ -56,6 +66,7 @@ public class TextFrame : IDrawable {
     // frame places a row, and whether it was looked for
     private TextLine gridLine = null;
     private bool gridFound = false;
+    private bool gridInHeading = false; // Whether it is a heading's
     private bool border = false;
     private float[] borderColor = {0f, 0f, 0f};
     private float borderWidth = 0.5f;
@@ -77,6 +88,8 @@ public class TextFrame : IDrawable {
     private bool rowPlaced;
     // True while the open row is the first of the frame.
     private bool firstRow;
+    // True while the open row is the first of the frame, just under its top.
+    private bool rowHangs;
     // The rows are on the lines of the grid, counted from 0 at the top of the
     // frame. The open row, or the row drawn last, is on line rowIndex, and the
     // next row goes on line nextIndex or lower: one line under the row before,
@@ -118,9 +131,15 @@ public class TextFrame : IDrawable {
     // The paragraph that an earlier frame drew the start of and this one goes
     // on with, or null: its label and its heading are not drawn or noted again.
     private Paragraph continuedParagraph;
+    // The index of the paragraph that has text drawn, and so its label, by this
+    // DrawOn or one before (SetWordProcessorLayout): a first row of spaces
+    // only, justified, draws nothing, and the label goes with the next
+    private int begunParagraph = -1;
     // Whether a list, and an item of it, are open: a run of paragraphs that
     // have a label is one list.
     private bool inList;
+    // Whether the open list is a numbered one (SetWordProcessorLayout)
+    private bool listNumbered;
     private bool inItem;
     private StructElement savedParent;
     private StructElement savedMcidParent;
@@ -243,6 +262,63 @@ public class TextFrame : IDrawable {
         return this;
     }
 
+    /// <summary>
+    /// Sets whether the paragraphs are laid out as a word processor does, the
+    /// rows after the first on the grid, so the lines of frames side by side line
+    /// up; false unless set:
+    /// <list type="bullet">
+    /// <item><description>A paragraph goes on the next line, as a wrapped line does, and an empty
+    /// paragraph is the empty line.</description></item>
+    /// <item><description>The first row hangs just under the top of the frame, as low as its tallest
+    /// text needs, off the grid; the next is on the first line of the grid with
+    /// room under it.</description></item>
+    /// <item><description>A heading (structure type H1 to H6) has one empty line above it, none at the
+    /// top of the frame, after an empty paragraph, or when it is all smaller than
+    /// the frame's main text; and it goes on in the next frame with the first line
+    /// of its text, never last in a frame.</description></item>
+    /// <item><description>Larger text lowers its row only for what it needs past the room its line has
+    /// spare: what the line spacing adds, and 0.15 of the size of the grid's text,
+    /// of the room fonts keep for accents. Smaller text under larger leaves it the
+    /// room it does not need.</description></item>
+    /// <item><description>A word longer than a row fills each row, also when it is of text lines joined
+    /// with no space between (another language or style).</description></item>
+    /// <item><description>A list's item is its indent (Paragraph.SetListLabel) in from the left of the
+    /// frame, every row of it, its label at the left of the frame and not outside
+    /// it; at most half the width. The list is tagged as numbered (/ListNumbering)
+    /// when its labels start with a digit; a bulleted and a numbered one in a row
+    /// are two lists, and so is a numbered one from "1." after another.</description></item>
+    /// </list>
+    /// With SetParagraphGap, whose rows are off the grid, only the headings kept
+    /// with their text, the long words and the lists are so.
+    /// </summary>
+    public TextFrame SetWordProcessorLayout(bool wordProcessorLayout) {
+        this.wordProcessor = wordProcessorLayout;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets how far under the top of the frame, in points, the baseline of a
+    /// first row that hangs (SetWordProcessorLayout) is at least, lower than its
+    /// text needs, and the grid of the rows after it as much lower, so that the
+    /// rows of frames side by side are level from the first: each frame given the
+    /// most that GetFirstRowAscent tells of them. 0, or NaN, for as low as the
+    /// text of the row needs.
+    /// </summary>
+    public TextFrame SetFirstRowAscent(float ascent) {
+        this.firstRowAscent = ascent > 0f ? ascent : 0f;
+        return this;
+    }
+
+    /// <summary>
+    /// Returns how far under the top of the frame, in points, the baseline of the
+    /// first row had to be for its own text, whatever SetFirstRowAscent says, when
+    /// the frame was last drawn, measured or skipped; 0 when the frame had no row,
+    /// or one that does not hang.
+    /// </summary>
+    public float GetFirstRowAscent() {
+        return firstRowNeeds;
+    }
+
     // Draws a line of text, a piece of the source, and tells the listener; not
     // when the frame only measures (no page), as nothing is drawn then, and
     // not of an empty piece, which draws nothing: the part a text line leaves
@@ -262,6 +338,11 @@ public class TextFrame : IDrawable {
         if (!gridFound) {
             gridLine = GridText(paragraphs);
             gridFound = true;
+            foreach (Paragraph paragraph in paragraphs) {
+                if (TextFlow.IsHeading(paragraph) && paragraph.lines.Contains(gridLine)) {
+                    gridInHeading = true;
+                }
+            }
         }
         return gridLine;
     }
@@ -270,9 +351,16 @@ public class TextFrame : IDrawable {
     // the index each time, and not by adding a line to the baseline before,
     // so that the baselines of a long text do not drift.
     private float BaselineAt(int index) {
+        float origin = y + GridAscent();
+        return origin + (float) ((float) index * LineAdvance(Grid()));
+    }
+
+    // Returns how far under the frame's top the first line of the grid is: the
+    // ascent of the grid's text, or lower (SetFirstRowAscent).
+    private float GridAscent() {
         TextLine line = Grid();
-        float origin = y + line.font.GetAscent(line.fontSize);
-        return origin + (float) ((float) index * LineAdvance(line));
+        float ascent = line.font.GetAscent(line.fontSize);
+        return (wordProcessor && !hasParagraphGap) ? Math.Max(ascent, firstRowAscent) : ascent;
     }
 
     // The line of the grid of the open row, and how far below it the row
@@ -285,15 +373,26 @@ public class TextFrame : IDrawable {
         if (hasParagraphGap) {
             return (rowBase, (float) (rowShift + extra));
         }
+        if (rowHangs) {
+            TextLine g = Grid();
+            float lowered = (float) (GridAscent() - g.font.GetAscent(g.fontSize));
+            return (rowBase, (float) (rowShift + Math.Max(0f, (float) (extra - lowered))));
+        }
         float room = (float) ((float) ((float) rowEmpty * LineAdvance(Grid())) / 2f);
         return (rowBase + LinesFor((float) (extra - room)), rowShift);
     }
 
     // Returns how many lines of the grid the extra height takes: none for
     // none, and a whole line for a part of one. An extra within a thousandth
-    // of a line of whole lines takes those lines.
+    // of a line of whole lines takes those lines. With SetWordProcessorLayout,
+    // the room a line has spare is taken first.
     private int LinesFor(float extra) {
-        float step = LineAdvance(Grid());
+        TextLine g = Grid();
+        float step = LineAdvance(g);
+        if (wordProcessor) {
+            float spare = Math.Max(0f, (float) (step - g.GetHeight()));
+            extra = (float) (extra - (float) (spare + (float) (0.15f * g.fontSize)));
+        }
         if (!(extra > 0f) || !(step > 0f)) {
             return 0;
         }
@@ -307,16 +406,22 @@ public class TextFrame : IDrawable {
     // word in another font, never moves a row. With SetParagraphGap, whose
     // rows are off the grid, it is the difference of the two ascents for any
     // text, less than 0 for text that rises less: the gap is from the text
-    // itself, in any font and size, not from the grid's.
+    // itself, in any font and size, not from the grid's. With
+    // SetWordProcessorLayout, it is less than 0 for smaller text, what that
+    // rises less, which the larger text of the row before may take.
     private float ExtraAbove(TextLine textLine) {
         TextLine g = Grid();
+        float extra = (float) (textLine.font.GetAscent(textLine.fontSize) - g.font.GetAscent(g.fontSize));
         if (hasParagraphGap) {
-            return (float) (textLine.font.GetAscent(textLine.fontSize) - g.font.GetAscent(g.fontSize));
+            return extra;
+        }
+        if (wordProcessor && textLine.fontSize < g.fontSize) {
+            return Math.Min(0f, extra);
         }
         if (textLine.fontSize <= g.fontSize) {
             return 0f;
         }
-        return Math.Max(0f, textLine.font.GetAscent(textLine.fontSize) - g.font.GetAscent(g.fontSize));
+        return Math.Max(0f, extra);
     }
 
     // Returns how far the text line reaches below the descent of the grid's
@@ -544,11 +649,22 @@ public class TextFrame : IDrawable {
         // every frame it made the time grow with the square of the words
         List<String> startTokens = (!measured || tokens == null) ? null : new List<String>(tokens);
         int startToken = tokenIndex;
+        int startBegun = begunParagraph;
+        bool startInLongWord = inLongWord;
 
         elementParagraph = null;
         element = null;
         continuedParagraph = continued ? paragraphs[startParagraph] : null;
-        float bottom = DrawParagraphs(page);
+        float frameX = x;
+        float frameW = w;
+        float bottom;
+        try {
+            bottom = DrawParagraphs(page);
+        } finally {
+            // Back from the last paragraph's, a list's item (Inset)
+            x = frameX;
+            w = frameW;
+        }
         CloseList(page);
         textBottom = bottom;
         if (h > 0f) {
@@ -567,8 +683,53 @@ public class TextFrame : IDrawable {
             lineIndex = startLine;
             tokens = startTokens;
             tokenIndex = startToken;
+            begunParagraph = startBegun;
+            inLongWord = startInLongWord;
         }
         return new float[] {x + w, bottom};
+    }
+
+    // Returns how far in from the left of the frame of the width the rows of
+    // the paragraph are: a list's item's, with SetWordProcessorLayout.
+    private float Inset(Paragraph paragraph, float width) {
+        if (!wordProcessor || paragraph.listLabel == null || !(paragraph.listLabelIndent > 0f)) {
+            return 0f;
+        }
+        return Math.Max(0f, Math.Min(paragraph.listLabelIndent, width / 2f));
+    }
+
+    // Whether the paragraph is an item of a numbered list: its label starts
+    // with a digit
+    private static bool IsNumbered(Paragraph paragraph) {
+        String label = paragraph.listLabel.text;
+        return label.Length > 0 && label[0] >= '0' && label[0] <= '9';
+    }
+
+    // A paragraph with no text but white space, as an empty line is (a word
+    // processor's may hold a no-break space, to keep its line's height)
+    private static bool IsEmptyParagraph(Paragraph paragraph) {
+        foreach (TextLine line in paragraph.lines) {
+            foreach (char ch in line.text) {
+                if (!char.IsWhiteSpace(ch)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // Whether the heading is all smaller than the text of the frame, of the
+    // grid: it sets off nothing, and the empty line above it would look like a
+    // line of the text left out. Not when the grid's text is itself a heading,
+    // a long title over a few words.
+    private bool IsSmallerHeading(Paragraph heading) {
+        TextLine g = Grid();
+        foreach (TextLine line in heading.lines) {
+            if (line.fontSize >= g.fontSize) {
+                return false;
+            }
+        }
+        return !gridInHeading;
     }
 
     // Draws the text that is left, as much of it as fits in the height of the
@@ -580,6 +741,8 @@ public class TextFrame : IDrawable {
         rowOpen = false;
         rowPlaced = false;
         firstRow = false;
+        rowHangs = false;
+        firstRowNeeds = 0f;
         rowIndex = 0;
         nextIndex = 0;
         belowExtra = 0f;
@@ -590,8 +753,14 @@ public class TextFrame : IDrawable {
         row.Clear();
         rowBottom = y;
         float bottom = y;
+        float frameX = x;
+        float frameW = w;
         while (paragraphIndex < paragraphs.Count) {
             Paragraph paragraph = paragraphs[paragraphIndex];
+            float inset = Inset(paragraph, frameW);
+            x = frameX + inset;
+            w = frameW - inset;
+            xText = x;
             while (lineIndex < paragraph.lines.Count) {
                 TextLine textLine = paragraph.lines[lineIndex];
                 if (!rowOpen && !OpenRow(textLine)) {
@@ -634,9 +803,17 @@ public class TextFrame : IDrawable {
             xText = x;
             rowOpen = false;
             if (paragraph.lines.Count > 0) {
-                // The next paragraph after an empty line of the grid, or
-                // after the gap: from the bottom of the grid's text to its top
-                nextIndex = rowIndex + 2;
+                // The next paragraph after an empty line of the grid, on the
+                // next line without it, or after the gap: from the bottom of
+                // the grid's text to its top
+                nextIndex = rowIndex + (wordProcessor ? 1 : 2);
+                // A heading after an empty line of its own, unless the
+                // paragraph before is empty, an empty line already
+                if (wordProcessor && paragraphIndex + 1 < paragraphs.Count
+                        && TextFlow.IsHeading(paragraphs[paragraphIndex + 1]) && !IsEmptyParagraph(paragraph)
+                        && !IsSmallerHeading(paragraphs[paragraphIndex + 1])) {
+                    nextIndex++;
+                }
                 if (hasParagraphGap) {
                     TextLine g = Grid();
                     nextIndex = rowIndex + 1;
@@ -657,11 +834,17 @@ public class TextFrame : IDrawable {
     // frame. The first row of a frame always fits, so the text keeps flowing.
     private bool OpenRow(TextLine textLine) {
         bool first = !rowPlaced;
+        rowHangs = first && wordProcessor && !hasParagraphGap;
         rowBase = first ? 0 : nextIndex;
         rowBelow = first ? 0f : belowExtra;
         rowShift = first ? 0f : shift;
         rowEmpty = first ? 0 : nextIndex - rowIndex - 1;
         if (!first && !Fits(ExtraAbove(textLine), textLine.font.GetDescent(textLine.fontSize))) {
+            return false;
+        }
+        // A heading kept with the first line of the text it heads: one that
+        // would be the last of the frame goes on in the next with it
+        if (!first && wordProcessor && lineIndex == 0 && tokens == null && !FitsWithNext(ExtraAbove(textLine))) {
             return false;
         }
         rowAbove = ExtraAbove(textLine);
@@ -674,6 +857,27 @@ public class TextFrame : IDrawable {
         firstRow = first;
         rowPlaced = true;
         return true;
+    }
+
+    // Whether the heading of the paragraph, on the row about to open, and the
+    // first line of the paragraph after it, as on the next row, both fit in the
+    // frame; true for any other paragraph, and for a heading with no text
+    // after it.
+    private bool FitsWithNext(float above) {
+        if (h <= 0f || paragraphIndex + 1 >= paragraphs.Count) {
+            return true;
+        }
+        Paragraph heading = paragraphs[paragraphIndex];
+        Paragraph next = paragraphs[paragraphIndex + 1];
+        if (!TextFlow.IsHeading(heading) || IsEmptyParagraph(next)) {
+            return true;
+        }
+        TextLine nextLine = next.lines[0];
+        var (index, placeShift) = PlaceFor(above);
+        float extra = (float) (ExtraBelow(heading.lines[0]) + ExtraAbove(nextLine));
+        int nextRow = index + 1 + LinesFor(extra);
+        float baseline = (float) (BaselineAt(nextRow) + placeShift);
+        return (float) (baseline + nextLine.font.GetDescent(nextLine.fontSize)) <= (float) (y + h);
     }
 
     // Whether the open row, or the row about to open, fits in the height of the
@@ -759,6 +963,38 @@ public class TextFrame : IDrawable {
             float tokenWidth = WidthWithin(textLine, token, available - runLength);
             float joined = joinsNext
                     ? JoinedWidth(paragraph, lineIndex, runLength + tokenWidth, available) : 0f;
+            // A word no row holds, of text lines joined: each piece where
+            // there is room, the next on after it, the row's end broken
+            // between characters (SetWordProcessorLayout); and the rest of
+            // such a word begun on a row before, its last piece too
+            bool neverFits = wordProcessor && !leading && !reserved
+                    && (inLongWord || (joinsNext && LongerThanRow(paragraph, textLine, token)));
+            inLongWord = neverFits;
+            if (neverFits) {
+                if (runLength + tokenWidth <= available) {
+                    String text = withSpace ? token + Single.space : token;
+                    buf.Append(text);
+                    runLength += Width(textLine, text);
+                    tokenIndex++;
+                    start = 0;
+                    inLongWord = joinsNext;
+                    leadingSpace = spaceToNext;
+                    continue;
+                }
+                String head = HeadWithin(textLine, token, available - runLength);
+                if (head.Length > 0 && head.Length < token.Length) {
+                    buf.Append(head);
+                    start += head.Length;
+                    AddToRow(paragraph, textLine, buf.ToString(), false);
+                    DrawRow(page, false);
+                    buf.Length = 0;
+                    runLength = 0f;
+                    xText = x;
+                    rowOpen = false;
+                    nextIndex = rowIndex + 1;
+                    continue;
+                }
+            }
             if (reserved || (runLength + tokenWidth + joined) <= available) {
                 String text = withSpace ? token + Single.space : token;
                 buf.Append(text);
@@ -857,6 +1093,13 @@ public class TextFrame : IDrawable {
         }
     }
 
+    // Whether the token, the last of the text line, and the words joined to it
+    // are wider than a row of the frame.
+    private bool LongerThanRow(Paragraph paragraph, TextLine textLine, String token) {
+        float width = WidthWithin(textLine, token, w);
+        return (float) (width + JoinedWidth(paragraph, lineIndex, width, w)) > w;
+    }
+
     // Returns the width of the text joined to the end of the text line at the
     // index: the first word of each text line that goes on from it, up to the
     // first of them that has more than one word. It stops as soon as the width
@@ -908,10 +1151,21 @@ public class TextFrame : IDrawable {
     // Thai vowel that stays with the letter before it, nor inside a surrogate
     // pair (review of 11 October 2026, #14).
     internal String HeadThatFits(TextLine textLine, String token) {
+        return HeadThatFits(textLine, token, w);
+    }
+
+    // The longest start of the token that fits in the width; empty when its
+    // first character is wider.
+    private static String HeadWithin(TextLine textLine, String token, float limit) {
+        String first = token.Substring(0, TextBlock.NextCharacterBreak(token, 0));
+        return Width(textLine, first) > limit ? "" : HeadThatFits(textLine, token, limit);
+    }
+
+    private static String HeadThatFits(TextLine textLine, String token, float limit) {
         int end = TextBlock.NextCharacterBreak(token, 0);
         while (end < token.Length) {
             int next = TextBlock.NextCharacterBreak(token, end);
-            if (textLine.WidthOf(token.Substring(0, next)) > w) {
+            if (textLine.WidthOf(token.Substring(0, next)) > limit) {
                 break;
             }
             end = next;
@@ -946,14 +1200,28 @@ public class TextFrame : IDrawable {
             if (paragraph.listLabel != null) {
                 // The label of the item is drawn where the item begins, so
                 // that a reader reads it before the text of the item.
+                bool numbered = wordProcessor && IsNumbered(paragraph);
+                // One from 1 right after an item is another list's first
+                bool starts = numbered && !continued && paragraph.listLabel.text == "1.";
+                if (inList && (listNumbered != numbered || starts)) {
+                    CloseList(page);
+                }
                 if (!inList) {
-                    page.BeginStructElement(StructElem.L);
+                    page.BeginStructElement(StructElem.L,
+                            numbered ? "<</O /List /ListNumbering /Decimal>>" : null);
                     inList = true;
+                    listNumbered = numbered;
                 }
                 page.BeginStructElement(StructElem.LI);
-                if (!continued) {
+                bool labeled = wordProcessor ? begunParagraph == paragraphIndex : continued;
+                if (!labeled) {
+                    // Of a narrow frame, no farther than its rows are in
+                    float indent = paragraph.listLabelIndent;
+                    if (wordProcessor && !(indent <= w)) {
+                        indent = w;
+                    }
                     paragraph.listLabel.SetStructureType(StructElem.LBL);
-                    paragraph.listLabel.SetLocation(x - paragraph.listLabelIndent, y);
+                    paragraph.listLabel.SetLocation(x - indent, y);
                     Draw(paragraph.listLabel, null, page);
                 }
                 page.BeginStructElement(StructElem.LBODY);
@@ -1055,6 +1323,15 @@ public class TextFrame : IDrawable {
         shift = placeShift;
         belowExtra = below;
         yText = (float) (BaselineAt(index) + placeShift);
+        if (rowHangs) {
+            // The rows after the hanging one back on the grid: what it hangs
+            // below its line counted as extra below it, which the next row
+            // takes whole lines of the grid for
+            belowExtra = (float) (below + placeShift);
+            shift = 0f;
+            TextLine g = Grid();
+            firstRowNeeds = (float) (g.font.GetAscent(g.fontSize) + Math.Max(0f, above));
+        }
         foreach (RowPart part in row) {
             TextLine line = part.textLine;
             if (part.text.Length > 0) {
@@ -1090,7 +1367,11 @@ public class TextFrame : IDrawable {
         float rowWidth = last.x + Width(last.textLine, Util.TrimTrailingSpaces(last.text)) - x;
 
         if (alignment == Alignment.JUSTIFY && !lastRowOfParagraph) {
+            bool begins = HasWordAfter(0, 0);
             DrawJustifiedRow(page, endSpace);
+            if (begins) {
+                begunParagraph = paragraphIndex;
+            }
         } else {
             float shift = 0f;
             if (alignment == Alignment.RIGHT) {
@@ -1128,6 +1409,7 @@ public class TextFrame : IDrawable {
                     part.paragraph.x2 = part.x + Width(part.textLine, part.text) + shift;
                 }
             }
+            begunParagraph = paragraphIndex;
         }
         row.Clear();
     }

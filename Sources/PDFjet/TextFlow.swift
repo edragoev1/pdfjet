@@ -252,7 +252,7 @@ public class TextFlow {
                 if needed == 0.0 {
                     continue    // No text to draw
                 }
-                if let last = item.paragraphs.last, isHeading(last) {
+                if let last = item.paragraphs.last, TextFlow.isHeading(last) {
                     // The heading and what it keeps after it, when the two fit
                     // on a page, or else the heading and the first line or the
                     // image after it
@@ -339,7 +339,7 @@ public class TextFlow {
                 return total + h
             } else {
                 let line = TextFrame.firstRowHeight(item.paragraphs, width)
-                if line > 0.0 && whole && item.paragraphs.count == 1 && isHeading(item.paragraphs[0]) {
+                if line > 0.0 && whole && item.paragraphs.count == 1 && TextFlow.isHeading(item.paragraphs[0]) {
                     total += textHeight(item, width)
                 } else if line > 0.0 {
                     return total + line
@@ -382,7 +382,7 @@ public class TextFlow {
     }
 
     // Whether the paragraph is a heading, StructElem.H1 to H6.
-    private func isHeading(_ paragraph: Paragraph) -> Bool {
+    static func isHeading(_ paragraph: Paragraph) -> Bool {
         switch paragraph.structureType {
         case .H1, .H2, .H3, .H4, .H5, .H6:
             return true

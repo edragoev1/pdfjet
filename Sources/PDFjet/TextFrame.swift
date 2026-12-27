@@ -41,6 +41,16 @@ public class TextFrame : Drawable {
     // whether it was set: the rows are then off the grid
     private var paragraphGap: Float = 0.0
     private var hasParagraphGap = false
+    // setWordProcessorLayout: the paragraphs laid out as in a word processor
+    private var wordProcessor = false
+    // setFirstRowAscent: how far under the frame's top the baseline of a first
+    // row that hangs is at least; and how far the last one drawn needed to be
+    // for its own text
+    private var firstRowAscent: Float = 0.0
+    private var firstRowNeeds: Float = 0.0
+    // Whether the token is the rest of a word longer than a row, of text lines
+    // joined with no space between, begun on a row before
+    private var inLongWord = false
     private var paragraphs: [Paragraph]
     private var x: Float = 0.0
     private var y: Float = 0.0
@@ -51,6 +61,7 @@ public class TextFrame : Drawable {
     // frame places a row, and whether it was looked for
     private var gridLine: TextLine? = nil
     private var gridFound = false
+    private var gridInHeading = false   // Whether it is a heading's
     private var border = false
     private var borderColor: [Float] = [0.0, 0.0, 0.0]
     private var borderWidth: Float = 0.5
@@ -71,6 +82,7 @@ public class TextFrame : Drawable {
     private var rowOpen = false
     private var rowPlaced = false
     private var firstRow = false        // The open row is the first of the frame
+    private var rowHangs = false        // The open row is the first, just under the frame's top
     // The rows are on the lines of the grid, counted from 0 at the top of the
     // frame. The open row, or the row drawn last, is on line rowIndex, and the
     // next row goes on line nextIndex or lower: one line under the row before,
@@ -112,9 +124,15 @@ public class TextFrame : Drawable {
     // The paragraph that an earlier frame drew the start of and this one goes
     // on with, or nil: its label and its heading are not drawn or noted again.
     private var continuedParagraph: Paragraph?
+    // The index of the paragraph that has text drawn, and so its label, by this
+    // drawOn or one before (setWordProcessorLayout): a first row of spaces
+    // only, justified, draws nothing, and the label goes with the next
+    private var begunParagraph = -1
     // Whether a list, and an item of it, are open: a run of paragraphs that
     // have a label is one list.
     private var inList = false
+    // Whether the open list is a numbered one (setWordProcessorLayout)
+    private var listNumbered = false
     private var inItem = false
     private var savedParent: StructElement?
     private var savedMcidParent: StructElement?
@@ -214,6 +232,60 @@ public class TextFrame : Drawable {
         return self
     }
 
+    /// Sets whether the paragraphs are laid out as a word processor does, the
+    /// rows after the first on the grid, so the lines of frames side by side
+    /// line up; false unless set:
+    ///
+    /// - A paragraph goes on the next line, as a wrapped line does, and an
+    ///   empty paragraph is the empty line.
+    /// - The first row hangs just under the top of the frame, as low as its
+    ///   tallest text needs, off the grid; the next is on the first line of the
+    ///   grid with room under it.
+    /// - A heading (structure type H1 to H6) has one empty line above it, none
+    ///   at the top of the frame, after an empty paragraph, or when it is all
+    ///   smaller than the frame's main text; and it goes on in the next frame
+    ///   with the first line of its text, never last in a frame.
+    /// - Larger text lowers its row only for what it needs past the room its
+    ///   line has spare: what the line spacing adds, and 0.15 of the size of
+    ///   the grid's text, of the room fonts keep for accents. Smaller text
+    ///   under larger leaves it the room it does not need.
+    /// - A word longer than a row fills each row, also when it is of text lines
+    ///   joined with no space between (another language or style).
+    /// - A list's item is its indent (Paragraph.setListLabel) in from the left
+    ///   of the frame, every row of it, its label at the left of the frame and
+    ///   not outside it; at most half the width. The list is tagged as numbered
+    ///   (/ListNumbering) when its labels start with a digit; a bulleted and a
+    ///   numbered one in a row are two lists, and so is a numbered one from
+    ///   "1." after another.
+    ///
+    /// With setParagraphGap, whose rows are off the grid, only the headings
+    /// kept with their text, the long words and the lists are so.
+    @discardableResult
+    public func setWordProcessorLayout(_ wordProcessorLayout: Bool) -> TextFrame {
+        self.wordProcessor = wordProcessorLayout
+        return self
+    }
+
+    /// Sets how far under the top of the frame, in points, the baseline of a
+    /// first row that hangs (setWordProcessorLayout) is at least, lower than its
+    /// text needs, and the grid of the rows after it as much lower, so that the
+    /// rows of frames side by side are level from the first: each frame given
+    /// the most that getFirstRowAscent tells of them. 0, or NaN, for as low as
+    /// the text of the row needs.
+    @discardableResult
+    public func setFirstRowAscent(_ ascent: Float) -> TextFrame {
+        self.firstRowAscent = ascent > 0.0 ? ascent : 0.0
+        return self
+    }
+
+    /// Returns how far under the top of the frame, in points, the baseline of
+    /// the first row had to be for its own text, whatever setFirstRowAscent
+    /// says, when the frame was last drawn, measured or skipped; 0 when the
+    /// frame had no row, or one that does not hang.
+    public func getFirstRowAscent() -> Float {
+        return firstRowNeeds
+    }
+
     // Draws a line of text, a piece of the source, and tells the listener; not
     // when the frame only measures (no page), as nothing is drawn then, and
     // not of an empty piece, which draws nothing: the part a text line leaves
@@ -233,6 +305,11 @@ public class TextFrame : Drawable {
         if !gridFound {
             gridLine = TextFrame.gridText(paragraphs)
             gridFound = true
+            for paragraph in paragraphs where TextFlow.isHeading(paragraph) {
+                if paragraph.lines.contains(where: { $0 === gridLine }) {
+                    gridInHeading = true
+                }
+            }
         }
         return gridLine!
     }
@@ -241,9 +318,16 @@ public class TextFrame : Drawable {
     // the index each time, and not by adding a line to the baseline before,
     // so that the baselines of a long text do not drift.
     private func baselineAt(_ index: Int) -> Float {
+        let origin: Float = y + gridAscent()
+        return origin + Float(index) * lineAdvance(grid())
+    }
+
+    // Returns how far under the frame's top the first line of the grid is: the
+    // ascent of the grid's text, or lower (setFirstRowAscent).
+    private func gridAscent() -> Float {
         let line = grid()
-        let origin = y + line.font!.getAscent(line.fontSize)
-        return origin + Float(index) * lineAdvance(line)
+        let ascent = line.font!.getAscent(line.fontSize)
+        return (wordProcessor && !hasParagraphGap) ? max(ascent, firstRowAscent) : ascent
     }
 
     // The line of the grid of the open row, and how far below it the row
@@ -256,15 +340,28 @@ public class TextFrame : Drawable {
         if hasParagraphGap {
             return (rowBase, rowShift + extra)
         }
+        if rowHangs {
+            let g = grid()
+            let lowered: Float = gridAscent() - g.font!.getAscent(g.fontSize)
+            return (rowBase, rowShift + max(0.0, extra - lowered))
+        }
         let room: Float = Float(rowEmpty) * lineAdvance(grid()) / 2.0
         return (rowBase + linesFor(extra - room), rowShift)
     }
 
     // Returns how many lines of the grid the extra height takes: none for
     // none, and a whole line for a part of one. An extra within a thousandth
-    // of a line of whole lines takes those lines.
-    private func linesFor(_ extra: Float) -> Int {
-        let step = lineAdvance(grid())
+    // of a line of whole lines takes those lines. With setWordProcessorLayout,
+    // the room a line has spare is taken first.
+    private func linesFor(_ height: Float) -> Int {
+        let g = grid()
+        let step = lineAdvance(g)
+        var extra = height
+        if wordProcessor {
+            let spare: Float = max(0.0, step - g.getHeight())
+            let accents: Float = 0.15 * g.fontSize
+            extra -= spare + accents
+        }
         if !(extra > 0.0) || !(step > 0.0) {
             return 0
         }
@@ -278,16 +375,22 @@ public class TextFrame : Drawable {
     // word in another font, never moves a row. With setParagraphGap, whose
     // rows are off the grid, it is the difference of the two ascents for any
     // text, less than 0 for text that rises less: the gap is from the text
-    // itself, in any font and size, not from the grid's.
+    // itself, in any font and size, not from the grid's. With
+    // setWordProcessorLayout, it is less than 0 for smaller text, what that
+    // rises less, which the larger text of the row before may take.
     private func extraAbove(_ textLine: TextLine) -> Float {
         let g = grid()
+        let extra: Float = textLine.font!.getAscent(textLine.fontSize) - g.font!.getAscent(g.fontSize)
         if hasParagraphGap {
-            return textLine.font!.getAscent(textLine.fontSize) - g.font!.getAscent(g.fontSize)
+            return extra
+        }
+        if wordProcessor && textLine.fontSize < g.fontSize {
+            return min(0.0, extra)
         }
         if textLine.fontSize <= g.fontSize {
             return 0.0
         }
-        return max(0.0, textLine.font!.getAscent(textLine.fontSize) - g.font!.getAscent(g.fontSize))
+        return max(0.0, extra)
     }
 
     // Returns how far the text line reaches below the descent of the grid's
@@ -516,6 +619,8 @@ public class TextFrame : Drawable {
         // every frame it made the words copied at the first change
         let startTokens = measured ? tokens : nil
         let startToken = tokenIndex
+        let startBegun = begunParagraph
+        let startInLongWord = inLongWord
 
         elementParagraph = nil
         element = nil
@@ -523,7 +628,11 @@ public class TextFrame : Drawable {
         if continued {
             continuedParagraph = paragraphs[startParagraph]
         }
+        let (frameX, frameW) = (x, w)
         var bottom = drawParagraphs(page)
+        // Back from the last paragraph's, a list's item (inset)
+        x = frameX
+        w = frameW
         closeList(page)
         textBottom = bottom
         if h > 0.0 {
@@ -542,8 +651,44 @@ public class TextFrame : Drawable {
             lineIndex = startLine
             tokens = startTokens
             tokenIndex = startToken
+            begunParagraph = startBegun
+            inLongWord = startInLongWord
         }
         return [x + w, bottom]
+    }
+
+    // Returns how far in from the left of the frame of the width the rows of
+    // the paragraph are: a list's item's, with setWordProcessorLayout.
+    private func inset(_ paragraph: Paragraph, _ width: Float) -> Float {
+        if !wordProcessor || paragraph.listLabel == nil || !(paragraph.listLabelIndent > 0.0) {
+            return 0.0
+        }
+        return max(0.0, min(paragraph.listLabelIndent, width / 2.0))
+    }
+
+    // Whether the label is of an item of a numbered list: it starts with a digit
+    private static func isNumbered(_ label: TextLine) -> Bool {
+        guard let first = label.text?.unicodeScalars.first else {
+            return false
+        }
+        return first >= "0" && first <= "9"
+    }
+
+    // A paragraph with no text but white space, as an empty line is (a word
+    // processor's may hold a no-break space, to keep its line's height)
+    private static func isEmptyParagraph(_ paragraph: Paragraph) -> Bool {
+        return paragraph.lines.allSatisfy { line in
+            (line.text ?? "").unicodeScalars.allSatisfy { $0.properties.isWhitespace }
+        }
+    }
+
+    // Whether the heading is all smaller than the text of the frame, of the
+    // grid: it sets off nothing, and the empty line above it would look like a
+    // line of the text left out. Not when the grid's text is itself a heading,
+    // a long title over a few words.
+    private func isSmallerHeading(_ heading: Paragraph) -> Bool {
+        let size = grid().fontSize
+        return !gridInHeading && heading.lines.allSatisfy { $0.fontSize < size }
     }
 
     // Draws the text that is left, as much of it as fits in the height of the
@@ -555,6 +700,8 @@ public class TextFrame : Drawable {
         rowOpen = false
         rowPlaced = false
         firstRow = false
+        rowHangs = false
+        firstRowNeeds = 0.0
         rowIndex = 0
         nextIndex = 0
         belowExtra = 0.0
@@ -565,8 +712,13 @@ public class TextFrame : Drawable {
         row.removeAll()
         rowBottom = y
         var bottom = y
+        let (frameX, frameW) = (x, w)
         while paragraphIndex < paragraphs.count {
             let paragraph = paragraphs[paragraphIndex]
+            let inset = self.inset(paragraph, frameW)
+            x = frameX + inset
+            w = frameW - inset
+            xText = x
             while lineIndex < paragraph.lines.count {
                 let textLine = paragraph.lines[lineIndex]
                 if !rowOpen && !openRow(textLine) {
@@ -609,9 +761,18 @@ public class TextFrame : Drawable {
             xText = x
             rowOpen = false
             if !paragraph.lines.isEmpty {
-                // The next paragraph after an empty line of the grid, or
-                // after the gap: from the bottom of the grid's text to its top
-                nextIndex = rowIndex + 2
+                // The next paragraph after an empty line of the grid, on the
+                // next line without it, or after the gap: from the bottom of
+                // the grid's text to its top
+                nextIndex = rowIndex + (wordProcessor ? 1 : 2)
+                // A heading after an empty line of its own, unless the
+                // paragraph before is empty, an empty line already
+                if wordProcessor && paragraphIndex + 1 < paragraphs.count
+                        && TextFlow.isHeading(paragraphs[paragraphIndex + 1])
+                        && !TextFrame.isEmptyParagraph(paragraph)
+                        && !isSmallerHeading(paragraphs[paragraphIndex + 1]) {
+                    nextIndex += 1
+                }
                 if hasParagraphGap {
                     let g = grid()
                     nextIndex = rowIndex + 1
@@ -632,11 +793,17 @@ public class TextFrame : Drawable {
     // frame. The first row of a frame always fits, so the text keeps flowing.
     private func openRow(_ textLine: TextLine) -> Bool {
         let first = !rowPlaced
+        rowHangs = first && wordProcessor && !hasParagraphGap
         rowBase = first ? 0 : nextIndex
         rowBelow = first ? 0.0 : belowExtra
         rowShift = first ? 0.0 : shift
         rowEmpty = first ? 0 : nextIndex - rowIndex - 1
         if !first && !fits(extraAbove(textLine), textLine.font!.getDescent(textLine.fontSize)) {
+            return false
+        }
+        // A heading kept with the first line of the text it heads: one that
+        // would be the last of the frame goes on in the next with it
+        if !first && wordProcessor && lineIndex == 0 && tokens == nil && !fitsWithNext(extraAbove(textLine)) {
             return false
         }
         rowAbove = extraAbove(textLine)
@@ -649,6 +816,26 @@ public class TextFrame : Drawable {
         firstRow = first
         rowPlaced = true
         return true
+    }
+
+    // Whether the heading of the paragraph, on the row about to open, and the
+    // first line of the paragraph after it, as on the next row, both fit in the
+    // frame; true for any other paragraph, and for a heading with no text
+    // after it.
+    private func fitsWithNext(_ above: Float) -> Bool {
+        if h <= 0.0 || paragraphIndex + 1 >= paragraphs.count {
+            return true
+        }
+        let heading = paragraphs[paragraphIndex]
+        let next = paragraphs[paragraphIndex + 1]
+        if !TextFlow.isHeading(heading) || TextFrame.isEmptyParagraph(next) {
+            return true
+        }
+        let nextLine = next.lines[0]
+        let place = placeFor(above)
+        let nextRow = place.index + 1 + linesFor(extraBelow(heading.lines[0]) + extraAbove(nextLine))
+        let baseline: Float = baselineAt(nextRow) + place.shift
+        return baseline + nextLine.font!.getDescent(nextLine.fontSize) <= y + h
     }
 
     // Whether the open row, or the row about to open, fits in the height of the
@@ -738,6 +925,40 @@ public class TextFrame : Drawable {
             let tokenWidth = TextFrame.widthWithin(textLine, token, available - runLength)
             let joined = joinsNext
                     ? joinedWidth(paragraph, lineIndex, runLength + tokenWidth, available) : 0.0
+            // A word no row holds, of text lines joined: each piece where
+            // there is room, the next on after it, the row's end broken
+            // between characters (setWordProcessorLayout); and the rest of
+            // such a word begun on a row before, its last piece too
+            let neverFits = wordProcessor && !leading && !reserved
+                    && (inLongWord || (joinsNext && longerThanRow(paragraph, textLine, token)))
+            inLongWord = neverFits
+            if neverFits {
+                if runLength + tokenWidth <= available {
+                    let text = withSpace ? token + Single.space : token
+                    buf.append(text)
+                    runLength += TextFrame.width(textLine, text)
+                    tokenIndex += 1
+                    start = nil
+                    inLongWord = joinsNext
+                    leadingSpace = spaceToNext
+                    continue
+                }
+                let scalars = token.unicodeScalars
+                let end = TextFrame.headWithin(textLine, token, available - runLength)
+                if end > scalars.startIndex && end < scalars.endIndex {
+                    buf.append(String(scalars[..<end]))
+                    let consumed = scalars.distance(from: scalars.startIndex, to: end)
+                    start = whole.unicodeScalars.index(from, offsetBy: consumed)
+                    addToRow(paragraph, textLine, buf, false)
+                    drawRow(page, false)
+                    buf = ""
+                    runLength = 0.0
+                    xText = x
+                    rowOpen = false
+                    nextIndex = rowIndex + 1
+                    continue
+                }
+            }
             if reserved || (runLength + tokenWidth + joined) <= available {
                 let text = withSpace ? token + Single.space : token
                 buf.append(text)
@@ -810,6 +1031,13 @@ public class TextFrame : Drawable {
         addToRow(paragraph, textLine, buf, true)
         xText += textLine.widthOf(buf)
         return true
+    }
+
+    // Whether the token, the last of the text line, and the words joined to it
+    // are wider than a row of the frame.
+    private func longerThanRow(_ paragraph: Paragraph, _ textLine: TextLine, _ token: String) -> Bool {
+        let width = TextFrame.widthWithin(textLine, token, w)
+        return width + joinedWidth(paragraph, lineIndex, width, w) > w
     }
 
     // Returns the width of the text joined to the end of the text line at the
@@ -901,11 +1129,28 @@ public class TextFrame : Drawable {
     // combining mark or a Thai vowel that stays with the letter before it
     // (review of 11 October 2026, #14).
     func headThatFits(_ textLine: TextLine, _ token: String) -> String.UnicodeScalarView.Index {
+        return TextFrame.headThatFits(textLine, token, w)
+    }
+
+    // The end of the longest start of the token that fits in the width; the
+    // start of the token when its first character is wider.
+    private static func headWithin(
+            _ textLine: TextLine, _ token: String, _ limit: Float) -> String.UnicodeScalarView.Index {
+        let scalars = token.unicodeScalars
+        let first = nextCharacterBreakIn(scalars, scalars.startIndex)
+        if width(textLine, String(scalars[..<first])) > limit {
+            return scalars.startIndex
+        }
+        return headThatFits(textLine, token, limit)
+    }
+
+    private static func headThatFits(
+            _ textLine: TextLine, _ token: String, _ limit: Float) -> String.UnicodeScalarView.Index {
         let scalars = token.unicodeScalars
         var end = TextFrame.nextCharacterBreakIn(scalars, scalars.startIndex)
         while end < scalars.endIndex {
             let next = TextFrame.nextCharacterBreakIn(scalars, end)
-            if textLine.widthOf(String(scalars[..<next])) > w {
+            if textLine.widthOf(String(scalars[..<next])) > limit {
                 break
             }
             end = next
@@ -961,14 +1206,28 @@ public class TextFrame : Drawable {
             if let label = paragraph.listLabel {
                 // The label of the item is drawn where the item begins, so
                 // that a reader reads it before the text of the item.
+                let numbered = wordProcessor && TextFrame.isNumbered(label)
+                // One from 1 right after an item is another list's first
+                let starts = numbered && !continued && label.text == "1."
+                if inList && (listNumbered != numbered || starts) {
+                    closeList(page)
+                }
                 if !inList {
-                    page.beginStructElement(StructElem.L)
+                    page.beginStructElement(StructElem.L,
+                            numbered ? "<</O /List /ListNumbering /Decimal>>" : nil)
                     inList = true
+                    listNumbered = numbered
                 }
                 page.beginStructElement(StructElem.LI)
-                if !continued {
+                let labeled = wordProcessor ? begunParagraph == paragraphIndex : continued
+                if !labeled {
+                    // Of a narrow frame, no farther than its rows are in
+                    var indent = paragraph.listLabelIndent
+                    if wordProcessor && !(indent <= w) {
+                        indent = w
+                    }
                     label.setStructureType(StructElem.LBL)
-                    label.setLocation(x - paragraph.listLabelIndent, y)
+                    label.setLocation(x - indent, y)
                     drawLine(label, nil, page)
                 }
                 page.beginStructElement(StructElem.LBODY)
@@ -1068,6 +1327,15 @@ public class TextFrame : Drawable {
         shift = place.shift
         belowExtra = below
         yText = baselineAt(place.index) + place.shift
+        if rowHangs {
+            // The rows after the hanging one back on the grid: what it hangs
+            // below its line counted as extra below it, which the next row
+            // takes whole lines of the grid for
+            belowExtra = below + place.shift
+            shift = 0.0
+            let g = grid()
+            firstRowNeeds = g.font!.getAscent(g.fontSize) + max(0.0, above)
+        }
         for part in row {
             let line = part.textLine
             if !part.text.isEmpty {
@@ -1100,7 +1368,11 @@ public class TextFrame : Drawable {
         let paragraph = row[0].paragraph
         let alignment = paragraph.explicitAlignment ? paragraph.alignment : Alignment.LEFT
         if alignment == Alignment.JUSTIFY && !lastRowOfParagraph {
+            let begins = row.contains { $0.text.utf8.contains { $0 != 0x20 } }
             drawJustifiedRow(page, endSpace)
+            if begins {
+                begunParagraph = paragraphIndex
+            }
         } else {
             var shift: Float = 0.0
             if alignment == Alignment.RIGHT || alignment == Alignment.CENTER {
@@ -1143,6 +1415,7 @@ public class TextFrame : Drawable {
                     part.paragraph.x2 = part.x + TextFrame.width(part.textLine, part.text) + shift
                 }
             }
+            begunParagraph = paragraphIndex
         }
         row.removeAll()
     }

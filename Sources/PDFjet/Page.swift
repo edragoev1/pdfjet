@@ -3630,7 +3630,13 @@ public class Page {
     /// drawn one at a time. The calls nest, and every one needs its
     /// endStructElement. In a document that is not tagged both do nothing.
     public func beginStructElement(_ structure: StructElem) {
-        let element = addStructElement(structParent, structure, nil)
+        beginStructElement(structure, nil)
+    }
+
+    // beginStructElement, the element with attributes, as a list's
+    // /ListNumbering.
+    func beginStructElement(_ structure: StructElem, _ attributes: String?) {
+        let element = addStructElement(structParent, structure, attributes)
         structElementStack.append(structParent)
         if element != nil {
             structParent = element

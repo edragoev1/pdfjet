@@ -101,6 +101,73 @@ public class TextFrame implements Drawable {
         return this;
     }
 
+    /**
+     * Sets whether the paragraphs are laid out as a word processor does, the
+     * rows after the first on the grid, so the lines of frames side by side
+     * line up:
+     * <ul>
+     * <li>A paragraph goes on the next line, as a wrapped line does, and an
+     * empty paragraph is the empty line.</li>
+     * <li>The first row hangs just under the top of the frame, as low as its
+     * tallest text needs, off the grid; the next is on the first line of the
+     * grid with room under it.</li>
+     * <li>A heading (structure type H1 to H6) has one empty line above it,
+     * none at the top of the frame, after an empty paragraph, or when it is
+     * all smaller than the frame's main text; and it goes on in the next
+     * frame with the first line of its text, never last in a frame.</li>
+     * <li>Larger text lowers its row only for what it needs past the room its
+     * line has spare: what the line spacing adds, and 0.15 of the size of the
+     * grid's text, of the room fonts keep for accents. Smaller text under
+     * larger leaves it the room it does not need.</li>
+     * <li>A word longer than a row fills each row, also when it is of text
+     * lines joined with no space between (another language or style).</li>
+     * <li>A list's item is its indent (Paragraph.setListLabel) in from the
+     * left of the frame, every row of it, its label at the left of the frame
+     * and not outside it; at most half the width. The list is tagged as
+     * numbered (/ListNumbering) when its labels start with a digit; a
+     * bulleted and a numbered one in a row are two lists, and so is a
+     * numbered one from "1." after another.</li>
+     * </ul>
+     * With setParagraphGap, whose rows are off the grid, only the headings
+     * kept with their text, the long words and the lists are so.
+     *
+     * @param wordProcessorLayout true for the layout of a word processor;
+     *     false unless set.
+     * @return this TextFrame.
+     */
+    public TextFrame setWordProcessorLayout(boolean wordProcessorLayout) {
+        this.wordProcessor = wordProcessorLayout;
+        return this;
+    }
+
+    /**
+     * Sets how far under the top of the frame the baseline of a first row that
+     * hangs (setWordProcessorLayout) is at least, lower than its text needs,
+     * and the grid of the rows after it as much lower, so that the rows of
+     * frames side by side are level from the first: each frame given the most
+     * that getFirstRowAscent tells of them.
+     *
+     * @param ascent the distance in points; 0, or NaN, for as low as the text
+     *     of the row needs.
+     * @return this TextFrame.
+     */
+    public TextFrame setFirstRowAscent(float ascent) {
+        this.firstRowAscent = ascent > 0f ? ascent : 0f;
+        return this;
+    }
+
+    /**
+     * Returns how far under the top of the frame the baseline of the first row
+     * had to be for its own text, whatever setFirstRowAscent says, when the
+     * frame was last drawn, measured or skipped.
+     *
+     * @return the distance in points; 0 when the frame had no row, or one that
+     *     does not hang.
+     */
+    public float getFirstRowAscent() {
+        return firstRowNeeds;
+    }
+
     // Draws a line of text, a piece of the source, and tells the listener;
     // not when the frame only measures (no page), as nothing is drawn then,
     // and not of an empty piece, which draws nothing: the part a text line
@@ -112,6 +179,17 @@ public class TextFrame implements Drawable {
         line.drawOn(page);
     }
 
+    // setWordProcessorLayout: the paragraphs laid out as in a word processor
+    private boolean wordProcessor = false;
+    // setFirstRowAscent: how far under the frame's top the baseline of a first
+    // row that hangs is at least; and how far the last one drawn needed to be
+    // for its own text
+    private float firstRowAscent = 0f;
+    private float firstRowNeeds = 0f;
+    // Whether the token is the rest of a word longer than a row, of text lines
+    // joined with no space between, begun on a row before
+    private boolean inLongWord = false;
+
     private final List<Paragraph> paragraphs;
     private float x;
     private float y;
@@ -122,6 +200,7 @@ public class TextFrame implements Drawable {
     // frame places a row, and whether it was looked for
     private TextLine gridLine = null;
     private boolean gridFound = false;
+    private boolean gridInHeading = false;  // Whether it is a heading's
     private boolean border = false;
     private float[] borderColor = {0f, 0f, 0f};
     private float borderWidth = 0.5f;
@@ -143,6 +222,8 @@ public class TextFrame implements Drawable {
     private boolean rowPlaced;
     // True while the open row is the first of the frame.
     private boolean firstRow;
+    // True while the open row is the first of the frame, just under its top.
+    private boolean rowHangs;
     // The rows are on the lines of the grid, counted from 0 at the top of the
     // frame. The open row, or the row drawn last, is on line rowIndex, and the
     // next row goes on line nextIndex or lower: one line under the row before,
@@ -184,9 +265,15 @@ public class TextFrame implements Drawable {
     // The paragraph that an earlier frame drew the start of and this one goes
     // on with, or null: its label and its heading are not drawn or noted again.
     private Paragraph continuedParagraph;
+    // The index of the paragraph that has text drawn, and so its label, by this
+    // drawOn or one before (setWordProcessorLayout): a first row of spaces
+    // only, justified, draws nothing, and the label goes with the next
+    private int begunParagraph = -1;
     // Whether a list, and an item of it, are open: a run of paragraphs that
     // have a label is one list.
     private boolean inList;
+    // Whether the open list is a numbered one (setWordProcessorLayout)
+    private boolean listNumbered;
     private boolean inItem;
 
     // The text of the row being drawn, drawn when the row is complete, so that it
@@ -303,6 +390,11 @@ public class TextFrame implements Drawable {
         if (!gridFound) {
             gridLine = gridText(paragraphs);
             gridFound = true;
+            for (Paragraph paragraph : paragraphs) {
+                if (TextFlow.isHeading(paragraph) && paragraph.lines.contains(gridLine)) {
+                    gridInHeading = true;
+                }
+            }
         }
         return gridLine;
     }
@@ -311,9 +403,16 @@ public class TextFrame implements Drawable {
     // the index each time, and not by adding a line to the baseline before,
     // so that the baselines of a long text do not drift.
     private float baselineAt(int index) {
+        float origin = y + gridAscent();
+        return origin + (float) index * lineAdvance(grid());
+    }
+
+    // Returns how far under the frame's top the first line of the grid is: the
+    // ascent of the grid's text, or lower (setFirstRowAscent).
+    private float gridAscent() {
         TextLine line = grid();
-        float origin = y + line.font.getAscent(line.fontSize);
-        return origin + (float) index * lineAdvance(line);
+        float ascent = line.font.getAscent(line.fontSize);
+        return (wordProcessor && !hasParagraphGap) ? Math.max(ascent, firstRowAscent) : ascent;
     }
 
     // The line of the grid of the open row, and how far below it the row
@@ -331,6 +430,13 @@ public class TextFrame implements Drawable {
             placeShift = rowShift + extra;
             return;
         }
+        if (rowHangs) {
+            TextLine g = grid();
+            float lowered = gridAscent() - g.font.getAscent(g.fontSize);
+            placeIndex = rowBase;
+            placeShift = rowShift + Math.max(0f, extra - lowered);
+            return;
+        }
         float room = (float) rowEmpty * lineAdvance(grid()) / 2f;
         placeIndex = rowBase + linesFor(extra - room);
         placeShift = rowShift;
@@ -338,9 +444,15 @@ public class TextFrame implements Drawable {
 
     // Returns how many lines of the grid the extra height takes: none for
     // none, and a whole line for a part of one. An extra within a thousandth
-    // of a line of whole lines takes those lines.
+    // of a line of whole lines takes those lines. With setWordProcessorLayout,
+    // the room a line has spare is taken first.
     private int linesFor(float extra) {
-        float step = lineAdvance(grid());
+        TextLine g = grid();
+        float step = lineAdvance(g);
+        if (wordProcessor) {
+            float spare = Math.max(0f, step - g.getHeight());
+            extra -= spare + 0.15f * g.fontSize;
+        }
         if (!(extra > 0f) || !(step > 0f)) {
             return 0;
         }
@@ -353,16 +465,22 @@ public class TextFrame implements Drawable {
     // word in another font, never moves a row. With setParagraphGap, whose
     // rows are off the grid, it is the difference of the two ascents for any
     // text, less than 0 for text that rises less: the gap is from the text
-    // itself, in any font and size, not from the grid's.
+    // itself, in any font and size, not from the grid's. With
+    // setWordProcessorLayout, it is less than 0 for smaller text, what that
+    // rises less, which the larger text of the row before may take.
     private float extraAbove(TextLine textLine) {
         TextLine g = grid();
+        float extra = textLine.font.getAscent(textLine.fontSize) - g.font.getAscent(g.fontSize);
         if (hasParagraphGap) {
-            return textLine.font.getAscent(textLine.fontSize) - g.font.getAscent(g.fontSize);
+            return extra;
+        }
+        if (wordProcessor && textLine.fontSize < g.fontSize) {
+            return Math.min(0f, extra);
         }
         if (textLine.fontSize <= g.fontSize) {
             return 0f;
         }
-        return Math.max(0f, textLine.font.getAscent(textLine.fontSize) - g.font.getAscent(g.fontSize));
+        return Math.max(0f, extra);
     }
 
     // Returns how far the text line reaches below the descent of the grid's
@@ -575,6 +693,8 @@ public class TextFrame implements Drawable {
         // every frame it made the time grow with the square of the words
         List<String> startTokens = (!measured || tokens == null) ? null : new ArrayList<String>(tokens);
         int startToken = tokenIndex;
+        int startBegun = begunParagraph;
+        boolean startInLongWord = inLongWord;
 
         elementParagraph = null;
         element = null;
@@ -582,7 +702,16 @@ public class TextFrame implements Drawable {
         if (continued) {
             continuedParagraph = paragraphs.get(startParagraph);
         }
-        float bottom = drawParagraphs(page);
+        float frameX = x;
+        float frameW = w;
+        float bottom;
+        try {
+            bottom = drawParagraphs(page);
+        } finally {
+            // Back from the last paragraph's, a list's item (inset)
+            x = frameX;
+            w = frameW;
+        }
         closeList(page);
         textBottom = bottom;
         if (h > 0f) {
@@ -601,8 +730,54 @@ public class TextFrame implements Drawable {
             lineIndex = startLine;
             tokens = startTokens;
             tokenIndex = startToken;
+            begunParagraph = startBegun;
+            inLongWord = startInLongWord;
         }
         return new float[] {x + w, bottom};
+    }
+
+    // Returns how far in from the left of the frame of the width the rows of
+    // the paragraph are: a list's item's, with setWordProcessorLayout.
+    private float inset(Paragraph paragraph, float width) {
+        if (!wordProcessor || paragraph.listLabel == null || !(paragraph.listLabelIndent > 0f)) {
+            return 0f;
+        }
+        return Math.max(0f, Math.min(paragraph.listLabelIndent, width / 2f));
+    }
+
+    // Whether the paragraph is an item of a numbered list: its label starts
+    // with a digit
+    private static boolean isNumbered(Paragraph paragraph) {
+        String label = paragraph.listLabel.text;
+        return !label.isEmpty() && label.charAt(0) >= '0' && label.charAt(0) <= '9';
+    }
+
+    // A paragraph with no text but white space, as an empty line is (a word
+    // processor's may hold a no-break space, to keep its line's height)
+    private static boolean isEmptyParagraph(Paragraph paragraph) {
+        for (TextLine line : paragraph.lines) {
+            for (int i = 0; i < line.text.length(); i++) {
+                char ch = line.text.charAt(i);
+                if (!Character.isSpaceChar(ch) && !(ch >= '\t' && ch <= '\r') && ch != '\u0085') {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // Whether the heading is all smaller than the text of the frame, of the
+    // grid: it sets off nothing, and the empty line above it would look like a
+    // line of the text left out. Not when the grid's text is itself a heading,
+    // a long title over a few words.
+    private boolean isSmallerHeading(Paragraph heading) {
+        TextLine g = grid();
+        for (TextLine line : heading.lines) {
+            if (line.fontSize >= g.fontSize) {
+                return false;
+            }
+        }
+        return !gridInHeading;
     }
 
     /**
@@ -665,6 +840,8 @@ public class TextFrame implements Drawable {
         rowOpen = false;
         rowPlaced = false;
         firstRow = false;
+        rowHangs = false;
+        firstRowNeeds = 0f;
         rowIndex = 0;
         nextIndex = 0;
         belowExtra = 0f;
@@ -675,8 +852,14 @@ public class TextFrame implements Drawable {
         row.clear();
         rowBottom = y;
         float bottom = y;
+        float frameX = x;
+        float frameW = w;
         while (paragraphIndex < paragraphs.size()) {
             Paragraph paragraph = paragraphs.get(paragraphIndex);
+            float inset = inset(paragraph, frameW);
+            x = frameX + inset;
+            w = frameW - inset;
+            xText = x;
             while (lineIndex < paragraph.lines.size()) {
                 TextLine textLine = paragraph.lines.get(lineIndex);
                 if (!rowOpen && !openRow(textLine)) {
@@ -719,9 +902,17 @@ public class TextFrame implements Drawable {
             xText = x;
             rowOpen = false;
             if (!paragraph.lines.isEmpty()) {
-                // The next paragraph after an empty line of the grid, or
-                // after the gap: from the bottom of the grid's text to its top
-                nextIndex = rowIndex + 2;
+                // The next paragraph after an empty line of the grid, on the
+                // next line without it, or after the gap: from the bottom of
+                // the grid's text to its top
+                nextIndex = rowIndex + (wordProcessor ? 1 : 2);
+                // A heading after an empty line of its own, unless the
+                // paragraph before is empty, an empty line already
+                if (wordProcessor && paragraphIndex + 1 < paragraphs.size()
+                        && TextFlow.isHeading(paragraphs.get(paragraphIndex + 1)) && !isEmptyParagraph(paragraph)
+                        && !isSmallerHeading(paragraphs.get(paragraphIndex + 1))) {
+                    nextIndex++;
+                }
                 if (hasParagraphGap) {
                     TextLine g = grid();
                     nextIndex = rowIndex + 1;
@@ -741,11 +932,17 @@ public class TextFrame implements Drawable {
     // frame. The first row of a frame always fits, so the text keeps flowing.
     private boolean openRow(TextLine textLine) {
         boolean first = !rowPlaced;
+        rowHangs = first && wordProcessor && !hasParagraphGap;
         rowBase = first ? 0 : nextIndex;
         rowBelow = first ? 0f : belowExtra;
         rowShift = first ? 0f : shift;
         rowEmpty = first ? 0 : nextIndex - rowIndex - 1;
         if (!first && !fits(extraAbove(textLine), textLine.font.getDescent(textLine.fontSize))) {
+            return false;
+        }
+        // A heading kept with the first line of the text it heads: one that
+        // would be the last of the frame goes on in the next with it
+        if (!first && wordProcessor && lineIndex == 0 && tokens == null && !fitsWithNext(extraAbove(textLine))) {
             return false;
         }
         rowAbove = extraAbove(textLine);
@@ -758,6 +955,27 @@ public class TextFrame implements Drawable {
         firstRow = first;
         rowPlaced = true;
         return true;
+    }
+
+    // Whether the heading of the paragraph, on the row about to open, and the
+    // first line of the paragraph after it, as on the next row, both fit in the
+    // frame; true for any other paragraph, and for a heading with no text
+    // after it.
+    private boolean fitsWithNext(float above) {
+        if (h <= 0f || paragraphIndex + 1 >= paragraphs.size()) {
+            return true;
+        }
+        Paragraph heading = paragraphs.get(paragraphIndex);
+        Paragraph next = paragraphs.get(paragraphIndex + 1);
+        if (!TextFlow.isHeading(heading) || isEmptyParagraph(next)) {
+            return true;
+        }
+        TextLine nextLine = next.lines.get(0);
+        placeFor(above);
+        float extra = extraBelow(heading.lines.get(0)) + extraAbove(nextLine);
+        int nextRow = placeIndex + 1 + linesFor(extra);
+        float bottom = baselineAt(nextRow) + placeShift + nextLine.font.getDescent(nextLine.fontSize);
+        return bottom <= y + h;
     }
 
     // Whether the open row, or the row about to open, fits in the height of the
@@ -843,6 +1061,38 @@ public class TextFrame implements Drawable {
             float tokenWidth = widthWithin(textLine, token, available - runLength);
             float joined = joinsNext
                     ? joinedWidth(paragraph, lineIndex, runLength + tokenWidth, available) : 0f;
+            // A word no row holds, of text lines joined: each piece where
+            // there is room, the next on after it, the row's end broken
+            // between characters (setWordProcessorLayout); and the rest of
+            // such a word begun on a row before, its last piece too
+            boolean neverFits = wordProcessor && !leading && !reserved
+                    && (inLongWord || (joinsNext && longerThanRow(paragraph, textLine, token)));
+            inLongWord = neverFits;
+            if (neverFits) {
+                if (runLength + tokenWidth <= available) {
+                    String text = withSpace ? token + Single.space : token;
+                    buf.append(text);
+                    runLength += width(textLine, text);
+                    tokenIndex++;
+                    start = 0;
+                    inLongWord = joinsNext;
+                    leadingSpace = spaceToNext;
+                    continue;
+                }
+                String head = headWithin(textLine, token, available - runLength);
+                if (!head.isEmpty() && head.length() < token.length()) {
+                    buf.append(head);
+                    start += head.length();
+                    addToRow(paragraph, textLine, buf.toString(), false);
+                    drawRow(page, false);
+                    buf.setLength(0);
+                    runLength = 0f;
+                    xText = x;
+                    rowOpen = false;
+                    nextIndex = rowIndex + 1;
+                    continue;
+                }
+            }
             if (reserved || (runLength + tokenWidth + joined) <= available) {
                 String text = withSpace ? token + Single.space : token;
                 buf.append(text);
@@ -942,6 +1192,13 @@ public class TextFrame implements Drawable {
         }
     }
 
+    // Whether the token, the last of the text line, and the words joined to it
+    // are wider than a row of the frame.
+    private boolean longerThanRow(Paragraph paragraph, TextLine textLine, String token) {
+        float width = widthWithin(textLine, token, w);
+        return width + joinedWidth(paragraph, lineIndex, width, w) > w;
+    }
+
     // Returns the width of the text joined to the end of the text line at the
     // index: the first word of each text line that goes on from it, up to the
     // first of them that has more than one word. It stops as soon as the width
@@ -992,10 +1249,21 @@ public class TextFrame implements Drawable {
     // as TextBlock cuts a word, never before a combining mark or a Thai vowel
     // that stays with the letter before it (review of 11 October 2026, #14).
     String headThatFits(TextLine textLine, String token) {
+        return headThatFits(textLine, token, w);
+    }
+
+    // The longest start of the token that fits in the width; empty when its
+    // first character is wider.
+    private static String headWithin(TextLine textLine, String token, float limit) {
+        String first = token.substring(0, TextBlock.nextCharacterBreak(token, 0));
+        return width(textLine, first) > limit ? "" : headThatFits(textLine, token, limit);
+    }
+
+    private static String headThatFits(TextLine textLine, String token, float limit) {
         int end = TextBlock.nextCharacterBreak(token, 0);
         while (end < token.length()) {
             int next = TextBlock.nextCharacterBreak(token, end);
-            if (textLine.widthOf(token.substring(0, next)) > w) {
+            if (textLine.widthOf(token.substring(0, next)) > limit) {
                 break;
             }
             end = next;
@@ -1034,14 +1302,28 @@ public class TextFrame implements Drawable {
             if (paragraph.listLabel != null) {
                 // The label of the item is drawn where the item begins, so
                 // that a reader reads it before the text of the item.
+                boolean numbered = wordProcessor && isNumbered(paragraph);
+                // One from 1 right after an item is another list's first
+                boolean starts = numbered && !continued && paragraph.listLabel.text.equals("1.");
+                if (inList && (listNumbered != numbered || starts)) {
+                    closeList(page);
+                }
                 if (!inList) {
-                    page.beginStructElement(StructElem.L);
+                    page.beginStructElement(StructElem.L,
+                            numbered ? "<</O /List /ListNumbering /Decimal>>" : null);
                     inList = true;
+                    listNumbered = numbered;
                 }
                 page.beginStructElement(StructElem.LI);
-                if (!continued) {
+                boolean labeled = wordProcessor ? begunParagraph == paragraphIndex : continued;
+                if (!labeled) {
+                    // Of a narrow frame, no farther than its rows are in
+                    float indent = paragraph.listLabelIndent;
+                    if (wordProcessor && !(indent <= w)) {
+                        indent = w;
+                    }
                     paragraph.listLabel.setStructureType(StructElem.LBL);
-                    paragraph.listLabel.setLocation(x - paragraph.listLabelIndent, y);
+                    paragraph.listLabel.setLocation(x - indent, y);
                     draw(paragraph.listLabel, null, page);
                 }
                 page.beginStructElement(StructElem.LBODY);
@@ -1143,6 +1425,15 @@ public class TextFrame implements Drawable {
         shift = placeShift;
         belowExtra = below;
         yText = baselineAt(placeIndex) + placeShift;
+        if (rowHangs) {
+            // The rows after the hanging one back on the grid: what it hangs
+            // below its line counted as extra below it, which the next row
+            // takes whole lines of the grid for
+            belowExtra = below + placeShift;
+            shift = 0f;
+            TextLine g = grid();
+            firstRowNeeds = g.font.getAscent(g.fontSize) + Math.max(0f, above);
+        }
         for (RowPart part : row) {
             TextLine line = part.textLine;
             if (!part.text.isEmpty()) {
@@ -1178,7 +1469,11 @@ public class TextFrame implements Drawable {
         float rowWidth = last.x + width(last.textLine, trimTrailingSpaces(last.text)) - x;
 
         if (alignment == Alignment.JUSTIFY && !lastRowOfParagraph) {
+            boolean begins = hasWordAfter(0, 0);
             drawJustifiedRow(page, endSpace);
+            if (begins) {
+                begunParagraph = paragraphIndex;
+            }
         } else {
             float shift = 0f;
             if (alignment == Alignment.RIGHT) {
@@ -1219,6 +1514,7 @@ public class TextFrame implements Drawable {
                     part.paragraph.x2 = part.x + width(part.textLine, part.text) + shift;
                 }
             }
+            begunParagraph = paragraphIndex;
         }
         row.clear();
     }

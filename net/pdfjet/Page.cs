@@ -3773,7 +3773,13 @@ public class Page {
     /// In a document that is not tagged both do nothing.
     /// </summary>
     public void BeginStructElement(StructElem structure) {
-        StructElement element = AddStructElement(structParent, structure, null);
+        BeginStructElement(structure, null);
+    }
+
+    // BeginStructElement, the element with attributes, as a list's
+    // /ListNumbering.
+    internal void BeginStructElement(StructElem structure, String attributes) {
+        StructElement element = AddStructElement(structParent, structure, attributes);
         structElementStack.Add(structParent);
         if (element != null) {
             structParent = element;
