@@ -201,12 +201,60 @@ func TestSVGMaskATextOfAGradientIsTextInAForm(t *testing.T) {
 		strings.Contains(content, "BT\n") || !strings.Contains(pdf, "/Resources << /Font << /F") {
 		t.Errorf("forms %q", forms)
 	}
-	// Its stroke is the mean color of the stops, as some viewers draw a
-	// pattern there in black
-	content, _ = testMaskPDF(t, `<linearGradient id="g">`+testStops+`</linearGradient>`+
-		`<text x="10" y="50" font-size="20" fill="none" stroke="url(#g)">Text</text>`, compliance.PDF_A_3A_UA_1)
-	if !strings.Contains(content, "0.5 0 0.5 RG\n") {
+}
+
+func TestSVGMaskAGradientOnTheStrokeOfATextIsDrawnInItsShape(t *testing.T) {
+	const gradient = `<linearGradient id="g">` + testStops + `</linearGradient>`
+	for _, test := range []struct {
+		attributes, invisible string
+		visible               int
+	}{
+		{`fill="none"`, "BT\n", 1},                   // Invisible, so that it is found and read
+		{`fill="red"`, "", 1},                        // Its fill is read
+		{`fill="red" paint-order="stroke"`, "", 1},   // The stroke first
+		{`fill="none" stroke-opacity="0.5"`, "x", 1}, // Faded as one
+	} {
+		content, pdf := testMaskPDF(t, gradient+`<text x="10" y="50" font-size="20" stroke="url(#g)" stroke-width="2" `+
+			test.attributes+`>Text</text>`, compliance.PDF_A_3A_UA_1)
+		forms := testMaskForms(pdf)
+		if len(forms) != 3 {
+			t.Fatalf("%s: forms %q", test.attributes, forms)
+		}
+		// The shape, the gradient, which is a form of its own, and the group of it
+		if !strings.Contains(forms[0], "0 0 0 RG\n2 w\nBT\n") || !strings.Contains(forms[0], "\n1 Tr\n") ||
+			!strings.Contains(forms[1], "/Pattern cs\n/P1 scn\n0 692 100 100 re\nf\n") ||
+			strings.Contains(strings.Join(forms, ""), "/Pattern CS") {
+			t.Errorf("%s: forms %q", test.attributes, forms)
+		}
+		if strings.Contains(content, " RG\n") || strings.Count(content, "BT\n") != test.visible ||
+			strings.Contains(content, "3 Tr\n") != (test.invisible != "") ||
+			strings.Contains(content, "/GS1 gs\n") != (test.invisible == "x") || !strings.Contains(pdf, "/S /Alpha") {
+			t.Errorf("%s: content %q", test.attributes, content)
+		}
+		if first := strings.Index(content, "/SM") < strings.Index(content, "BT\n"); first !=
+			strings.Contains(test.attributes, "paint-order") {
+			t.Errorf("%s: order %q", test.attributes, content)
+		}
+	}
+	// PDF/A-1 has no soft masks: the mean color of the stops; and so is a gradient of one color
+	content, pdf := testMaskPDF(t, gradient+`<text x="10" y="50" font-size="20" fill="none" stroke="url(#g)">Text</text>`,
+		compliance.PDF_A_1A)
+	if !strings.Contains(content, "0.5 0 0.5 RG\n") || strings.Contains(pdf, "/SMask") {
 		t.Errorf("content %q", content)
+	}
+	content, pdf = testMaskPDF(t, `<linearGradient id="g"><stop stop-color="#0f0"/></linearGradient>`+
+		`<text x="10" y="50" font-size="20" fill="none" stroke="url(#g)">Text</text>`, compliance.PDF_1_7)
+	if !strings.Contains(content, "0 1 0 RG\n") || len(testMaskForms(pdf)) != 0 {
+		t.Errorf("content %q", content)
+	}
+}
+
+func TestSVGMaskAFadingGradientOnTheStrokeOfATextHasAMaskOfItsOwn(t *testing.T) {
+	_, pdf := testMaskPDF(t, `<linearGradient id="g">`+testFade+`</linearGradient>`+
+		`<text x="10" y="50" font-size="20" fill="none" stroke="url(#g)">Text</text>`, compliance.PDF_1_7)
+	if forms := testMaskForms(pdf); len(forms) != 4 || strings.Count(pdf, "/S /Alpha") != 1 ||
+		strings.Count(pdf, "/S /Luminosity") != 1 {
+		t.Errorf("forms %q", forms)
 	}
 }
 

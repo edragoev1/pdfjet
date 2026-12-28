@@ -435,4 +435,31 @@ import Testing
             #expect(-start.timeIntervalSinceNow < 60.0, "\(name)")
         }
     }
+
+    @Test func theBlurredStrokeOfATextIsClosed() throws {
+        // The left side of the E, which closes its contour, is as dark as its other upright
+        let parts = try self.parts(##"<filter id="f" x="-1" y="-1" width="3" height="3">"##
+                + ##"<feGaussianBlur stdDeviation="1"/></filter><text x="50" y="200" font-size="200" "##
+                + ##"font-family="IBM Plex Sans" fill="none" stroke="#f00" stroke-width="6" "##
+                + ##"filter="url(#f)">BDEH</text>"##)
+        try #require(parts.count == 1)
+        let picture = try #require(parts[0].picture)
+        // Across the middle of the lower half of each letter there are the edges of its contours, in pairs
+        let m = try #require(SVGGradient.inverse(picture.matrix))
+        let data = picture.data.image
+        let alpha = try TestSupport.inflate(data.alpha)
+        var edges = 0
+        var inside = false
+        for i in 80..<1200 {
+            let (x, y) = (Double(i)/2.0, 165.0)
+            let column = Int(((m[0]*x + m[2]*y + m[4])*Double(data.pixelWidth)).rounded(.down))
+            let row = Int(((m[1]*x + m[3]*y + m[5])*Double(data.pixelHeight)).rounded(.down))
+            let within = column >= 0 && row >= 0 && column < data.pixelWidth && row < data.pixelHeight
+            if (within && alpha[row*data.pixelWidth + column] > 100) != inside {
+                inside.toggle()
+                edges += 1
+            }
+        }
+        #expect(edges == 2*(4 + 4 + 2 + 4))
+    }
 }

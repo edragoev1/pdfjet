@@ -532,7 +532,7 @@ internal class SVGState {
     }
 
     // Reads the value of a fill or a stroke: none, currentColor, a color, or a
-    // url of a gradient, which PDFjet draws in the mean color of its stops. A
+    // url of a gradient, whose color in the paints is the mean of its stops. A
     // url of anything else, a pattern, which SetProperty finds, or an element
     // that is not there, is the color after it, which SVG draws when it cannot
     // draw the url, or none, as a browser draws it. Returns false for a value

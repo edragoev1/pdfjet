@@ -79,7 +79,8 @@ class SVGText {
         float fillAlpha;
         float strokeAlpha;
         float strokeWidth;          // In the user space of the text element
-        SVGGradient fillGradient;   // The gradient the fill is, or null; a stroke is drawn in its mean color
+        SVGGradient fillGradient;   // The gradient the fill is, or null
+        SVGGradient strokeGradient; // The gradient the stroke is, or null
         SVGPattern.Fill fillPattern;    // The same of a pattern, without where its tiles are
         boolean strokeFirst;
         JoinStyle lineJoin;
@@ -381,12 +382,12 @@ class SVGText {
     // itself, or null when it is one color or cannot be drawn. The bounding box
     // of a gradient in objectBoundingBox units is that of the whole text
     // element, from the ascent to the descent of its fonts, once its runs are
-    // placed. spent is as in SVGGradient.fill.
-    Paint gradient(SVGGradient g, int color, float alpha, int[] spent) {
+    // placed. reach and spent are as in SVGGradient.fill.
+    Paint gradient(SVGGradient g, int color, float alpha, double reach, int[] spent) {
         SVGState state = new SVGState();
         state.matrix = matrix;
         state.viewport = viewport;
-        SVGGradient.Fill f = g.fill(state, bounds(), 0.0, spent);
+        SVGGradient.Fill f = g.fill(state, bounds(), reach, spent);
         if (f == null) {
             return new Paint(color, alpha, null);
         }

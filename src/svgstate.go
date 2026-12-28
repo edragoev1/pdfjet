@@ -569,8 +569,8 @@ func (state *svgState) setFont(value string) {
 }
 
 // parseSVGPaint reads the value of a fill or a stroke: none, currentColor, a
-// color, or a url of a gradient, which PDFjet draws in the mean color of its
-// stops, its color in the paints. A url of anything else, a pattern, which
+// color, or a url of a gradient, whose color in the paints is the mean of its
+// stops. A url of anything else, a pattern, which
 // setProperty finds, or an element that is not there, is the color after it, which SVG draws when it
 // cannot draw the url, or none, as a browser draws it. ok is false for a
 // value that leaves the paint as it is inherited. none and currentColor are

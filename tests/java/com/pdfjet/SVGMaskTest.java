@@ -197,12 +197,52 @@ class SVGMaskTest {
         assertTrue(forms.get(0).contains("/Pattern cs\n/P1 scn\n") && forms.get(0).contains("BT\n"), forms.get(0));
         assertFalse(result[0].contains("BT\n"), result[0]);
         assertTrue(result[1].contains("/Resources << /Font << /F"));
-        // Its stroke is the mean color of the stops, as some viewers draw a
-        // pattern there in black
-        String content = maskPDF("<linearGradient id=\"g\">" + STOPS + "</linearGradient>"
+    }
+
+    @Test
+    void aGradientOnTheStrokeOfATextIsDrawnInItsShape() throws Exception {
+        String gradient = "<linearGradient id=\"g\">" + STOPS + "</linearGradient>";
+        for (String attributes : new String[] {
+                "fill=\"none\"",                            // Invisible, so that it is found and read
+                "fill=\"red\"",                             // Its fill is read
+                "fill=\"red\" paint-order=\"stroke\"",      // The stroke first
+                "fill=\"none\" stroke-opacity=\"0.5\""}) {  // Faded as one
+            String[] result = maskPDF(gradient + "<text x=\"10\" y=\"50\" font-size=\"20\" stroke=\"url(#g)\" "
+                    + "stroke-width=\"2\" " + attributes + ">Text</text>", Compliance.PDF_A_3A_UA_1);
+            String content = result[0];
+            List<String> forms = forms(result[1]);
+            // The shape, the gradient, which is a form of its own, and the group of it
+            assertEquals(3, forms.size(), attributes);
+            assertTrue(forms.get(0).contains("0 0 0 RG\n2 w\nBT\n") && forms.get(0).contains("\n1 Tr\n"), forms.get(0));
+            assertTrue(forms.get(1).contains("/Pattern cs\n/P1 scn\n0 692 100 100 re\nf\n"), forms.get(1));
+            assertFalse(String.join("", forms).contains("/Pattern CS"), attributes);
+            assertFalse(content.contains(" RG\n"), content);
+            assertEquals(1, count(content, "BT\n"), content);
+            assertEquals(attributes.contains("none"), content.contains("3 Tr\n"), content);
+            assertEquals(attributes.contains("opacity"), content.contains("/GS1 gs\n"), content);
+            assertTrue(result[1].contains("/S /Alpha"), attributes);
+            assertEquals(attributes.contains("paint-order"), content.indexOf("/SM") < content.indexOf("BT\n"), content);
+        }
+        // PDF/A-1 has no soft masks: the mean color of the stops; and so is a gradient of one color
+        String[] result = maskPDF(gradient + "<text x=\"10\" y=\"50\" font-size=\"20\" fill=\"none\" "
+                + "stroke=\"url(#g)\">Text</text>", Compliance.PDF_A_1A);
+        assertTrue(result[0].contains("0.5 0 0.5 RG\n"), result[0]);
+        assertFalse(result[1].contains("/SMask"));
+        result = maskPDF("<linearGradient id=\"g\"><stop stop-color=\"#0f0\"/></linearGradient>"
                 + "<text x=\"10\" y=\"50\" font-size=\"20\" fill=\"none\" stroke=\"url(#g)\">Text</text>",
-                Compliance.PDF_A_3A_UA_1)[0];
-        assertTrue(content.contains("0.5 0 0.5 RG\n"), content);
+                Compliance.PDF_1_7);
+        assertTrue(result[0].contains("0 1 0 RG\n"), result[0]);
+        assertEquals(0, forms(result[1]).size());
+    }
+
+    @Test
+    void aFadingGradientOnTheStrokeOfATextHasAMaskOfItsOwn() throws Exception {
+        String pdf = maskPDF("<linearGradient id=\"g\">" + FADE + "</linearGradient>"
+                + "<text x=\"10\" y=\"50\" font-size=\"20\" fill=\"none\" stroke=\"url(#g)\">Text</text>",
+                Compliance.PDF_1_7)[1];
+        assertEquals(4, forms(pdf).size());
+        assertEquals(1, count(pdf, "/S /Alpha"));
+        assertEquals(1, count(pdf, "/S /Luminosity"));
     }
 
     @Test

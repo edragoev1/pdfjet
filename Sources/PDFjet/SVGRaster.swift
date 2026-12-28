@@ -461,14 +461,21 @@ final class SVGRaster {
                     var gradient: SVGGradientFill?
                     if let g = run.fillGradient {
                         var spent = 0
-                        (color, alpha, gradient) = text.gradient(g, color, alpha, &spent)
+                        (color, alpha, gradient) = text.gradient(g, color, alpha, 0.0, &spent)
                     }
                     let paint = paintOf(color, alpha, gradient, run.fillPattern)
                     fillGlyphs(plane, text, run, nil, path.clips, paint)
                 } else if run.stroke != Color.transparent {
                     let pen = Pen(width: Double(run.strokeWidth)*scale, lineCap: CapStyle.BUTT, lineJoin: run.lineJoin,
                             miterLimit: Double(run.miterLimit))
-                    fillGlyphs(plane, text, run, pen, path.clips, Paint(run.stroke, Double(run.strokeAlpha)))
+                    var (color, alpha) = (run.stroke, run.strokeAlpha)
+                    var gradient: SVGGradientFill?
+                    if let g = run.strokeGradient {
+                        var spent = 0
+                        (color, alpha, gradient) = text.gradient(g, color, alpha,
+                                SVGImage.strokeReach(run.strokeWidth, run.miterLimit), &spent)
+                    }
+                    fillGlyphs(plane, text, run, pen, path.clips, paintOf(color, alpha, gradient, nil))
                 }
             }
         }
@@ -524,22 +531,29 @@ final class SVGRaster {
         var b = SVGImage.Builder()
         if let path = try? outline.outline(gid) {
             var n = [Double]()
+            // The contours are written to be filled, which closes them. A stroke
+            // has their last line only when they are closed here.
+            func close() {
+                if !b.operations.isEmpty {
+                    b.closePath()
+                }
+            }
             for token in path.operators.split(whereSeparator: { $0 == " " || $0 == "\n" }) {
                 switch token {
                 case "m":
+                    close()
                     b.moveTo(n[0], n[1])
                 case "l":
                     b.lineTo(n[0], n[1])
                 case "c":
                     b.curveTo(n[0], n[1], n[2], n[3], n[4], n[5])
-                case "h":
-                    b.closePath()
                 default:
                     n.append(Double(token) ?? 0.0)
                     continue
                 }
                 n.removeAll(keepingCapacity: true)
             }
+            close()
         }
         glyphs.operations[key] = b.operations
         return b.operations

@@ -70,29 +70,30 @@ func (move *svgTextMove) applyTo(pending *[4]float64) {
 // svgTextRun holds the characters of a text or a tspan element between the
 // elements in it.
 type svgTextRun struct {
-	text         string
-	x, y         float64 // Where the run starts, if it says, or NaN: a new chunk
-	dx, dy       float64 // How far it moves from where the run before it ends
-	fontSize     float32
-	weight       int // The font-weight, 400 normal and 700 bold
-	italic       bool
-	family       int // bundledSans, bundledSerif or bundledMono
-	anchor       int // 0 start, 1 middle, 2 end
-	baseline     int // 0 alphabetic, 1 middle, 2 hanging
-	fill         int32
-	stroke       int32
-	fillAlpha    float32
-	strokeAlpha  float32
-	strokeWidth  float32         // In the user space of the text element
-	fillGradient *svgGradient    // The gradient the fill is, or nil; a stroke is drawn in its mean color
-	fillPattern  *svgPatternFill // The same of a pattern, without where its tiles are
-	strokeFirst  bool
-	miterLimit   float32
-	lineJoin     joinstyle.JoinStyle
-	invisible    bool          // It keeps its place in the text, and a clip path leaves it out
-	choices      []svgChoice   // Those of its element, and of the text
-	moves        []svgTextMove // Of the elements that start at the run
-	read         string        // The text as read, of a text with languages
+	text           string
+	x, y           float64 // Where the run starts, if it says, or NaN: a new chunk
+	dx, dy         float64 // How far it moves from where the run before it ends
+	fontSize       float32
+	weight         int // The font-weight, 400 normal and 700 bold
+	italic         bool
+	family         int // bundledSans, bundledSerif or bundledMono
+	anchor         int // 0 start, 1 middle, 2 end
+	baseline       int // 0 alphabetic, 1 middle, 2 hanging
+	fill           int32
+	stroke         int32
+	fillAlpha      float32
+	strokeAlpha    float32
+	strokeWidth    float32         // In the user space of the text element
+	fillGradient   *svgGradient    // The gradient the fill is, or nil
+	strokeGradient *svgGradient    // The gradient the stroke is, or nil
+	fillPattern    *svgPatternFill // The same of a pattern, without where its tiles are
+	strokeFirst    bool
+	miterLimit     float32
+	lineJoin       joinstyle.JoinStyle
+	invisible      bool          // It keeps its place in the text, and a clip path leaves it out
+	choices        []svgChoice   // Those of its element, and of the text
+	moves          []svgTextMove // Of the elements that start at the run
+	read           string        // The text as read, of a text with languages
 
 	// Where the run is placed: its start, on its baseline, and its width.
 	px, py float32
@@ -301,12 +302,12 @@ func (run *svgTextRun) drawn() string {
 // gradient in objectBoundingBox units is that of the whole text element, from
 // the ascent to the descent of its fonts, once its runs are placed. spent is as
 // in fill.
-func (text *svgText) gradient(g *svgGradient, color int32, alpha float32, spent *int) (
+func (text *svgText) gradient(g *svgGradient, color int32, alpha float32, reach float64, spent *int) (
 	int32, float32, *svgGradientFill) {
 	state := newSVGState()
 	state.matrix = text.matrix
 	state.viewport = text.viewport
-	f, ok := g.fill(&state, text.bounds(), 0.0, spent)
+	f, ok := g.fill(&state, text.bounds(), reach, spent)
 	if !ok {
 		return color, alpha, nil
 	}

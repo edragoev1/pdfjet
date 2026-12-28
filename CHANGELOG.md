@@ -9,6 +9,19 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **SVG: gradients on the outlines of text, in every port.** The stroke of a
+  text is drawn in its gradient, a fading one too, on a path or not, and not
+  in the mean color of the stops. The gradient is drawn in a soft mask of the
+  shape of the stroke, as viewers differ on a text stroked in a pattern, which
+  some draw in black, and a text of a stroke alone is still found and copied.
+  PDF/A-1 has no soft masks, so there the mean color stays. A stroke of a
+  pattern is still drawn in the color after its url, or not at all.
+  Behavior change: such a stroke used to be drawn in the mean color.
+
+- **SVG: the blurred outline of a text is whole, in every port.** The shadow
+  or the blur of a text with a stroke had no line where the contour of each
+  letter closes, as the left side of a B.
+
 - **SVG: blend modes, in every port.** The `mix-blend-mode` of an element, in
   its style or in a style sheet, mixes it with what is under it in the image:
   multiply, screen, overlay, darken, lighten, color-dodge, color-burn,
@@ -77,9 +90,8 @@ This is the first entry in this file; earlier releases were not tracked here.
   the mask, masks in masks, and gradients and text in one. A gradient on a
   stroke, dashed or not, and on the fill of a text is drawn as one, and the
   text stays text. PDF/A-1 has no transparency, so there an element with a
-  mask is drawn whole, and the gradients are opaque. The stroke of a text is
-  still drawn in the mean color of its stops, as some viewers draw a gradient
-  there in black. All of it works on pages read from a PDF too.
+  mask is drawn whole, and the gradients are opaque. All of it works
+  on pages read from a PDF too.
   Behavior change: an element with a mask used to be drawn whole, and is
   faded or cut by its mask now, or not drawn at all when the mask is empty; a
   gradient on a stroke or a text used to be drawn in the mean color of its

@@ -314,7 +314,9 @@ extension SVGImage {
                 || run.stroke != Color.transparent && run.strokeAlpha < 1.0 {
             return false
         }
-        return run.fillGradient?.stops.allSatisfy { !($0.opacity < 1.0) } ?? true
+        return [run.fillGradient, run.strokeGradient].allSatisfy {
+            $0?.stops.allSatisfy { !($0.opacity < 1.0) } ?? true
+        }
     }
 
     // Returns true when all that the paths draw is in one color, which found is
@@ -337,7 +339,8 @@ extension SVGImage {
                 }
             } else if let text = path.text {
                 for run in text.runs {
-                    if !same(run.fill, run.fillGradient == nil && run.fillPattern == nil) || !same(run.stroke, true) {
+                    if !same(run.fill, run.fillGradient == nil && run.fillPattern == nil)
+                            || !same(run.stroke, run.strokeGradient == nil) {
                         return false
                     }
                 }
@@ -703,7 +706,7 @@ extension SVGImage {
 
 extension Page {
     // Fills the box, in the coordinates of the page.
-    fileprivate final func fillBox(_ box: [Float]) {
+    final func fillBox(_ box: [Float]) {
         var numbers = [UInt8]()
         Page.appendNumbers([box[0], box[1], box[2] - box[0], box[3] - box[1]], &numbers)
         append(numbers)

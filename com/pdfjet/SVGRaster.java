@@ -427,14 +427,19 @@ class SVGRaster {
                         continue;
                     }
                     SVGText.Paint fill = (run.fillGradient != null)
-                            ? text.gradient(run.fillGradient, run.fill, run.fillAlpha, new int[1])
+                            ? text.gradient(run.fillGradient, run.fill, run.fillAlpha, 0.0, new int[1])
                             : new SVGText.Paint(run.fill, run.fillAlpha, null);
                     fillGlyphs(plane, text, run, null, path.clips,
                             paintOf(fill.color, fill.alpha, fill.gradient, run.fillPattern));
                 } else if (run.stroke != Color.transparent) {
                     Pen pen = new Pen(((double) run.strokeWidth)*scale, CapStyle.BUTT, run.lineJoin,
                             (double) run.miterLimit);
-                    fillGlyphs(plane, text, run, pen, path.clips, solid(run.stroke, (double) run.strokeAlpha));
+                    SVGText.Paint stroke = (run.strokeGradient != null)
+                            ? text.gradient(run.strokeGradient, run.stroke, run.strokeAlpha,
+                                    SVGImage.strokeReach(run.strokeWidth, run.miterLimit), new int[1])
+                            : new SVGText.Paint(run.stroke, run.strokeAlpha, null);
+                    fillGlyphs(plane, text, run, pen, path.clips,
+                            paintOf(stroke.color, stroke.alpha, stroke.gradient, null));
                 }
             }
         }
@@ -508,22 +513,28 @@ class SVGRaster {
         }
         double[] n = new double[6];
         int count = 0;
+        // The contours are written to be filled, which closes them. A stroke has
+        // their last line only when they are closed here.
         StringTokenizer tokens = new StringTokenizer(path);
         while (tokens.hasMoreTokens()) {
             String token = tokens.nextToken();
             if (token.equals("m")) {
+                if (!b.operations.isEmpty()) {
+                    b.closePath();
+                }
                 b.moveTo(n[0], n[1]);
             } else if (token.equals("l")) {
                 b.lineTo(n[0], n[1]);
             } else if (token.equals("c")) {
                 b.curveTo(n[0], n[1], n[2], n[3], n[4], n[5]);
-            } else if (token.equals("h")) {
-                b.closePath();
             } else {
                 n[count++] = Double.parseDouble(token);
                 continue;
             }
             count = 0;
+        }
+        if (!b.operations.isEmpty()) {
+            b.closePath();
         }
         read.put(gid, b.operations);
         return b.operations;

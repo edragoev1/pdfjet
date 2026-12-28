@@ -178,8 +178,8 @@ public class SVGImage : Drawable {
      * the PDF, a shading, with its stops, gradientUnits, gradientTransform,
      * spreadMethod and the attributes and stops it takes by href; stops of
      * different opacities fade it, through a soft mask (opaque in PDF/A-1,
-     * which has no transparency). Only the stroke of a text is drawn in the
-     * mean color of the stops, as viewers differ on a gradient there. The
+     * which has no transparency). The stroke of a text is drawn as a gradient
+     * in a soft mask, and in PDF/A-1 in the mean color of the stops. The
      * width, height,
      * viewBox and preserveAspectRatio of the <svg> element
      * give the size of the image, and what is drawn outside it is cut off, as
@@ -1057,10 +1057,7 @@ public class SVGImage : Drawable {
         }
         if let gradient = state.strokeGradient, !state.strokeCurrent, path.stroke != Color.transparent,
                 state.strokeWidth > 0.0 {
-            // Its miter joins reach as far as their limit, and square caps by
-            // their corner; a limit far above the usual ones counts as 10
-            let reach = Double(state.strokeWidth) / 2.0
-                    * SVGState.goMax(1.5, SVGState.goMin(Double(state.miterLimit), 10.0))
+            let reach = SVGImage.strokeReach(state.strokeWidth, state.miterLimit)
             if let f = gradient.fill(state, operations, reach, &shadingPieces) {
                 if f.solid {
                     path.stroke = f.color
@@ -1841,6 +1838,7 @@ public class SVGImage : Drawable {
                 run.strokeWidth = state.strokeWidth
                 run.strokeFirst = state.strokeFirst
                 run.fillGradient = state.fillGradient
+                run.strokeGradient = state.strokeCurrent ? nil : state.strokeGradient
                 run.lineJoin = state.lineJoin
                 run.miterLimit = state.miterLimit
                 run.choices = state.choices
@@ -2436,6 +2434,44 @@ public class SVGImage : Drawable {
         return box.allSatisfy { FastFloat.isWritable($0) } ? box : nil
     }
 
+    // Returns how far a stroke is outside its path: its miter joins reach as far
+    // as their limit, and square caps by their corner; a limit far above the usual
+    // ones counts as 10.
+    static func strokeReach(_ width: Float, _ miterLimit: Float) -> Double {
+        return Double(width) / 2.0 * SVGState.goMax(1.5, SVGState.goMin(Double(miterLimit), 10.0))
+    }
+
+    // Draws the stroke of a text in the gradient: the gradient all over, in a soft
+    // mask whose shape is the stroke, which paint draws. A stroke whose color is a
+    // pattern, as that of a path, is drawn in black, or not at all, by some viewers
+    // when it is that of a text. PDF/A-1 has no soft masks, so there it is drawn in
+    // the mean color of the stops.
+    @inline(never)
+    private func strokeText(_ f: SVGGradientFill, _ alpha: Float, _ page: Page, _ paint: () -> Void) {
+        guard let box = formBox(page) else {
+            return
+        }
+        page.beginForm()
+        page.setPenColor(Color.black)
+        paint()
+        let mask = page.endForm(box, "/DeviceRGB")
+        page.beginForm()
+        paintGradient(f, page, false) {
+            page.fillBox(box)
+        }
+        let form = page.endForm(box, "/DeviceRGB")
+        page.saveGraphicsState()
+        page.setFormMask(mask, true)
+        if alpha < 1.0 {
+            let gs = GraphicsState()
+            gs.setAlphaNonStroking(alpha)
+            gs.setAlphaStroking(alpha)
+            page.setGraphicsState(gs)
+        }
+        page.drawForm(form)
+        page.restoreGraphicsState()
+    }
+
     // Draws a stroke, or the fill of a text, in the gradient: what paint draws,
     // in a form whose color is a pattern of the shading. A fade is the same, in
     // the opacities of the stops, as a soft mask, but in PDF/A-1, which has no
@@ -2657,6 +2693,7 @@ public class SVGImage : Drawable {
 
     // Draws a text: each run filled and then stroked, or stroked first when
     // its paint-order says.
+    @inline(never)
     private func drawText(_ text: SVGText, _ clips: [SVGPath]?, _ page: Page) {
         let m = text.matrix
         let scale = abs(m[0]*m[3] - m[1]*m[2]).squareRoot()
@@ -2680,7 +2717,14 @@ public class SVGImage : Drawable {
             var fillAlpha = run.fillAlpha
             var fillGradient: SVGGradientFill?
             if fill, let gradient = run.fillGradient {
-                (fillColor, fillAlpha, fillGradient) = text.gradient(gradient, fillColor, fillAlpha, &drawnPieces)
+                (fillColor, fillAlpha, fillGradient) = text.gradient(gradient, fillColor, fillAlpha, 0.0, &drawnPieces)
+            }
+            var strokeColor = run.stroke
+            var strokeAlpha = run.strokeAlpha
+            var strokeGradient: SVGGradientFill?
+            if stroke, let gradient = run.strokeGradient, !page.pdf.isPDFA1() {
+                (strokeColor, strokeAlpha, strokeGradient) = text.gradient(gradient, strokeColor, strokeAlpha,
+                        SVGImage.strokeReach(run.strokeWidth, run.miterLimit), &drawnPieces)
             }
             var fillPattern: SVGPatternFill?
             if fill, let pattern = run.fillPattern {
@@ -2690,7 +2734,7 @@ public class SVGImage : Drawable {
                 }
                 fill = fillPattern != nil
             }
-            let alpha = !page.pdf.isPDFA1() && (fill && fillAlpha < 1.0 || stroke && run.strokeAlpha < 1.0)
+            let alpha = !page.pdf.isPDFA1() && (fill && fillAlpha < 1.0 || stroke && strokeAlpha < 1.0)
             let lineJoin = stroke && run.lineJoin != JoinStyle.MITER
             let miter = stroke && run.lineJoin == JoinStyle.MITER && run.miterLimit != 4.0
             let state = alpha || lineJoin || miter || clips != nil
@@ -2700,7 +2744,7 @@ public class SVGImage : Drawable {
                 if alpha {
                     let gs = GraphicsState()
                     gs.setAlphaNonStroking(fillAlpha)
-                    gs.setAlphaStroking(run.strokeAlpha)
+                    gs.setAlphaStroking(strokeAlpha)
                     page.setGraphicsState(gs)
                 }
                 if lineJoin {
@@ -2713,8 +2757,23 @@ public class SVGImage : Drawable {
             }
             for pass in 0..<2 {
                 let strokePass = (pass == 0) == run.strokeFirst
-                if strokePass && stroke {
-                    page.setPenColor(run.stroke)
+                if strokePass && stroke, let gradient = strokeGradient {
+                    if !fill {  // Found and read, though not drawn as text
+                        page.drawSVGText(run.font!, run.fontSize, pieces, 3)
+                    }
+                    strokeText(gradient, strokeAlpha, page) {
+                        if lineJoin {
+                            page.setLineJoinStyle(run.lineJoin)
+                        }
+                        if miter {
+                            page.append(run.miterLimit)
+                            page.append(" M\n")
+                        }
+                        page.setPenWidth(strokeWidth)
+                        page.drawSVGText(run.font!, run.fontSize, pieces, 1)
+                    }
+                } else if strokePass && stroke {
+                    page.setPenColor(strokeColor)
                     page.setPenWidth(strokeWidth)
                     page.drawSVGText(run.font!, run.fontSize, pieces, 1)
                 } else if !strokePass && fill, let pattern = fillPattern {

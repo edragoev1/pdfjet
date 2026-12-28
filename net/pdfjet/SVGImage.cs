@@ -38,9 +38,9 @@ namespace PDFjet.NET {
 /// radialGradient fill or stroke is drawn as a gradient of the PDF, a shading, with its
 /// stops, gradientUnits, gradientTransform, spreadMethod and the attributes
 /// and stops it takes by href; stops of different opacities fade it, through
-/// a soft mask (opaque in PDF/A-1, which has no transparency). Only the stroke
-/// of a text is drawn in the mean color of the stops, as viewers differ on a
-/// gradient there. The width,
+/// a soft mask (opaque in PDF/A-1, which has no transparency). The stroke of a
+/// text is drawn as a gradient in a soft mask, and in PDF/A-1 in the mean color
+/// of the stops. The width,
 /// height, viewBox and preserveAspectRatio of the svg element give the size of
 /// the image, and what is drawn outside it is cut off, as a browser does, and so
 /// is what a symbol, a marker or a nested svg draws outside its viewport, unless
@@ -1233,10 +1233,7 @@ public partial class SVGImage : IDrawable {
         }
         if (state.strokeGradient != null && !state.strokeCurrent && path.stroke != Color.transparent
                 && state.strokeWidth > 0f) {
-            // Its miter joins reach as far as their limit, and square caps by their
-            // corner; a limit far above the usual ones counts as 10
-            double reach = ((double) state.strokeWidth) / 2.0
-                    * Math.Max(1.5, Math.Min((double) state.miterLimit, 10.0));
+            double reach = StrokeReach(state.strokeWidth, state.miterLimit);
             SVGGradientFill f = state.strokeGradient.Fill(state, operations, reach, ref shadingPieces);
             if (f != null) {
                 if (f.solid) {
@@ -2053,6 +2050,7 @@ public partial class SVGImage : IDrawable {
                 run.strokeWidth = state.strokeWidth;
                 run.strokeFirst = state.strokeFirst;
                 run.fillGradient = state.fillGradient;
+                run.strokeGradient = state.strokeCurrent ? null : state.strokeGradient;
                 run.lineJoin = state.lineJoin;
                 run.miterLimit = state.miterLimit;
                 run.choices = state.choices;
@@ -2795,6 +2793,44 @@ public partial class SVGImage : IDrawable {
         return box;
     }
 
+    // Returns how far a stroke is outside its path: its miter joins reach as far
+    // as their limit, and square caps by their corner; a limit far above the
+    // usual ones counts as 10.
+    internal static double StrokeReach(float width, float miterLimit) {
+        return ((double) width) / 2.0 * Math.Max(1.5, Math.Min((double) miterLimit, 10.0));
+    }
+
+    // Draws the stroke of a text in the gradient: the gradient all over, in a
+    // soft mask whose shape is the stroke, which paint draws. A stroke whose
+    // color is a pattern, as that of a path, is drawn in black, or not at all, by
+    // some viewers when it is that of a text. PDF/A-1 has no soft masks, so there
+    // it is drawn in the mean color of the stops.
+    private void StrokeText(SVGGradientFill f, float alpha, Page page, Action paint) {
+        float[] box = FormBox(page);
+        if (box == null) {
+            return;
+        }
+        page.BeginForm();
+        page.SetPenColor(Color.black);
+        paint();
+        PageForm mask = page.EndForm(box, "/DeviceRGB");
+        page.BeginForm();
+        PaintGradient(f, page, false, delegate() {
+            AppendBox(page, box);
+        });
+        PageForm form = page.EndForm(box, "/DeviceRGB");
+        page.SaveGraphicsState();
+        page.SetFormMask(mask, true);
+        if (alpha < 1f) {
+            GraphicsState gs = new GraphicsState();
+            gs.SetAlphaNonStroking(alpha);
+            gs.SetAlphaStroking(alpha);
+            page.SetGraphicsState(gs);
+        }
+        page.DrawForm(form);
+        page.RestoreGraphicsState();
+    }
+
     // Draws a stroke, or the fill of a text, in the gradient: what paint draws,
     // in a form whose color is a pattern of the shading. A fade is the same, in
     // the opacities of the stops, as a soft mask, but in PDF/A-1, which has no
@@ -2972,7 +3008,14 @@ public partial class SVGImage : IDrawable {
             float fillAlpha = run.fillAlpha;
             SVGGradientFill fillGradient = null;
             if (fill && run.fillGradient != null) {
-                fillGradient = text.Gradient(run.fillGradient, ref fillColor, ref fillAlpha, ref drawnPieces);
+                fillGradient = text.Gradient(run.fillGradient, ref fillColor, ref fillAlpha, 0.0, ref drawnPieces);
+            }
+            int strokeColor = run.stroke;
+            float strokeAlpha = run.strokeAlpha;
+            SVGGradientFill strokeGradient = null;
+            if (stroke && run.strokeGradient != null && !page.pdf.IsPDFA1()) {
+                strokeGradient = text.Gradient(run.strokeGradient, ref strokeColor, ref strokeAlpha,
+                        StrokeReach(run.strokeWidth, run.miterLimit), ref drawnPieces);
             }
             SVGPatternFill fillPattern = null;
             if (fill && run.fillPattern != null) {
@@ -2982,7 +3025,7 @@ public partial class SVGImage : IDrawable {
                 }
                 fill = fillPattern != null;
             }
-            bool alpha = !page.pdf.IsPDFA1() && ((fill && fillAlpha < 1f) || (stroke && run.strokeAlpha < 1f));
+            bool alpha = !page.pdf.IsPDFA1() && ((fill && fillAlpha < 1f) || (stroke && strokeAlpha < 1f));
             bool lineJoin = stroke && run.lineJoin != JoinStyle.MITER;
             bool miter = stroke && run.lineJoin == JoinStyle.MITER && run.miterLimit != 4f;
             bool state = alpha || lineJoin || miter || clips != null;
@@ -2994,7 +3037,7 @@ public partial class SVGImage : IDrawable {
                 if (alpha) {
                     GraphicsState gs = new GraphicsState();
                     gs.SetAlphaNonStroking(fillAlpha);
-                    gs.SetAlphaStroking(run.strokeAlpha);
+                    gs.SetAlphaStroking(strokeAlpha);
                     page.SetGraphicsState(gs);
                 }
                 if (lineJoin) {
@@ -3007,8 +3050,23 @@ public partial class SVGImage : IDrawable {
             }
             for (int pass = 0; pass < 2; pass++) {
                 bool strokePass = (pass == 0) == run.strokeFirst;
-                if (strokePass && stroke) {
-                    page.SetPenColor(run.stroke);
+                if (strokePass && stroke && strokeGradient != null) {
+                    if (!fill) {    // Found and read, though not drawn as text
+                        page.DrawSVGText(run.font, run.fontSize, pieces, 3);
+                    }
+                    StrokeText(strokeGradient, strokeAlpha, page, delegate() {
+                        if (lineJoin) {
+                            page.SetLineJoinStyle(run.lineJoin);
+                        }
+                        if (miter) {
+                            page.Append(run.miterLimit);
+                            page.Append(" M\n");
+                        }
+                        page.SetPenWidth(strokeWidth);
+                        page.DrawSVGText(run.font, run.fontSize, pieces, 1);
+                    });
+                } else if (strokePass && stroke) {
+                    page.SetPenColor(strokeColor);
                     page.SetPenWidth(strokeWidth);
                     page.DrawSVGText(run.font, run.fontSize, pieces, 1);
                 } else if (!strokePass && fill && fillPattern != null) {

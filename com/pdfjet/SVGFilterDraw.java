@@ -150,8 +150,11 @@ class SVGFilterDraw {
                             || run.stroke != Color.transparent && run.strokeAlpha < 1f) {
                         return false;
                     }
-                    if (run.fillGradient != null) {
-                        for (SVGGradient.Stop stop : run.fillGradient.stops) {
+                    for (SVGGradient gradient : new SVGGradient[] {run.fillGradient, run.strokeGradient}) {
+                        if (gradient == null) {
+                            continue;
+                        }
+                        for (SVGGradient.Stop stop : gradient.stops) {
                             if (stop.opacity < 1.0) {
                                 return false;
                             }
@@ -183,7 +186,7 @@ class SVGFilterDraw {
             } else if (path.text != null) {
                 for (SVGText.Run run : path.text.runs) {
                     ok = ok && isSame(run.fill, run.fillGradient == null && run.fillPattern == null, found)
-                            && isSame(run.stroke, true, found);
+                            && isSame(run.stroke, run.strokeGradient == null, found);
                 }
             } else if (path.picture != null) {
                 ok = false;
@@ -630,7 +633,7 @@ class SVGFilterDraw {
     }
 
     // Fills the box, in the coordinates of the page.
-    private static void fillBox(Page page, float[] box) {
+    static void fillBox(Page page, float[] box) {
         StringBuilder buf = new StringBuilder(64);
         Page.appendNumbers(buf, new float[] {box[0], box[1], box[2] - box[0], box[3] - box[1]}, 0);
         page.append(buf.append(" re\nf\n").toString());

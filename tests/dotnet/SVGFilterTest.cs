@@ -447,5 +447,28 @@ public class SVGFilterTest {
             });
         }
     }
+
+    [Fact]
+    public void TheBlurredStrokeOfATextIsClosed() {
+        // The left side of the E, which closes its contour, is as dark as its other upright
+        List<SVGFilterPart> parts = Parts("<filter id=\"f\" x=\"-1\" y=\"-1\" width=\"3\" height=\"3\">"
+                + "<feGaussianBlur stdDeviation=\"1\"/></filter><text x=\"50\" y=\"200\" font-size=\"200\" "
+                + "font-family=\"IBM Plex Sans\" fill=\"none\" stroke=\"#f00\" stroke-width=\"6\" "
+                + "filter=\"url(#f)\">BDEH</text>");
+        Assert.Single(parts);
+        Assert.NotNull(parts[0].picture);
+        // Across the middle of the lower half of each letter there are the edges of its contours, in pairs
+        int edges = 0;
+        bool inside = false;
+        for (double x = 40.0; x < 600.0; x += 0.5) {
+            int[] color;
+            int alpha = AlphaAt(parts[0].picture, x, 165.0, out color);
+            if ((alpha > 100) != inside) {
+                inside = !inside;
+                edges++;
+            }
+        }
+        Assert.Equal(2*(4 + 4 + 2 + 4), edges);
+    }
 }
 }   // End of PDFjet.NET namespace

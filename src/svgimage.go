@@ -177,8 +177,8 @@ var svgTemplates = map[string]bool{
 // shading, with its stops, gradientUnits, gradientTransform, spreadMethod and
 // the attributes and stops it takes by href; stops of different opacities
 // fade it, through a soft mask (opaque in PDF/A-1, which has no
-// transparency). Only the stroke of a text is drawn in the mean color of the
-// stops, as viewers differ on a gradient there. The width, height, viewBox and
+// transparency). The stroke of a text is drawn as a gradient in a soft mask, and
+// in PDF/A-1 in the mean color of the stops. The width, height, viewBox and
 // preserveAspectRatio of the <svg> element give the size of the image, and
 // what is drawn outside it is cut off, as a browser does, and so is what a
 // <symbol>, a <marker> or a nested <svg> draws outside its viewport, unless its
@@ -1154,9 +1154,7 @@ func (r *svgReader) addPath(state *svgState, operations []*svgPathOp) error {
 	}
 	if state.strokeGradient != nil && !state.strokeCurrent && path.stroke != color.Transparent &&
 		state.strokeWidth > 0.0 {
-		// Its miter joins reach as far as their limit, and square caps by their
-		// corner; a limit far above the usual ones counts as 10
-		reach := float64(float64(state.strokeWidth) / 2.0 * math.Max(1.5, math.Min(float64(state.miterLimit), 10.0)))
+		reach := svgStrokeReach(state.strokeWidth, state.miterLimit)
 		if f, ok := state.strokeGradient.fill(state, operations, reach, &image.shadingPieces); ok {
 			if f.solid {
 				path.stroke = f.color
@@ -1937,29 +1935,30 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 		switch item := item.(type) {
 		case string:
 			run := &svgTextRun{
-				text:         item,
-				x:            pending[0],
-				y:            pending[1],
-				dx:           pending[2],
-				dy:           pending[3],
-				fontSize:     state.fontSize,
-				weight:       state.fontWeight,
-				italic:       state.italic,
-				family:       state.fontFamily,
-				anchor:       state.textAnchor,
-				baseline:     state.baseline,
-				fill:         state.fill,
-				stroke:       state.stroke,
-				fillAlpha:    state.drawnFillAlpha(),
-				strokeAlpha:  state.drawnStrokeAlpha(),
-				strokeWidth:  state.strokeWidth,
-				strokeFirst:  state.strokeFirst,
-				fillGradient: state.fillGradient,
-				lineJoin:     state.lineJoin,
-				miterLimit:   state.miterLimit,
-				choices:      state.choices,
-				curve:        text.curve,
-				moves:        text.moves,
+				text:           item,
+				x:              pending[0],
+				y:              pending[1],
+				dx:             pending[2],
+				dy:             pending[3],
+				fontSize:       state.fontSize,
+				weight:         state.fontWeight,
+				italic:         state.italic,
+				family:         state.fontFamily,
+				anchor:         state.textAnchor,
+				baseline:       state.baseline,
+				fill:           state.fill,
+				stroke:         state.stroke,
+				fillAlpha:      state.drawnFillAlpha(),
+				strokeAlpha:    state.drawnStrokeAlpha(),
+				strokeWidth:    state.strokeWidth,
+				strokeFirst:    state.strokeFirst,
+				fillGradient:   state.fillGradient,
+				strokeGradient: state.strokeGradient,
+				lineJoin:       state.lineJoin,
+				miterLimit:     state.miterLimit,
+				choices:        state.choices,
+				curve:          text.curve,
+				moves:          text.moves,
 			}
 			text.moves = nil
 			if state.fillCurrent {
@@ -1967,6 +1966,7 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 			}
 			if state.strokeCurrent {
 				run.stroke = state.color
+				run.strokeGradient = nil
 			}
 			if state.fillPattern != nil && !state.invisible && !r.clipping {
 				// The size of the text is known once its font is: until then, a
@@ -2637,6 +2637,39 @@ func (image *SVGImage) formBox(page *Page) ([4]float32, bool) {
 	return box, true
 }
 
+// svgStrokeReach returns how far a stroke is outside its path: its miter joins
+// reach as far as their limit, and square caps by their corner; a limit far
+// above the usual ones counts as 10.
+func svgStrokeReach(width, miterLimit float32) float64 {
+	return float64(float64(width) / 2.0 * math.Max(1.5, math.Min(float64(miterLimit), 10.0)))
+}
+
+// strokeText draws the stroke of a text in the gradient: the gradient all over,
+// in a soft mask whose shape is the stroke, which paint draws. A stroke whose
+// color is a pattern, as that of a path, is drawn in black, or not at all, by
+// some viewers when it is that of a text. PDF/A-1 has no soft masks, so there it
+// is drawn in the mean color of the stops.
+func (image *SVGImage) strokeText(f *svgGradientFill, alpha float32, page *Page, paint func()) {
+	box, ok := image.formBox(page)
+	if !ok {
+		return
+	}
+	page.beginForm()
+	page.SetPenColor(color.Black)
+	paint()
+	mask := page.endForm(box, "/DeviceRGB")
+	page.beginForm()
+	image.paintGradient(f, page, false, func() { appendSVGBox(page, box) })
+	form := page.endForm(box, "/DeviceRGB")
+	page.SaveGraphicsState()
+	page.setFormMask(mask, true)
+	if alpha < 1.0 {
+		page.SetGraphicsState(NewGraphicsState().SetAlphaNonStroking(alpha).SetAlphaStroking(alpha))
+	}
+	page.drawForm(form)
+	page.RestoreGraphicsState()
+}
+
 // paintGradient draws a stroke, or the fill of a text, in the gradient: what
 // paint draws, in a form whose color is a pattern of the shading. A fade is the
 // same, in the opacities of the stops, as a soft mask, but in PDF/A-1, which
@@ -2816,7 +2849,12 @@ func (image *SVGImage) drawText(text *svgText, clips []*svgPath, page *Page) {
 		fillColor, fillAlpha, fillGradient := run.fill, run.fillAlpha, (*svgGradientFill)(nil)
 		if fill && run.fillGradient != nil {
 			fillColor, fillAlpha, fillGradient = text.gradient(
-				run.fillGradient, fillColor, fillAlpha, &image.drawnPieces)
+				run.fillGradient, fillColor, fillAlpha, 0.0, &image.drawnPieces)
+		}
+		strokeColor, strokeAlpha, strokeGradient := run.stroke, run.strokeAlpha, (*svgGradientFill)(nil)
+		if stroke && run.strokeGradient != nil && !page.pdf.isPDFA1() {
+			strokeColor, strokeAlpha, strokeGradient = text.gradient(run.strokeGradient, strokeColor, strokeAlpha,
+				svgStrokeReach(run.strokeWidth, run.miterLimit), &image.drawnPieces)
 		}
 		var fillPattern *svgPatternFill
 		if fill && run.fillPattern != nil {
@@ -2825,7 +2863,7 @@ func (image *SVGImage) drawText(text *svgText, clips []*svgPath, page *Page) {
 			}
 			fill = fillPattern != nil
 		}
-		alpha := !page.pdf.isPDFA1() && (fill && fillAlpha < 1.0 || stroke && run.strokeAlpha < 1.0)
+		alpha := !page.pdf.isPDFA1() && (fill && fillAlpha < 1.0 || stroke && strokeAlpha < 1.0)
 		lineJoin := stroke && run.lineJoin != joinstyle.Miter
 		miter := stroke && run.lineJoin == joinstyle.Miter && run.miterLimit != svgMiterLimit
 		state := alpha || lineJoin || miter || clips != nil
@@ -2835,7 +2873,7 @@ func (image *SVGImage) drawText(text *svgText, clips []*svgPath, page *Page) {
 			if alpha {
 				gs := NewGraphicsState()
 				gs.SetAlphaNonStroking(fillAlpha)
-				gs.SetAlphaStroking(run.strokeAlpha)
+				gs.SetAlphaStroking(strokeAlpha)
 				page.SetGraphicsState(gs)
 			}
 			if lineJoin {
@@ -2848,8 +2886,23 @@ func (image *SVGImage) drawText(text *svgText, clips []*svgPath, page *Page) {
 		}
 		for pass := 0; pass < 2; pass++ {
 			strokePass := (pass == 0) == run.strokeFirst
-			if strokePass && stroke {
-				page.SetPenColor(run.stroke)
+			if strokePass && stroke && strokeGradient != nil {
+				if !fill { // Found and read, though not drawn as text
+					page.drawSVGText(run.font, run.fontSize, pieces, 3)
+				}
+				image.strokeText(strokeGradient, strokeAlpha, page, func() {
+					if lineJoin {
+						page.SetLineJoinStyle(run.lineJoin)
+					}
+					if miter {
+						page.appendFloat32(run.miterLimit)
+						page.appendString(" M\n")
+					}
+					page.SetPenWidth(strokeWidth)
+					page.drawSVGText(run.font, run.fontSize, pieces, 1)
+				})
+			} else if strokePass && stroke {
+				page.SetPenColor(strokeColor)
 				page.SetPenWidth(strokeWidth)
 				page.drawSVGText(run.font, run.fontSize, pieces, 1)
 			} else if !strokePass && fill && fillPattern != nil {

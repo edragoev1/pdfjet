@@ -405,6 +405,25 @@ class SVGFilterTest {
                 + repeat("<rect width='300' height='300'/>", 100) + repeat("</g>", 41));
     }
 
+    @Test
+    void theBlurredStrokeOfATextIsClosed() throws Exception {
+        // The left side of the E, which closes its contour, is as dark as its other upright
+        SVGPicture picture = parts(1, "<filter id='f' x='-1' y='-1' width='3' height='3'>"
+                + "<feGaussianBlur stdDeviation='1'/></filter><text x='50' y='200' font-size='200' "
+                + "font-family='IBM Plex Sans' fill='none' stroke='#f00' stroke-width='6' filter='url(#f)'>BDEH</text>")
+                .get(0).picture;
+        // Across the middle of the lower half of each letter there are the edges of its contours, in pairs
+        int edges = 0;
+        boolean inside = false;
+        for (double x = 40.0; x < 600.0; x += 0.5) {
+            if ((at(picture, x, 165.0)[0] > 100) != inside) {
+                inside = !inside;
+                edges++;
+            }
+        }
+        assertEquals(2*(4 + 4 + 2 + 4), edges);
+    }
+
     private static void assertRefused(String name, String svg) throws Exception {
         long took = TestSupport.shortestMillis(6000,
                 () -> assertThrows(IllegalStateException.class, () -> parts(svg), name));

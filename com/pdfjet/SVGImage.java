@@ -47,10 +47,9 @@ import java.util.Set;
  * radialGradient fill or stroke is drawn as a gradient of the PDF, a shading, with its
  * stops, gradientUnits, gradientTransform, spreadMethod and the attributes and
  * stops it takes by href; stops of different opacities fade it, through a
- * soft mask (opaque in PDF/A-1, which has no transparency). Only the stroke of
- * a text is drawn in the mean color of the stops, as viewers differ on a
- * gradient there. The width,
- * height, viewBox and preserveAspectRatio of the svg element give the size of
+ * soft mask (opaque in PDF/A-1, which has no transparency). The stroke of a
+ * text is drawn as a gradient in a soft mask, and in PDF/A-1 in the mean color
+ * of the stops. The width, height, viewBox and preserveAspectRatio of the svg element give the size of
  * the image, and what is drawn outside it is cut off, as a browser does, and so
  * is what a symbol, a marker or a nested svg draws outside its viewport, unless
  * its overflow is visible or auto.
@@ -1220,10 +1219,7 @@ public class SVGImage implements Drawable {
         }
         if (state.strokeGradient != null && !state.strokeCurrent && path.stroke != Color.transparent
                 && state.strokeWidth > 0f) {
-            // Its miter joins reach as far as their limit, and square caps by their
-            // corner; a limit far above the usual ones counts as 10
-            double reach = ((double) state.strokeWidth)/2.0
-                    * Math.max(1.5, Math.min((double) state.miterLimit, 10.0));
+            double reach = strokeReach(state.strokeWidth, state.miterLimit);
             SVGGradient.Fill f = state.strokeGradient.fill(state, operations, reach, shadingPieces);
             if (f != null) {
                 if (f.solid) {
@@ -2213,6 +2209,7 @@ public class SVGImage implements Drawable {
                 run.strokeWidth = state.strokeWidth;
                 run.strokeFirst = state.strokeFirst;
                 run.fillGradient = state.fillGradient;
+                run.strokeGradient = state.strokeCurrent ? null : state.strokeGradient;
                 run.lineJoin = state.lineJoin;
                 run.miterLimit = state.miterLimit;
                 run.choices = state.choices;
@@ -3149,6 +3146,39 @@ public class SVGImage implements Drawable {
         page.drawForm(page.endForm(box, ""));
     }
 
+    // Returns how far a stroke is outside its path: its miter joins reach as far
+    // as their limit, and square caps by their corner; a limit far above the usual
+    // ones counts as 10.
+    static double strokeReach(float width, float miterLimit) {
+        return ((double) width)/2.0*Math.max(1.5, Math.min((double) miterLimit, 10.0));
+    }
+
+    // Draws the stroke of a text in the gradient: the gradient all over, in a soft
+    // mask whose shape is the stroke, which paint draws. A stroke whose color is a
+    // pattern, as that of a path, is drawn in black, or not at all, by some viewers
+    // when it is that of a text. PDF/A-1 has no soft masks, so there it is drawn in
+    // the mean color of the stops.
+    private void strokeText(SVGGradient.Fill f, float alpha, Page page, Runnable paint) {
+        float[] box = formBox(page);
+        if (box == null) {
+            return;
+        }
+        page.beginForm();
+        page.setPenColor(Color.black);
+        paint.run();
+        PageForm mask = page.endForm(box, "/DeviceRGB");
+        page.beginForm();
+        paintGradient(f, page, false, () -> SVGFilterDraw.fillBox(page, box));
+        PageForm form = page.endForm(box, "/DeviceRGB");
+        page.saveGraphicsState();
+        page.setFormMask(mask, true);
+        if (alpha < 1f) {
+            page.setGraphicsState(new GraphicsState().setAlphaNonStroking(alpha).setAlphaStroking(alpha));
+        }
+        page.drawForm(form);
+        page.restoreGraphicsState();
+    }
+
     // Draws a stroke, or the fill of a text, in the gradient: what paint draws,
     // in a form whose color is a pattern of the shading. A fade is the same, in
     // the opacities of the stops, as a soft mask, but in PDF/A-1, which has no
@@ -3355,8 +3385,12 @@ public class SVGImage implements Drawable {
                 continue;
             }
             SVGText.Paint paint = (fill && run.fillGradient != null)
-                    ? text.gradient(run.fillGradient, run.fill, run.fillAlpha, drawnPieces)
+                    ? text.gradient(run.fillGradient, run.fill, run.fillAlpha, 0.0, drawnPieces)
                     : new SVGText.Paint(run.fill, run.fillAlpha, null);
+            SVGText.Paint pen = (stroke && run.strokeGradient != null && !page.pdf.isPDFA1())
+                    ? text.gradient(run.strokeGradient, run.stroke, run.strokeAlpha,
+                            strokeReach(run.strokeWidth, run.miterLimit), drawnPieces)
+                    : new SVGText.Paint(run.stroke, run.strokeAlpha, null);
             SVGPattern.Fill fillPattern = null;
             if (fill && run.fillPattern != null) {
                 fillPattern = text.pattern(run.fillPattern);
@@ -3365,7 +3399,7 @@ public class SVGImage implements Drawable {
                 }
                 fill = fillPattern != null;
             }
-            boolean alpha = !page.pdf.isPDFA1() && (fill && paint.alpha < 1f || stroke && run.strokeAlpha < 1f);
+            boolean alpha = !page.pdf.isPDFA1() && (fill && paint.alpha < 1f || stroke && pen.alpha < 1f);
             boolean lineJoin = stroke && run.lineJoin != JoinStyle.MITER;
             boolean miter = stroke && run.lineJoin == JoinStyle.MITER && run.miterLimit != 4f;
             boolean state = alpha || lineJoin || miter || clips != null;
@@ -3377,7 +3411,7 @@ public class SVGImage implements Drawable {
                 if (alpha) {
                     GraphicsState gs = new GraphicsState();
                     gs.setAlphaNonStroking(paint.alpha);
-                    gs.setAlphaStroking(run.strokeAlpha);
+                    gs.setAlphaStroking(pen.alpha);
                     page.setGraphicsState(gs);
                 }
                 if (lineJoin) {
@@ -3390,8 +3424,23 @@ public class SVGImage implements Drawable {
             }
             for (int pass = 0; pass < 2; pass++) {
                 boolean strokePass = (pass == 0) == run.strokeFirst;
-                if (strokePass && stroke) {
-                    page.setPenColor(run.stroke);
+                if (strokePass && stroke && pen.gradient != null) {
+                    if (!fill) {    // Found and read, though not drawn as text
+                        page.drawSVGText(run.font, run.fontSize, pieces, 3);
+                    }
+                    strokeText(pen.gradient, pen.alpha, page, () -> {
+                        if (lineJoin) {
+                            page.setLineJoinStyle(run.lineJoin);
+                        }
+                        if (miter) {
+                            page.append(run.miterLimit);
+                            page.append(" M\n");
+                        }
+                        page.setPenWidth(strokeWidth);
+                        page.drawSVGText(run.font, run.fontSize, pieces, 1);
+                    });
+                } else if (strokePass && stroke) {
+                    page.setPenColor(pen.color);
                     page.setPenWidth(strokeWidth);
                     page.drawSVGText(run.font, run.fontSize, pieces, 1);
                 } else if (!strokePass && fill && fillPattern != null) {

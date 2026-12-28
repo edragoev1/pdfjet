@@ -203,8 +203,11 @@ func svgAreOpaque(paths []*svgPath) bool {
 					run.stroke != color.Transparent && run.strokeAlpha < 1.0 {
 					return false
 				}
-				if run.fillGradient != nil {
-					for _, stop := range run.fillGradient.stops {
+				for _, gradient := range []*svgGradient{run.fillGradient, run.strokeGradient} {
+					if gradient == nil {
+						continue
+					}
+					for _, stop := range gradient.stops {
 						if stop.opacity < 1.0 {
 							return false
 						}
@@ -247,7 +250,8 @@ func svgOneColor(paths []*svgPath, found int32) (int32, bool) {
 			found, ok = svgOneColor(path.group, found)
 		case path.text != nil:
 			for _, run := range path.text.runs {
-				ok = ok && same(run.fill, run.fillGradient == nil && run.fillPattern == nil) && same(run.stroke, true)
+				ok = ok && same(run.fill, run.fillGradient == nil && run.fillPattern == nil) &&
+					same(run.stroke, run.strokeGradient == nil)
 			}
 		case path.picture != nil:
 			ok = false

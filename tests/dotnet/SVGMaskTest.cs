@@ -206,12 +206,53 @@ public class SVGMaskTest {
         Assert.Contains("BT\n", forms[0]);
         Assert.DoesNotContain("BT\n", drawn[0]);
         Assert.Contains("/Resources << /Font << /F", drawn[1]);
-        // Its stroke is the mean color of the stops, as some viewers draw a
-        // pattern there in black
-        drawn = MaskPDF("<linearGradient id=\"g\">" + STOPS + "</linearGradient>"
+    }
+
+    [Fact]
+    public void AGradientOnTheStrokeOfATextIsDrawnInItsShape() {
+        const string gradient = "<linearGradient id=\"g\">" + STOPS + "</linearGradient>";
+        foreach (string attributes in new string[] {
+            "fill=\"none\"",                              // Invisible, so that it is found and read
+            "fill=\"red\"",                               // Its fill is read
+            "fill=\"red\" paint-order=\"stroke\"",        // The stroke first
+            "fill=\"none\" stroke-opacity=\"0.5\"",       // Faded as one
+        }) {
+            string[] drawn = MaskPDF(gradient + "<text x=\"10\" y=\"50\" font-size=\"20\" stroke=\"url(#g)\" "
+                    + "stroke-width=\"2\" " + attributes + ">Text</text>", Compliance.PDF_A_3A_UA_1);
+            List<string> forms = Forms(drawn[1]);
+            // The shape, the gradient, which is a form of its own, and the group of it
+            Assert.Equal(3, forms.Count);
+            Assert.Contains("0 0 0 RG\n2 w\nBT\n", forms[0]);
+            Assert.Contains("\n1 Tr\n", forms[0]);
+            Assert.Contains("/Pattern cs\n/P1 scn\n0 692 100 100 re\nf\n", forms[1]);
+            Assert.DoesNotContain("/Pattern CS", string.Concat(forms));
+            Assert.DoesNotContain(" RG\n", drawn[0]);
+            Assert.Equal(1, Count(drawn[0], "BT\n"));
+            Assert.Equal(attributes.Contains("none"), drawn[0].Contains("3 Tr\n"));
+            Assert.Equal(attributes.Contains("opacity"), drawn[0].Contains("/GS1 gs\n"));
+            Assert.Contains("/S /Alpha", drawn[1]);
+            Assert.Equal(attributes.Contains("paint-order"), drawn[0].IndexOf("/SM", StringComparison.Ordinal)
+                    < drawn[0].IndexOf("BT\n", StringComparison.Ordinal));
+        }
+        // PDF/A-1 has no soft masks: the mean color of the stops; and so is a gradient of one color
+        const string text = "<text x=\"10\" y=\"50\" font-size=\"20\" fill=\"none\" stroke=\"url(#g)\">Text</text>";
+        string[] mean = MaskPDF(gradient + text, Compliance.PDF_A_1A);
+        Assert.Contains("0.5 0 0.5 RG\n", mean[0]);
+        Assert.DoesNotContain("/SMask", mean[1]);
+        string[] one = MaskPDF("<linearGradient id=\"g\"><stop stop-color=\"#0f0\"/></linearGradient>" + text,
+                Compliance.PDF_1_7);
+        Assert.Contains("0 1 0 RG\n", one[0]);
+        Assert.Empty(Forms(one[1]));
+    }
+
+    [Fact]
+    public void AFadingGradientOnTheStrokeOfATextHasAMaskOfItsOwn() {
+        string pdf = MaskPDF("<linearGradient id=\"g\">" + FADE + "</linearGradient>"
                 + "<text x=\"10\" y=\"50\" font-size=\"20\" fill=\"none\" stroke=\"url(#g)\">Text</text>",
-                Compliance.PDF_A_3A_UA_1);
-        Assert.Contains("0.5 0 0.5 RG\n", drawn[0]);
+                Compliance.PDF_1_7)[1];
+        Assert.Equal(4, Forms(pdf).Count);
+        Assert.Equal(1, Count(pdf, "/S /Alpha"));
+        Assert.Equal(1, Count(pdf, "/S /Luminosity"));
     }
 
     [Fact]

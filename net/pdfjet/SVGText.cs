@@ -80,7 +80,8 @@ internal class SVGText {
         internal float fillAlpha;
         internal float strokeAlpha;
         internal float strokeWidth;         // In the user space of the text element
-        internal SVGGradient fillGradient;  // The gradient the fill is, or null; a stroke is in its mean color
+        internal SVGGradient fillGradient;  // The gradient the fill is, or null
+        internal SVGGradient strokeGradient;    // The gradient the stroke is, or null
         internal SVGPatternFill fillPattern;    // The same of a pattern, without where its tiles are
         internal bool strokeFirst;
         internal JoinStyle lineJoin;
@@ -381,11 +382,12 @@ internal class SVGText {
     // bounding box of a gradient in objectBoundingBox units is that of the
     // whole text element, from the ascent to the descent of its fonts, once its
     // runs are placed. spent is as in Fill.
-    internal SVGGradientFill Gradient(SVGGradient g, ref int color, ref float alpha, ref int spent) {
+    internal SVGGradientFill Gradient(
+            SVGGradient g, ref int color, ref float alpha, double reach, ref int spent) {
         SVGState state = new SVGState();
         state.matrix = matrix;
         state.viewport = viewport;
-        SVGGradientFill f = g.Fill(state, Bounds(), 0.0, ref spent);
+        SVGGradientFill f = g.Fill(state, Bounds(), reach, ref spent);
         if (f == null) {
             return null;
         }

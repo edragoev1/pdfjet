@@ -62,7 +62,8 @@ class SVGText {
         var fillAlpha: Float = 0.0
         var strokeAlpha: Float = 0.0
         var strokeWidth: Float = 0.0    // In the user space of the text element
-        var fillGradient: SVGGradient?  // The gradient the fill is, or nil; a stroke is drawn in its mean color
+        var fillGradient: SVGGradient?      // The gradient the fill is, or nil
+        var strokeGradient: SVGGradient?    // The gradient the stroke is, or nil
         var fillPattern: SVGPatternFill?    // The same of a pattern, without where its tiles are
         var strokeFirst = false
         var lineJoin = JoinStyle.MITER
@@ -265,12 +266,12 @@ class SVGText {
     // of a gradient in objectBoundingBox units is that of the whole text
     // element, from the ascent to the descent of its fonts, once its runs are
     // placed. spent is as in fill.
-    func gradient(_ g: SVGGradient, _ color: Int32, _ alpha: Float,
+    func gradient(_ g: SVGGradient, _ color: Int32, _ alpha: Float, _ reach: Double,
             _ spent: inout Int) -> (Int32, Float, SVGGradientFill?) {
         var state = SVGState()
         state.matrix = matrix
         state.viewport = viewport
-        guard let f = g.fill(state, bounds(), 0.0, &spent) else {
+        guard let f = g.fill(state, bounds(), reach, &spent) else {
             return (color, alpha, nil)
         }
         let faded = Float(Double(alpha) * f.alpha)

@@ -466,7 +466,7 @@ internal sealed class SVGRaster {
                     SVGGradientFill gradient = null;
                     int pieces = 0;
                     if (run.fillGradient != null) {
-                        gradient = text.Gradient(run.fillGradient, ref c, ref alpha, ref pieces);
+                        gradient = text.Gradient(run.fillGradient, ref c, ref alpha, 0.0, ref pieces);
                     }
                     FillGlyphs(plane, text, run, null, path.clips, outerClips,
                             PaintOf(c, alpha, gradient, run.fillPattern));
@@ -475,8 +475,15 @@ internal sealed class SVGRaster {
                     pen.width = (double) run.strokeWidth*size;
                     pen.lineJoin = run.lineJoin;
                     pen.miterLimit = (double) run.miterLimit;
-                    FillGlyphs(plane, text, run, pen, path.clips, outerClips,
-                            Solid(run.stroke, (double) run.strokeAlpha));
+                    int c = run.stroke;
+                    float alpha = run.strokeAlpha;
+                    SVGGradientFill gradient = null;
+                    int pieces = 0;
+                    if (run.strokeGradient != null) {
+                        gradient = text.Gradient(run.strokeGradient, ref c, ref alpha,
+                                SVGImage.StrokeReach(run.strokeWidth, run.miterLimit), ref pieces);
+                    }
+                    FillGlyphs(plane, text, run, pen, path.clips, outerClips, PaintOf(c, alpha, gradient, null));
                 }
             }
         }
@@ -550,20 +557,26 @@ internal sealed class SVGRaster {
         }
         double[] numbers = new double[6];
         int count = 0;
+        // The contours are written to be filled, which closes them. A stroke has
+        // their last line only when they are closed here.
         foreach (String token in operators.Split(SPACES, StringSplitOptions.RemoveEmptyEntries)) {
             if (token.Equals("m")) {
+                if (b.operations.Count > 0) {
+                    b.ClosePath();
+                }
                 b.MoveTo(numbers[0], numbers[1]);
             } else if (token.Equals("l")) {
                 b.LineTo(numbers[0], numbers[1]);
             } else if (token.Equals("c")) {
                 b.CurveTo(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]);
-            } else if (token.Equals("h")) {
-                b.ClosePath();
             } else {
                 numbers[count++] = Double.Parse(token, NumberStyles.Float, CultureInfo.InvariantCulture);
                 continue;
             }
             count = 0;
+        }
+        if (b.operations.Count > 0) {
+            b.ClosePath();
         }
         glyphs[key] = b.operations;
         return b.operations;

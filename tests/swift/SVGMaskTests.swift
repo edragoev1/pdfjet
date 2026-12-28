@@ -170,17 +170,52 @@ import Testing
 
     @Test func aTextOfAGradientIsTextInAForm() throws {
         let gradient = "<linearGradient id=\"g\">" + SVGMaskTests.stops + "</linearGradient>"
-        var (content, pdf) = try maskPDF(gradient
+        let (content, pdf) = try maskPDF(gradient
                 + "<text x=\"10\" y=\"50\" font-size=\"20\" fill=\"url(#g)\">Text</text>", Compliance.PDF_A_3A_UA_1)
         let forms = self.forms(pdf)
         #expect(forms.count == 1 && forms[0].contains("/Pattern cs\n/P1 scn\n") && forms[0].contains("BT\n")
                 && !content.contains("BT\n") && pdf.contains("/Resources << /Font << /F"), "\(forms)")
-        // Its stroke is the mean color of the stops, as some viewers draw a
-        // pattern there in black
-        (content, pdf) = try maskPDF(gradient
-                + "<text x=\"10\" y=\"50\" font-size=\"20\" fill=\"none\" stroke=\"url(#g)\">Text</text>",
-                Compliance.PDF_A_3A_UA_1)
-        #expect(content.contains("0.5 0 0.5 RG\n"), "\(content)")
+    }
+
+    @Test func aGradientOnTheStrokeOfATextIsDrawnInItsShape() throws {
+        let gradient = "<linearGradient id=\"g\">" + SVGMaskTests.stops + "</linearGradient>"
+        for (attributes, invisible, faded) in [
+            (##"fill="none""##, true, false),                       // Invisible, so that it is found and read
+            (##"fill="red""##, false, false),                       // Its fill is read
+            (##"fill="red" paint-order="stroke""##, false, false),  // The stroke first
+            (##"fill="none" stroke-opacity="0.5""##, true, true),   // Faded as one
+        ] {
+            let (content, pdf) = try maskPDF(gradient
+                    + ##"<text x="10" y="50" font-size="20" stroke="url(#g)" stroke-width="2" "##
+                    + attributes + ">Text</text>", Compliance.PDF_A_3A_UA_1)
+            let forms = self.forms(pdf)
+            try #require(forms.count == 3, "\(attributes): \(forms)")
+            // The shape, the gradient, which is a form of its own, and the group of it
+            #expect(forms[0].contains("0 0 0 RG\n2 w\nBT\n") && forms[0].contains("\n1 Tr\n")
+                    && forms[1].contains("/Pattern cs\n/P1 scn\n0 692 100 100 re\nf\n")
+                    && !forms.joined().contains("/Pattern CS"), "\(attributes): \(forms)")
+            #expect(!content.contains(" RG\n") && count(content, "BT\n") == 1
+                    && content.contains("3 Tr\n") == invisible && content.contains("/GS1 gs\n") == faded
+                    && pdf.contains("/S /Alpha"), "\(attributes): \(content)")
+            let mask = try #require(content.range(of: "/SM"))
+            let text = try #require(content.range(of: "BT\n"))
+            #expect((mask.lowerBound < text.lowerBound) == attributes.contains("paint-order"),
+                    "\(attributes): \(content)")
+        }
+        // PDF/A-1 has no soft masks: the mean color of the stops; and so is a gradient of one color
+        let text = ##"<text x="10" y="50" font-size="20" fill="none" stroke="url(#g)">Text</text>"##
+        var (content, pdf) = try maskPDF(gradient + text, Compliance.PDF_A_1A)
+        #expect(content.contains("0.5 0 0.5 RG\n") && !pdf.contains("/SMask"), "\(content)")
+        (content, pdf) = try maskPDF(
+                ##"<linearGradient id="g"><stop stop-color="#0f0"/></linearGradient>"## + text)
+        #expect(content.contains("0 1 0 RG\n") && forms(pdf).isEmpty, "\(content)")
+    }
+
+    @Test func aFadingGradientOnTheStrokeOfATextHasAMaskOfItsOwn() throws {
+        let (_, pdf) = try maskPDF("<linearGradient id=\"g\">" + SVGMaskTests.fade + "</linearGradient>"
+                + ##"<text x="10" y="50" font-size="20" fill="none" stroke="url(#g)">Text</text>"##)
+        #expect(forms(pdf).count == 4 && count(pdf, "/S /Alpha") == 1 && count(pdf, "/S /Luminosity") == 1,
+                "\(forms(pdf))")
     }
 
     @Test func aPageThatWasReadGetsTheFormsAndWhatTheyDrawWith() throws {

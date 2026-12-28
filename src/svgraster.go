@@ -389,13 +389,20 @@ func (r *svgRaster) drawText(plane *svgDrawnPlane, path *svgPath) {
 				var gradient *svgGradientFill
 				spent := 0
 				if run.fillGradient != nil {
-					c, alpha, gradient = text.gradient(run.fillGradient, c, alpha, &spent)
+					c, alpha, gradient = text.gradient(run.fillGradient, c, alpha, 0.0, &spent)
 				}
 				r.fillGlyphs(plane, text, run, nil, path.clips, r.paintOf(c, alpha, gradient, run.fillPattern))
 			} else if run.stroke != color.Transparent {
 				pen := &svgPen{width: float64(float64(run.strokeWidth) * scale), lineJoin: run.lineJoin,
 					miterLimit: float64(run.miterLimit)}
-				r.fillGlyphs(plane, text, run, pen, path.clips, svgSolid(run.stroke, float64(run.strokeAlpha)))
+				c, alpha := run.stroke, run.strokeAlpha
+				var gradient *svgGradientFill
+				spent := 0
+				if run.strokeGradient != nil {
+					c, alpha, gradient = text.gradient(run.strokeGradient, c, alpha,
+						svgStrokeReach(run.strokeWidth, run.miterLimit), &spent)
+				}
+				r.fillGlyphs(plane, text, run, pen, path.clips, r.paintOf(c, alpha, gradient, nil))
 			}
 		}
 	}
@@ -464,16 +471,22 @@ func (r *svgRaster) glyph(font *Font, outline *glyphOutline, gid int) []*svgPath
 	if err == nil {
 		b := new(svgBuilder)
 		numbers := make([]float64, 0, 6)
+		// The contours are written to be filled, which closes them. A stroke has
+		// their last line only when they are closed here.
+		closed := func() {
+			if len(b.operations) > 0 {
+				b.closePath()
+			}
+		}
 		for _, token := range strings.Fields(path.operators) {
 			switch token {
 			case "m":
+				closed()
 				b.moveTo(numbers[0], numbers[1])
 			case "l":
 				b.lineTo(numbers[0], numbers[1])
 			case "c":
 				b.curveTo(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5])
-			case "h":
-				b.closePath()
 			default:
 				number, _ := strconv.ParseFloat(token, 64)
 				numbers = append(numbers, number)
@@ -481,6 +494,7 @@ func (r *svgRaster) glyph(font *Font, outline *glyphOutline, gid int) []*svgPath
 			}
 			numbers = numbers[:0]
 		}
+		closed()
 		operations = b.operations
 	}
 	r.glyphs[key] = operations

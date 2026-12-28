@@ -532,12 +532,12 @@ class SVGState {
     }
 
     // Sets the fill or the stroke: none, currentColor, a color, or a url of a
-    // gradient, which PDFjet draws as the gradient itself where it can
-    // (fillGradient, strokeGradient), or else in the mean color of its stops. A url
-    // of anything else, a pattern (fillPattern, strokePattern) or an element that
-    // is not there, is the color after it, which SVG draws when it cannot draw the url, or none, as a
-    // browser draws it. A value it cannot read leaves the paint as it is
-    // inherited. none and currentColor are keywords of CSS, in any case.
+    // gradient (fillGradient, strokeGradient), whose color in the paints is the
+    // mean of its stops. A url of anything else, a pattern (fillPattern,
+    // strokePattern) or an element that is not there, is the color after it, which
+    // SVG draws when it cannot draw the url, or none, as a browser draws it. A
+    // value it cannot read leaves the paint as it is inherited. none and
+    // currentColor are keywords of CSS, in any case.
     private void setPaint(ColorMap colorMap, String name, String value) {
         String given = value;
         Integer gradient = null;

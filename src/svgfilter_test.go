@@ -441,3 +441,33 @@ func TestSVGFilterOfManyLinesInNoOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestSVGFilterTheBlurredStrokeOfATextIsClosed(t *testing.T) {
+	// The left side of the E, which closes its contour, is as dark as its other upright
+	parts := testFilterParts(t, `<filter id="f" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="1"/>`+
+		`</filter><text x="50" y="200" font-size="200" font-family="IBM Plex Sans" fill="none" stroke="#f00" `+
+		`stroke-width="6" filter="url(#f)">BDEH</text>`)
+	if len(parts) != 1 || parts[0].picture == nil {
+		t.Fatalf("%+v", parts)
+	}
+	// Across the middle of the lower half of each letter there are the edges of its contours, in pairs
+	data := parts[0].picture.data
+	inverse, _ := svgInverse(parts[0].picture.matrix)
+	alphas, err := decompressor.Inflate(data.alpha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := int(math.Floor((inverse[3]*165.0 + inverse[5]) * float64(data.pixelHeight)))
+	edges, inside := 0, false
+	for x := 40.0; x < 600.0; x += 0.5 {
+		column := int(math.Floor((inverse[0]*x + inverse[4]) * float64(data.pixelWidth)))
+		dark := column >= 0 && column < data.pixelWidth && alphas[row*data.pixelWidth+column] > 100
+		if dark != inside {
+			inside = !inside
+			edges++
+		}
+	}
+	if edges != 2*(4+4+2+4) {
+		t.Errorf("%d edges", edges)
+	}
+}
