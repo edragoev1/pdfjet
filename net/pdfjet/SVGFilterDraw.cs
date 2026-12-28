@@ -354,7 +354,8 @@ public partial class SVGImage {
             } else if (path.text != null) {
                 foreach (SVGText.Run run in path.text.runs) {
                     if ((run.fill != Color.transparent && (run.fillAlpha < 1f || run.fillPattern != null))
-                            || (run.stroke != Color.transparent && run.strokeAlpha < 1f)) {
+                            || (run.stroke != Color.transparent
+                                    && (run.strokeAlpha < 1f || run.strokePattern != null))) {
                         return false;
                     }
                     foreach (SVGGradient gradient in new SVGGradient[] {run.fillGradient, run.strokeGradient}) {
@@ -412,7 +413,7 @@ public partial class SVGImage {
             } else if (path.text != null) {
                 foreach (SVGText.Run run in path.text.runs) {
                     ok = ok && IsSame(run.fill, run.fillGradient == null && run.fillPattern == null, ref found)
-                            && IsSame(run.stroke, run.strokeGradient == null, ref found);
+                            && IsSame(run.stroke, run.strokeGradient == null && run.strokePattern == null, ref found);
                 }
             } else if (path.picture != null) {
                 ok = false;

@@ -92,6 +92,7 @@ class SVGText implements Cloneable {
         SVGGradient fillGradient;   // The gradient the fill is, or null
         SVGGradient strokeGradient; // The gradient the stroke is, or null
         SVGPattern.Fill fillPattern;    // The same of a pattern, without where its tiles are
+        SVGPattern.Fill strokePattern;
         boolean strokeFirst;
         JoinStyle lineJoin;
         float miterLimit;

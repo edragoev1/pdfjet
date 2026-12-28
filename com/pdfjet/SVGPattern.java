@@ -88,6 +88,7 @@ class SVGPattern {
         Tile tile = null;
         // The mean color of what a tile draws, and its alpha, once a filter needs it
         boolean averaged = false;
+        boolean unread = false;     // There is a picture in it, whose colors are not read
         int mean = 0;
         double meanAlpha = 0.0;
 

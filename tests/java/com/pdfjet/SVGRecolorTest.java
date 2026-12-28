@@ -186,7 +186,7 @@ class SVGRecolorTest {
                 from.palette, from.recolor);
     }
 
-    private static byte[] jpeg() throws Exception {
+    static byte[] jpeg() throws Exception {
         BufferedImage picture = new BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < 256; i++) {
             picture.setRGB(i % 16, i/16, 0xFFFFFF);

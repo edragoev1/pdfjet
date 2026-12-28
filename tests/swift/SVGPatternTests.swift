@@ -364,4 +364,61 @@ import Testing
         #expect(tilings(pdf).count == 1 && count(pdf, "/Subtype /Image") == 1 && count(pdf, "/Pic") >= 4,
                 "\(tilings(pdf).count) tilings, \(count(pdf, "/Subtype /Image")) pictures")
     }
+
+    private static let textStroke = "<text x=\"10\" y=\"50\" font-size=\"20\" stroke=\"url(#p) red\" "
+            + "stroke-width=\"2\" "
+
+    @Test func aPatternOnTheStrokeOfATextIsDrawnInItsShape() throws {
+        for (attributes, invisible) in [
+                ("fill=\"none\"", true),    // Invisible, so that it is found and read
+                ("fill=\"blue\"", false),
+                ("fill=\"blue\" paint-order=\"stroke\"", false),
+                ("fill=\"none\" stroke-opacity=\"0.5\"", true)] {
+            let (content, pdf) = try draw(SVGPatternTests.dots + SVGPatternTests.textStroke + attributes
+                    + ">Text</text>", Compliance.PDF_A_3A_UA_1)
+            let all = forms(pdf).joined(separator: "\0")
+            #expect(all.contains("0 0 0 RG\n2 w\nBT\n") && all.contains("\n1 Tr\n")
+                    && all.contains(" scn\n0 692 100 100 re\nf\n") && !all.contains("/Pattern CS")
+                    && tilings(pdf).count == 1 && count(pdf, "/S /Alpha") == 1, "\(attributes): forms \(all)")
+            #expect(!content.contains(" RG\n") && count(content, "BT\n") == 1
+                    && content.contains("3 Tr\n") == invisible
+                    && content.contains("/GS1 gs\n") == attributes.contains("opacity"),
+                    "\(attributes): content \(content)")
+            let mask = try #require(content.range(of: "/SM"))
+            let text = try #require(content.range(of: "BT\n"))
+            #expect((mask.lowerBound < text.lowerBound) == attributes.contains("paint-order"),
+                    "\(attributes): order \(content)")
+        }
+        let (_, pdf) = try draw(SVGPatternTests.dots + SVGPatternTests.textStroke + "fill=\"url(#p)\">Text</text>")
+        #expect(tilings(pdf).count == 1)    // One for both
+    }
+
+    @Test func aPatternOnTheStrokeOfATextInPDFA1IsItsMeanColor() throws {
+        let pattern = "<pattern id=\"p\" width=\"4\" height=\"4\" patternUnits=\"userSpaceOnUse\">"
+        let text = SVGPatternTests.textStroke + "fill=\"none\">Text</text>"
+        var (content, pdf) = try draw(pattern + "<rect width=\"2\" height=\"4\" fill=\"red\"/>"
+                + "<rect x=\"2\" width=\"2\" height=\"4\" fill=\"blue\"/></pattern>" + text, Compliance.PDF_A_1A)
+        #expect(content.contains("0.5 0 0.5 RG\n2 w\n") && !pdf.contains("/SMask"), "\(content)")
+        // Tiles that draw nothing
+        (content, pdf) = try draw(pattern + "<g/></pattern>" + text, Compliance.PDF_A_1A)
+        #expect(!content.contains("BT\n"), "\(content)")
+    }
+
+    @Test func aPatternOfAPictureOnTheStrokeOfATextInPDFA1IsTheColorAfterIt() throws {
+        let pattern = "<pattern id=\"p\" width=\"4\" height=\"4\" patternUnits=\"userSpaceOnUse\">"
+                + "<image width=\"4\" height=\"4\" href=\"data:image/jpeg;base64," + SVGRecolorTests.jpeg
+                + "\"/></pattern>"
+        for (stroke, color) in [("url(#p) red", "1 0 0 RG\n"), ("url(#p)", "0 0 0 RG\n")] {
+            let text = "<text y=\"40\" font-size=\"20\" fill=\"none\" stroke=\"" + stroke + "\">Text</text>"
+            // Twice, as the mean is taken once
+            let (content, _) = try draw(pattern + text + text, Compliance.PDF_A_1A)
+            #expect(count(content, "\n1 Tr\n") == 2 && count(content, color) == 1, "\(stroke): \(content)")
+        }
+    }
+
+    @Test func aPatternOnTheStrokeOfATextThatIsNotDrawnIsTheColorAfterIt() throws {
+        let (content, _) = try draw("<pattern id=\"p\" width=\"0\" height=\"4\"><rect width=\"9\" height=\"9\"/>"
+                + "</pattern>" + SVGPatternTests.textStroke + "fill=\"none\">Text</text>")
+        #expect(content.contains("1 0 0 RG\n2 w\n"), "\(content)")
+    }
 }

@@ -143,6 +143,7 @@ internal sealed class SVGPatternFill {
     internal double[] matrix;
     // The mean color of what a tile draws, and its alpha, once a filter needs it
     internal bool averaged = false;
+    internal bool unread = false;   // There is a picture in it, whose colors are not read
     internal int mean = 0;
     internal double meanAlpha = 0.0;
 
@@ -430,6 +431,24 @@ public partial class SVGImage {
         page.SetTiling(tiling, stroke);
         paint();
         page.DrawForm(page.EndForm(box, null));
+    }
+
+    // Returns true when a tile of the pattern draws something, and sets the
+    // color to the mean of what it draws. For a tile with a picture, whose
+    // colors are not read, the color stays as it is given.
+    private bool MeanOf(SVGPatternFill f, Page page, ref int color) {
+        SVGRaster raster = new SVGRaster(this, 0, 0, SVGState.IDENTITY, 0.0);
+        double alpha;
+        int mean = raster.MeanOf(f, out alpha);
+        if (raster.spent) {
+            page.pdf.Fail(new ArgumentException(TOO_MANY_FILTERS));
+            return false;
+        }
+        if (raster.unread) {
+            return true;
+        }
+        color = mean;
+        return alpha > 0.0;
     }
 }
 }   // End of namespace PDFjet.NET

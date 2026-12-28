@@ -87,6 +87,7 @@ type svgTextRun struct {
 	fillGradient   *svgGradient    // The gradient the fill is, or nil
 	strokeGradient *svgGradient    // The gradient the stroke is, or nil
 	fillPattern    *svgPatternFill // The same of a pattern, without where its tiles are
+	strokePattern  *svgPatternFill
 	strokeFirst    bool
 	miterLimit     float32
 	lineJoin       joinstyle.JoinStyle

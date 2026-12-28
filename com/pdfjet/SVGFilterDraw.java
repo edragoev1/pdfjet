@@ -29,7 +29,7 @@ class SVGFilterDraw {
     // image, in points.
     private static final double MAX_REACH = 2000.0;
 
-    private static final String TOO_MANY = "The shadows and the blurs of the SVG are too many to draw.";
+    static final String TOO_MANY = "The shadows and the blurs of the SVG are too many to draw.";
 
     private final SVGImage image;
 
@@ -162,7 +162,7 @@ class SVGFilterDraw {
             } else if (path.text != null) {
                 for (SVGText.Run run : path.text.runs) {
                     if (run.fill != Color.transparent && (run.fillAlpha < 1f || run.fillPattern != null)
-                            || run.stroke != Color.transparent && run.strokeAlpha < 1f) {
+                            || run.stroke != Color.transparent && (run.strokeAlpha < 1f || run.strokePattern != null)) {
                         return false;
                     }
                     for (SVGGradient gradient : new SVGGradient[] {run.fillGradient, run.strokeGradient}) {
@@ -203,7 +203,7 @@ class SVGFilterDraw {
             } else if (path.text != null) {
                 for (SVGText.Run run : path.text.runs) {
                     ok = ok && isSame(run.fill, run.fillGradient == null && run.fillPattern == null, found)
-                            && isSame(run.stroke, run.strokeGradient == null, found);
+                            && isSame(run.stroke, run.strokeGradient == null && run.strokePattern == null, found);
                 }
             } else if (path.picture != null) {
                 ok = false;

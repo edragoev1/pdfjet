@@ -365,3 +365,74 @@ func TestSVGPatternsInTspansNestToALimit(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+const testTextStroke = `<text x="10" y="50" font-size="20" stroke="url(#p) red" stroke-width="2" `
+
+func TestSVGPatternOnTheStrokeOfATextIsDrawnInItsShape(t *testing.T) {
+	for _, test := range []struct {
+		attributes, invisible string
+		visible               int
+	}{
+		{`fill="none"`, "3 Tr\n", 1}, // Invisible, so that it is found and read
+		{`fill="blue"`, "", 1},
+		{`fill="blue" paint-order="stroke"`, "", 1},
+		{`fill="none" stroke-opacity="0.5"`, "3 Tr\n", 1},
+	} {
+		content, pdf := testMaskPDF(t, testDots+testTextStroke+test.attributes+`>Text</text>`, compliance.PDF_A_3A_UA_1)
+		all := strings.Join(testMaskForms(pdf), "\x00")
+		if !strings.Contains(all, "0 0 0 RG\n2 w\nBT\n") || !strings.Contains(all, "\n1 Tr\n") ||
+			!strings.Contains(all, " scn\n0 692 100 100 re\nf\n") || strings.Contains(all, "/Pattern CS") ||
+			len(testTilings(pdf)) != 1 || strings.Count(pdf, "/S /Alpha") != 1 {
+			t.Errorf("%s: forms %q", test.attributes, all)
+		}
+		if strings.Contains(content, " RG\n") || strings.Count(content, "BT\n") != test.visible ||
+			strings.Contains(content, "3 Tr\n") != (test.invisible != "") ||
+			strings.Contains(content, "/GS1 gs\n") != strings.Contains(test.attributes, "opacity") {
+			t.Errorf("%s: content %q", test.attributes, content)
+		}
+		if first := strings.Index(content, "/SM") < strings.Index(content, "BT\n"); first !=
+			strings.Contains(test.attributes, "paint-order") {
+			t.Errorf("%s: order %q", test.attributes, content)
+		}
+	}
+	_, pdf := testMaskPDF(t, testDots+testTextStroke+`fill="url(#p)">Text</text>`, compliance.PDF_1_7)
+	if tilings := testTilings(pdf); len(tilings) != 1 { // One for both
+		t.Errorf("tilings %q", tilings)
+	}
+}
+
+func TestSVGPatternOnTheStrokeOfATextInPDFA1IsItsMeanColor(t *testing.T) {
+	const pattern = `<pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse">`
+	content, pdf := testMaskPDF(t, pattern+`<rect width="2" height="4" fill="red"/><rect x="2" width="2" height="4" `+
+		`fill="blue"/></pattern>`+testTextStroke+`fill="none">Text</text>`, compliance.PDF_A_1A)
+	if !strings.Contains(content, "0.5 0 0.5 RG\n2 w\n") || strings.Contains(pdf, "/SMask") {
+		t.Errorf("content %q", content)
+	}
+	// Tiles that draw nothing
+	content, _ = testMaskPDF(t, pattern+`<g/></pattern>`+testTextStroke+`fill="none">Text</text>`, compliance.PDF_A_1A)
+	if strings.Contains(content, "BT\n") {
+		t.Errorf("content %q", content)
+	}
+}
+
+func TestSVGPatternOfAPictureOnTheStrokeOfATextInPDFA1IsTheColorAfterIt(t *testing.T) {
+	picture := `<image width="4" height="4" href="data:image/jpeg;base64,` +
+		base64.StdEncoding.EncodeToString(testRecolorJPEG(t)) + `"/></pattern>`
+	for _, stroke := range [][2]string{{"url(#p) red", "1 0 0 RG\n"}, {"url(#p)", "0 0 0 RG\n"}} {
+		text := `<text y="40" font-size="20" fill="none" stroke="` + stroke[0] + `">Text</text>`
+		// Twice, as the mean is taken once
+		content, _ := testMaskPDF(t, `<pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse">`+picture+
+			text+text, compliance.PDF_A_1A)
+		if strings.Count(content, "\n1 Tr\n") != 2 || strings.Count(content, stroke[1]) != 1 {
+			t.Errorf("%s: %q", stroke[0], content)
+		}
+	}
+}
+
+func TestSVGPatternOnTheStrokeOfATextThatIsNotDrawnIsTheColorAfterIt(t *testing.T) {
+	content, _ := testMaskPDF(t, `<pattern id="p" width="0" height="4"><rect width="9" height="9"/></pattern>`+
+		testTextStroke+`fill="none">Text</text>`, compliance.PDF_1_7)
+	if !strings.Contains(content, "1 0 0 RG\n2 w\n") {
+		t.Errorf("content %q", content)
+	}
+}

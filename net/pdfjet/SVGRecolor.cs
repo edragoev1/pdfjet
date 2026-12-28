@@ -321,6 +321,7 @@ internal sealed class SVGRecoloring {
                 one.fillGradient = Gradient(run.fillGradient);
                 one.strokeGradient = Gradient(run.strokeGradient);
                 one.fillPattern = Pattern(run.fillPattern);
+                one.strokePattern = Pattern(run.strokePattern);
                 made[run] = one;
             }
             result.Add(one);
@@ -415,6 +416,7 @@ internal sealed class SVGRecoloring {
         }
         SVGPatternFill copied = f.Copy();
         copied.averaged = false;
+        copied.unread = false;
         copied.mean = 0;
         copied.meanAlpha = 0.0;
         if (f.tile != null) {

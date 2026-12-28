@@ -417,5 +417,70 @@ public class SVGPatternTest {
         Assert.Contains("0 752 l\nh\nW\nn\n80 0 0 40 -20 752 cm\n/Im", Draw(Picture(
                 "width=\"40\" height=\"40\" preserveAspectRatio=\"xMidYMid slice\" overflow=\"visible\""))[0]);
     }
+
+    private const string TEXT_STROKE =
+            "<text x=\"10\" y=\"50\" font-size=\"20\" stroke=\"url(#p) red\" stroke-width=\"2\" ";
+
+    [Theory]
+    [InlineData("fill=\"none\"", true)]     // Invisible, so that it is found and read
+    [InlineData("fill=\"blue\"", false)]
+    [InlineData("fill=\"blue\" paint-order=\"stroke\"", false)]
+    [InlineData("fill=\"none\" stroke-opacity=\"0.5\"", true)]
+    public void APatternOnTheStrokeOfATextIsDrawnInItsShape(string attributes, bool invisible) {
+        string[] drawn = SVGMaskTest.MaskPDF(DOTS + TEXT_STROKE + attributes + ">Text</text>",
+                Compliance.PDF_A_3A_UA_1);
+        string content = drawn[0];
+        string all = string.Join("\0", SVGMaskTest.Forms(drawn[1]));
+        Assert.Contains("0 0 0 RG\n2 w\nBT\n", all);
+        Assert.Contains("\n1 Tr\n", all);
+        Assert.Contains(" scn\n0 692 100 100 re\nf\n", all);
+        Assert.DoesNotContain("/Pattern CS", all);
+        Assert.Single(Tilings(drawn[1]));
+        Assert.Equal(1, Count(drawn[1], "/S /Alpha"));
+        Assert.DoesNotContain(" RG\n", content);
+        Assert.Equal(1, Count(content, "BT\n"));
+        Assert.Equal(invisible, content.Contains("3 Tr\n"));
+        Assert.Equal(attributes.Contains("opacity"), content.Contains("/GS1 gs\n"));
+        Assert.Equal(attributes.Contains("paint-order"), content.IndexOf("/SM", StringComparison.Ordinal)
+                < content.IndexOf("BT\n", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void APatternOnTheFillAndTheStrokeOfATextIsOneTiling() {
+        Assert.Single(Tilings(Draw(DOTS + TEXT_STROKE + "fill=\"url(#p)\">Text</text>")[1]));
+    }
+
+    [Fact]
+    public void APatternOnTheStrokeOfATextInPDFA1IsItsMeanColor() {
+        const string pattern = "<pattern id=\"p\" width=\"4\" height=\"4\" patternUnits=\"userSpaceOnUse\">";
+        string[] drawn = SVGMaskTest.MaskPDF(pattern + "<rect width=\"2\" height=\"4\" fill=\"red\"/>"
+                + "<rect x=\"2\" width=\"2\" height=\"4\" fill=\"blue\"/></pattern>"
+                + TEXT_STROKE + "fill=\"none\">Text</text>", Compliance.PDF_A_1A);
+        Assert.Contains("0.5 0 0.5 RG\n2 w\n", drawn[0]);
+        Assert.DoesNotContain("/SMask", drawn[1]);
+        // Tiles that draw nothing
+        Assert.DoesNotContain("BT\n", SVGMaskTest.MaskPDF(pattern + "<g/></pattern>"
+                + TEXT_STROKE + "fill=\"none\">Text</text>", Compliance.PDF_A_1A)[0]);
+    }
+
+    [Theory]
+    [InlineData("url(#p) red", "1 0 0 RG\n")]
+    [InlineData("url(#p)", "0 0 0 RG\n")]
+    public void APatternOfAPictureOnTheStrokeOfATextInPDFA1IsTheColorAfterIt(string stroke, string color) {
+        string text = "<text y=\"40\" font-size=\"20\" fill=\"none\" stroke=\"" + stroke + "\">Text</text>";
+        // Twice, as the mean is taken once
+        string content = SVGMaskTest.MaskPDF("<pattern id=\"p\" width=\"4\" height=\"4\" "
+                + "patternUnits=\"userSpaceOnUse\"><image width=\"4\" height=\"4\" href=\"data:image/jpeg;base64,"
+                + Convert.ToBase64String(SVGRecolorTest.Jpeg()) + "\"/></pattern>" + text + text,
+                Compliance.PDF_A_1A)[0];
+        Assert.Equal(2, Count(content, "\n1 Tr\n"));
+        Assert.Equal(1, Count(content, color));
+    }
+
+    [Fact]
+    public void APatternOnTheStrokeOfATextThatIsNotDrawnIsTheColorAfterIt() {
+        Assert.Contains("1 0 0 RG\n2 w\n", Draw("<pattern id=\"p\" width=\"0\" height=\"4\">"
+                + "<rect width=\"9\" height=\"9\"/></pattern>" + TEXT_STROKE + "fill=\"none\">Text</text>")[0]);
+    }
 }
 }   // End of namespace PDFjet.NET

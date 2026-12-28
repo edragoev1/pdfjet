@@ -358,4 +358,68 @@ class SVGPatternTest {
         Exception e = assertThrows(Exception.class, () -> newSVG(nested(6)));
         assertTrue(e.getMessage().contains("48 deep"), e.getMessage());
     }
+
+    private static final String TEXT_STROKE =
+            "<text x='10' y='50' font-size='20' stroke='url(#p) red' stroke-width='2' ";
+
+    @Test
+    void aPatternOnTheStrokeOfATextIsDrawnInItsShape() throws Exception {
+        for (String attributes : new String[] {
+                "fill='none'", "fill='blue'", "fill='blue' paint-order='stroke'",
+                "fill='none' stroke-opacity='0.5'"}) {
+            String[] result = maskPDF(DOTS + TEXT_STROKE + attributes + ">Text</text>", Compliance.PDF_A_3A_UA_1);
+            String content = result[0];
+            String pdf = result[1];
+            String all = String.join("\0", forms(pdf));
+            assertTrue(all.contains("0 0 0 RG\n2 w\nBT\n") && all.contains("\n1 Tr\n")
+                    && all.contains(" scn\n0 692 100 100 re\nf\n") && !all.contains("/Pattern CS"),
+                    attributes + ": " + all);
+            assertEquals(1, tilings(pdf).size(), attributes);
+            assertEquals(1, count(pdf, "/S /Alpha"), attributes);
+            // Without a fill it is invisible, so that it is found and read
+            assertEquals(attributes.contains("none"), content.contains("3 Tr\n"), attributes + ": " + content);
+            assertFalse(content.contains(" RG\n"), attributes + ": " + content);
+            assertEquals(1, count(content, "BT\n"), attributes + ": " + content);
+            assertEquals(attributes.contains("opacity"), content.contains("/GS1 gs\n"), attributes + ": " + content);
+            assertEquals(attributes.contains("paint-order"), content.indexOf("/SM") < content.indexOf("BT\n"),
+                    attributes + ": " + content);
+        }
+        String pdf = maskPDF(DOTS + TEXT_STROKE + "fill='url(#p)'>Text</text>", Compliance.PDF_1_7)[1];
+        assertEquals(1, tilings(pdf).size());   // One for both
+    }
+
+    @Test
+    void aPatternOnTheStrokeOfATextInPDFA1IsItsMeanColor() throws Exception {
+        String pattern = "<pattern id='p' width='4' height='4' patternUnits='userSpaceOnUse'>";
+        String[] result = maskPDF(pattern + "<rect width='2' height='4' fill='red'/>"
+                + "<rect x='2' width='2' height='4' fill='blue'/></pattern>" + TEXT_STROKE + "fill='none'>Text</text>",
+                Compliance.PDF_A_1A);
+        assertTrue(result[0].contains("0.5 0 0.5 RG\n2 w\n"), result[0]);
+        assertFalse(result[1].contains("/SMask"));
+        // Tiles that draw nothing
+        String content = maskPDF(pattern + "<g/></pattern>" + TEXT_STROKE + "fill='none'>Text</text>",
+                Compliance.PDF_A_1A)[0];
+        assertFalse(content.contains("BT\n"), content);
+    }
+
+    @Test
+    void aPatternOnTheStrokeOfATextThatIsNotDrawnIsTheColorAfterIt() throws Exception {
+        String content = maskPDF("<pattern id='p' width='0' height='4'><rect width='9' height='9'/></pattern>"
+                + TEXT_STROKE + "fill='none'>Text</text>", Compliance.PDF_1_7)[0];
+        assertTrue(content.contains("1 0 0 RG\n2 w\n"), content);
+    }
+
+    @Test
+    void aPatternOfAPictureOnTheStrokeOfATextInPDFA1IsTheColorAfterIt() throws Exception {
+        String pattern = "<pattern id='p' width='4' height='4' patternUnits='userSpaceOnUse'>"
+                + "<image width='4' height='4' href='data:image/jpeg;base64,"
+                + Base64.getEncoder().encodeToString(SVGRecolorTest.jpeg()) + "'/></pattern>";
+        for (String[] stroke : new String[][] {{"url(#p) red", "1 0 0 RG\n"}, {"url(#p)", "0 0 0 RG\n"}}) {
+            String text = "<text y='40' font-size='20' fill='none' stroke='" + stroke[0] + "'>Text</text>";
+            // Twice, as the mean is taken once
+            String content = maskPDF(pattern + text + text, Compliance.PDF_A_1A)[0];
+            assertEquals(2, count(content, "\n1 Tr\n"), stroke[0] + ": " + content);
+            assertEquals(1, count(content, stroke[1]), stroke[0] + ": " + content);
+        }
+    }
 }

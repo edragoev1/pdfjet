@@ -299,6 +299,8 @@ final class SVGFilterDrawing {
 }
 
 extension SVGImage {
+    static let TOO_MANY_FILTERS = "The shadows and the blurs of the SVG are too many to draw."
+
     // Makes what an element drew, the paths since before, a group that its filter
     // draws.
     @inline(never)
@@ -407,7 +409,7 @@ extension SVGImage {
 
     private static func isOpaque(_ run: SVGText.Run) -> Bool {
         if run.fill != Color.transparent && (run.fillAlpha < 1.0 || run.fillPattern != nil)
-                || run.stroke != Color.transparent && run.strokeAlpha < 1.0 {
+                || run.stroke != Color.transparent && (run.strokeAlpha < 1.0 || run.strokePattern != nil) {
             return false
         }
         return [run.fillGradient, run.strokeGradient].allSatisfy {
@@ -439,7 +441,7 @@ extension SVGImage {
             } else if let text = path.text {
                 for run in text.runs {
                     if !same(run.fill, run.fillGradient == nil && run.fillPattern == nil)
-                            || !same(run.stroke, run.strokeGradient == nil) {
+                            || !same(run.stroke, run.strokeGradient == nil && run.strokePattern == nil) {
                         return false
                     }
                 }
@@ -652,7 +654,7 @@ extension SVGImage {
             }
         }
         if filterWork > SVGRaster.MAX_WORK {
-            page.pdf.fail("The shadows and the blurs of the SVG are too many to draw.")
+            page.pdf.fail(SVGImage.TOO_MANY_FILTERS)
             return nil
         }
         filtered?[path] = parts

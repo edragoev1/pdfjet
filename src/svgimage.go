@@ -204,8 +204,8 @@ var svgTemplates = map[string]bool{
 // PDF/A-1 has no transparency, so there the element is drawn whole. A
 // <pattern> fills or strokes as a tiling pattern of the PDF, with its units,
 // transform, viewBox and what it takes by href; the stroke of a text is drawn
-// in the color after its url, or not at all, and tiles of less than a tenth of a
-// point are not drawn. An <image> draws the PNG, JPEG or BMP picture that is
+// in the mean color of the pattern in PDF/A-1, and tiles of less than a tenth of
+// a point are not drawn. An <image> draws the PNG, JPEG or BMP picture that is
 // in the file itself, a data URL in base64: PDFjet does not open the files and
 // addresses an SVG names. A picture with transparency is refused in PDF/A-1, as
 // an Image is. An opacity
@@ -1974,25 +1974,44 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 				run.stroke = state.color
 				run.strokeGradient = nil
 			}
-			if state.fillPattern != nil && !state.invisible && !r.clipping {
+			if !state.invisible && !r.clipping {
 				// The size of the text is known once its font is: until then, a
 				// box of about it is for how large the tile is read
 				b := new(svgBuilder)
 				b.moveTo(0.0, 0.0)
 				b.lineTo(float64(float64(float64(state.fontSize)*0.5)*float64(1+utf8.RuneCountInString(item))),
 					float64(state.fontSize))
-				// The pattern is as deep as the tspan
-				tspans := r.tspans
-				r.tspans = depth - len(r.stack)
-				f, err := r.patternFill(state.fillPattern, &state, b.operations)
-				r.tspans = tspans
-				if err != nil {
-					return err
+				read := func(p *svgPattern) (*svgPatternFill, error) {
+					// The pattern is as deep as the tspan
+					tspans := r.tspans
+					r.tspans = depth - len(r.stack)
+					f, err := r.patternFill(p, &state, b.operations)
+					r.tspans = tspans
+					return f, err
 				}
-				if f != nil {
-					run.fillPattern = f
-					run.fill = color.Black // Not drawn: the pattern is
-					run.fillAlpha = float32(state.fillOpacity * state.opacity)
+				if state.fillPattern != nil {
+					f, err := read(state.fillPattern)
+					if err != nil {
+						return err
+					}
+					if f != nil {
+						run.fillPattern = f
+						run.fill = color.Black // Not drawn: the pattern is
+						run.fillAlpha = float32(state.fillOpacity * state.opacity)
+					}
+				}
+				if state.strokePattern != nil && state.strokeWidth > 0.0 {
+					f, err := read(state.strokePattern)
+					if err != nil {
+						return err
+					}
+					if f != nil {
+						run.strokePattern = f
+						if run.stroke == color.Transparent { // Or the color after the pattern
+							run.stroke = color.Black
+						}
+						run.strokeAlpha = float32(state.strokeOpacity * state.opacity)
+					}
 				}
 			}
 			if state.invisible {
@@ -2657,12 +2676,12 @@ func svgStrokeReach(width, miterLimit float32) float64 {
 	return float64(float64(width) / 2.0 * math.Max(1.5, math.Min(float64(miterLimit), 10.0)))
 }
 
-// strokeText draws the stroke of a text in the gradient: the gradient all over,
-// in a soft mask whose shape is the stroke, which paint draws. A stroke whose
-// color is a pattern, as that of a path, is drawn in black, or not at all, by
-// some viewers when it is that of a text. PDF/A-1 has no soft masks, so there it
-// is drawn in the mean color of the stops.
-func (image *SVGImage) strokeText(f *svgGradientFill, alpha float32, page *Page, paint func()) {
+// strokeText draws the stroke of a text in a gradient or a pattern, which fill
+// draws what it is given in: all over, in a soft mask whose shape is the stroke,
+// which paint draws. A stroke whose color is a pattern, as that of a path, is
+// drawn in black, or not at all, by some viewers when it is that of a text.
+// PDF/A-1 has no soft masks, so there it is drawn in the mean color.
+func (image *SVGImage) strokeText(fill func(paint func()), alpha float32, page *Page, paint func()) {
 	box, ok := image.formBox(page)
 	if !ok {
 		return
@@ -2672,7 +2691,7 @@ func (image *SVGImage) strokeText(f *svgGradientFill, alpha float32, page *Page,
 	paint()
 	mask := page.endForm(box, "/DeviceRGB")
 	page.beginForm()
-	image.paintGradient(f, page, false, func() { appendSVGBox(page, box) })
+	fill(func() { appendSVGBox(page, box) })
 	form := page.endForm(box, "/DeviceRGB")
 	page.SaveGraphicsState()
 	page.setFormMask(mask, true)
@@ -2869,6 +2888,18 @@ func (image *SVGImage) drawText(text *svgText, clips []*svgPath, page *Page) {
 			strokeColor, strokeAlpha, strokeGradient = text.gradient(run.strokeGradient, strokeColor, strokeAlpha,
 				svgStrokeReach(run.strokeWidth, run.miterLimit), &image.drawnPieces)
 		}
+		var strokePattern *svgPatternFill
+		if stroke && run.strokePattern != nil {
+			if page.pdf.isPDFA1() {
+				strokeColor, stroke = image.meanOf(run.strokePattern, strokeColor, page)
+			} else {
+				strokePattern = text.pattern(run.strokePattern)
+				stroke = strokePattern != nil
+			}
+			if !stroke && !fill {
+				continue
+			}
+		}
 		var fillPattern *svgPatternFill
 		if fill && run.fillPattern != nil {
 			if fillPattern = text.pattern(run.fillPattern); fillPattern == nil && !stroke {
@@ -2899,11 +2930,17 @@ func (image *SVGImage) drawText(text *svgText, clips []*svgPath, page *Page) {
 		}
 		for pass := 0; pass < 2; pass++ {
 			strokePass := (pass == 0) == run.strokeFirst
-			if strokePass && stroke && strokeGradient != nil {
+			if strokePass && stroke && (strokeGradient != nil || strokePattern != nil) {
 				if !fill { // Found and read, though not drawn as text
 					page.drawSVGText(run.font, run.fontSize, pieces, 3)
 				}
-				image.strokeText(strokeGradient, strokeAlpha, page, func() {
+				image.strokeText(func(paint func()) {
+					if strokePattern != nil {
+						image.paintPattern(strokePattern, page, false, paint)
+					} else {
+						image.paintGradient(strokeGradient, page, false, paint)
+					}
+				}, strokeAlpha, page, func() {
 					if lineJoin {
 						page.SetLineJoinStyle(run.lineJoin)
 					}

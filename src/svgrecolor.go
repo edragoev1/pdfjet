@@ -377,7 +377,7 @@ func (r *svgRecoloring) text(text *svgText) *svgText {
 				one := *run
 				one.fill, one.stroke = r.color(run.fill), r.color(run.stroke)
 				one.fillGradient, one.strokeGradient = r.gradient(run.fillGradient), r.gradient(run.strokeGradient)
-				one.fillPattern = r.pattern(run.fillPattern)
+				one.fillPattern, one.strokePattern = r.pattern(run.fillPattern), r.pattern(run.strokePattern)
 				made[run] = &one
 			}
 			result[i] = made[run]
@@ -461,7 +461,7 @@ func (r *svgRecoloring) pattern(f *svgPatternFill) *svgPatternFill {
 		return nil
 	}
 	copied := *f
-	copied.averaged, copied.mean, copied.meanAlpha = false, 0, 0.0
+	copied.averaged, copied.unread, copied.mean, copied.meanAlpha = false, false, 0, 0.0
 	if f.tile != nil {
 		tile := r.tiles[f.tile]
 		if tile == nil {

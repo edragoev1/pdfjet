@@ -64,7 +64,7 @@ namespace PDFjet.NET {
 /// maskContentUnits; PDF/A-1 has no transparency, so there the element is drawn
 /// whole. A pattern fills or strokes as a tiling pattern of the PDF, with its
 /// units, transform, viewBox and what it takes by href; the stroke of a text is
-/// drawn in the color after its url, or not at all, and tiles of less than a
+/// drawn in the mean color of the pattern in PDF/A-1, and tiles of less than a
 /// tenth of a point are not drawn. An image element draws the PNG, JPEG or BMP
 /// picture that is in the file itself, a data URL in base64: PDFjet does not
 /// open the files and addresses an SVG names. A picture with transparency is
@@ -2027,23 +2027,35 @@ public partial class SVGImage : IDrawable {
                 run.stroke = state.strokeCurrent ? state.color : state.stroke;
                 run.fillAlpha = state.DrawnFillAlpha();
                 run.strokeAlpha = state.DrawnStrokeAlpha();
-                if (state.fillPattern != null && !state.invisible && !clipping) {
+                if (!state.invisible && !clipping) {
                     // The size of the text is known once its font is: until
                     // then, a box of about it is for how large the tile is read
                     Builder b = new Builder();
                     b.MoveTo(0.0, 0.0);
                     b.LineTo(((double) state.fontSize)*0.5*(double) (1 + Util.CodePointCount(characters)),
                             (double) state.fontSize);
-                    // The pattern is as deep as the tspan
+                    // The patterns are as deep as the tspan
                     int outer = tspans;
                     tspans = depth - stack.Count;
-                    SVGPatternFill f = PatternFill(state.fillPattern, state, b.operations, stack, rules);
-                    tspans = outer;
-                    if (f != null) {
-                        run.fillPattern = f;
-                        run.fill = Color.black;     // Not drawn: the pattern is
-                        run.fillAlpha = (float) (state.fillOpacity * state.opacity);
+                    if (state.fillPattern != null) {
+                        SVGPatternFill f = PatternFill(state.fillPattern, state, b.operations, stack, rules);
+                        if (f != null) {
+                            run.fillPattern = f;
+                            run.fill = Color.black;     // Not drawn: the pattern is
+                            run.fillAlpha = (float) (state.fillOpacity * state.opacity);
+                        }
                     }
+                    if (state.strokePattern != null && state.strokeWidth > 0f) {
+                        SVGPatternFill f = PatternFill(state.strokePattern, state, b.operations, stack, rules);
+                        if (f != null) {
+                            run.strokePattern = f;
+                            if (run.stroke == Color.transparent) {  // Or the color after the pattern
+                                run.stroke = Color.black;
+                            }
+                            run.strokeAlpha = (float) (state.strokeOpacity * state.opacity);
+                        }
+                    }
+                    tspans = outer;
                 }
                 if (state.invisible) {
                     // It keeps its place in the text
@@ -2804,12 +2816,12 @@ public partial class SVGImage : IDrawable {
         return ((double) width) / 2.0 * Math.Max(1.5, Math.Min((double) miterLimit, 10.0));
     }
 
-    // Draws the stroke of a text in the gradient: the gradient all over, in a
-    // soft mask whose shape is the stroke, which paint draws. A stroke whose
-    // color is a pattern, as that of a path, is drawn in black, or not at all, by
-    // some viewers when it is that of a text. PDF/A-1 has no soft masks, so there
-    // it is drawn in the mean color of the stops.
-    private void StrokeText(SVGGradientFill f, float alpha, Page page, Action paint) {
+    // Draws the stroke of a text in a gradient or a pattern, which fill draws
+    // what it is given in: all over, in a soft mask whose shape is the stroke,
+    // which paint draws. A stroke whose color is a pattern, as that of a path, is
+    // drawn in black, or not at all, by some viewers when it is that of a text.
+    // PDF/A-1 has no soft masks, so there it is drawn in the mean color.
+    private void StrokeText(Action<Action> fill, float alpha, Page page, Action paint) {
         float[] box = FormBox(page);
         if (box == null) {
             return;
@@ -2819,7 +2831,7 @@ public partial class SVGImage : IDrawable {
         paint();
         PageForm mask = page.EndForm(box, "/DeviceRGB");
         page.BeginForm();
-        PaintGradient(f, page, false, delegate() {
+        fill(delegate() {
             AppendBox(page, box);
         });
         PageForm form = page.EndForm(box, "/DeviceRGB");
@@ -3021,6 +3033,18 @@ public partial class SVGImage : IDrawable {
                 strokeGradient = text.Gradient(run.strokeGradient, ref strokeColor, ref strokeAlpha,
                         StrokeReach(run.strokeWidth, run.miterLimit), ref drawnPieces);
             }
+            SVGPatternFill strokePattern = null;
+            if (stroke && run.strokePattern != null) {
+                if (page.pdf.IsPDFA1()) {
+                    stroke = MeanOf(run.strokePattern, page, ref strokeColor);
+                } else {
+                    strokePattern = text.Pattern(run.strokePattern);
+                    stroke = strokePattern != null;
+                }
+                if (!stroke && !fill) {
+                    continue;
+                }
+            }
             SVGPatternFill fillPattern = null;
             if (fill && run.fillPattern != null) {
                 fillPattern = text.Pattern(run.fillPattern);
@@ -3054,11 +3078,17 @@ public partial class SVGImage : IDrawable {
             }
             for (int pass = 0; pass < 2; pass++) {
                 bool strokePass = (pass == 0) == run.strokeFirst;
-                if (strokePass && stroke && strokeGradient != null) {
+                if (strokePass && stroke && (strokeGradient != null || strokePattern != null)) {
                     if (!fill) {    // Found and read, though not drawn as text
                         page.DrawSVGText(run.font, run.fontSize, pieces, 3);
                     }
-                    StrokeText(strokeGradient, strokeAlpha, page, delegate() {
+                    StrokeText(delegate(Action paint) {
+                        if (strokePattern != null) {
+                            PaintPattern(strokePattern, page, false, paint);
+                        } else {
+                            PaintGradient(strokeGradient, page, false, paint);
+                        }
+                    }, strokeAlpha, page, delegate() {
                         if (lineJoin) {
                             page.SetLineJoinStyle(run.lineJoin);
                         }

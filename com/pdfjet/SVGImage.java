@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Used to embed SVG images in the PDF document.
@@ -72,7 +73,7 @@ import java.util.Set;
  * maskContentUnits; PDF/A-1 has no transparency, so there the element is drawn
  * whole. A pattern element fills or strokes as a tiling pattern of the PDF, with
  * its units, transform, viewBox and what it takes by href; the stroke of a text
- * is drawn in the color after its url, or not at all, and tiles of less than a
+ * is drawn in the mean color of the pattern in PDF/A-1, and tiles of less than a
  * tenth of a point are not drawn. An image element draws the PNG, JPEG or BMP
  * picture that is in the file itself, a data URL in base64: PDFjet does not open
  * the files and addresses an SVG names. A picture with transparency is refused
@@ -2188,7 +2189,7 @@ public class SVGImage implements Drawable {
                 run.stroke = state.strokeCurrent ? state.color : state.stroke;
                 run.fillAlpha = state.drawnFillAlpha();
                 run.strokeAlpha = state.drawnStrokeAlpha();
-                if (state.fillPattern != null && !state.invisible && !clipping) {
+                if ((state.fillPattern != null || state.strokePattern != null) && !state.invisible && !clipping) {
                     // The size of the text is known once its font is: until then,
                     // a box of about it is for how large the tile is read
                     ShapeBuilder b = new ShapeBuilder();
@@ -2198,14 +2199,27 @@ public class SVGImage implements Drawable {
                     // The pattern is as deep as the tspan
                     int outer = tspans;
                     tspans = depth - stack.size();
-                    SVGPattern.Fill f = patternFill(
-                            state.fillPattern, state, b.operations, colorMap, rules, stack, root);
-                    tspans = outer;
-                    if (f != null) {
-                        run.fillPattern = f;
-                        run.fill = Color.black;     // Not drawn: the pattern is
-                        run.fillAlpha = state.fillOpacity*state.opacity;
+                    if (state.fillPattern != null) {
+                        SVGPattern.Fill f = patternFill(
+                                state.fillPattern, state, b.operations, colorMap, rules, stack, root);
+                        if (f != null) {
+                            run.fillPattern = f;
+                            run.fill = Color.black;     // Not drawn: the pattern is
+                            run.fillAlpha = state.fillOpacity*state.opacity;
+                        }
                     }
+                    if (state.strokePattern != null && state.strokeWidth > 0f) {
+                        SVGPattern.Fill f = patternFill(
+                                state.strokePattern, state, b.operations, colorMap, rules, stack, root);
+                        if (f != null) {
+                            run.strokePattern = f;
+                            if (run.stroke == Color.transparent) {
+                                run.stroke = Color.black;   // Or the color after the pattern
+                            }
+                            run.strokeAlpha = state.strokeOpacity*state.opacity;
+                        }
+                    }
+                    tspans = outer;
                 }
                 if (state.invisible) {
                     // It keeps its place in the text
@@ -3188,12 +3202,12 @@ public class SVGImage implements Drawable {
         return ((double) width)/2.0*Math.max(1.5, Math.min((double) miterLimit, 10.0));
     }
 
-    // Draws the stroke of a text in the gradient: the gradient all over, in a soft
-    // mask whose shape is the stroke, which paint draws. A stroke whose color is a
-    // pattern, as that of a path, is drawn in black, or not at all, by some viewers
-    // when it is that of a text. PDF/A-1 has no soft masks, so there it is drawn in
-    // the mean color of the stops.
-    private void strokeText(SVGGradient.Fill f, float alpha, Page page, Runnable paint) {
+    // Draws the stroke of a text in a gradient or a pattern, which fill draws what
+    // it is given in: all over, in a soft mask whose shape is the stroke, which
+    // paint draws. A stroke whose color is a pattern, as that of a path, is drawn
+    // in black, or not at all, by some viewers when it is that of a text. PDF/A-1
+    // has no soft masks, so there it is drawn in the mean color.
+    private void strokeText(Consumer<Runnable> fill, float alpha, Page page, Runnable paint) {
         float[] box = formBox(page);
         if (box == null) {
             return;
@@ -3203,7 +3217,7 @@ public class SVGImage implements Drawable {
         paint.run();
         PageForm mask = page.endForm(box, "/DeviceRGB");
         page.beginForm();
-        paintGradient(f, page, false, () -> SVGFilterDraw.fillBox(page, box));
+        fill.accept(() -> SVGFilterDraw.fillBox(page, box));
         PageForm form = page.endForm(box, "/DeviceRGB");
         page.saveGraphicsState();
         page.setFormMask(mask, true);
@@ -3398,6 +3412,22 @@ public class SVGImage implements Drawable {
             page.height - ((float) (m[1]*px + m[3]*py + m[5]) + y)};
     }
 
+    // Returns the mean color of what a tile of the pattern draws, or null when it
+    // draws nothing, or the given color for a tile with a picture, whose colors are
+    // not read.
+    private Integer meanOf(SVGPattern.Fill f, int given, Page page) {
+        SVGRaster raster = new SVGRaster(this, 0, 0, SVGState.IDENTITY, 1.0, new double[] {0.0, 0.0}, 0);
+        raster.findMean(f);
+        if (raster.spent) {
+            page.pdf.fail(new IllegalStateException(SVGFilterDraw.TOO_MANY));
+            return null;
+        }
+        if (raster.unread) {
+            return given;
+        }
+        return (f.meanAlpha > 0.0) ? f.mean : null;
+    }
+
     // Draws a text: each run filled and then stroked, or stroked first when
     // its paint-order says.
     private void drawText(SVGText text, List<SVGPath> clips, Page page) {
@@ -3426,6 +3456,21 @@ public class SVGImage implements Drawable {
                     ? text.gradient(run.strokeGradient, run.stroke, run.strokeAlpha,
                             strokeReach(run.strokeWidth, run.miterLimit), drawnPieces)
                     : new SVGText.Paint(run.stroke, run.strokeAlpha, null);
+            int strokeColor = pen.color;
+            SVGPattern.Fill strokePattern = (stroke && run.strokePattern != null && !page.pdf.isPDFA1())
+                    ? text.pattern(run.strokePattern) : null;
+            if (stroke && run.strokePattern != null) {
+                if (page.pdf.isPDFA1()) {
+                    Integer mean = meanOf(run.strokePattern, strokeColor, page);
+                    stroke = mean != null;
+                    strokeColor = stroke ? mean : strokeColor;
+                } else {
+                    stroke = strokePattern != null;
+                }
+                if (!stroke && !fill) {
+                    continue;
+                }
+            }
             SVGPattern.Fill fillPattern = null;
             if (fill && run.fillPattern != null) {
                 fillPattern = text.pattern(run.fillPattern);
@@ -3459,11 +3504,17 @@ public class SVGImage implements Drawable {
             }
             for (int pass = 0; pass < 2; pass++) {
                 boolean strokePass = (pass == 0) == run.strokeFirst;
-                if (strokePass && stroke && pen.gradient != null) {
+                if (strokePass && stroke && (pen.gradient != null || strokePattern != null)) {
                     if (!fill) {    // Found and read, though not drawn as text
                         page.drawSVGText(run.font, run.fontSize, pieces, 3);
                     }
-                    strokeText(pen.gradient, pen.alpha, page, () -> {
+                    strokeText(shape -> {
+                        if (strokePattern != null) {
+                            paintPattern(strokePattern, page, false, shape);
+                        } else {
+                            paintGradient(pen.gradient, page, false, shape);
+                        }
+                    }, pen.alpha, page, () -> {
                         if (lineJoin) {
                             page.setLineJoinStyle(run.lineJoin);
                         }
@@ -3475,7 +3526,7 @@ public class SVGImage implements Drawable {
                         page.drawSVGText(run.font, run.fontSize, pieces, 1);
                     });
                 } else if (strokePass && stroke) {
-                    page.setPenColor(pen.color);
+                    page.setPenColor(strokeColor);
                     page.setPenWidth(strokeWidth);
                     page.drawSVGText(run.font, run.fontSize, pieces, 1);
                 } else if (!strokePass && fill && fillPattern != null) {

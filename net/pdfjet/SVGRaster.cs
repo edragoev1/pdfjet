@@ -238,9 +238,10 @@ internal sealed class SVGRaster {
     private const int MEAN_SIZE = 32;
 
     // Returns the mean color of what a tile draws, and its alpha.
-    private int MeanOf(SVGPatternFill f, out double alpha) {
+    internal int MeanOf(SVGPatternFill f, out double alpha) {
         alpha = 0.0;
         if (f.averaged) {
+            unread = unread || f.unread;
             alpha = f.meanAlpha;
             return f.mean;
         }
@@ -259,7 +260,8 @@ internal sealed class SVGRaster {
         ushort[][] plane = part.NewPlane(true);
         part.Draw(plane, SVGImage.Chosen(f.tile.paths));
         spent = spent || part.spent;
-        unread = unread || part.unread;
+        f.unread = part.unread;
+        unread = unread || f.unread;
         if (part.spent) {
             return Color.black;
         }
@@ -487,7 +489,8 @@ internal sealed class SVGRaster {
                         gradient = text.Gradient(run.strokeGradient, ref c, ref alpha,
                                 SVGImage.StrokeReach(run.strokeWidth, run.miterLimit), ref pieces);
                     }
-                    FillGlyphs(plane, text, run, pen, path.clips, outerClips, PaintOf(c, alpha, gradient, null));
+                    FillGlyphs(plane, text, run, pen, path.clips, outerClips,
+                            PaintOf(c, alpha, gradient, run.strokePattern));
                 }
             }
         }

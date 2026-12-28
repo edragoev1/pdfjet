@@ -65,6 +65,7 @@ class SVGText {
         var fillGradient: SVGGradient?      // The gradient the fill is, or nil
         var strokeGradient: SVGGradient?    // The gradient the stroke is, or nil
         var fillPattern: SVGPatternFill?    // The same of a pattern, without where its tiles are
+        var strokePattern: SVGPatternFill?
         var strokeFirst = false
         var lineJoin = JoinStyle.MITER
         var miterLimit: Float = 4.0
@@ -106,6 +107,7 @@ class SVGText {
             copy.fillGradient = fillGradient
             copy.strokeGradient = strokeGradient
             copy.fillPattern = fillPattern
+            copy.strokePattern = strokePattern
             copy.strokeFirst = strokeFirst
             copy.lineJoin = lineJoin
             copy.miterLimit = miterLimit

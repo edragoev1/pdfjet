@@ -370,6 +370,7 @@ final class SVGRecoloring {
             one.fillGradient = run.fillGradient.map(gradient)
             one.strokeGradient = run.strokeGradient.map(gradient)
             one.fillPattern = pattern(run.fillPattern)
+            one.strokePattern = pattern(run.strokePattern)
             made[ObjectIdentifier(run)] = one
             return one
         }

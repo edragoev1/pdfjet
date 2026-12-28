@@ -114,6 +114,7 @@ final class SVGPatternFill {
     let cell: [Double]
     var matrix: [Double]
     var mean: (color: Int32, alpha: Double)?    // Of what a tile draws, once a filter needs it
+    var unread = false      // There is a picture in it, whose colors are not read
 
     init(_ pattern: SVGPattern, _ cell: [Double], _ matrix: [Double]) {
         self.pattern = pattern
@@ -316,6 +317,24 @@ extension SVGImage {
         page.setTiling(tiling, stroke)
         paint()
         page.drawForm(page.endForm(box, ""))
+    }
+
+    /// Returns the mean color of what a tile of the pattern draws, or nil when it
+    /// draws nothing, or the given color for a tile with a picture, whose colors are
+    /// not read.
+    @inline(never)
+    func meanOf(_ f: SVGPatternFill, _ given: Int32, _ page: Page) -> Int32? {
+        let raster = SVGRaster(self, 0, 0, SVGState.identity, scale: 0.0, unit: (0.0, 0.0), outerClips: 0,
+                glyphs: SVGRaster.Glyphs())
+        let mean = raster.meanOf(f)
+        if raster.spent {
+            page.pdf.fail(SVGImage.TOO_MANY_FILTERS)
+            return nil
+        }
+        if raster.unread {
+            return given
+        }
+        return mean.alpha > 0.0 ? mean.color : nil
     }
 
     // Returns the form of what is in the tile.

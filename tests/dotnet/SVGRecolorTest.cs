@@ -179,7 +179,7 @@ public class SVGRecolorTest {
         return new ImageData(png.ToArray());
     }
 
-    private static byte[] Jpeg() {
+    internal static byte[] Jpeg() {
         return File.ReadAllBytes(TestSupport.RepoPath("tests/data/jpeg/restart.jpg"));
     }
 

@@ -202,7 +202,7 @@ func svgAreOpaque(paths []*svgPath) bool {
 		case path.text != nil:
 			for _, run := range path.text.runs {
 				if run.fill != color.Transparent && (run.fillAlpha < 1.0 || run.fillPattern != nil) ||
-					run.stroke != color.Transparent && run.strokeAlpha < 1.0 {
+					run.stroke != color.Transparent && (run.strokeAlpha < 1.0 || run.strokePattern != nil) {
 					return false
 				}
 				for _, gradient := range []*svgGradient{run.fillGradient, run.strokeGradient} {
@@ -255,7 +255,7 @@ func svgOneColor(paths []*svgPath, found int32) (int32, bool) {
 		case path.text != nil:
 			for _, run := range path.text.runs {
 				ok = ok && same(run.fill, run.fillGradient == nil && run.fillPattern == nil) &&
-					same(run.stroke, run.strokeGradient == nil)
+					same(run.stroke, run.strokeGradient == nil && run.strokePattern == nil)
 			}
 		case path.picture != nil:
 			ok = false

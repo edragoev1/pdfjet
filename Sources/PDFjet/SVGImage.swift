@@ -209,7 +209,7 @@ public class SVGImage : Drawable {
      * maskContentUnits; PDF/A-1 has no transparency, so there the element is
      * drawn whole. A <pattern> fills or strokes as a tiling pattern of the PDF,
      * with its units, transform, viewBox and what it takes by href; the stroke
-     * of a text is drawn in the color after its url, or not at all, and tiles
+     * of a text is drawn in the mean color of the pattern in PDF/A-1, and tiles
      * of less than a tenth of a point are not drawn. An <image> draws the PNG,
      * JPEG or BMP picture that is in the file itself, a data URL in base64:
      * PDFjet does not open the files and addresses an SVG names. A picture with
@@ -535,11 +535,29 @@ public class SVGImage : Drawable {
         }
     }
 
-    // A run of a text that a pattern fills, and its state.
+    // A run of a text that a pattern fills or strokes, and its state.
     private struct PatternRun {
         let run: SVGText.Run
+        let pattern: SVGPattern
+        let stroke: Bool
         let state: SVGState
         let depth: Int
+
+        // Sets what the pattern is drawn with.
+        @inline(never)
+        func set(_ f: SVGPatternFill) {
+            if !stroke {
+                run.fillPattern = f
+                run.fill = Color.black      // Not drawn: the pattern is
+                run.fillAlpha = state.fillOpacity * state.opacity
+                return
+            }
+            run.strokePattern = f
+            if run.stroke == Color.transparent {    // Or the color after the pattern
+                run.stroke = Color.black
+            }
+            run.strokeAlpha = state.strokeOpacity * state.opacity
+        }
     }
 
     // The state of an element with a mask or a filter, kept out of the frames of draw.
@@ -1785,13 +1803,25 @@ public class SVGImage : Drawable {
             // The pattern is as deep as the tspan
             let outer = tspans
             tspans = item.depth - stack.count
-            let f = try patternFill(item.state.fillPattern!, item.state, box)
+            let f = try patternFill(item.pattern, item.state, box)
             tspans = outer
             if let f = f {
-                item.run.fillPattern = f
-                item.run.fill = Color.black     // Not drawn: the pattern is
-                item.run.fillAlpha = item.state.fillOpacity * item.state.opacity
+                item.set(f)
             }
+        }
+    }
+
+    // Keeps the patterns of the run, for addPatterns.
+    @inline(never)
+    private func keepPatterns(_ run: SVGText.Run, _ state: SVGState, _ depth: Int) {
+        if state.invisible || clipping {
+            return
+        }
+        if let pattern = state.fillPattern {
+            patternRuns.append(PatternRun(run: run, pattern: pattern, stroke: false, state: state, depth: depth))
+        }
+        if let pattern = state.strokePattern, state.strokeWidth > 0.0 {
+            patternRuns.append(PatternRun(run: run, pattern: pattern, stroke: true, state: state, depth: depth))
         }
     }
 
@@ -1834,9 +1864,7 @@ public class SVGImage : Drawable {
                 run.stroke = state.strokeCurrent ? state.color : state.stroke
                 run.fillAlpha = state.drawnFillAlpha()
                 run.strokeAlpha = state.drawnStrokeAlpha()
-                if state.fillPattern != nil && !state.invisible && !clipping {
-                    patternRuns.append(PatternRun(run: run, state: state, depth: depth))
-                }
+                keepPatterns(run, state, depth)
                 if state.invisible {
                     // It keeps its place in the text
                     run.fill = Color.transparent
@@ -2456,13 +2484,14 @@ public class SVGImage : Drawable {
         return Double(width) / 2.0 * SVGState.goMax(1.5, SVGState.goMin(Double(miterLimit), 10.0))
     }
 
-    // Draws the stroke of a text in the gradient: the gradient all over, in a soft
-    // mask whose shape is the stroke, which paint draws. A stroke whose color is a
-    // pattern, as that of a path, is drawn in black, or not at all, by some viewers
-    // when it is that of a text. PDF/A-1 has no soft masks, so there it is drawn in
-    // the mean color of the stops.
+    // Draws the stroke of a text in the pattern, or else the gradient: all over, in
+    // a soft mask whose shape is the stroke, which paint draws. A stroke whose color
+    // is a pattern, as that of a path, is drawn in black, or not at all, by some
+    // viewers when it is that of a text. PDF/A-1 has no soft masks, so there it is
+    // drawn in the mean color.
     @inline(never)
-    private func strokeText(_ f: SVGGradientFill, _ alpha: Float, _ page: Page, _ paint: () -> Void) {
+    private func strokeText(_ pattern: SVGPatternFill?, _ gradient: SVGGradientFill?, _ alpha: Float,
+            _ page: Page, _ paint: () -> Void) {
         guard let box = formBox(page) else {
             return
         }
@@ -2471,8 +2500,14 @@ public class SVGImage : Drawable {
         paint()
         let mask = page.endForm(box, "/DeviceRGB")
         page.beginForm()
-        paintGradient(f, page, false) {
-            page.fillBox(box)
+        if let pattern = pattern {
+            paintPattern(pattern, page, false) {
+                page.fillBox(box)
+            }
+        } else if let gradient = gradient {
+            paintGradient(gradient, page, false) {
+                page.fillBox(box)
+            }
         }
         let form = page.endForm(box, "/DeviceRGB")
         page.saveGraphicsState()
@@ -2706,6 +2741,22 @@ public class SVGImage : Drawable {
             page.height - (Float(m[1]*px + m[3]*py + m[5]) + y)]
     }
 
+    // Returns the pattern the run is stroked with, or nil in PDF/A-1, where color is
+    // then its mean color. stroke is false when there is nothing to draw.
+    @inline(never)
+    private func patternOfStroke(_ text: SVGText, _ run: SVGText.Run, _ page: Page, _ color: inout Int32,
+            _ stroke: inout Bool) -> SVGPatternFill? {
+        if page.pdf.isPDFA1() {
+            let mean = meanOf(run.strokePattern!, color, page)
+            color = mean ?? color
+            stroke = mean != nil
+            return nil
+        }
+        let pattern = text.pattern(run.strokePattern!)
+        stroke = pattern != nil
+        return pattern
+    }
+
     // Draws a text: each run filled and then stroked, or stroked first when
     // its paint-order says.
     @inline(never)
@@ -2723,7 +2774,7 @@ public class SVGImage : Drawable {
                     && !pieces.isEmpty && SVGImage.areWritable(pieces)
             let strokeWidth = Float(Double(run.strokeWidth) * scale)
             var fill = run.fill != Color.transparent && run.fillAlpha > 0.0
-            let stroke = run.stroke != Color.transparent && run.strokeAlpha > 0.0
+            var stroke = run.stroke != Color.transparent && run.strokeAlpha > 0.0
                     && strokeWidth > 0.0 && FastFloat.isWritable(strokeWidth)
             if !writable || !fill && !stroke {
                 continue
@@ -2740,6 +2791,13 @@ public class SVGImage : Drawable {
             if stroke, let gradient = run.strokeGradient, !page.pdf.isPDFA1() {
                 (strokeColor, strokeAlpha, strokeGradient) = text.gradient(gradient, strokeColor, strokeAlpha,
                         SVGImage.strokeReach(run.strokeWidth, run.miterLimit), &drawnPieces)
+            }
+            var strokePattern: SVGPatternFill?
+            if stroke && run.strokePattern != nil {
+                strokePattern = patternOfStroke(text, run, page, &strokeColor, &stroke)
+                if !stroke && !fill {
+                    continue
+                }
             }
             var fillPattern: SVGPatternFill?
             if fill, let pattern = run.fillPattern {
@@ -2772,11 +2830,11 @@ public class SVGImage : Drawable {
             }
             for pass in 0..<2 {
                 let strokePass = (pass == 0) == run.strokeFirst
-                if strokePass && stroke, let gradient = strokeGradient {
+                if strokePass && stroke && (strokeGradient != nil || strokePattern != nil) {
                     if !fill {  // Found and read, though not drawn as text
                         page.drawSVGText(run.font!, run.fontSize, pieces, 3)
                     }
-                    strokeText(gradient, strokeAlpha, page) {
+                    strokeText(strokePattern, strokeGradient, strokeAlpha, page) {
                         if lineJoin {
                             page.setLineJoinStyle(run.lineJoin)
                         }

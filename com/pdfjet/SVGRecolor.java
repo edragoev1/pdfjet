@@ -378,6 +378,7 @@ class SVGRecolor {
                 one.fillGradient = gradient(run.fillGradient);
                 one.strokeGradient = gradient(run.strokeGradient);
                 one.fillPattern = pattern(run.fillPattern);
+                one.strokePattern = pattern(run.strokePattern);
                 made.put(run, one);
             }
             result.add(one);
@@ -458,6 +459,7 @@ class SVGRecolor {
         }
         SVGPattern.Fill copied = f.clone();
         copied.averaged = false;
+        copied.unread = false;
         copied.mean = 0;
         copied.meanAlpha = 0.0;
         if (f.tile != null) {

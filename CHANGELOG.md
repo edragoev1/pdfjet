@@ -9,6 +9,13 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **SVG: patterns on the outlines of text, in every port.** The stroke of a
+  text is drawn in its `<pattern>`, on a path or not, in a soft mask of the
+  shape of the stroke, as one of a gradient is. PDF/A-1 has no soft masks, so
+  there it is drawn in the mean color of the pattern.
+  Behavior change: such a stroke used to be drawn in the color after its url,
+  or not at all.
+
 - **SVG: the color effects of filters, in every port.** The grayscale, sepia,
   saturate, hue-rotate, invert, brightness and contrast of a `filter` property,
   and the feColorMatrix and feComponentTransfer of a `<filter>`, change the
@@ -29,8 +36,7 @@ This is the first entry in this file; earlier releases were not tracked here.
   in the mean color of the stops. The gradient is drawn in a soft mask of the
   shape of the stroke, as viewers differ on a text stroked in a pattern, which
   some draw in black, and a text of a stroke alone is still found and copied.
-  PDF/A-1 has no soft masks, so there the mean color stays. A stroke of a
-  pattern is still drawn in the color after its url, or not at all.
+  PDF/A-1 has no soft masks, so there the mean color stays.
   Behavior change: such a stroke used to be drawn in the mean color.
 
 - **SVG: the blurred outline of a text is whole, in every port.** The shadow

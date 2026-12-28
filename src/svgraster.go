@@ -212,6 +212,7 @@ const svgMeanSize = 32
 // meanOf returns the mean color of what a tile draws, and its alpha.
 func (r *svgRaster) meanOf(f *svgPatternFill) (int32, float64) {
 	if f.averaged {
+		r.unread = r.unread || f.unread
 		return f.mean, f.meanAlpha
 	}
 	f.averaged = true
@@ -229,7 +230,8 @@ func (r *svgRaster) meanOf(f *svgPatternFill) (int32, float64) {
 	plane := part.newPlane(true)
 	part.draw(plane, svgChosen(f.tile.paths))
 	r.spent = r.spent || part.spent
-	r.unread = r.unread || part.unread
+	f.unread = part.unread
+	r.unread = r.unread || f.unread
 	if part.spent {
 		return color.Black, 0.0
 	}
@@ -406,7 +408,7 @@ func (r *svgRaster) drawText(plane *svgDrawnPlane, path *svgPath) {
 					c, alpha, gradient = text.gradient(run.strokeGradient, c, alpha,
 						svgStrokeReach(run.strokeWidth, run.miterLimit), &spent)
 				}
-				r.fillGlyphs(plane, text, run, pen, path.clips, r.paintOf(c, alpha, gradient, nil))
+				r.fillGlyphs(plane, text, run, pen, path.clips, r.paintOf(c, alpha, gradient, run.strokePattern))
 			}
 		}
 	}

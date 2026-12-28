@@ -219,8 +219,9 @@ class SVGRaster {
     }
 
     // Finds the mean color of what a tile draws, and its alpha.
-    private void findMean(SVGPattern.Fill f) {
+    void findMean(SVGPattern.Fill f) {
         if (f.averaged) {
+            unread = unread || f.unread;
             return;
         }
         f.averaged = true;
@@ -238,7 +239,8 @@ class SVGRaster {
         char[][] plane = part.newPlane(true);
         part.draw(plane, SVGImage.chosen(f.tile.paths));
         spent = spent || part.spent;
-        unread = unread || part.unread;
+        f.unread = part.unread;
+        unread = unread || f.unread;
         if (part.spent) {
             return;
         }
@@ -443,7 +445,7 @@ class SVGRaster {
                                     SVGImage.strokeReach(run.strokeWidth, run.miterLimit), new int[1])
                             : new SVGText.Paint(run.stroke, run.strokeAlpha, null);
                     fillGlyphs(plane, text, run, pen, path.clips,
-                            paintOf(stroke.color, stroke.alpha, stroke.gradient, null));
+                            paintOf(stroke.color, stroke.alpha, stroke.gradient, run.strokePattern));
                 }
             }
         }

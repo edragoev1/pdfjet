@@ -57,6 +57,7 @@ type svgPatternFill struct {
 	matrix  [6]float64
 	// The mean color of what a tile draws, and its alpha, once a filter needs it
 	averaged  bool
+	unread    bool // There is a picture in it, whose colors are not read
 	mean      int32
 	meanAlpha float64
 }
@@ -386,4 +387,20 @@ func (image *SVGImage) paintPattern(f *svgPatternFill, page *Page, stroke bool, 
 	page.setTiling(tiling, stroke)
 	paint()
 	page.drawForm(page.endForm(box, ""))
+}
+
+// meanOf returns the mean color of what a tile of the pattern draws, or false
+// when it draws nothing, or the given color for a tile with a picture, whose
+// colors are not read.
+func (image *SVGImage) meanOf(f *svgPatternFill, given int32, page *Page) (int32, bool) {
+	r := &svgRaster{image: image, glyphs: make(map[svgGlyphKey][]*svgPathOp)}
+	c, alpha := r.meanOf(f)
+	if r.spent {
+		page.pdf.fail(svgTooManyFilters)
+		return c, false
+	}
+	if r.unread {
+		return given, true
+	}
+	return c, alpha > 0.0
 }

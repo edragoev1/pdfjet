@@ -268,8 +268,9 @@ final class SVGRaster {
     }
 
     // Returns the mean color of what a tile draws, and its alpha.
-    private func meanOf(_ f: SVGPatternFill) -> (color: Int32, alpha: Double) {
+    func meanOf(_ f: SVGPatternFill) -> (color: Int32, alpha: Double) {
         if let mean = f.mean {
+            unread = unread || f.unread
             return mean
         }
         f.mean = (0, 0.0)
@@ -290,7 +291,8 @@ final class SVGRaster {
         let plane = part.newPlane(true)
         part.draw(plane, SVGImage.chosen(tile.paths))
         spent = spent || part.spent
-        unread = unread || part.unread
+        f.unread = part.unread
+        unread = unread || f.unread
         if part.spent {
             return (Color.black, 0.0)
         }
@@ -475,7 +477,8 @@ final class SVGRaster {
                         (color, alpha, gradient) = text.gradient(g, color, alpha,
                                 SVGImage.strokeReach(run.strokeWidth, run.miterLimit), &spent)
                     }
-                    fillGlyphs(plane, text, run, pen, path.clips, paintOf(color, alpha, gradient, nil))
+                    let paint = paintOf(color, alpha, gradient, run.strokePattern)
+                    fillGlyphs(plane, text, run, pen, path.clips, paint)
                 }
             }
         }

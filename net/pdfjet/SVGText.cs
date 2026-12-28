@@ -88,6 +88,7 @@ internal class SVGText {
         internal SVGGradient fillGradient;  // The gradient the fill is, or null
         internal SVGGradient strokeGradient;    // The gradient the stroke is, or null
         internal SVGPatternFill fillPattern;    // The same of a pattern, without where its tiles are
+        internal SVGPatternFill strokePattern;
         internal bool strokeFirst;
         internal JoinStyle lineJoin;
         internal float miterLimit;
