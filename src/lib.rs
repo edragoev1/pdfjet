@@ -79,6 +79,8 @@ pub mod svg_cost;
 pub mod svg_gradient;
 pub mod svg_image;
 pub mod svg_path_data;
+mod svg_pattern;
+mod svg_picture;
 mod svg_style;
 pub mod table;
 pub mod table_lines;

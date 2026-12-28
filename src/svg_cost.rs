@@ -1,17 +1,23 @@
-//! What an SVG costs to draw, as the limits count it: 20 an element, and a number of a path or its points, an
-//! element a <use> names counted again, a marker again for each vertex it is
-//! drawn at, a clip path's elements and numbers again for each element
-//! it clips, a mask again for each element it masks, whose numbers are read
-//! again for its bounding box, a form and the stops of its gradient for a
-//! stroke or a text of a gradient, a form for a group with an opacity, and
-//! what the rules of the style sheet for an element take to find and to apply;
-//! an SVG that cannot be read costs nothing here, and is refused where it is
-//! drawn, but one past the limits of the style sheet is past the room.
+//! What an SVG costs to draw, as the limits count it: 20 an element, and a
+//! number of a path or its points, an element a <use> names counted again, a
+//! marker again for each vertex it is drawn at, a clip path's elements and
+//! numbers again for each element it clips, a mask again for each element it
+//! masks, whose numbers are read again for its bounding box, a form and the
+//! stops of its gradient for a stroke or a text of a gradient, two forms for
+//! a fill or a stroke of a pattern and what is in its tile for each size it
+//! is read at, the pixels and the bytes of a picture, a form for a group with
+//! an opacity, and what the rules of the style sheet for an element take to
+//! find and to apply; an SVG that cannot be read costs nothing here, and is
+//! refused where it is drawn, but one past the limits of the style sheet is
+//! past the room.
 
 use crate::strings::trim_space;
 use crate::svg_image::{
-    attribute, is_gradient, parse_svg_declarations, parse_svg_opacity, parse_svg_paint, svg_href, svg_url_id,
+    attribute, determinant, is_gradient, parse_svg_declarations, parse_svg_opacity, parse_svg_paint,
+    parse_svg_transform, svg_href, svg_href_value, svg_url_id,
 };
+use crate::svg_pattern::{Pattern, Shared};
+use crate::svg_picture::{data_of, pixels_of};
 use crate::svg_style::StyleSheet;
 use crate::xml_parser::{NodeId, XmlDoc, decode_xml, parse_xml_skipping_doctype};
 use std::collections::{HashMap, HashSet};
@@ -49,6 +55,16 @@ const STYLE_WORK: i64 = 10;
 /// How often the rules for a stop are found: for the mean color of its
 /// gradient, for the gradient and as an element
 const STOP_READS: i64 = 3;
+/// The forms of a fill or a stroke of a pattern, its tiling and what is drawn
+/// in it, as two elements
+const TILING_COST: i64 = 40;
+/// The pixels of a PNG or a BMP that cost 1: 500,000 are the limit of the PNGs
+/// of a document, and of an SVG
+const PIXELS: i64 = 50;
+/// The bytes of a picture, which the PDF holds too, that cost 1
+const PICTURE_BYTES: i64 = 100;
+/// The numbers of the four points of a picture
+const PICTURE_POINTS: i64 = 8;
 /// The gradients the href of a gradient is followed to, as the engine does
 const HREFS: usize = 10;
 
@@ -66,6 +82,12 @@ pub fn svg_cost(bytes: &[u8], room: i64) -> i64 {
         decls: vec![None; n],
         own: vec![None; n],
         clips: vec![None; n],
+        patterns: HashMap::new(),
+        shared: Shared::default(),
+        tiles: HashSet::new(),
+        pictures: HashSet::new(),
+        pictured: HashSet::new(),
+        spaces: 0,
         drawing: HashSet::new(),
         reusing: HashSet::new(),
     };
@@ -76,11 +98,13 @@ pub fn svg_cost(bytes: &[u8], room: i64) -> i64 {
 
 /// What an element declares: of each slot the element it names, or that it
 /// names none, or None for a slot it does not set; whether it has an opacity
-/// other than 1, and what the rules for it cost
+/// other than 1, how much its transform scales it, and what the rules for it
+/// cost
 #[derive(Clone, Default)]
 struct Declared {
     slots: [Option<Option<NodeId>>; SLOTS],
     fades: bool,
+    scale: Option<f64>,
     styling: i64,
 }
 
@@ -94,6 +118,21 @@ struct Within {
     hidden: bool,
     clip: i64,
     masks: i64,
+    space: Space,
+}
+
+/// Where the tile of a pattern is read once for all the shapes of it: a number
+/// for each viewport or marker, and the scale in it, as its bits
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+struct Space {
+    number: u64,
+    scale: u32,
+}
+
+impl Space {
+    fn new(number: u64) -> Space {
+        Space { number, scale: 1f32.to_bits() }
+    }
 }
 
 /// The elements by their ids, the rules of the style sheets, and whether they
@@ -109,6 +148,16 @@ struct Cost<'a> {
     decls: Vec<Option<Rc<Declared>>>,
     own: Vec<Option<(i64, i64)>>,
     clips: Vec<Option<(i64, i64)>>,
+    /// The patterns asked for, the tiles counted, by the elements of what is
+    /// in them and where they are read, the pictures counted, by their hrefs
+    /// and by their elements, as an href is long,
+    /// and how many spaces there are
+    patterns: HashMap<NodeId, Option<Rc<Pattern>>>,
+    shared: Shared,
+    tiles: HashSet<(NodeId, Space)>,
+    pictures: HashSet<&'a str>,
+    pictured: HashSet<NodeId>,
+    spaces: u64,
     drawing: HashSet<NodeId>,
     reusing: HashSet<NodeId>,
 }
@@ -162,6 +211,8 @@ impl<'a> Cost<'a> {
         }
         let mut d = Declared::default();
         let n = &self.doc.nodes[node];
+        let transform = attribute(&n.attributes, "transform").and_then(parse_svg_transform);
+        d.scale = transform.map(|m| determinant(&m).abs().sqrt());
         let mut style = None;
         for (name, value) in &n.attributes {
             if name.contains(':') {
@@ -227,7 +278,7 @@ impl<'a> Cost<'a> {
                                 != "objectBoundingBox"
                     }
                     MASK => n.local_name() == "mask",
-                    FILL | STROKE => is_gradient(n),
+                    FILL | STROKE => is_gradient(n) || n.local_name() == "pattern",
                     _ => n.local_name() == "marker",
                 };
                 if !named {
@@ -288,11 +339,55 @@ impl<'a> Cost<'a> {
         0
     }
 
-    /// The cost of what the mask draws, for an element it masks: inside its
-    /// region, and of what the elements it is in give it
-    fn mask_cost(&mut self, mask: NodeId, depth: usize) -> i64 {
-        let mut elements = self.rules.with_ancestors(mask);
-        elements.pop(); // The mask itself
+    /// What the fills or the strokes of a pattern cost, the times: their forms,
+    /// and what is in the tile, once for the shapes in the same space, or for
+    /// each when its scale is that of the shape
+    fn pattern_cost(&mut self, paint: Option<NodeId>, times: i64, space: Space, depth: usize) -> i64 {
+        let Some(node) = paint.filter(|&n| self.doc.nodes[n].local_name() == "pattern") else { return 0 };
+        let pattern = match self.patterns.get(&node) {
+            Some(pattern) => pattern.clone(),
+            None => {
+                let pattern =
+                    Pattern::of(self.doc, &|id| self.ids.get(id).copied(), node, &mut self.shared).map(Rc::new);
+                self.patterns.insert(node, pattern.clone());
+                pattern
+            }
+        };
+        let Some(pattern) = pattern else { return 0 };
+        let content = pattern.node;
+        if self.reusing.contains(&content) || self.drawing.contains(&content) {
+            return 0;
+        }
+        let forms = times * TILING_COST;
+        let tiles = if pattern.is_scaled_by_shape() { times } else { self.tiles.insert((content, space)) as i64 };
+        if tiles == 0 || forms > self.room {
+            return forms;
+        }
+        self.reusing.insert(content);
+        let cost = self.apart_cost(content, 0, depth);
+        self.reusing.remove(&content);
+        forms + tiles * cost
+    }
+
+    /// What the picture of the element costs the first time: its pixels, read
+    /// and compressed again, and its bytes
+    fn picture_cost(&mut self, node: NodeId) -> i64 {
+        if !self.pictured.insert(node) {
+            return 0;
+        }
+        let href = svg_href_value(&self.doc.nodes[node].attributes);
+        if !self.pictures.insert(href) {
+            return 0;
+        }
+        let Some(buf) = data_of(href) else { return 0 };
+        pixels_of(&buf).map_or(0, |pixels| pixels / PIXELS + buf.len() as i64 / PICTURE_BYTES)
+    }
+
+    /// The cost of what a mask or a pattern draws, in a clip path of the cost,
+    /// and of what the elements it is in give it
+    fn apart_cost(&mut self, node: NodeId, clip: i64, depth: usize) -> i64 {
+        let mut elements = self.rules.with_ancestors(node);
+        elements.pop(); // The element itself
         let mut inherited = Inherited::default();
         let mut cost = elements.len() as i64;
         for &e in &elements {
@@ -300,8 +395,9 @@ impl<'a> Cost<'a> {
             inherited = inherit(&inherited, &d);
             cost += d.styling;
         }
-        let within = Within { clip: REGION_COST, ..Within::default() };
-        cost + self.of(mask, within, &inherited, true, depth)
+        self.spaces += 1;
+        let within = Within { clip, space: Space::new(self.spaces), ..Within::default() };
+        cost + self.of(node, within, &inherited, true, depth)
     }
 
     /// The cost of the element, in what it is drawn in, the markers and the
@@ -326,13 +422,21 @@ impl<'a> Cost<'a> {
         within.hidden |= TEMPLATES.contains(&name) && !used;
         let hidden = within.hidden;
         let inherited = inherit(inherited, &d);
-        // A mask is itself neither clipped nor masked
-        let masked = !hidden && name != "mask" && matches!(d.slots[MASK], Some(Some(_)));
+        // A mask or a pattern is itself neither clipped, masked nor faded
+        let apart = name == "mask" || name == "pattern";
+        if matches!(name, "svg" | "symbol" | "marker") {
+            self.spaces += 1;
+            within.space = Space::new(self.spaces);
+        } else if !apart && let Some(scaled) = d.scale {
+            let scale = f64::from(f32::from_bits(within.space.scale)) * scaled;
+            within.space.scale = (scale as f32).to_bits();
+        }
+        let masked = !hidden && !apart && matches!(d.slots[MASK], Some(Some(_)));
         if masked {
             within.masks += 1;
         }
         if !hidden {
-            if name != "mask" {
+            if !apart {
                 if let Some(Some(clip_path)) = d.slots[CLIP] {
                     let (c, styling) = self.clip_cost(clip_path);
                     cost += c + styling;
@@ -340,17 +444,27 @@ impl<'a> Cost<'a> {
                 }
                 // One shape or text is faded with no form
                 let marked = MARKED.contains(&name) && inherited[..FILL].iter().any(Option::is_some);
-                if d.fades && (marked || !SHAPES.contains(&name) && name != "text" && name != "tspan") {
+                if d.fades && (marked || !SHAPES.contains(&name) && !matches!(name, "text" | "tspan" | "image")) {
                     cost += GROUP_COST;
                 }
             }
             if SHAPES.contains(&name) {
                 cost += within.clip + self.gradient_cost(inherited[STROKE]);
                 cost += within.masks * (1 + own.0 + own.1);
+                for slot in [FILL, STROKE] {
+                    cost += self.pattern_cost(inherited[slot], 1, within.space, depth + 1);
+                }
+            }
+            if name == "image" {
+                // Itself, and sliced to its size
+                cost += within.clip + PICTURE_POINTS + REGION_COST + within.masks * (1 + PICTURE_POINTS);
+                cost += self.picture_cost(node);
             }
             if TEXTS.contains(&name) {
                 // Its runs: at most one more than the elements in it
-                cost += (1 + n.children.len() as i64) * self.gradient_cost(inherited[FILL]);
+                let runs = 1 + n.children.len() as i64;
+                cost += runs * self.gradient_cost(inherited[FILL]);
+                cost += self.pattern_cost(inherited[FILL], runs, within.space, depth + 1);
             }
         }
         if name == "use"
@@ -396,7 +510,7 @@ impl<'a> Cost<'a> {
             && !self.drawing.contains(&mask)
         {
             self.reusing.insert(mask);
-            cost += self.mask_cost(mask, depth + 1);
+            cost += self.apart_cost(mask, REGION_COST, depth + 1);
             self.reusing.remove(&mask);
         }
         cost.min(self.room + 1)

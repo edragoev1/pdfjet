@@ -308,6 +308,8 @@ pub struct Core {
     /// The gradients of strokes and texts, by their entries: their numbers,
     /// /P1 and on
     pub(crate) patterns: HashMap<String, i64>,
+    /// The pictures in SVG images, by their own numbers
+    pub(crate) pictures: HashMap<u64, i64>,
     /// Whether content streams are compressed, as the PDF's options say
     pub compression: bool,
     pub headings: Vec<Heading>,
@@ -714,6 +716,7 @@ impl Pdf {
             forms: HashMap::new(),
             form_numbers: Vec::new(),
             patterns: HashMap::new(),
+            pictures: HashMap::new(),
             compression: options.compression,
             headings: Vec::new(),
             failure: failure.map(String::from),

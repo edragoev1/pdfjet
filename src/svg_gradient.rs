@@ -19,9 +19,10 @@ use crate::font::f;
 use crate::strings::trim_space;
 use crate::svg_image::{
     IDENTITY, Matrix, State, attribute, determinant, hypot, is_gradient, multiply, parse_svg_color, parse_svg_length,
-    parse_svg_transform, svg_href,
+    svg_href,
 };
 use crate::svg_path_data::{PathOp, parse_go_float};
+use crate::svg_pattern::{Shared, short};
 use crate::svg_style::StyleSheet;
 use crate::xml_parser::{NodeId, XmlDoc};
 use std::collections::HashMap;
@@ -132,6 +133,7 @@ pub(crate) fn gradients_of(
 ) -> Result<HashMap<String, Rc<Gradient>>, String> {
     let mut gradients = HashMap::new();
     let mut stops_of: HashMap<NodeId, Rc<Vec<Stop>>> = HashMap::new();
+    let mut shared = Shared::default();
     // In the order of the document, so that the first error is always the same
     let mut order: Vec<(&String, NodeId)> = ids.iter().map(|(k, &v)| (k, v)).collect();
     order.sort_by_key(|e| e.1);
@@ -144,7 +146,8 @@ pub(crate) fn gradients_of(
         let names: &[&'static str] =
             if radial { &["cx", "cy", "r", "fx", "fy", "fr"] } else { &["x1", "y1", "x2", "y2"] };
         let mut geometry: HashMap<&'static str, String> = HashMap::new();
-        let (mut units, mut transform, mut spread): (Option<&str>, Option<&str>, Option<&str>) = (None, None, None);
+        let (mut units, mut spread): (Option<&str>, Option<&str>) = (None, None);
+        let mut transform = None;
         let mut stops: Option<Rc<Vec<Stop>>> = None;
         let mut chain = Some(node);
         let mut i = 0;
@@ -155,12 +158,16 @@ pub(crate) fn gradients_of(
                 if !geometry.contains_key(name)
                     && let Some(value) = attribute(a, name)
                 {
-                    geometry.insert(name, value.to_string());
+                    geometry.insert(name, short(value).to_string());
                 }
             }
-            units = units.or(attribute(a, "gradientUnits"));
-            transform = transform.or(attribute(a, "gradientTransform"));
-            spread = spread.or(attribute(a, "spreadMethod"));
+            units = units.or(attribute(a, "gradientUnits").map(short));
+            if transform.is_none()
+                && let Some(value) = attribute(a, "gradientTransform")
+            {
+                transform = Some(shared.transform_of(c, value));
+            }
+            spread = spread.or(attribute(a, "spreadMethod").map(short));
             if stops.is_none() {
                 let own = match stops_of.get(&c) {
                     Some(s) => s.clone(),
@@ -189,7 +196,7 @@ pub(crate) fn gradients_of(
                 radial,
                 user_space: trim_space(units.unwrap_or("")) == "userSpaceOnUse",
                 geometry,
-                transform: parse_svg_transform(transform.unwrap_or("")).unwrap_or(IDENTITY),
+                transform: transform.unwrap_or(IDENTITY),
                 spread,
                 stops: stops.to_vec(),
             }),

@@ -96,7 +96,9 @@ pub struct Image {
     alt_description: String,
 }
 
-const ORIENTATION_MATRICES: [&str; 9] = [
+/// They turn or flip the unit square of an image as stored into the image as
+/// seen, for the Exif orientations 2 to 8
+pub(crate) const ORIENTATION_MATRICES: [&str; 9] = [
     "", "", "-1 0 0 1 1 0 cm\n", "-1 0 0 -1 1 1 cm\n", "1 0 0 -1 0 1 cm\n", "0 -1 -1 0 1 1 cm\n", "0 -1 1 0 0 1 cm\n",
     "0 1 1 0 0 0 cm\n", "0 1 -1 0 1 0 cm\n",
 ];

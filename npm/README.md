@@ -560,6 +560,11 @@ Images are SVG, PNG of every kind, and JPEG in gray or RGB of up to 250
 million pixels, and BMP that is not compressed. A CMYK JPEG is refused, since the PDFs are PDF/A in sRGB:
 save it as RGB.
 
+The pictures inside an SVG are drawn when they are in the file itself, as
+`data:` URLs in base64: PNG and BMP of up to 5 million pixels in all, and JPEG
+in gray or RGB; one in CMYK is left out. PDFjet does not open the files and
+addresses an SVG names.
+
 **Many documents with the same fonts and images,** a server's invoices or
 a batch of letters: prepare them once, and give what `prepareFont` and
 `prepareImage` return in place of the bytes. A prepared font is copied

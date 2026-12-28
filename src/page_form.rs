@@ -4,9 +4,11 @@
 //! PDF/A asks. The engine draws on pages it makes, not on those read from a
 //! PDF: a form is written when it is drawn.
 
-use crate::fastfloat::format_float32;
+use crate::fastfloat::{append_float32, append_precise, format_float32};
+use crate::image::Image;
 use crate::page::PageRef;
 use crate::pdf::{Core, deflate};
+use crate::svg_picture::PictureData;
 
 /// What a form draws with: its category in the resources, its name there, and
 /// the value of the name
@@ -50,13 +52,41 @@ impl PageRef<'_> {
     /// however often it is drawn: its bounding box on the page, and the color
     /// space of its transparency group, or "" for none
     pub(crate) fn end_form(&mut self, bx: [f64; 4], group: &str) -> i64 {
+        let mut dict = format!("/Type /XObject /Subtype /Form /BBox [ {} ]", bx.map(format_float32).join(" "));
+        if !group.is_empty() {
+            dict += &format!(" /Group << /S /Transparency /CS {group} >>");
+        }
+        self.end_form_of(&dict, false)
+    }
+
+    /// The number of the tiling pattern whose tile was drawn since begin_form:
+    /// its bounding box, how far one tile is from the next, across and up, and
+    /// the matrix from its space to that of the form it is the color in
+    pub(crate) fn end_tiling(&mut self, bbox: [f64; 4], steps: [f64; 2], matrix: &[f64; 6]) -> i64 {
+        let precise = |v: f64| {
+            let mut out = String::new();
+            append_precise(&mut out, v);
+            out
+        };
+        let dict = format!(
+            "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /XStep {} /YStep {} /Matrix [ {} ] /BBox [ {} ]",
+            precise(steps[0]),
+            precise(steps[1]),
+            matrix_of(matrix),
+            bbox.map(precise).join(" ")
+        );
+        self.end_form_of(&dict, true)
+    }
+
+    /// Ends the form being drawn, whose dictionary starts with the entries
+    fn end_form_of(&mut self, dict: &str, tiling: bool) -> i64 {
         self.restore_graphics_state();
         let p = &mut *self.page;
         let Some(form) = p.form.take() else { return 0 };
         let content = std::mem::replace(&mut p.buf, form.buf);
         p.rendering_mode_set = form.rendering_mode_set;
         p.form = form.outer;
-        self.core.form_number(&bx.map(format_float32).join(" "), group, content, &form.resources)
+        self.core.form_number(dict, tiling, content, &form.resources)
     }
 
     /// The resource kept under its name, once, for the form being drawn; the
@@ -104,31 +134,71 @@ impl PageRef<'_> {
         let entries = format!("/Type /Pattern /PatternType 2 /Matrix [ {matrix} ] /Shading << {shading} >>");
         let value = format!("<< {entries} >>");
         let n = self.core.pattern_number(entries);
-        self.keep_resource("/Pattern", format!("/P{n}"), || value);
+        self.append_pattern(format!("/P{n}"), value, stroke);
+    }
+
+    /// Sets the color of the fill, or of the stroke, in the form being drawn
+    /// to the tiling pattern of the number
+    pub(crate) fn set_tiling(&mut self, tiling: i64, stroke: bool) {
+        self.append_pattern(format!("/T{tiling}"), format!("{tiling} 0 R"), stroke);
+    }
+
+    /// Sets the color of the fill, or of the stroke, to the pattern of the name
+    fn append_pattern(&mut self, name: String, value: String, stroke: bool) {
         if stroke {
-            self.s(&format!("/Pattern CS\n/P{n} SCN\n"));
+            self.s(&format!("/Pattern CS\n{name} SCN\n"));
             self.page.pen_color_written = false;
         } else {
-            self.s(&format!("/Pattern cs\n/P{n} scn\n"));
+            self.s(&format!("/Pattern cs\n{name} scn\n"));
             self.page.brush_color_written = false;
         }
+        self.keep_resource("/Pattern", name, || value);
+    }
+
+    /// The name of the picture on the page, or in the form being drawn; the
+    /// picture is added to the PDF the first time
+    pub(crate) fn picture_name(&mut self, picture: &PictureData) -> String {
+        let n = match self.core.pictures.get(&picture.id) {
+            Some(&n) => n,
+            None => {
+                let n = Image::new(self.core, &picture.image).obj_number;
+                self.core.pictures.insert(picture.id, n);
+                n
+            }
+        };
+        let name = format!("/Im{n}");
+        self.keep_resource("/XObject", name.clone(), || format!("{n} 0 R"));
+        name
     }
 }
 
+/// The six numbers of a matrix written: what it scales and turns by in more
+/// decimals than what it moves by
+pub(crate) fn matrix_of(matrix: &[f64; 6]) -> String {
+    let mut out = String::with_capacity(96);
+    for (i, &v) in matrix.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        if i < 4 {
+            append_precise(&mut out, v);
+        } else {
+            append_float32(&mut out, v);
+        }
+    }
+    out
+}
+
 impl Core {
-    /// The number of the object of the form of the content, written unless
-    /// one is that is the same
-    fn form_number(&mut self, bbox: &str, group: &str, content: Vec<u8>, resources: &[Resource]) -> i64 {
-        let mut key = format!("{bbox}\n{group}\n").into_bytes();
+    /// The number of the object of the form, or of the tiling pattern, of the
+    /// entries and the content, written unless one is that is the same
+    fn form_number(&mut self, entries: &str, tiling: bool, content: Vec<u8>, resources: &[Resource]) -> i64 {
+        let mut key = format!("{entries}\n").into_bytes();
         key.extend_from_slice(&content);
         if let Some(&n) = self.forms.get(&key) {
             return n;
         }
-        let mut dict = format!("<< /Type /XObject /Subtype /Form /BBox [ {bbox} ]");
-        if !group.is_empty() {
-            dict += &format!(" /Group << /S /Transparency /CS {group} >>");
-        }
-        dict += " /Resources <<";
+        let mut dict = format!("<< {entries} /Resources <<");
         for category in ["/ExtGState", "/Font", "/Pattern", "/Shading", "/XObject"] {
             let mut found = false;
             for resource in resources.iter().filter(|r| r.category == category) {
@@ -157,7 +227,9 @@ impl Core {
         self.end_obj();
         let n = self.obj_number();
         self.forms.insert(key, n);
-        self.form_numbers.push(n);
+        if !tiling {
+            self.form_numbers.push(n);
+        }
         n
     }
 

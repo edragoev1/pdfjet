@@ -6,10 +6,12 @@ use crate::font::{Font, FontId, f};
 use crate::strings::{fields, quote, quote_bytes, trim_space};
 use crate::svg_gradient::{Gradient, GradientFill, bounds, fraction, gradients_of, inverse};
 use crate::svg_path_data::{PathOp, after_exponent, is_svg_space, new_path_op, parse_go_float};
+use crate::svg_pattern::{Pattern, PatternFill, Tile, TileKey, read_patterns, scale_of, tile_scale};
+use crate::svg_picture::{MAX_SVG_PIXELS, Picture, PictureData, data_of, given_length, picture_of, pixels_of};
 use crate::svg_style::StyleSheet;
 use crate::trig;
 use crate::xml_parser::{NodeId, XmlDoc};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 use std::rc::Rc;
@@ -30,8 +32,10 @@ pub const IDENTITY: Matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 const TEMPLATES: [&str; 8] =
     ["defs", "clipPath", "mask", "pattern", "symbol", "marker", "linearGradient", "radialGradient"];
-const DRAWN: [&str; 13] =
-    ["a", "circle", "ellipse", "g", "line", "path", "polygon", "polyline", "rect", "svg", "switch", "text", "use"];
+const DRAWN: [&str; 14] = [
+    "a", "circle", "ellipse", "g", "image", "line", "path", "polygon", "polyline", "rect", "svg", "switch", "text",
+    "use",
+];
 // What an SVG may draw again with use elements, markers, clip paths and masks:
 // the caps natively; in WebAssembly a tenth of them, as a Worker's isolate
 // has 128 MB and an operation kept takes some 88 bytes (a 1.8 KB SVG of
@@ -108,6 +112,10 @@ pub struct State {
     pub gradients: Rc<HashMap<String, Rc<Gradient>>>,
     pub fill_gradient: Option<Rc<Gradient>>,
     pub stroke_gradient: Option<Rc<Gradient>>,
+    /// The same of the patterns; the paint is the color after the url, if any
+    pub(crate) patterns: Rc<HashMap<String, Rc<Pattern>>>,
+    pub(crate) fill_pattern: Option<Rc<Pattern>>,
+    pub(crate) stroke_pattern: Option<Rc<Pattern>>,
     pub font_size: f64,
     pub font_weight: f64,
     pub parent_font_size: f64,
@@ -158,6 +166,9 @@ pub fn new_state() -> State {
         gradients: Rc::new(HashMap::new()),
         fill_gradient: None,
         stroke_gradient: None,
+        patterns: Rc::new(HashMap::new()),
+        fill_pattern: None,
+        stroke_pattern: None,
         font_size: 16.0,
         font_weight: 400.0,
         parent_font_size: 0.0,
@@ -336,6 +347,11 @@ pub struct SvgPath {
     pub gradient: Option<GradientFill>,
     /// The gradient the stroke is, or None for its color
     pub stroke_gradient: Option<GradientFill>,
+    /// The pattern the fill and the stroke are, or None
+    pub(crate) pattern: Option<PatternFill>,
+    pub(crate) stroke_pattern: Option<PatternFill>,
+    /// Of an image element, whose operations are its bounding box
+    pub(crate) picture: Option<Picture>,
     /// Of an element with a mask or an opacity, which has no operations: what
     /// it draws, as one group
     pub group: Option<Group>,
@@ -362,6 +378,15 @@ impl SvgPath {
     pub(crate) fn is_chosen(&self) -> bool {
         are_chosen(&self.choices)
     }
+
+    /// Its gradients, its patterns and its picture moved by the matrix
+    fn transform_paints(&mut self, m: &Matrix) {
+        let gradients = self.gradient.iter_mut().chain(&mut self.stroke_gradient).map(|g| &mut g.matrix);
+        let patterns = self.pattern.iter_mut().chain(&mut self.stroke_pattern).map(|p| &mut p.matrix);
+        for matrix in gradients.chain(patterns).chain(self.picture.iter_mut().map(|p| &mut p.matrix)) {
+            *matrix = multiply(m, matrix);
+        }
+    }
 }
 
 pub fn new_path(operations: Vec<PathOp>) -> SvgPath {
@@ -371,6 +396,9 @@ pub fn new_path(operations: Vec<PathOp>) -> SvgPath {
         glyphs: 0,
         gradient: None,
         stroke_gradient: None,
+        pattern: None,
+        stroke_pattern: None,
+        picture: None,
         group: None,
         operations,
         fill: NONE,
@@ -448,7 +476,7 @@ fn parse_float64(text: &str) -> Option<f64> {
     parse_go_float(text, false)
 }
 
-fn parse_svg_numbers(text: &str) -> Option<Vec<f64>> {
+pub(crate) fn parse_svg_numbers(text: &str) -> Option<Vec<f64>> {
     let mut numbers = Vec::new();
     let mut buf = String::new();
     let flush = |buf: &mut String, numbers: &mut Vec<f64>| -> bool {
@@ -719,14 +747,20 @@ fn set_property(state: &mut State, name: &str, value: &str) -> Result<(), String
         "fill" | "stroke" => {
             let paint = parse_svg_paint(&state.paints, value).map_err(|e| format!("invalid SVG {name}: {e}"))?;
             if let Some((c, a, current)) = paint {
-                let gradient =
-                    if value.starts_with("url(") { state.gradients.get(&svg_url_id(value)).cloned() } else { None };
+                let (mut gradient, mut pattern) = (None, None);
+                if value.starts_with("url(") {
+                    let id = svg_url_id(value);
+                    gradient = state.gradients.get(&id).cloned();
+                    pattern = state.patterns.get(&id).cloned();
+                }
                 if name == "fill" {
                     (state.fill, state.fill_alpha, state.fill_current) = (c, a, current);
                     state.fill_gradient = gradient;
+                    state.fill_pattern = pattern;
                 } else {
                     (state.stroke, state.stroke_alpha, state.stroke_current) = (c, a, current);
                     state.stroke_gradient = gradient;
+                    state.stroke_pattern = pattern;
                 }
             }
         }
@@ -865,7 +899,7 @@ pub fn multiply(m: &Matrix, n: &Matrix) -> Matrix {
     ]
 }
 
-fn translate(x: f64, y: f64) -> Matrix {
+pub(crate) fn translate(x: f64, y: f64) -> Matrix {
     [1.0, 0.0, 0.0, 1.0, x, y]
 }
 
@@ -956,17 +990,25 @@ pub fn attribute<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a st
     None
 }
 
+/// The id that the href of an element names, #id, or ""
 pub(crate) fn svg_href(attrs: &[(String, String)]) -> String {
-    let (mut href, mut found) = (String::new(), false);
+    match svg_href_value(attrs).strip_prefix('#') {
+        Some(id) => id.to_string(),
+        None => String::new(),
+    }
+}
+
+/// The href of an element, with or without the xlink prefix, or ""
+pub(crate) fn svg_href_value(attrs: &[(String, String)]) -> &str {
+    let (mut href, mut found) = ("", false);
     for (name, value) in attrs {
         let local = name.find(':').map_or(name.as_str(), |c| &name[c + 1..]);
         if name == "href" || (!found && local == "href") {
-            href = value.clone();
+            href = value;
             found = true;
         }
     }
-    let h = trim_space(&href);
-    if h.len() > 1 && h.starts_with('#') { h[1..].to_string() } else { String::new() }
+    trim_space(href)
 }
 
 /// The state of an element whose parent has the given one: its presentation
@@ -1196,7 +1238,7 @@ fn reversed(ops: &[PathOp]) -> Vec<PathOp> {
     result
 }
 
-fn fit(bx: &[f64], w: f64, h: f64, aspect: &str) -> (f64, f64, f64, f64) {
+pub(crate) fn fit(bx: &[f64], w: f64, h: f64, aspect: &str) -> (f64, f64, f64, f64) {
     let (mut sx, mut sy, mut tx, mut ty) = (w / bx[2], h / bx[3], 0.0, 0.0);
     let mut fs = fields(aspect);
     if fs.first() == Some(&"defer") {
@@ -1228,7 +1270,7 @@ fn align_offset(align: &str, space: f64) -> f64 {
     }
 }
 
-fn viewport_length(value: Option<&str>, whole: f64, given: f64) -> f64 {
+pub(crate) fn viewport_length(value: Option<&str>, whole: f64, given: f64) -> f64 {
     let text = trim_space(value.unwrap_or(""));
     if text.is_empty() {
         return given;
@@ -1553,6 +1595,8 @@ pub struct TextRun {
     pub stroke_width: f64,
     /// The gradient the fill is, or None; a stroke is drawn in its mean color
     pub fill_gradient: Option<Rc<Gradient>>,
+    /// The same of a pattern, without where its tiles are
+    pub(crate) fill_pattern: Option<PatternFill>,
     pub stroke_first: bool,
     pub miter_limit: f64,
     pub line_join: i64,
@@ -1748,6 +1792,26 @@ impl SvgText {
         alpha: f64,
         spent: &mut i64,
     ) -> (i64, f64, Option<GradientFill>) {
+        let mut state = new_state();
+        state.matrix = self.matrix;
+        state.viewport = self.viewport;
+        let Some(fill) = gradient.fill(&state, &self.bounds(fonts), spent) else { return (color, alpha, None) };
+        let alpha = f(alpha * fill.alpha);
+        if fill.solid {
+            return (fill.color, alpha, None);
+        }
+        (color, alpha, Some(fill))
+    }
+
+    /// How a run of the text is drawn in the pattern of it, or None when it
+    /// cannot be. The bounding box is as for a gradient.
+    pub(crate) fn pattern(&self, fonts: &[Font], fill: &PatternFill) -> Option<PatternFill> {
+        let (cell, matrix) = fill.pattern.place(&self.matrix, self.viewport, &self.bounds(fonts))?;
+        Some(PatternFill { cell, matrix, ..fill.clone() })
+    }
+
+    /// Two corners of the bounding box of the text, once its runs are placed
+    fn bounds(&self, fonts: &[Font]) -> Vec<PathOp> {
         let mut first = true;
         let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, 0.0, 0.0);
         for run in &self.runs {
@@ -1775,15 +1839,7 @@ impl SvgText {
         let mut b = Builder::default();
         b.move_to(x0, y0);
         b.line_to(x1, y1);
-        let mut state = new_state();
-        state.matrix = self.matrix;
-        state.viewport = self.viewport;
-        let Some(fill) = gradient.fill(&state, &b.operations, spent) else { return (color, alpha, None) };
-        let alpha = f(alpha * fill.alpha);
-        if fill.solid {
-            return (fill.color, alpha, None);
-        }
-        (color, alpha, Some(fill))
+        b.operations
     }
 }
 
@@ -1860,9 +1916,19 @@ struct Reader<'a> {
     with_text: bool,
     /// A text of a clip path is read, for each element it clips
     clipping: bool,
+    /// How deep the tspan is whose pattern is read
+    tspans: usize,
     /// The pieces of the shadings of the image's gradients so far, as
     /// shadingPieces counts them
     shading_pieces: i64,
+    /// What the patterns draw
+    tiles: HashMap<TileKey, Rc<Tile>>,
+    /// The pictures, None for one that is not drawn, by their href, and by
+    /// their elements, as an href of megabytes is slow to look for, and the
+    /// pixels MAX_SVG_PIXELS limits
+    pictures: HashMap<&'a str, Option<Rc<PictureData>>>,
+    picture_of_node: HashMap<NodeId, Option<Rc<PictureData>>>,
+    pixels: i64,
 }
 
 #[derive(Default)]
@@ -1898,6 +1964,7 @@ impl<'a> Reader<'a> {
         let mut svg = new_state();
         svg.paints = Rc::new(self.gradient_colors()?);
         svg.gradients = Rc::new(gradients_of(self.doc, &self.ids, &mut self.rules)?);
+        svg.patterns = Rc::new(read_patterns(self.doc, &self.ids));
         self.stack = vec![Rc::new(svg)];
         self.draw(document, false)
     }
@@ -1983,7 +2050,11 @@ impl<'a> Reader<'a> {
     }
 
     fn count_attributes(&mut self, node: NodeId) -> R<()> {
+        let is_picture = self.node(node).local_name() == "image";
         for (name, value) in &self.node(node).attributes {
+            if is_picture && name.ends_with("href") {
+                continue; // The data of a picture, which is read once
+            }
             if name == "d" || name == "points" {
                 self.attribute_text += rune_count(value) / 4;
                 continue;
@@ -2014,7 +2085,7 @@ impl<'a> Reader<'a> {
     }
 
     fn draw(&mut self, node: NodeId, used: bool) -> R<()> {
-        if self.stack.len() > MAX_SVG_DEPTH {
+        if self.stack.len() + self.tspans > MAX_SVG_DEPTH {
             return Err(depth_error());
         }
         let before = self.paths.len();
@@ -2039,7 +2110,9 @@ impl<'a> Reader<'a> {
     /// shows half of the fill under it: a group for each would make a chart of
     /// thousands of circles several times larger.
     fn fade(&mut self, opacity: f64, before: usize) {
-        let painted = |p: &&SvgPath| p.group.is_some() || p.text.is_some() || p.fill != NONE || p.stroke != NONE;
+        let painted = |p: &&SvgPath| {
+            p.group.is_some() || p.text.is_some() || p.picture.is_some() || p.fill != NONE || p.stroke != NONE
+        };
         if self.paths[before..].iter().filter(painted).count() > 1 {
             let paths = shared(self.paths.split_off(before));
             self.clip_shapes.extend(paths.iter().cloned());
@@ -2152,6 +2225,7 @@ impl<'a> Reader<'a> {
             let mut drawn = State::clone(&state);
             drawn.fill = NONE;
             drawn.fill_current = false;
+            drawn.fill_pattern = None;
             std::borrow::Cow::Owned(drawn)
         } else {
             std::borrow::Cow::Borrowed(&state)
@@ -2165,7 +2239,10 @@ impl<'a> Reader<'a> {
         {
             points = Some(vertices(&operations));
         }
-        self.add_path(&drawn, operations);
+        if name == "image" {
+            self.add_picture(node, &state, attributes)?;
+        }
+        self.add_path(&drawn, operations)?;
         if let Some(points) = points {
             self.draw_markers(&drawn, &points)?;
         }
@@ -2178,11 +2255,11 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    fn add_path(&mut self, state: &State, mut operations: Vec<PathOp>) {
+    fn add_path(&mut self, state: &State, mut operations: Vec<PathOp>) -> R<()> {
         let m = state.matrix;
         let det = determinant(&m);
         if state.hidden || state.invisible || operations.is_empty() || det == 0.0 {
-            return;
+            return Ok(());
         }
         let mut path = new_path(Vec::new());
         path.fill = if state.fill_current { state.color } else { state.fill };
@@ -2220,6 +2297,21 @@ impl<'a> Reader<'a> {
                 }
             }
         }
+        if let Some(pattern) = &state.fill_pattern
+            && let Some(fill) = self.pattern_fill(pattern, state, &operations)?
+        {
+            path.pattern = Some(fill);
+            path.fill = BLACK; // Not drawn: the pattern is
+            path.fill_alpha = f(state.fill_opacity * state.opacity);
+        }
+        if let Some(pattern) = &state.stroke_pattern
+            && state.stroke_width > 0.0
+            && let Some(stroke) = self.pattern_fill(pattern, state, &operations)?
+        {
+            path.stroke_pattern = Some(stroke);
+            path.stroke = BLACK;
+            path.stroke_alpha = f(state.stroke_opacity * state.opacity);
+        }
         if path.fill_alpha == 0.0 {
             path.fill = NONE;
         }
@@ -2227,7 +2319,7 @@ impl<'a> Reader<'a> {
             path.stroke = NONE;
         }
         if path.fill == NONE && path.stroke == NONE {
-            return;
+            return Ok(());
         }
         let scale = det.abs().sqrt();
         path.stroke_width = f(state.stroke_width * scale);
@@ -2245,6 +2337,158 @@ impl<'a> Reader<'a> {
         transform_all(&m, &mut operations);
         path.operations = operations;
         self.paths.push(path);
+        Ok(())
+    }
+
+    /// How a shape is filled with the pattern, or None when it is not drawn
+    /// with it, as one that is being drawn is not in itself
+    fn pattern_fill(&mut self, pattern: &Rc<Pattern>, state: &State, shape: &[PathOp]) -> R<Option<PatternFill>> {
+        if self.reusing.contains(&pattern.node) || self.drawing.contains(&pattern.node) {
+            return Ok(None);
+        }
+        let Some((cell, matrix)) = pattern.place(&state.matrix, state.viewport, shape) else { return Ok(None) };
+        let tile = self.read_tile(pattern, tile_scale(scale_of(&matrix)), pattern.viewport(state.viewport), state)?;
+        Ok(Some(PatternFill { pattern: pattern.clone(), tile, cell, matrix }))
+    }
+
+    /// What the pattern draws in a tile, read at the scale
+    fn read_tile(&mut self, pattern: &Pattern, scale: f64, viewport: [f64; 2], state: &State) -> R<Rc<Tile>> {
+        let key = (pattern.node, scale.to_bits(), viewport.map(f64::to_bits));
+        if let Some(tile) = self.tiles.get(&key) {
+            return Ok(tile.clone());
+        }
+        let mut base = self.state_of(pattern.node, state)?;
+        base.matrix = [scale, 0.0, 0.0, scale, 0.0, 0.0];
+        base.viewport = viewport;
+        base.choices = Vec::new();
+        let matrix = Cell::new(base.matrix);
+        let paths = shared(self.draw_apart(pattern.node, base)?);
+        self.clip_shapes.extend(paths.iter().cloned());
+        let tile = Rc::new(Tile { paths, matrix });
+        self.tiles.insert(key, tile.clone());
+        Ok(tile)
+    }
+
+    /// The state of a mask or a pattern element, which inherits from the
+    /// elements it is in, not from the one it is used by. Such an element is
+    /// not displayed, and is itself neither moved, faded, clipped nor masked,
+    /// as a browser has it.
+    fn state_of(&mut self, node: NodeId, state: &State) -> R<State> {
+        let mut base = new_state();
+        base.paints = state.paints.clone();
+        base.gradients = state.gradients.clone();
+        base.patterns = state.patterns.clone();
+        base.choices = state.choices.clone();
+        base.viewport = state.viewport;
+        let elements = self.rules.with_ancestors(node);
+        self.count_operations(elements.len() as i64)?;
+        for element in elements {
+            self.count_attributes(element)?;
+            let attrs = self.attributes_of(element);
+            base = element_state(&base, &mut self.rules, element, &attrs.0)?;
+        }
+        base.hidden = false;
+        base.opacity = 1.0;
+        base.matrix = state.matrix;
+        Ok(base)
+    }
+
+    /// What the children of the element draw in the state, which is not added
+    /// to the image
+    fn draw_apart(&mut self, node: NodeId, state: State) -> R<Vec<SvgPath>> {
+        let before = self.paths.len();
+        self.stack.push(Rc::new(state));
+        self.reusing.insert(node);
+        for &child in &self.node(node).children {
+            self.draw(child, false)?;
+        }
+        self.reusing.remove(&node);
+        self.stack.pop();
+        Ok(self.paths.split_off(before))
+    }
+
+    /// The picture of an image element, read once however many have it, or
+    /// None for one that is not drawn: a file or an address outside the SVG,
+    /// which is not opened, or data that is not a picture that can be read
+    fn read_picture(&mut self, node: NodeId) -> R<Option<Rc<PictureData>>> {
+        if let Some(picture) = self.picture_of_node.get(&node) {
+            return Ok(picture.clone());
+        }
+        let href = svg_href_value(&self.node(node).attributes);
+        let picture = match self.pictures.get(href) {
+            Some(picture) => picture.clone(),
+            None => {
+                let mut picture = None;
+                if let Some(buf) = data_of(href)
+                    && let Some(pixels) = pixels_of(&buf)
+                {
+                    self.pixels += pixels;
+                    if self.pixels > MAX_SVG_PIXELS {
+                        return Err(format!("The pictures of the SVG have more than {MAX_SVG_PIXELS} pixels."));
+                    }
+                    picture = picture_of(&buf);
+                }
+                self.pictures.insert(href, picture.clone());
+                picture
+            }
+        };
+        self.picture_of_node.insert(node, picture.clone());
+        Ok(picture)
+    }
+
+    /// The picture of an image element added: in its x, y, width and height,
+    /// one of which is in proportion to the other when it is not given, or its
+    /// pixels when neither is, as its preserveAspectRatio fits it there. A JPEG
+    /// is turned as its Exif orientation says.
+    fn add_picture(&mut self, node: NodeId, state: &State, attributes: &HashMap<&str, &str>) -> R<()> {
+        let m = state.matrix;
+        if state.hidden || state.invisible || determinant(&m) == 0.0 {
+            return Ok(());
+        }
+        let Some(data) = self.read_picture(node)? else { return Ok(()) };
+        let (mut across, mut down) = (f64::from(data.image.pixel_width), f64::from(data.image.pixel_height));
+        if data.image.orientation >= 5 {
+            (across, down) = (down, across);
+        }
+        let get = |name: &str| attributes.get(name).copied();
+        let (width, height) = (given_length(get("width")), given_length(get("height")));
+        let x = viewport_length(get("x"), state.viewport[0], 0.0);
+        let y = viewport_length(get("y"), state.viewport[1], 0.0);
+        let mut w = viewport_length(Some(width), state.viewport[0], -1.0);
+        let mut h = viewport_length(Some(height), state.viewport[1], -1.0);
+        if width.is_empty() {
+            w = if height.is_empty() { across } else { (h * across) / down };
+        }
+        if height.is_empty() {
+            h = (w * down) / across;
+        }
+        if !(w > 0.0 && h > 0.0) {
+            return Ok(());
+        }
+        let (sx, sy, tx, ty) = fit(&[0.0, 0.0, across, down], w, h, get("preserveAspectRatio").unwrap_or(""));
+        across *= sx;
+        down *= sy;
+        let mut drawn = state.clone();
+        if across > w * 1.000001 || down > h * 1.000001 {
+            // Sliced, and cut off whatever its overflow, as in a browser
+            self.clip_to_viewport(&mut drawn, x, y, w, h)?;
+        }
+        let mut b = Builder::default();
+        b.move_to(x + tx, y + ty);
+        b.line_to(x + tx + across, y + ty);
+        b.line_to(x + tx + across, y + ty + down);
+        b.line_to(x + tx, y + ty + down);
+        b.close_path();
+        self.count_operations(b.operations.len() as i64 + clip_operations(&drawn.clips))?;
+        transform_all(&m, &mut b.operations);
+        let mut path = new_path(b.operations); // Its bounding box
+        path.fill_alpha = state.opacity;
+        path.clips = drawn.clips;
+        path.choices = drawn.choices;
+        let matrix = multiply(&m, &[across, 0.0, 0.0, down, x + tx, y + ty]);
+        path.picture = Some(Picture { data, matrix });
+        self.paths.push(path);
+        Ok(())
     }
 
     /// addText: the text element as a path of no operations, unless it has
@@ -2280,7 +2524,7 @@ impl<'a> Reader<'a> {
     fn read_text(&mut self, node: NodeId, state: &State, attributes: &HashMap<&str, &str>) -> R<SvgText> {
         let mut text = SvgText::new(state.matrix, state.viewport);
         let mut pending = new_pending();
-        let depth = self.stack.len();
+        let depth = self.stack.len() + self.tspans;
         self.add_runs(&mut text, node, state, attributes, &mut pending, depth)?;
         if text.languages {
             text.keep_runs();
@@ -2340,6 +2584,7 @@ impl<'a> Reader<'a> {
                         stroke_alpha: drawn_stroke_alpha(state),
                         stroke_width: state.stroke_width,
                         fill_gradient: state.fill_gradient.clone(),
+                        fill_pattern: None,
                         stroke_first: state.stroke_first,
                         line_join: state.line_join,
                         miter_limit: state.miter_limit,
@@ -2357,6 +2602,26 @@ impl<'a> Reader<'a> {
                     }
                     if state.stroke_current {
                         run.stroke = state.color;
+                    }
+                    if let Some(pattern) = &state.fill_pattern
+                        && !state.invisible
+                        && !self.clipping
+                    {
+                        // The size of the text is known once its font is: until
+                        // then, a box of about it is for how large the tile is
+                        // read
+                        let mut b = Builder::default();
+                        b.move_to(0.0, 0.0);
+                        b.line_to(state.font_size * 0.5 * (1 + rune_count(t)) as f64, state.font_size);
+                        // The pattern is as deep as the tspan
+                        let tspans = std::mem::replace(&mut self.tspans, depth - self.stack.len());
+                        let fill = self.pattern_fill(pattern, state, &b.operations)?;
+                        self.tspans = tspans;
+                        if let Some(fill) = fill {
+                            run.fill_pattern = Some(fill);
+                            run.fill = BLACK; // Not drawn: the pattern is
+                            run.fill_alpha = f(state.fill_opacity * state.opacity);
+                        }
                     }
                     if state.invisible {
                         run.fill = NONE;
@@ -2548,28 +2813,10 @@ impl<'a> Reader<'a> {
         if self.node(node).local_name() != "mask" || self.reusing.contains(&node) || self.drawing.contains(&node) {
             return Ok(());
         }
-        let mut base = new_state();
-        base.paints = state.paints.clone();
-        base.gradients = state.gradients.clone();
-        base.choices = state.choices.clone();
-        base.viewport = state.viewport;
-        // The mask inherits from the elements it is in, not from the one it
-        // masks
-        let elements = self.rules.with_ancestors(node);
-        self.count_operations(elements.len() as i64)?;
-        for element in elements {
-            self.count_attributes(element)?;
-            let attrs = self.attributes_of(element);
-            base = element_state(&base, &mut self.rules, element, &attrs.0)?;
-        }
+        let mut base = self.state_of(node, state)?;
         let attrs = self.attributes_of(node);
         let get = |name: &str| attrs.1.get(name).copied();
         let alpha = base.mask_alpha;
-        // A mask element is not displayed, and is itself neither moved, faded,
-        // clipped nor masked, as a browser has it
-        base.hidden = false;
-        base.opacity = 1.0;
-        base.matrix = state.matrix;
         let user_space = trim_space(get("maskUnits").unwrap_or("")) == "userSpaceOnUse";
         let in_box = trim_space(get("maskContentUnits").unwrap_or("")) == "objectBoundingBox";
         // The x, y, width and height of the bounding box
@@ -2614,14 +2861,7 @@ impl<'a> Reader<'a> {
             base.matrix = multiply(&base.matrix, &[b[2], 0.0, 0.0, b[3], b[0], b[1]]);
             base.viewport = [1.0, 1.0];
         }
-        self.stack.push(Rc::new(base));
-        self.reusing.insert(node);
-        for &child in &self.node(node).children {
-            self.draw(child, false)?;
-        }
-        self.reusing.remove(&node);
-        self.stack.pop();
-        let mask = self.paths.split_off(before);
+        let mask = self.draw_apart(node, base)?;
         if mask.is_empty() {
             return Ok(());
         }
@@ -2771,6 +3011,7 @@ impl<'a> Reader<'a> {
         let mut base = new_state();
         base.paints = state.paints.clone();
         base.gradients = state.gradients.clone();
+        base.patterns = state.patterns.clone();
         base.clips = state.clips.clone();
         base.choices = state.choices.clone();
         base.matrix = m;
@@ -2852,6 +3093,7 @@ struct Copier {
     clips: HashMap<*const RefCell<SvgPath>, Clip>,
     texts: HashMap<*const RefCell<SvgText>, Rc<RefCell<SvgText>>>,
     switches: HashMap<*const RefCell<Switch>, Rc<RefCell<Switch>>>,
+    tiles: HashMap<*const Tile, Rc<Tile>>,
 }
 
 impl Copier {
@@ -2879,6 +3121,7 @@ impl Copier {
                 let mut run = r.clone();
                 run.choices = self.choices(&r.choices);
                 run.moves = self.moves(&r.moves);
+                run.fill_pattern = r.fill_pattern.as_ref().map(|p| self.pattern(p));
                 run
             })
             .collect()
@@ -2904,8 +3147,24 @@ impl Copier {
         c
     }
 
+    fn tile(&mut self, t: &Rc<Tile>) -> Rc<Tile> {
+        if let Some(c) = self.tiles.get(&Rc::as_ptr(t)) {
+            return c.clone();
+        }
+        let paths = t.paths.iter().map(|c| self.clip(c)).collect();
+        let c = Rc::new(Tile { paths, matrix: t.matrix.clone() });
+        self.tiles.insert(Rc::as_ptr(t), c.clone());
+        c
+    }
+
+    fn pattern(&mut self, p: &PatternFill) -> PatternFill {
+        PatternFill { tile: self.tile(&p.tile), ..p.clone() }
+    }
+
     fn path(&mut self, p: &SvgPath) -> SvgPath {
         let mut path = p.clone();
+        path.pattern = p.pattern.as_ref().map(|p| self.pattern(p));
+        path.stroke_pattern = p.stroke_pattern.as_ref().map(|p| self.pattern(p));
         path.clips = p.clips.iter().map(|c| self.clip(c)).collect();
         path.choices = self.choices(&p.choices);
         path.text = p.text.as_ref().map(|t| self.text(t));
@@ -2935,7 +3194,14 @@ impl Copier {
 /// is drawn in the mean color of the stops, as viewers differ on a gradient
 /// there. A <mask> fades what its element draws, as one group, by the
 /// luminosity or, with a mask-type of alpha, the alpha of what is in it, in its
-/// maskUnits and maskContentUnits. An opacity fades what an element draws as
+/// maskUnits and maskContentUnits. A <pattern> fills or strokes as a tiling
+/// pattern of the PDF, with its units, transform, viewBox and what it takes by
+/// href; the stroke of a text is drawn in the color after its url, or not at
+/// all, and tiles of less than a tenth of a point are not drawn. An <image>
+/// draws the PNG, JPEG or BMP picture that is in the file itself, a data URL in
+/// base64, but for a JPEG in CMYK: the files and addresses an SVG names are not
+/// opened, and PNG and BMP pictures of more than 50,000,000 pixels in all are
+/// refused. An opacity fades what an element draws as
 /// one group too, but for the fill and the stroke of one shape, each faded by
 /// itself. Elements are styled by their attributes, a style attribute and the
 /// rules of a <style> element, wherever it is, for the names of elements, ids,
@@ -2951,6 +3217,8 @@ pub struct SvgImage {
     clip_shapes: Vec<Clip>,
     switches: Vec<Rc<RefCell<Switch>>>,
     shading_pieces: i64,
+    /// What its patterns draw, whose paths are among the clip shapes
+    tiles: Vec<Rc<Tile>>,
 }
 
 impl SvgImage {
@@ -2998,7 +3266,12 @@ impl SvgImage {
             size: ImageSize::default(),
             with_text: options.text,
             clipping: false,
+            tspans: 0,
             shading_pieces: 0,
+            tiles: HashMap::new(),
+            pictures: HashMap::new(),
+            picture_of_node: HashMap::new(),
+            pixels: 0,
         };
         r.read(doc.root)?;
         let size = std::mem::take(&mut r.size);
@@ -3011,6 +3284,7 @@ impl SvgImage {
             clip_shapes: r.clip_shapes,
             switches: r.all_switches,
             shading_pieces: r.shading_pieces,
+            tiles: r.tiles.into_values().collect(),
         };
         image.process_paths(&size)?;
         Ok(image)
@@ -3064,6 +3338,15 @@ impl SvgImage {
         }
         let stroke_scale = f((sx * sy).sqrt());
         let (w, h) = (self.w, self.h);
+        let fitted = if uniform {
+            [sx, 0.0, 0.0, sy, f(-bx[0] * sx) + tx, f(-bx[1] * sy) + ty]
+        } else {
+            let (ax, ay) = (f(w / bx[2]), f(h / bx[3]));
+            [ax, 0.0, 0.0, ay, -f(bx[0] * ax), -f(bx[1] * ay)]
+        };
+        for tile in &self.tiles {
+            tile.matrix.set(multiply(&fitted, &tile.matrix.get()));
+        }
         let process = |path: &mut SvgPath| {
             path.stroke_width = f(path.stroke_width * stroke_scale);
             if let Some(d) = &mut path.dash_array {
@@ -3085,15 +3368,7 @@ impl SvgImage {
                 text.matrix =
                     [m[0] * ax, m[1] * ay, m[2] * ax, m[3] * ay, (m[4] - bx[0]) * ax + ox, (m[5] - bx[1]) * ay + oy];
             }
-            for gradient in path.gradient.iter_mut().chain(&mut path.stroke_gradient) {
-                let v = if uniform {
-                    [sx, 0.0, 0.0, sy, f(-bx[0] * sx) + tx, f(-bx[1] * sy) + ty]
-                } else {
-                    let (ax, ay) = (f(w / bx[2]), f(h / bx[3]));
-                    [ax, 0.0, 0.0, ay, -f(bx[0] * ax), -f(bx[1] * ay)]
-                };
-                gradient.matrix = multiply(&v, &gradient.matrix);
-            }
+            path.transform_paints(&fitted);
             for op in &mut path.operations {
                 if uniform {
                     op.x = f(f(f(op.x - bx[0]) * sx) + tx);
@@ -3138,6 +3413,7 @@ impl SvgImage {
             clip_shapes,
             switches,
             shading_pieces: self.shading_pieces,
+            tiles: self.tiles.iter().map(|t| c.tile(t)).collect(),
         }
     }
 
@@ -3151,6 +3427,10 @@ impl SvgImage {
 
     pub fn scale_by(&mut self, factor: f64) {
         let factor = f(factor);
+        let scaled = [factor, 0.0, 0.0, factor, 0.0, 0.0];
+        for tile in &self.tiles {
+            tile.matrix.set(multiply(&scaled, &tile.matrix.get()));
+        }
         let scale = |path: &mut SvgPath| {
             path.stroke_width = f(path.stroke_width * factor);
             if let Some(d) = &mut path.dash_array {
@@ -3165,9 +3445,7 @@ impl SvgImage {
                     *v *= factor;
                 }
             }
-            for gradient in path.gradient.iter_mut().chain(&mut path.stroke_gradient) {
-                gradient.matrix = multiply(&[factor, 0.0, 0.0, factor, 0.0, 0.0], &gradient.matrix);
-            }
+            path.transform_paints(&scaled);
             for op in &mut path.operations {
                 op.x1 = f(op.x1 * factor);
                 op.y1 = f(op.y1 * factor);
