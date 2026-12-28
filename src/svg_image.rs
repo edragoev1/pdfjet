@@ -1663,6 +1663,7 @@ pub struct TextRun {
     pub stroke_gradient: Option<Rc<Gradient>>,
     /// The same of a pattern, without where its tiles are
     pub(crate) fill_pattern: Option<PatternFill>,
+    pub(crate) stroke_pattern: Option<PatternFill>,
     pub stroke_first: bool,
     pub miter_limit: f64,
     pub line_join: i64,
@@ -2868,6 +2869,7 @@ impl<'a> Reader<'a> {
                         fill_gradient: state.fill_gradient.clone(),
                         stroke_gradient: state.stroke_gradient.clone(),
                         fill_pattern: None,
+                        stroke_pattern: None,
                         stroke_first: state.stroke_first,
                         line_join: state.line_join,
                         miter_limit: state.miter_limit,
@@ -2889,24 +2891,34 @@ impl<'a> Reader<'a> {
                         run.stroke = state.color;
                         run.stroke_gradient = None;
                     }
-                    if let Some(pattern) = &state.fill_pattern
-                        && !state.invisible
-                        && !self.clipping
-                    {
+                    if !state.invisible && !self.clipping {
                         // The size of the text is known once its font is: until
                         // then, a box of about it is for how large the tile is
                         // read
                         let mut b = Builder::default();
                         b.move_to(0.0, 0.0);
                         b.line_to(state.font_size * 0.5 * (1 + rune_count(t)) as f64, state.font_size);
-                        // The pattern is as deep as the tspan
-                        let tspans = std::mem::replace(&mut self.tspans, depth - self.stack.len());
-                        let fill = self.pattern_fill(pattern, state, &b.operations)?;
-                        self.tspans = tspans;
-                        if let Some(fill) = fill {
+                        let mut read = |pattern: &Rc<Pattern>| {
+                            // The pattern is as deep as the tspan
+                            let tspans = std::mem::replace(&mut self.tspans, depth - self.stack.len());
+                            let fill = self.pattern_fill(pattern, state, &b.operations);
+                            self.tspans = tspans;
+                            fill
+                        };
+                        if let Some(pattern) = &state.fill_pattern
+                            && let Some(fill) = read(pattern)?
+                        {
                             run.fill_pattern = Some(fill);
                             run.fill = BLACK; // Not drawn: the pattern is
                             run.fill_alpha = f(state.fill_opacity * state.opacity);
+                        }
+                        if let Some(pattern) = &state.stroke_pattern
+                            && state.stroke_width > 0.0
+                            && let Some(stroke) = read(pattern)?
+                        {
+                            run.stroke_pattern = Some(stroke);
+                            run.stroke = BLACK;
+                            run.stroke_alpha = f(state.stroke_opacity * state.opacity);
                         }
                     }
                     if state.invisible {
@@ -3421,6 +3433,7 @@ impl Copier {
                 run.choices = self.choices(&r.choices);
                 run.moves = self.moves(&r.moves);
                 run.fill_pattern = r.fill_pattern.as_ref().map(|p| self.pattern(p));
+                run.stroke_pattern = r.stroke_pattern.as_ref().map(|p| self.pattern(p));
                 run
             })
             .collect()
@@ -3491,12 +3504,11 @@ impl Copier {
 /// An SVG read into its paths. A linearGradient or radialGradient fill or
 /// stroke is drawn as a gradient of the PDF, a shading, whose stops of
 /// different opacities fade it through a soft mask; the stroke of a text
-/// is drawn as a gradient in a soft mask. A <mask> fades what its element
+/// is drawn as a gradient or a pattern in a soft mask. A <mask> fades what its element
 /// draws, as one group, by the luminosity or, with a mask-type of alpha, the alpha of what is in it, in its
 /// maskUnits and maskContentUnits. A <pattern> fills or strokes as a tiling
 /// pattern of the PDF, with its units, transform, viewBox and what it takes by
-/// href; the stroke of a text is drawn in the color after its url, or not at
-/// all, and tiles of less than a tenth of a point are not drawn. An <image>
+/// href; tiles of less than a tenth of a point are not drawn. An <image>
 /// draws the PNG, JPEG or BMP picture that is in the file itself, a data URL in
 /// base64, but for a JPEG in CMYK: the files and addresses an SVG names are not
 /// opened, and PNG and BMP pictures of more than 50,000,000 pixels in all are

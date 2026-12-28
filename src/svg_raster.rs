@@ -17,7 +17,7 @@ use crate::svg_image::{
     stroke_reach,
 };
 use crate::svg_path_data::{PathOp, new_path_op};
-use crate::svg_pattern::PatternFill;
+use crate::svg_pattern::{Mean, PatternFill};
 use crate::svg_picture::Picture;
 use crate::svg_recolor::Recolorings;
 use crate::svg_text_path::{Letter, clusters, cubic_at, distance};
@@ -389,9 +389,10 @@ impl<'a> Raster<'a> {
     /// The mean color of what a tile draws, and its alpha
     fn mean_of(&mut self, fill: &PatternFill) -> (i64, f64) {
         if let Some(mean) = fill.mean.get() {
-            return mean;
+            self.unread |= mean.unread;
+            return (mean.color, mean.alpha);
         }
-        fill.mean.set(Some((0, 0.0)));
+        fill.mean.set(Some(Mean::default()));
         let cell = fill.cell;
         let t = fill.tile.matrix.get();
         let size = MEAN_SIZE as f64;
@@ -412,15 +413,18 @@ impl<'a> Raster<'a> {
         self.recolorings = part.recolorings;
         self.spent |= part.spent;
         self.unread |= part.unread;
+        let mut mean = Mean { unread: part.unread, ..Mean::default() };
+        fill.mean.set(Some(mean));
         if part.spent {
             return (0, 0.0);
         }
         let sums: Vec<i64> = plane.channels.iter().map(|channel| channel.iter().map(|&v| i64::from(v)).sum()).collect();
         if sums[0] > 0 {
-            let color = sums[1..].iter().fold(0, |color, sum| (color << 8) | ((sum * 255 + sums[0] / 2) / sums[0]));
-            fill.mean.set(Some((color, sums[0] as f64 / (size * size * f64::from(ONE)))));
+            mean.color = sums[1..].iter().fold(0, |color, sum| (color << 8) | ((sum * 255 + sums[0] / 2) / sums[0]));
+            mean.alpha = sums[0] as f64 / (size * size * f64::from(ONE));
+            fill.mean.set(Some(mean));
         }
-        fill.mean.get().unwrap_or((0, 0.0))
+        (mean.color, mean.alpha)
     }
 
     /// The paint of a gradient
@@ -516,7 +520,7 @@ impl<'a> Raster<'a> {
                         let reach = stroke_reach(run.stroke_width, run.miter_limit);
                         (color, alpha, gradient) = text.gradient(self.fonts, of, color, alpha, reach, &mut 0);
                     }
-                    let paint = self.paint_of(color, alpha, gradient.as_ref(), None);
+                    let paint = self.paint_of(color, alpha, gradient.as_ref(), run.stroke_pattern.as_ref());
                     self.fill_glyphs(plane, text, run, Some(&pen), clips, &paint);
                 }
             }

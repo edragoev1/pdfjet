@@ -285,7 +285,7 @@ fn are_opaque(paths: &[Clip]) -> bool {
         } else if let Some(text) = &path.text {
             text.borrow().runs.iter().all(|run| {
                 (run.fill == NONE || run.fill_alpha >= 1.0 && run.fill_pattern.is_none())
-                    && (run.stroke == NONE || run.stroke_alpha >= 1.0)
+                    && (run.stroke == NONE || run.stroke_alpha >= 1.0 && run.stroke_pattern.is_none())
                     && [&run.fill_gradient, &run.stroke_gradient]
                         .into_iter()
                         .flatten()
@@ -324,7 +324,7 @@ fn is_one_color(paths: &[Clip], found: &mut i64) -> bool {
         } else if let Some(text) = &path.text {
             text.borrow().runs.iter().all(|run| {
                 same(run.fill, run.fill_gradient.is_none() && run.fill_pattern.is_none(), found)
-                    && same(run.stroke, run.stroke_gradient.is_none(), found)
+                    && same(run.stroke, run.stroke_gradient.is_none() && run.stroke_pattern.is_none(), found)
             })
         } else if path.picture.is_some() {
             false

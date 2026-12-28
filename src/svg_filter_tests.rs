@@ -284,6 +284,26 @@ fn a_filter_of_a_stroke_a_gradient_and_a_picture() {
 }
 
 #[test]
+fn a_pattern_of_a_picture_is_drawn_as_it_is_each_time() {
+    let pattern = format!(
+        r##"<pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse"><image width="4" href="data:;base64,{PICTURE}"/></pattern>"##
+    );
+    for shape in [
+        r##"<rect x="50" y="50" width="60" height="40" fill="url(#p)" style="filter:blur(2px)"/>"##,
+        r##"<text x="50" y="90" font-size="40" fill="none" stroke="url(#p)" style="filter:blur(2px)">Text</text>"##,
+    ] {
+        let mut image = image_of(&format!("{pattern}{shape}"));
+        // Drawn again once it is scaled, when the mean of the tile is known
+        for _ in 0..2 {
+            draw(&image, 1).1.unwrap();
+            let parts = parts_of(&image);
+            assert!(parts.len() == 1 && parts[0].graphic && parts[0].picture.is_none(), "{shape}: {parts:?}");
+            image.scale_by(0.5);
+        }
+    }
+}
+
+#[test]
 fn a_filter_is_scaled_with_the_image_and_drawn_once() {
     let mut image = image_of(&format!(
         r#"{SHADOW}<rect x="50" y="50" width="60" height="40" filter="url(#f)"/><rect x="150" y="50" width="60" height="40" filter="url(#f)"/>"#

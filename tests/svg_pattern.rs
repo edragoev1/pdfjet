@@ -445,6 +445,11 @@ fn patterns_and_pictures_cost_what_they_take() {
     assert!(filled(user, r##"<rect stroke="url(#p)"/>"##) > once - 20);
     assert!(filled(user, r##"<text fill="url(#p)">a</text>"##) >= once);
     assert!(filled(user, r##"<pattern id="q" href="#p"/><rect fill="url(#q)"/>"##) > once);
+    // Two forms more for the stroke of a text: its shape, and the group
+    let text = |paint: &str| filled(user, &format!(r##"<text {paint}>a</text>"##));
+    assert_eq!(text(r##"stroke="url(#p)""##), text(r##"fill="url(#p)""##) + 40);
+    // The tile once for both
+    assert_eq!(text(r##"fill="url(#p)" stroke="url(#p)""##), text(r##"stroke="url(#p)""##) + forms);
     // Patterns in patterns, which end
     let nested = cost(&patterns_in_patterns());
     assert!((10 * 10 * forms..20_000).contains(&nested), "{nested}");
@@ -455,6 +460,51 @@ fn patterns_and_pictures_cost_what_they_take() {
     assert_eq!(svg_cost(format!("<svg>{}</svg>", sized(60000, 60000)).as_bytes(), 10_000), 10_001);
     let jpeg = [&[0xFF, 0xD8][..], &[0; 50_000]].concat();
     assert!(cost(&format!(r#"<image href="data:;base64,{}"/>"#, base64(&jpeg))) > 500);
+}
+
+const TEXT_STROKE: &str = r##"<text x="10" y="50" font-size="20" stroke="url(#p) red" stroke-width="2" "##;
+
+#[test]
+fn a_pattern_on_the_stroke_of_a_text_is_drawn_in_its_shape() {
+    for (attributes, invisible) in [
+        (r#"fill="none""#, true), // Invisible, so that it is found and read
+        (r#"fill="blue""#, false),
+        (r#"fill="blue" paint-order="stroke""#, false),
+        (r#"fill="none" stroke-opacity="0.5""#, true),
+    ] {
+        let svg = format!(r#"<svg width="100" height="100">{DOTS}{TEXT_STROKE}{attributes}>Text</text></svg>"#);
+        let (content, pdf) = drawn(&SvgImage::new_with_text(&svg).unwrap(), Compliance::PdfA3aUa1).unwrap();
+        let all = forms_of(&pdf).join("\0");
+        assert!(all.contains("0 0 0 RG\n2 w\nBT\n") && all.contains("\n1 Tr\n"), "{attributes}: forms {all:?}");
+        assert!(all.contains(" scn\n0 692 100 100 re\nf\n"), "{attributes}: forms {all:?}");
+        assert!(!all.contains("/Pattern CS"), "{attributes}: forms {all:?}");
+        assert_eq!((tilings_of(&pdf).len(), pdf.matches("/S /Alpha").count()), (1, 1), "{attributes}");
+        assert!(!content.contains(" RG\n"), "{attributes}: content {content:?}");
+        assert_eq!(content.matches("BT\n").count(), 1, "{attributes}: content {content:?}");
+        assert_eq!(content.contains("3 Tr\n"), invisible, "{attributes}: content {content:?}");
+        assert_eq!(content.contains("/GS1 gs\n"), attributes.contains("opacity"), "{attributes}: content {content:?}");
+        let first = content.find("/SM").unwrap() < content.find("BT\n").unwrap();
+        assert_eq!(first, attributes.contains("paint-order"), "{attributes}: order {content:?}");
+    }
+    // One tiling for both
+    let svg = format!(r##"<svg width="100" height="100">{DOTS}{TEXT_STROKE}fill="url(#p)">Text</text></svg>"##);
+    let image = SvgImage::new_with_text(&svg).unwrap();
+    let (before, pdf) = drawn(&image, Compliance::PdfUa1).unwrap();
+    assert!(tilings_of(&pdf).len() == 1 && tilings_of(&pdf)[0].contains("/XStep 10 /YStep 5 "));
+    // A copy that is scaled leaves its tiles as they are
+    let mut copy = image.deep_clone();
+    copy.scale_by(2.0);
+    assert!(tilings_of(&drawn(&copy, Compliance::PdfUa1).unwrap().1)[0].contains("/XStep 20 /YStep 10 "));
+    let (after, again) = drawn(&image, Compliance::PdfUa1).unwrap();
+    assert_eq!((after, tilings_of(&again)), (before, tilings_of(&pdf)));
+}
+
+#[test]
+fn a_pattern_on_the_stroke_of_a_text_that_is_not_drawn_is_the_color_after_it() {
+    let (content, _) = svg_pdf(&format!(
+        r#"<pattern id="p" width="0" height="4"><rect width="9" height="9"/></pattern>{TEXT_STROKE}fill="none">Text</text>"#
+    ));
+    assert!(content.contains("1 0 0 RG\n2 w\n"), "content {content:?}");
 }
 
 /// Go's seed of its fuzz test: patterns, in each other and of a text, and a

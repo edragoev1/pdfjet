@@ -5,8 +5,8 @@
 //! masks, whose numbers are read again for its bounding box, a form and the
 //! stops of its gradient for a stroke or a text of a gradient, and two forms
 //! more for the stroke of a text, two forms for
-//! a fill or a stroke of a pattern and what is in its tile for each size it
-//! is read at, the pixels and the bytes of a picture, a form for a group with
+//! a fill or a stroke of a pattern, those two more for the stroke of a text too,
+//! and what is in its tile for each size it is read at, the pixels and the bytes of a picture, a form for a group with
 //! an opacity or a filter, two for an element with a blend mode, the steps of
 //! the filter and its blurs, and what is in it again, as it is drawn as pixels,
 //! all that is in an element once for each of the colors its filter draws it in,
@@ -71,8 +71,8 @@ const LETTER_COST: i64 = 2;
 /// The comparisons of the parts of selectors with elements, and the
 /// declarations applied to them, that cost 1
 const STYLE_WORK: i64 = 10;
-/// The forms of a stroke of a text in a gradient beside that of the gradient:
-/// its shape, which masks it, and the group of the gradient
+/// The forms of a stroke of a text in a gradient or a pattern beside those of
+/// the paint: its shape, which masks it, and the group of the paint
 const TEXT_STROKE_COST: i64 = 40;
 /// How often the rules for a stop are found: for the mean color of its
 /// gradient, for the gradient and as an element
@@ -608,11 +608,12 @@ impl<'a> Cost<'a> {
                 // Its runs: at most one more than the elements in it
                 let runs = 1 + n.children.len() as i64;
                 cost += runs * self.gradient_cost(inherited[FILL]);
-                let stroke = self.gradient_cost(inherited[STROKE]);
-                if stroke > 0 {
-                    cost += runs * (stroke + TEXT_STROKE_COST);
-                }
                 cost += self.pattern_cost(inherited[FILL], runs, &within, depth + 1);
+                let stroke = runs * self.gradient_cost(inherited[STROKE])
+                    + self.pattern_cost(inherited[STROKE], runs, &within, depth + 1);
+                if stroke > 0 {
+                    cost += stroke + runs * TEXT_STROKE_COST;
+                }
                 let each = again + if within.on_path { LETTER_COST } else { 0 };
                 if each > 0 {
                     cost += each * n.text.chars().count() as i64;

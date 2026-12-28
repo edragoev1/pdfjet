@@ -54,9 +54,17 @@ pub struct PatternFill {
     pub(crate) tile: Rc<Tile>,
     pub(crate) cell: [f64; 4],
     pub(crate) matrix: Matrix,
-    /// The mean color of what a tile draws, and its alpha, once a filter needs
-    /// it
-    pub(crate) mean: Cell<Option<(i64, f64)>>,
+    /// The mean of what a tile draws, once a filter needs it
+    pub(crate) mean: Cell<Option<Mean>>,
+}
+
+/// The mean color of what a tile draws, and its alpha
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Mean {
+    pub(crate) color: i64,
+    pub(crate) alpha: f64,
+    /// There is a picture in it, whose colors are not read
+    pub(crate) unread: bool,
 }
 
 /// The patterns of the file, by their ids. A pattern of no children is none,

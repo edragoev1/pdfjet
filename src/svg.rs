@@ -314,16 +314,16 @@ fn paint_gradient(
     p.restore_graphics_state();
 }
 
-/// strokeText: the stroke of a text in the gradient: the gradient all over, in a
-/// soft mask whose shape is the stroke, which paint draws. A stroke whose color
-/// is a pattern, as that of a path, is drawn in black, or not at all, by some
-/// viewers when it is that of a text.
+/// strokeText: the stroke of a text in a gradient or a pattern, which fill draws
+/// in the box it is given: all over, in a soft mask whose shape is the stroke,
+/// which paint draws. A stroke whose color is a pattern, as that of a path, is
+/// drawn in black, or not at all, by some viewers when it is that of a text.
 fn stroke_text(
     p: &mut PageRef,
     image: &SvgImage,
-    gradient: &GradientFill,
     alpha: f64,
-    drawn: &Drawn,
+    drawn: &mut Drawn,
+    fill: impl FnOnce(&mut PageRef, &mut Drawn, [f64; 4]),
     paint: impl Fn(&mut PageRef),
 ) {
     let Some(bx) = form_box(p, image, drawn) else { return };
@@ -332,7 +332,7 @@ fn stroke_text(
     paint(p);
     let mask = p.end_form(bx, "/DeviceRGB");
     p.begin_form();
-    paint_gradient(p, image, gradient, false, drawn, |p| append_box(p, bx));
+    fill(p, drawn, bx);
     let painted = p.end_form(bx, "/DeviceRGB");
     p.save_graphics_state();
     p.set_form_mask(mask, true);
@@ -628,7 +628,8 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], 
             && pieces_are_writable(&pieces);
         let stroke_width = f(run.stroke_width * scale);
         let mut fill = run.fill != NONE && run.fill_alpha > 0.0;
-        let stroke = run.stroke != NONE && run.stroke_alpha > 0.0 && stroke_width > 0.0 && is_writable(stroke_width);
+        let mut stroke =
+            run.stroke != NONE && run.stroke_alpha > 0.0 && stroke_width > 0.0 && is_writable(stroke_width);
         if !writable || (!fill && !stroke) {
             continue;
         }
@@ -643,6 +644,14 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], 
             }
             _ => (run.stroke, run.stroke_alpha, None),
         };
+        let mut stroke_pattern = None;
+        if stroke && let Some(pattern) = &run.stroke_pattern {
+            stroke_pattern = text.pattern(p.fonts, pattern);
+            stroke = stroke_pattern.is_some();
+            if !stroke && !fill {
+                continue;
+            }
+        }
         let mut fill_pattern = None;
         if fill && let Some(pattern) = &run.fill_pattern {
             fill_pattern = text.pattern(p.fonts, pattern);
@@ -672,15 +681,19 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], 
         let font = run.font.expect("a font for the text");
         for pass in 0..2 {
             let stroke_pass = (pass == 0) == run.stroke_first;
-            if stroke_pass
-                && stroke
-                && let Some(gradient) = &stroke_gradient
-            {
+            if stroke_pass && stroke && (stroke_gradient.is_some() || stroke_pattern.is_some()) {
                 if !fill {
                     // Found and read, though not drawn as text
                     p.draw_svg_pieces(font, run.font_size, &pieces, 3);
                 }
-                stroke_text(p, image, gradient, stroke_alpha, drawn, |p| {
+                let in_paint = |p: &mut PageRef, drawn: &mut Drawn, bx: [f64; 4]| {
+                    if let Some(pattern) = &stroke_pattern {
+                        paint_pattern(p, image, pattern, false, drawn, |p| append_box(p, bx));
+                    } else if let Some(gradient) = &stroke_gradient {
+                        paint_gradient(p, image, gradient, false, drawn, |p| append_box(p, bx));
+                    }
+                };
+                stroke_text(p, image, stroke_alpha, drawn, in_paint, |p| {
                     if line_join {
                         p.set_line_join_style(run.line_join);
                     }

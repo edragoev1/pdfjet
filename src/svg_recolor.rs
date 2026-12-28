@@ -383,6 +383,7 @@ impl Recoloring {
                 fill_gradient,
                 stroke_gradient,
                 fill_pattern: run.fill_pattern.as_ref().map(|fill| self.pattern(fill, work)),
+                stroke_pattern: run.stroke_pattern.as_ref().map(|fill| self.pattern(fill, work)),
                 ..run.clone()
             }
         })
