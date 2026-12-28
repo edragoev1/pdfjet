@@ -27,12 +27,12 @@ import org.junit.jupiter.api.Test;
  */
 class SVGMaskTest {
     // gradientPDF for an image of 100 by 100 with the content.
-    private static String[] maskPDF(String svg, Compliance compliance) throws Exception {
+    static String[] maskPDF(String svg, Compliance compliance) throws Exception {
         return gradientPDF("<svg width=\"100\" height=\"100\">" + svg + "</svg>", compliance);
     }
 
     // Returns the streams of the forms of an uncompressed PDF, in turn.
-    private static List<String> forms(String pdf) {
+    static List<String> forms(String pdf) {
         List<String> forms = new ArrayList<String>();
         String[] parts = pdf.split("/Subtype /Form", -1);
         for (int i = 1; i < parts.length; i++) {

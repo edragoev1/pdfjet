@@ -19,8 +19,10 @@ namespace PDFjet.NET {
 /// stroke-linecap, stroke-linejoin, stroke-miterlimit, opacity, fill-opacity,
 /// stroke-opacity, visibility, paint-order, clip-path, mask and markers they
 /// have or inherit, as attributes, in a
-/// style attribute or in rules for their classes in a style element that comes
-/// before them. It draws the elements a use element names, a symbol at the size
+/// style attribute or in the rules of a style element, wherever it is, for the
+/// names of elements, ids, classes and *, one or several together, in others or,
+/// with &gt;, directly in them; an @media and the like are left out. It
+/// draws the elements a use element names, a symbol at the size
 /// of the use, a nested svg at its x, y and viewBox, the first child of a switch
 /// that it can draw and whose systemLanguage has the language of the PDF, which
 /// is known when the image is drawn, and, of any element, one whose
@@ -59,7 +61,9 @@ namespace PDFjet.NET {
 /// fades what its element draws, as one group, by the luminosity or, with a
 /// mask-type of alpha, the alpha of what is in it, in its maskUnits and
 /// maskContentUnits; PDF/A-1 has no transparency, so there the element is drawn
-/// whole. Filters and blend modes are not drawn. It
+/// whole. An opacity fades what an element draws as one group too, but for the
+/// fill and the stroke of one shape, each faded by itself. Filters and blend
+/// modes are not drawn. It
 /// throws for a file that nests what it draws more than 48 deep, or that draws
 /// more than 4,000,000 path operations again, by use elements, markers, clip
 /// paths and masks, or reads more than 20,000,000 characters of attributes again
@@ -97,8 +101,6 @@ public class SVGImage : IDrawable {
     // marker, which are not drawn inside themselves.
     private Dictionary<String, XMLNode> ids;
     private List<SVGPath> clipShapes = new List<SVGPath>();
-    private XMLNode document;
-    private Dictionary<XMLNode, XMLNode> parents;   // The element each is in, once a mask is drawn
     private HashSet<XMLNode> reusing;
     private HashSet<XMLNode> drawing;   // The element being drawn and those it is in
     private long reused = 0;
@@ -177,12 +179,13 @@ public class SVGImage : IDrawable {
 
     private void Read(Stream stream) {
         paths = new List<SVGPath>();
-        SVGStyleSheet rules = new SVGStyleSheet();
+        XMLNode document;
         try {
             document = XMLParser.ParseSkippingDoctype(stream);
         } catch (XMLException e) {
             throw new InvalidDataException("parsing SVG: " + e.Message, e);
         }
+        SVGStyleSheet rules = new SVGStyleSheet(document);
         ids = new Dictionary<String, XMLNode>();
         reusing = new HashSet<XMLNode>();
         drawing = new HashSet<XMLNode>();
@@ -201,22 +204,23 @@ public class SVGImage : IDrawable {
             if (id != null && !ids.ContainsKey(id)) {
                 ids[id] = element;
             }
+            if (element.GetLocalName().Equals("style")) {
+                rules.Add(SVGRule.ParseStyleSheet(element.GetText()));
+            }
             List<XMLNode> children = element.GetChildren();
             for (int i = children.Count - 1; i >= 0; i--) {
                 elements.Add(children[i]);
             }
         }
         SVGState svg = new SVGState();
-        svg.paints = GradientColors();
-        svg.gradients = ReadGradients();
+        svg.paints = GradientColors(rules);
+        svg.gradients = ReadGradients(rules);
         List<SVGState> stack = new List<SVGState>();
         stack.Add(svg);
         bool root = true;
         Draw(document, stack, rules, ref root, false);
         ProcessPaths(paths);
         ids = null;
-        document = null;
-        parents = null;
         reusing = null;
         drawing = null;
     }
@@ -231,7 +235,7 @@ public class SVGImage : IDrawable {
     // of the colors of their stops, or of the stops of the gradient they name
     // with href when they have none. A gradient without stops is none, and
     // is left out.
-    private Dictionary<String, int> GradientColors() {
+    private Dictionary<String, int> GradientColors(SVGStyleSheet rules) {
         Dictionary<String, int> colors = new Dictionary<String, int>();
         Dictionary<XMLNode, Stops> read = new Dictionary<XMLNode, Stops>();
         foreach (KeyValuePair<String, XMLNode> entry in ids) {
@@ -240,7 +244,7 @@ public class SVGImage : IDrawable {
             for (int i = 0; i < 10 && gradient != null && IsGradient(gradient); i++) {
                 Stops stops;
                 if (!read.TryGetValue(gradient, out stops)) {
-                    stops = GradientStops(gradient);
+                    stops = GradientStops(gradient, rules);
                     read[gradient] = stops;
                 }
                 if (stops.found) {
@@ -264,7 +268,7 @@ public class SVGImage : IDrawable {
     // Reads the gradient, once however many gradients name it: N gradients
     // that name one of N stops were N x N stops read, 50 s for 3.4 MB (review
     // of 30 October 2026).
-    private Stops GradientStops(XMLNode gradient) {
+    private Stops GradientStops(XMLNode gradient, SVGStyleSheet rules) {
         long r = 0;
         long g = 0;
         long b = 0;
@@ -279,7 +283,7 @@ public class SVGImage : IDrawable {
             if (color != null) {
                 state.SetProperty("fill", color);
             }
-            foreach (String[] declaration in SVGRule.ParseDeclarations(Attribute(stop, "style"))) {
+            foreach (String[] declaration in StopDeclarations(stop, rules)) {
                 if (declaration[0].Equals("stop-color")) {
                     state.SetProperty("fill", declaration[1]);
                 }
@@ -303,7 +307,7 @@ public class SVGImage : IDrawable {
     // and the stops it inherits by href from the gradients it names, up to ten
     // of them, which may go round in a circle. A gradient without stops is
     // none, and is left out, as GradientColors leaves it out.
-    private Dictionary<String, SVGGradient> ReadGradients() {
+    private Dictionary<String, SVGGradient> ReadGradients(SVGStyleSheet rules) {
         Dictionary<String, SVGGradient> gradients = new Dictionary<String, SVGGradient>();
         Dictionary<XMLNode, List<SVGStop>> stopsOf = new Dictionary<XMLNode, List<SVGStop>>();
         foreach (KeyValuePair<String, XMLNode> entry in ids) {
@@ -348,7 +352,7 @@ public class SVGImage : IDrawable {
                 if (!haveStops) {
                     List<SVGStop> stops;
                     if (!stopsOf.TryGetValue(chain, out stops)) {
-                        stops = ReadStops(chain);
+                        stops = ReadStops(chain, rules);
                         stopsOf[chain] = stops;
                     }
                     if (stops.Count > 0) {
@@ -381,8 +385,9 @@ public class SVGImage : IDrawable {
     // Reads the stops of a gradient element itself, at most
     // SVGGradient.MAX_STOPS: an offset is a number or a percentage, kept from 0
     // to 1 and never before the offset of the stop before it; a stop-color is
-    // black and a stop-opacity 1 unless given, as attributes or in its style.
-    private static List<SVGStop> ReadStops(XMLNode gradient) {
+    // black and a stop-opacity 1 unless given, as attributes, in rules for it or
+    // in its style.
+    private static List<SVGStop> ReadStops(XMLNode gradient, SVGStyleSheet rules) {
         List<SVGStop> stops = new List<SVGStop>();
         double previous = 0.0;
         foreach (XMLNode node in gradient.GetChildren()) {
@@ -392,7 +397,7 @@ public class SVGImage : IDrawable {
             String offset = Attribute(node, "offset");
             String stopColor = Attribute(node, "stop-color");
             String stopOpacity = Attribute(node, "stop-opacity");
-            foreach (String[] declaration in SVGRule.ParseDeclarations(Attribute(node, "style"))) {
+            foreach (String[] declaration in StopDeclarations(node, rules)) {
                 if (declaration[0].Equals("stop-color")) {
                     stopColor = declaration[1];
                 } else if (declaration[0].Equals("stop-opacity")) {
@@ -419,6 +424,22 @@ public class SVGImage : IDrawable {
             stops.Add(stop);
         }
         return stops;
+    }
+
+    // Returns the declarations for a stop: those of the rules for it, and then
+    // those of its style.
+    private static List<String[]> StopDeclarations(XMLNode stop, SVGStyleSheet rules) {
+        List<String[]> style = SVGRule.ParseDeclarations(Attribute(stop, "style"));
+        List<SVGRule> ofStop = rules.ForElement(stop);
+        if (ofStop.Count == 0) {
+            return style;
+        }
+        List<String[]> declarations = new List<String[]>();
+        foreach (SVGRule rule in ofStop) {
+            declarations.AddRange(rule.declarations);
+        }
+        declarations.AddRange(style);
+        return declarations;
     }
 
     private static bool IsGradient(XMLNode node) {
@@ -502,21 +523,73 @@ public class SVGImage : IDrawable {
                 "The SVG nests elements, use elements and markers more than " + MAX_DEPTH + " deep.");
     }
 
-    // Draws the element, then the ones in it, in the order of the document;
-    // the rules of a <style> element apply from its end. An element that is
-    // used, by a use element or as a marker, is drawn even where it is a
-    // template, as a symbol or a marker is.
+    // Draws the element, then the ones in it, in the order of the document. An
+    // element that is used, by a use element or as a marker, is drawn even where
+    // it is a template, as a symbol or a marker is.
     private void Draw(XMLNode node, List<SVGState> stack, SVGStyleSheet rules, ref bool root, bool used) {
         int before = paths.Count;
-        SVGState masked = DrawElement(node, stack, rules, ref root, used);
+        float opacity;
+        SVGState masked = DrawElement(node, stack, rules, ref root, used, out opacity);
         if (masked != null && paths.Count > before) {
             Mask(masked, stack, rules, ref root, before);
         }
+        if (opacity != 1f) {
+            Fade(opacity, before);
+        }
     }
 
-    // Draws the element for Draw, and returns its state when it has a mask, or null.
-    private SVGState DrawElement(
-            XMLNode node, List<SVGState> stack, SVGStyleSheet rules, ref bool root, bool used) {
+    // Fades what an element drew, the paths since before, by its opacity: more
+    // than one as one group, so that shapes that overlap fade as one, and one by
+    // its own. A shape with a fill and a stroke is one here, and its stroke shows
+    // half of the fill under it: a group for each would make a chart of
+    // thousands of circles several times larger.
+    private void Fade(float opacity, int before) {
+        int painted = 0;
+        for (int i = before; i < paths.Count; i++) {
+            SVGPath path = paths[i];
+            if (path.group != null || path.text != null
+                    || path.fill != Color.transparent || path.stroke != Color.transparent) {
+                painted++;
+            }
+        }
+        if (painted > 1) {
+            List<SVGPath> group = paths.GetRange(before, paths.Count - before);
+            clipShapes.AddRange(group);
+            paths.RemoveRange(before, paths.Count - before);
+            paths.Add(NewGroup(group));
+        }
+        for (int i = before; i < paths.Count; i++) {
+            SVGPath path = paths[i];
+            path.opacity = (float) (path.opacity * opacity);
+            path.fillAlpha = (float) (path.fillAlpha * opacity);
+            path.strokeAlpha = (float) (path.strokeAlpha * opacity);
+            if (path.fillAlpha == 0f) {
+                path.fill = Color.transparent;
+            }
+            if (path.strokeAlpha == 0f) {
+                path.stroke = Color.transparent;
+            }
+            if (path.text != null) {
+                foreach (SVGText.Run run in path.text.runs) {
+                    run.fillAlpha = (float) (run.fillAlpha * opacity);
+                    run.strokeAlpha = (float) (run.strokeAlpha * opacity);
+                }
+            }
+        }
+    }
+
+    // Returns the path of an element that is drawn as one group.
+    private static SVGPath NewGroup(List<SVGPath> group) {
+        SVGPath path = new SVGPath();
+        path.operations = new List<PathOp>();
+        path.group = group;
+        return path;
+    }
+
+    // Draws the element for Draw, and returns its state when it has a mask, or
+    // null, and its own opacity, which is not drawn yet.
+    private SVGState DrawElement(XMLNode node, List<SVGState> stack, SVGStyleSheet rules, ref bool root,
+            bool used, out float opacity) {
         if (stack.Count > MAX_DEPTH) {
             throw DepthError();
         }
@@ -537,11 +610,13 @@ public class SVGImage : IDrawable {
                 order.Add(attribute.Key);
             }
         }
-        SVGState state = ElementState(stack[stack.Count - 1], rules, attributes, order);
+        SVGState state = ElementState(stack[stack.Count - 1], rules, node, attributes, order);
         if (TEMPLATES.Contains(name) && !used) {
             state.hidden = true;
         }
         state.choices = WithLanguage(node, state.choices);
+        opacity = state.opacity;
+        state.opacity = 1f;
         SVGState masked = (state.mask != null) ? state.Copy() : null;
         if (state.clipPath != null && !state.hidden) {
             Clip(state, rules, stack.Count);
@@ -638,9 +713,6 @@ public class SVGImage : IDrawable {
             foreach (XMLNode child in node.GetChildren()) {
                 Draw(child, stack, rules, ref root, false);
             }
-        }
-        if (name.Equals("style")) {
-            rules.AddElement(node);
         }
         stack.RemoveAt(stack.Count - 1);
         drawing.Remove(node);
@@ -819,8 +891,8 @@ public class SVGImage : IDrawable {
         return Chosen(paths);
     }
 
-    // Returns the paths that are chosen, and those of the elements with a mask
-    // and of their masks.
+    // Returns the paths that are chosen, and those of the elements drawn as a
+    // group and of their masks.
     private static List<SVGPath> Chosen(List<SVGPath> paths) {
         List<SVGPath> chosen = new List<SVGPath>(paths.Count);
         foreach (SVGPath path in paths) {
@@ -830,7 +902,8 @@ public class SVGImage : IDrawable {
             if (path.group != null) {
                 SVGPath masked = path.Copy();
                 masked.group = Chosen(path.group);
-                masked.mask = Chosen(path.mask);
+                // None is not an empty one, which hides the group
+                masked.mask = (path.mask != null) ? Chosen(path.mask) : null;
                 chosen.Add(masked);
             } else {
                 chosen.Add(path);
@@ -841,9 +914,9 @@ public class SVGImage : IDrawable {
 
     // Returns the state of an element whose parent has the given one: its
     // presentation attributes, in their order, then the rules of the style
-    // sheet for its classes, in the order of the style sheet, then its style
-    // attribute, and its transform.
-    private static SVGState ElementState(SVGState parent, SVGStyleSheet rules,
+    // sheet for it, the least specific first, then its style attribute, and its
+    // transform.
+    private static SVGState ElementState(SVGState parent, SVGStyleSheet rules, XMLNode node,
             Dictionary<String, String> attributes, List<String> order) {
         SVGState state = parent.Copy();
         state.parentFontSize = parent.fontSize;
@@ -856,9 +929,7 @@ public class SVGImage : IDrawable {
         foreach (String name in order) {
             state.SetProperty(name, attributes[name]);
         }
-        String[] classes = Attribute(attributes, "class").Split(
-                default(char[]), StringSplitOptions.RemoveEmptyEntries);
-        foreach (SVGRule rule in rules.ForClasses(classes)) {
+        foreach (SVGRule rule in rules.ForElement(node)) {
             foreach (String[] declaration in rule.declarations) {
                 state.SetProperty(declaration[0], declaration[1]);
             }
@@ -1167,7 +1238,7 @@ public class SVGImage : IDrawable {
         svg.matrix = state.matrix;
         List<String> order = new List<String>();
         Dictionary<String, String> attributes = Attributes(clipPath, order);
-        SVGState parent = ElementState(svg, rules, attributes, order);
+        SVGState parent = ElementState(svg, rules, clipPath, attributes, order);
         parent.hidden = false;  // A clipPath element is not displayed anyway
         SVGPath clip = new SVGPath();
         clip.operations = new List<PathOp>();
@@ -1178,7 +1249,7 @@ public class SVGImage : IDrawable {
             CountAttributes(child);
             order = new List<String>();
             attributes = Attributes(child, order);
-            SVGState shape = ElementState(parent, rules, attributes, order);
+            SVGState shape = ElementState(parent, rules, child, attributes, order);
             XMLNode node = child;
             String name = child.GetLocalName();
             if (name.Equals("use")) {
@@ -1191,7 +1262,7 @@ public class SVGImage : IDrawable {
                     1.0, 0.0, 0.0, 1.0, Number(attributes, "x"), Number(attributes, "y")});
                 order = new List<String>();
                 attributes = Attributes(target, order);
-                shape = ElementState(shape, rules, attributes, order);
+                shape = ElementState(shape, rules, target, attributes, order);
                 node = target;
                 name = target.GetLocalName();
             }
@@ -1264,14 +1335,14 @@ public class SVGImage : IDrawable {
         parent.choices = state.choices;
         parent.viewport = state.viewport;
         // The mask inherits from the elements it is in, not from the one it masks
-        List<XMLNode> elements = WithAncestors(node);
+        List<XMLNode> elements = rules.WithAncestors(node);
         CountOperations(elements.Count);
         Dictionary<String, String> attributes = null;
         foreach (XMLNode element in elements) {
             CountAttributes(element);
             List<String> order = new List<String>();
             attributes = Attributes(element, order);
-            parent = ElementState(parent, rules, attributes, order);
+            parent = ElementState(parent, rules, element, attributes, order);
         }
         bool maskAlpha = parent.maskAlpha;
         // A mask element is not displayed, and is itself neither moved, faded,
@@ -1337,37 +1408,11 @@ public class SVGImage : IDrawable {
         }
         clipShapes.AddRange(group);
         clipShapes.AddRange(mask);
-        SVGPath path = new SVGPath();
-        path.operations = new List<PathOp>();
+        SVGPath path = NewGroup(group);
         path.choices = state.choices;
-        path.group = group;
         path.mask = mask;
         path.maskAlpha = maskAlpha;
         paths.Add(path);
-    }
-
-    // Returns the element after those it is in, from the svg element.
-    private List<XMLNode> WithAncestors(XMLNode node) {
-        List<XMLNode> elements = new List<XMLNode>();
-        if (parents == null) {
-            parents = new Dictionary<XMLNode, XMLNode>();
-            elements.Add(document);
-            while (elements.Count > 0) {
-                XMLNode element = elements[elements.Count - 1];
-                elements.RemoveAt(elements.Count - 1);
-                foreach (XMLNode child in element.GetChildren()) {
-                    parents[child] = element;
-                    elements.Add(child);
-                }
-            }
-        }
-        while (node != null) {
-            elements.Add(node);
-            XMLNode parent;
-            node = parents.TryGetValue(node, out parent) ? parent : null;
-        }
-        elements.Reverse();
-        return elements;
     }
 
     // Takes the operations back to the user space of the matrix, and sets the
@@ -1912,7 +1957,7 @@ public class SVGImage : IDrawable {
                 }
                 List<String> childOrder = new List<String>();
                 Dictionary<String, String> childAttributes = Attributes(child, childOrder);
-                SVGState childState = ElementState(state, rules, childAttributes, childOrder);
+                SVGState childState = ElementState(state, rules, child, childAttributes, childOrder);
                 childState.matrix = state.matrix;   // A tspan has no transform
                 if (!clipping) {
                     text.languages = text.languages || child.GetAttribute("systemLanguage") != null;
@@ -2499,7 +2544,7 @@ public class SVGImage : IDrawable {
     private void DrawPaths(List<SVGPath> paths, Page page) {
         foreach (SVGPath path in paths) {
             if (path.group != null) {
-                DrawMasked(path, page);
+                DrawGroup(path, page);
             } else if (path.text != null) {
                 DrawText(path.text, path.clips, page);
             } else {
@@ -2508,11 +2553,14 @@ public class SVGImage : IDrawable {
         }
     }
 
-    // Draws an element with a mask: what it draws is one transparency group, so
-    // that shapes in it that overlap fade as one, and what its mask draws is the
-    // group of the soft mask that fades it. PDF/A-1 has no transparency, so
-    // there the element is drawn whole.
-    private void DrawMasked(SVGPath path, Page page) {
+    // Draws an element with a mask or an opacity: what it draws is one
+    // transparency group, so that shapes in it that overlap fade as one, and
+    // what its mask draws is the group of the soft mask that fades it. PDF/A-1
+    // has no transparency, so there the element is drawn whole.
+    private void DrawGroup(SVGPath path, Page page) {
+        if (path.opacity == 0f) {
+            return;
+        }
         if (page.pdf.IsPDFA1()) {
             DrawPaths(path.group, page);
             return;
@@ -2521,14 +2569,25 @@ public class SVGImage : IDrawable {
         if (box == null) {
             return;
         }
-        page.BeginForm();
-        DrawPaths(path.mask, page);
-        PageForm mask = page.EndForm(box, "/DeviceRGB");
+        PageForm mask = null;
+        if (path.mask != null) {
+            page.BeginForm();
+            DrawPaths(path.mask, page);
+            mask = page.EndForm(box, "/DeviceRGB");
+        }
         page.BeginForm();
         DrawPaths(path.group, page);
         PageForm group = page.EndForm(box, "/DeviceRGB");
         page.SaveGraphicsState();
-        page.SetFormMask(mask, path.maskAlpha);
+        if (mask != null) {
+            page.SetFormMask(mask, path.maskAlpha);
+        }
+        if (path.opacity < 1f) {
+            GraphicsState gs = new GraphicsState();
+            gs.SetAlphaNonStroking(path.opacity);
+            gs.SetAlphaStroking(path.opacity);
+            page.SetGraphicsState(gs);
+        }
         page.DrawForm(group);
         page.RestoreGraphicsState();
     }

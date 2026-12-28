@@ -52,9 +52,11 @@ internal class SVGPath {
     internal SVGGradientFill gradient = null;
     /// <summary>The gradient the stroke is, or null for its color.</summary>
     internal SVGGradientFill strokeGradient = null;
-    /// <summary>Of an element with a mask, which has no operations: what it draws, or null.</summary>
+    /// <summary>Of an element with a mask or an opacity, which has no operations: what it draws, or null.</summary>
     internal List<SVGPath> group = null;
-    /// <summary>Of such an element: what its mask draws.</summary>
+    /// <summary>Of such an element: its opacity.</summary>
+    internal float opacity = 1f;
+    /// <summary>Of such an element: what its mask draws, or null.</summary>
     internal List<SVGPath> mask = null;
     /// <summary>True when the alpha of the mask fades it, or else its luminosity.</summary>
     internal bool maskAlpha = false;

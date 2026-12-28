@@ -38,8 +38,6 @@ public class SVGImage : Drawable {
     // style sheet, the states of the elements open, and whether the svg
     // element of the document is still to come.
     private(set) var ids = [[UInt8]: PDFjetXMLNode]()
-    private var document: PDFjetXMLNode?
-    private var parents: [ObjectIdentifier: PDFjetXMLNode]?     // The element each is in, once a mask is drawn
     private var clipShapes = [SVGPath]()
     private var reusing = Set<ObjectIdentifier>()
     private var drawing = Set<ObjectIdentifier>()   // The element being drawn and those it is in
@@ -54,7 +52,7 @@ public class SVGImage : Drawable {
     private var switches = [Switch]()
     private var shadingPieces = 0   // The pieces of the shadings of its gradients, MAX_IMAGE_PIECES at most
     private var drawnPieces = 0     // The same, with those of its texts, as it is drawn
-    private var rules = SVGStyleSheet()
+    private var rules = SVGStyleSheet(nil)
     private var stack = [SVGState]()
     private var root = true
     // The elements drawn again, by use elements and as markers, at most: a
@@ -128,9 +126,11 @@ public class SVGImage : Drawable {
      * fill-rule, stroke-linecap, stroke-linejoin, stroke-miterlimit, opacity,
      * fill-opacity, stroke-opacity, visibility, paint-order, clip-path, mask
      * and markers they have or
-     * inherit, as attributes, in a style attribute or in rules for their
-     * classes in a <style> element that comes before them. It draws the
-     * elements a <use> element names, a <symbol> at the size of the <use>, a
+     * inherit, as attributes, in a style attribute or in the rules of a
+     * <style> element, wherever it is, for the names of elements, ids, classes
+     * and *, one or several together, in others or, with >, directly in them;
+     * an @media and the like are left out. It draws the elements a <use>
+     * element names, a <symbol> at the size of the <use>, a
      * nested <svg> at its x, y and viewBox, the first child of a <switch> that
      * it can draw and whose systemLanguage has the language of the PDF, which
      * is known when the image is drawn, and, of any element, one whose
@@ -171,7 +171,9 @@ public class SVGImage : Drawable {
      * element draws, as one group, by the luminosity or, with a mask-type of
      * alpha, the alpha of what is in it, in its maskUnits and
      * maskContentUnits; PDF/A-1 has no transparency, so there the element is
-     * drawn whole. Filters and blend modes are not drawn. It
+     * drawn whole. An opacity fades what an element draws as one group too,
+     * but for the fill and the stroke of one shape, each faded by itself.
+     * Filters and blend modes are not drawn. It
      * throws for a file that nests what it draws more than
      * 48 deep, or that draws more than 4,000,000 path operations again, by use
      * elements, markers, clip paths and masks, or reads more than 20,000,000
@@ -207,7 +209,7 @@ public class SVGImage : Drawable {
         } catch let error as PDFjetXMLError {
             throw PDFjetError(message: "parsing SVG: " + error.message)
         }
-        self.document = document
+        rules = SVGStyleSheet(document)
         // The first element of an id, in the order of the document, is the
         // one it names, as getElementById finds it: an element in a group
         // before another of its id, not the one less deep. A stack, not
@@ -216,6 +218,9 @@ public class SVGImage : Drawable {
         while let element = elements.popLast() {
             if let id = element.getAttribute("id"), ids[Array(id.utf8)] == nil {
                 ids[Array(id.utf8)] = element
+            }
+            if element.getLocalName() == "style" {
+                rules.add(SVGRule.parseStyleSheet(element.getText()))
             }
             elements.append(contentsOf: element.getChildren().reversed())
         }
@@ -226,11 +231,9 @@ public class SVGImage : Drawable {
         try draw(document, false)
         try processPaths(paths)
         ids = [:]
-        self.document = nil
-        parents = nil
         reusing = []
         drawing = []
-        rules = SVGStyleSheet()
+        rules = SVGStyleSheet(nil)
         stack = []
     }
 
@@ -283,8 +286,7 @@ public class SVGImage : Drawable {
             if let color = stop.getAttribute("stop-color") {
                 try state.setProperty("fill", color)
             }
-            for (name, value) in SVGRule.parseDeclarations(stop.getAttribute("style") ?? "")
-                    where name == "stop-color" {
+            for (name, value) in try stopDeclarations(stop) where name == "stop-color" {
                 try state.setProperty("fill", value)
             }
             let c = (state.fill == Color.transparent) ? Color.black : state.fill
@@ -301,6 +303,16 @@ public class SVGImage : Drawable {
         }
         stops.next = SVGImage.href(node).flatMap { ids[Array($0.utf8)] }
         return stops
+    }
+
+    // Returns the declarations for a stop: those of the rules for it, and then
+    // those of its style.
+    func stopDeclarations(_ stop: PDFjetXMLNode) throws -> [(String, String)] {
+        var declarations = [(String, String)]()
+        for rule in try rules.forElement(stop) {
+            declarations += rule.declarations
+        }
+        return declarations + SVGState.parseDeclarations(stop.getAttribute("style") ?? "")
     }
 
     static func isGradient(_ node: PDFjetXMLNode) -> Bool {
@@ -393,9 +405,8 @@ public class SVGImage : Drawable {
             "The SVG nests elements, use elements and markers more than \(MAX_DEPTH) deep.")
     }
 
-    // Draws the element, then the ones in it, in the order of the document;
-    // the rules of a <style> element apply from its end. An element that is
-    // used, by a use element or as a marker, is drawn even where it is a
+    // Draws the element, then the ones in it, in the order of the document. An
+    // element that is used, by a use element or as a marker, is drawn even where it is a
     // template, as a symbol or a marker is.
     // draw calls itself for each element in another, up to MAX_DEPTH deep, so
     // the state of an element and the work done with it are in the functions
@@ -405,8 +416,52 @@ public class SVGImage : Drawable {
     // size of the threads other than the main one on macOS (11 December 2026).
     private func draw(_ node: PDFjetXMLNode, _ used: Bool) throws {
         let before = paths.count
-        if let masked = try drawElement(node, used), paths.count > before {
+        let (masked, opacity) = try drawElement(node, used)
+        if let masked = masked, paths.count > before {
             try mask(masked, before)
+        }
+        if opacity != 1.0 {
+            fade(opacity, before)
+        }
+    }
+
+    // Fades what an element drew, the paths since before, by its opacity: more
+    // than one as one group, so that shapes that overlap fade as one, and one by
+    // its own. A shape with a fill and a stroke is one here, and its stroke shows
+    // half of the fill under it: a group for each would make a chart of
+    // thousands of circles several times larger.
+    @inline(never)
+    private func fade(_ opacity: Float, _ before: Int) {
+        var painted = 0
+        for path in paths[before...] {
+            if path.group != nil || path.text != nil || path.fill != Color.transparent
+                    || path.stroke != Color.transparent {
+                painted += 1
+            }
+        }
+        if painted > 1 {
+            let path = SVGPath()
+            path.group = Array(paths[before...])
+            clipShapes += path.group!
+            paths.removeSubrange(before...)
+            paths.append(path)
+        }
+        for path in paths[before...] {
+            path.opacity *= opacity
+            path.fillAlpha *= opacity
+            path.strokeAlpha *= opacity
+            if path.fillAlpha == 0.0 {
+                path.fill = Color.transparent
+            }
+            if path.strokeAlpha == 0.0 {
+                path.stroke = Color.transparent
+            }
+            if let text = path.text {
+                for run in text.runs {
+                    run.fillAlpha *= opacity
+                    run.strokeAlpha *= opacity
+                }
+            }
         }
     }
 
@@ -419,8 +474,9 @@ public class SVGImage : Drawable {
         }
     }
 
-    // Draws the element for draw, and returns its state when it has a mask.
-    private func drawElement(_ node: PDFjetXMLNode, _ used: Bool) throws -> Masked? {
+    // Draws the element for draw, and returns its state when it has a mask, and
+    // its own opacity, which is not drawn yet.
+    private func drawElement(_ node: PDFjetXMLNode, _ used: Bool) throws -> (Masked?, Float) {
         if stack.count > SVGImage.MAX_DEPTH {
             throw SVGImage.depthError()
         }
@@ -429,7 +485,7 @@ public class SVGImage : Drawable {
             drawing.remove(ObjectIdentifier(node))
         }
         let name = node.getLocalName()
-        let (values, masked) = try enter(node, name, used)
+        let (values, masked, opacity) = try enter(node, name, used)
         defer {
             stack.removeLast()
         }
@@ -438,11 +494,11 @@ public class SVGImage : Drawable {
             if !stack[stack.count - 1].hidden {
                 try addText(node, stack[stack.count - 1], values)
             }
-            return masked
+            return (masked, opacity)
         }
         if name == "use" {
             try drawUse(node, values)
-            return masked
+            return (masked, opacity)
         }
         try drawShape(name, values)
 
@@ -453,27 +509,28 @@ public class SVGImage : Drawable {
                 try draw(child, false)
             }
         }
-        if name == "style" {
-            rules.addElement(node)
-        }
-        return masked
+        return (masked, opacity)
     }
 
     // Puts the state of the element, from its parent's and its attributes, on
-    // the stack, and returns its attributes, and the state when it has a mask.
+    // the stack, and returns its attributes, the state when it has a mask, and
+    // its opacity, which is not that of the state.
     @inline(never)
-    private func enter(_ node: PDFjetXMLNode, _ name: String, _ used: Bool) throws -> ([String: String], Masked?) {
+    private func enter(_ node: PDFjetXMLNode, _ name: String,
+            _ used: Bool) throws -> ([String: String], Masked?, Float) {
         if !reusing.isEmpty {
             try countReused()
             try countAttributes(node)
         }
         var order = [String]()
         let values = SVGImage.attributes(node, &order)
-        var state = try elementState(stack[stack.count - 1], values, order)
+        var state = try elementState(stack[stack.count - 1], node, values, order)
         if SVGImage.templates.contains(name) && !used {
             state.hidden = true
         }
         state.choices = withLanguage(node, state.choices)
+        let opacity = state.opacity
+        state.opacity = 1.0
         let masked = (state.mask != nil) ? Masked(state) : nil
         if state.clipPath != nil && !state.hidden {
             try clip(&state)
@@ -514,7 +571,7 @@ public class SVGImage : Drawable {
             }
         }
         stack.append(state)
-        return (values, masked)
+        return (values, masked, opacity)
     }
 
     @inline(never)
@@ -655,12 +712,13 @@ public class SVGImage : Drawable {
         var chosen = [SVGPath]()
         chosen.reserveCapacity(paths.count)
         for path in paths where path.isChosen() {
-            if let group = path.group, let mask = path.mask {
+            if let group = path.group {
                 // A copy of the path, which has nothing else
                 let masked = SVGPath()
                 masked.choices = path.choices
                 masked.group = SVGImage.chosen(group)
-                masked.mask = SVGImage.chosen(mask)
+                masked.opacity = path.opacity
+                masked.mask = path.mask.map { SVGImage.chosen($0) }
                 masked.maskAlpha = path.maskAlpha
                 chosen.append(masked)
             } else {
@@ -672,9 +730,9 @@ public class SVGImage : Drawable {
 
     // Returns the state of an element whose parent has the given one: its
     // presentation attributes, in their order, then the rules of the style
-    // sheet for its classes, in the order of the style sheet, then its style
-    // attribute, and its transform.
-    private func elementState(_ parent: SVGState,
+    // sheet for it, the least specific first, then its style attribute, and its
+    // transform.
+    private func elementState(_ parent: SVGState, _ node: PDFjetXMLNode,
             _ attributes: [String: String], _ order: [String]) throws -> SVGState {
         var state = parent
         state.parentFontSize = parent.fontSize
@@ -687,12 +745,12 @@ public class SVGImage : Drawable {
         for name in order {
             try state.setProperty(name, attributes[name]!)
         }
-        for rule in try rules.forClasses(SVGState.fields(attributes["class"] ?? "")) {
+        for rule in try rules.forElement(node) {
             for (name, value) in rule.declarations {
                 try state.setProperty(name, value)
             }
         }
-        for (name, value) in SVGRule.parseDeclarations(attributes["style"] ?? "") {
+        for (name, value) in SVGState.parseDeclarations(attributes["style"] ?? "") {
             try state.setProperty(name, value)
         }
         if state.overflow == "inherit" {
@@ -966,7 +1024,7 @@ public class SVGImage : Drawable {
         svg.matrix = state.matrix
         var order = [String]()
         var attributes = SVGImage.attributes(clipPath, &order)
-        var base = try elementState(svg, attributes, order)
+        var base = try elementState(svg, clipPath, attributes, order)
         base.hidden = false     // A clipPath element is not displayed anyway
         let clip = SVGPath()
         var shapes = [[PathOp]]()
@@ -976,7 +1034,7 @@ public class SVGImage : Drawable {
             try countAttributes(child)
             order = []
             attributes = SVGImage.attributes(child, &order)
-            var shape = try elementState(base, attributes, order)
+            var shape = try elementState(base, child, attributes, order)
             var node = child
             var name = child.getLocalName()
             if name == "use" {
@@ -988,7 +1046,7 @@ public class SVGImage : Drawable {
                         1.0, 0.0, 0.0, 1.0, SVGImage.number(attributes, "x"), SVGImage.number(attributes, "y")])
                 order = []
                 attributes = SVGImage.attributes(target, &order)
-                shape = try elementState(shape, attributes, order)
+                shape = try elementState(shape, target, attributes, order)
                 node = target
                 name = target.getLocalName()
             }
@@ -1091,14 +1149,14 @@ public class SVGImage : Drawable {
         base.choices = state.choices
         base.viewport = state.viewport
         // The mask inherits from the elements it is in, not from the one it masks
-        let elements = withAncestors(node)
+        let elements = rules.withAncestors(node)
         try countOperations(elements.count)
         var attributes = [String: String]()
         for element in elements {
             try countAttributes(element)
             var order = [String]()
             attributes = SVGImage.attributes(element, &order)
-            base = try elementState(base, attributes, order)
+            base = try elementState(base, element, attributes, order)
         }
         let maskAlpha = base.maskAlpha
         // A mask element is not displayed, and is itself neither moved, faded,
@@ -1152,29 +1210,6 @@ public class SVGImage : Drawable {
         }
         stack.append(base)
         return maskAlpha
-    }
-
-    // Returns the element after those it is in, from the svg element.
-    private func withAncestors(_ node: PDFjetXMLNode) -> [PDFjetXMLNode] {
-        if parents == nil {
-            var parents = [ObjectIdentifier: PDFjetXMLNode]()
-            var elements = [document!]
-            while let element = elements.popLast() {
-                for child in element.getChildren() {
-                    parents[ObjectIdentifier(child)] = element
-                    elements.append(child)
-                }
-            }
-            self.parents = parents
-        }
-        var elements = [PDFjetXMLNode]()
-        var next: PDFjetXMLNode? = node
-        while let element = next {
-            elements.append(element)
-            next = parents![ObjectIdentifier(element)]
-        }
-        elements.reverse()
-        return elements
     }
 
     // Takes the operations back to the user space of the matrix, and returns
@@ -1683,7 +1718,7 @@ public class SVGImage : Drawable {
                 }
                 var childOrder = [String]()
                 let childAttributes = SVGImage.attributes(child, &childOrder)
-                var childState = try elementState(state, childAttributes, childOrder)
+                var childState = try elementState(state, child, childAttributes, childOrder)
                 childState.matrix = state.matrix    // A tspan has no transform
                 if !clipping {
                     text.languages = text.languages || child.getAttribute("systemLanguage") != nil
@@ -2145,7 +2180,7 @@ public class SVGImage : Drawable {
     private func drawPaths(_ paths: [SVGPath], _ page: Page) {
         for path in paths {
             if path.group != nil {
-                drawMasked(path, page)
+                drawGroup(path, page)
             } else if let text = path.text {
                 drawText(text, path.clips, page)
             } else {
@@ -2154,11 +2189,14 @@ public class SVGImage : Drawable {
         }
     }
 
-    // Draws an element with a mask: what it draws is one transparency group, so
-    // that shapes in it that overlap fade as one, and what its mask draws is the
-    // group of the soft mask that fades it. PDF/A-1 has no transparency, so
-    // there the element is drawn whole.
-    private func drawMasked(_ path: SVGPath, _ page: Page) {
+    // Draws an element with a mask or an opacity: what it draws is one
+    // transparency group, so that shapes in it that overlap fade as one, and
+    // what its mask draws is the group of the soft mask that fades it. PDF/A-1
+    // has no transparency, so there the element is drawn whole.
+    private func drawGroup(_ path: SVGPath, _ page: Page) {
+        if path.opacity == 0.0 {
+            return
+        }
         if page.pdf.isPDFA1() {
             drawPaths(path.group!, page)
             return
@@ -2166,14 +2204,25 @@ public class SVGImage : Drawable {
         guard let box = formBox(page) else {
             return
         }
-        page.beginForm()
-        drawPaths(path.mask!, page)
-        let mask = page.endForm(box, "/DeviceRGB")
+        var mask: PageForm?
+        if let paths = path.mask {
+            page.beginForm()
+            drawPaths(paths, page)
+            mask = page.endForm(box, "/DeviceRGB")
+        }
         page.beginForm()
         drawPaths(path.group!, page)
         let group = page.endForm(box, "/DeviceRGB")
         page.saveGraphicsState()
-        page.setFormMask(mask, path.maskAlpha)
+        if let mask = mask {
+            page.setFormMask(mask, path.maskAlpha)
+        }
+        if path.opacity < 1.0 {
+            let gs = GraphicsState()
+            gs.setAlphaNonStroking(path.opacity)
+            gs.setAlphaStroking(path.opacity)
+            page.setGraphicsState(gs)
+        }
         page.drawForm(group)
         page.restoreGraphicsState()
     }

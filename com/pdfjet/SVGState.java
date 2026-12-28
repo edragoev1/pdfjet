@@ -8,18 +8,15 @@ package com.pdfjet;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
  * What an element of an SVG file draws with: the properties it inherits from
  * its parent, changed by its own attributes, the rules of the style sheet for
- * its classes and its style attribute, in that order, and the transform from
+ * it and its style attribute, in that order, and the transform from
  * its user space to that of the svg element.
  */
 class SVGState {
@@ -129,144 +126,10 @@ class SVGState {
         this.strokeGradient = parent.strokeGradient;
     }
 
-    /**
-     * A rule of the style sheet of an SVG file for one class: .name followed
-     * by its declarations. Selectors of other kinds are left out.
-     */
-    static class Rule {
-        final String className;
-        final List<String[]> declarations;
-
-        Rule(String className, List<String[]> declarations) {
-            this.className = className;
-            this.declarations = declarations;
-        }
-    }
-
     // Splits the text at every separator, keeping the empty parts, as the
     // Go port's strings.Split does.
     private static String[] split(String text, String separator) {
         return text.split(Pattern.quote(separator), -1);
-    }
-
-    /**
-     * The rules of the style elements of an SVG file, in their order, and
-     * where the rules of each class are among them, so that an element finds
-     * the rules of its classes without going through all of them.
-     */
-    static class StyleSheet {
-        private final List<Rule> rules = new ArrayList<Rule>();
-        private final Map<String, List<Integer>> byClass = new HashMap<String, List<Integer>>();
-        // The declarations its rules have applied, to elements, MAX_APPLIED at
-        // most: N copies of a rule for a class and N elements of it were N x N
-        // declarations, 20 s for 416 KB (review of 17 October 2026)
-        static final int MAX_APPLIED = 1000000;
-        private long applied = 0;
-        // The style elements added, each once, as an element that is drawn again
-        // by a use element or a marker adds nothing new.
-        private final Set<XMLNode> added = new HashSet<XMLNode>();
-
-        // Adds the rules of the style element after those before it, unless it was added.
-        void addElement(XMLNode node) {
-            if (added.add(node)) {
-                add(parseStyleSheet(node.getText()));
-            }
-        }
-
-        // Adds the rules of a style element after those before it.
-        void add(List<Rule> newRules) {
-            for (Rule rule : newRules) {
-                List<Integer> indexes = byClass.get(rule.className);
-                if (indexes == null) {
-                    indexes = new ArrayList<Integer>();
-                    byClass.put(rule.className, indexes);
-                }
-                indexes.add(rules.size());
-                rules.add(rule);
-            }
-        }
-
-        // Returns the rules for any of the classes, in the order of the style
-        // sheet, each rule once.
-        List<Rule> forClasses(List<String> classes) {
-            List<Integer> indexes = new ArrayList<Integer>();
-            // A set, not the classes before each: one element of N classes
-            // was N x N
-            java.util.Set<String> seen = new java.util.HashSet<String>();
-            for (int i = 0; i < classes.size(); i++) {
-                if (!seen.add(classes.get(i))) {
-                    continue;   // A class named twice has its rules once.
-                }
-                List<Integer> ofClass = byClass.get(classes.get(i));
-                if (ofClass != null) {
-                    indexes.addAll(ofClass);
-                }
-            }
-            Collections.sort(indexes);
-            List<Rule> found = new ArrayList<Rule>(indexes.size());
-            for (int index : indexes) {
-                Rule rule = rules.get(index);
-                applied += rule.declarations.size();
-                if (applied > MAX_APPLIED) {
-                    throw new IllegalArgumentException(
-                            "The style sheet of the SVG applies more than " + MAX_APPLIED + " declarations.");
-                }
-                found.add(rule);
-            }
-            return found;
-        }
-    }
-
-    // Returns the rules of the text of a <style> element that are for a
-    // class, in the order of the text.
-    static List<Rule> parseStyleSheet(String text) {
-        // Comments are left out first; they may hold braces. A comment that
-        // is not closed runs to the end of the text.
-        StringBuilder uncommented = new StringBuilder();
-        int from = 0;
-        while (true) {
-            int start = text.indexOf("/*", from);
-            if (start < 0) {
-                uncommented.append(text, from, text.length());
-                break;
-            }
-            uncommented.append(text, from, start);
-            int end = text.indexOf("*/", start + 2);
-            if (end < 0) {
-                break;
-            }
-            uncommented.append(' ');
-            from = end + 2;
-        }
-        text = uncommented.toString();
-        List<Rule> rules = new ArrayList<Rule>();
-        for (String block : split(text, "}")) {
-            int open = block.indexOf('{');
-            if (open < 0) {
-                continue;
-            }
-            List<String[]> declarations = parseDeclarations(block.substring(open + 1));
-            for (String selector : split(block.substring(0, open), ",")) {
-                selector = trim(selector);
-                if (selector.length() > 1 && selector.charAt(0) == '.' && isName(selector.substring(1))) {
-                    rules.add(new Rule(selector.substring(1), declarations));
-                }
-            }
-        }
-        return rules;
-    }
-
-    // Returns true when the text is a name of a class alone, without the
-    // combinators, the pseudo-classes and the like of other selectors.
-    private static boolean isName(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if (!(ch == '-' || ch == '_' || ch >= '0' && ch <= '9' ||
-                    ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch > 127)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     // Returns the declarations of a style attribute or of a rule, name: value;

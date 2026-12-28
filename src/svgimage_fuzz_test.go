@@ -76,6 +76,10 @@ func FuzzSVGImage(f *testing.F) {
 		`<mask id="n" mask-type="alpha" maskContentUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".4"/></mask>` +
 		`<g mask="url(#m)" stroke="url(#g)" stroke-dasharray="3 1"><path d="M5 5 L40 9 L9 40 Z" mask="url(#n)"/>` +
 		`<text x="5" y="30" fill="url(#g)">Text</text></g></svg>`)
+	// The selectors of a style sheet, and groups of an opacity.
+	f.Add(`<svg width="50" height="50"><style>@media print{g{fill:red}} g > .a, #b rect.a, *{fill:red;opacity:.5}` +
+		`stop{stop-color:red}</style><g class="a b" id="b" opacity="0.5"><rect class="a" width="9" height="9"/>` +
+		`<g><circle r="9" stroke="blue"/><text y="9">a</text></g></g></svg>`)
 	f.Fuzz(func(t *testing.T, svg string) {
 		fuzzRun(t, len(svg), func() {
 			fuzzDrawSVGDocument(t, svg, false)

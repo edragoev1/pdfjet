@@ -165,7 +165,7 @@ func (r *svgReader) readGradients() (map[string]*svgGradient, error) {
 // readStops reads the stops of a gradient element itself, at most svgMaxStops:
 // an offset is a number or a percentage, kept from 0 to 1 and never before the
 // offset of the stop before it; a stop-color is black and a stop-opacity 1
-// unless given, as attributes or in its style.
+// unless given, as attributes, in rules for it or in its style.
 func (r *svgReader) readStops(gradient *xmlparser.XMLNode) ([]svgStop, error) {
 	stops := make([]svgStop, 0)
 	previous := 0.0
@@ -176,8 +176,11 @@ func (r *svgReader) readStops(gradient *xmlparser.XMLNode) ([]svgStop, error) {
 		offset, _ := node.Attribute("offset")
 		stopColor, _ := node.Attribute("stop-color")
 		stopOpacity, _ := node.Attribute("stop-opacity")
-		style, _ := node.Attribute("style")
-		for _, declaration := range parseSVGDeclarations(style) {
+		declarations, err := r.stopDeclarations(node)
+		if err != nil {
+			return nil, err
+		}
+		for _, declaration := range declarations {
 			switch declaration[0] {
 			case "stop-color":
 				stopColor = declaration[1]

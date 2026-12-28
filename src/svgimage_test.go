@@ -20,7 +20,6 @@ import (
 	"github.com/edragoev1/pdfjet/v9/src/corefont"
 	"github.com/edragoev1/pdfjet/v9/src/joinstyle"
 	"github.com/edragoev1/pdfjet/v9/src/letter"
-	"github.com/edragoev1/pdfjet/v9/src/xmlparser"
 )
 
 func testNewSVG(t *testing.T, svg string) *SVGImage {
@@ -522,7 +521,7 @@ func TestSVGImageStyleAttributesWinOverClassesWhichWinOverAttributes(t *testing.
 		}
 	}
 	// The rules are applied in the order of the style sheet, whatever the
-	// order of the classes; the selectors that are not a class alone are left out.
+	// order of the classes; .green is in no g, and a :hover is left out.
 	want := "1 0 0 rg|0 0 1 rg|1 1 0 rg|1 0 0 RG|3 w|0 0 0 rg"
 	if got := strings.Join(fills, "|"); got != want {
 		t.Errorf("colors %q, not %q, of %q", got, want, content)
@@ -746,16 +745,16 @@ func TestSVGImageRefusesPathDataWithANumberThatIsNotOne(t *testing.T) {
 func TestASVGStyleSheetAppliesALimitedNumberOfDeclarations(t *testing.T) {
 	var svg strings.Builder
 	svg.WriteString(`<svg viewBox="0 0 10 10"><style>`)
-	for i := 0; i < 1001; i++ {
+	for i := 0; i < 2300; i++ {
 		svg.WriteString(".a{fill:red}")
 	}
 	svg.WriteString("</style>")
-	for i := 0; i < 1001; i++ {
+	for i := 0; i < 2300; i++ {
 		svg.WriteString(`<g class="a"/>`)
 	}
 	svg.WriteString("</svg>")
 	if _, err := NewSVGImage(strings.NewReader(svg.String())); err == nil ||
-		!strings.Contains(err.Error(), "applies more than 1000000 declarations") {
+		!strings.Contains(err.Error(), "applies more than 5000000 declarations") {
 		t.Errorf("refused: %v", err)
 	}
 	var classes strings.Builder
@@ -2134,35 +2133,10 @@ func TestSVGImageATspanHonorsTheSystemLanguage(t *testing.T) {
 	}
 }
 
-// A <style> in an element that is drawn again is added once.
-func TestASVGStyleElementThatIsReusedIsAddedOnce(t *testing.T) {
-	var svg strings.Builder
-	svg.WriteString(`<svg viewBox="0 0 10 10"><defs><g id="a"><style>.c{fill:red}</style></g></defs>`)
-	for i := 0; i < 1000; i++ {
-		svg.WriteString(`<use href="#a"/>`)
-	}
-	svg.WriteString("</svg>")
-	document, err := xmlparser.Parse([]byte(svg.String()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sheet := newSVGStyleSheet()
-	style := document.Children()[0].Children()[0].Children()[0]
-	sheet.addElement(style)
-	sheet.addElement(style)
-	if len(sheet.rules) != 1 {
-		t.Errorf("the sheet has %d rules", len(sheet.rules))
-	}
-	if _, err := NewSVGImage(strings.NewReader(svg.String())); err != nil {
-		t.Error(err)
-	}
-}
-
 // A relative size is of the parent, whichever declarations came first: they
 // compounded, to 128 for 2em three times.
 func TestSVGAFontSizeRepeatedOnAnElementIsNotCompounded(t *testing.T) {
-	sheet := newSVGStyleSheet()
-	state, err := elementState(newSVGState(), nil, sheet,
+	state, err := elementState(newSVGState(), nil, newSVGStyleSheet(nil), nil,
 		map[string]string{"font-size": "2em", "style": "font-size:2em;font-weight:bolder", "font-weight": "bolder"},
 		[]string{"font-size", "font-weight"})
 	if err != nil {
@@ -2217,7 +2191,7 @@ func TestSVGTheAnchorOfAChunkIsThatOfItsFirstText(t *testing.T) {
 func TestSVGInheritIsOfTheParent(t *testing.T) {
 	parent := newSVGState()
 	parent.fontSize = 16
-	state, err := elementState(parent, nil, newSVGStyleSheet(),
+	state, err := elementState(parent, nil, newSVGStyleSheet(nil), nil,
 		map[string]string{"font-size": "40", "font-weight": "bold", "style": "font-size:inherit;font-weight:inherit"},
 		[]string{"font-size", "font-weight"})
 	if err != nil {

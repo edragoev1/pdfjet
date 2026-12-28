@@ -451,8 +451,7 @@ public class SVGImageTest {
             }
         }
         // The rules are applied in the order of the style sheet, whatever the
-        // order of the classes; the selectors that are not a class alone are
-        // left out.
+        // order of the classes; .green is in no g, and a :hover is left out.
         Assert.Equal("1 0 0 rg|0 0 1 rg|1 1 0 rg|1 0 0 RG|3 w|0 0 0 rg", string.Join("|", fills));
     }
 
@@ -1908,22 +1907,23 @@ public class SVGImageTest {
                 "<svg width=\"200\" height=\"100\"><clipPath id=\"c\"><text y=\"20\"><tspan systemLanguage=\"de\">Hallo</tspan></text></clipPath><rect width=\"50\" height=\"50\" clip-path=\"url(#c)\"/></svg>", "en").Length > 0);
     }
 
-    // A <style> in an element that is drawn again is added once.
+    // N copies of a rule and N elements of it are N x N declarations, and an
+    // element of many classes finds its rules in one pass.
     [Fact]
-    public void AStyleElementThatIsReusedIsAddedOnce() {
-        var svg = new System.Text.StringBuilder(
-                "<svg viewBox=\"0 0 10 10\"><defs><g id=\"a\"><style>.c{fill:red}</style></g></defs>");
-        for (int i = 0; i < 1000; i++) {
-            svg.Append("<use href=\"#a\"/>");
+    public void AStyleSheetAppliesALimitedNumberOfDeclarations() {
+        string svg = "<svg viewBox=\"0 0 10 10\"><style>" + Repeat(".a{fill:red}", 2300) + "</style>"
+                + Repeat("<g class=\"a\"/>", 2300) + "</svg>";
+        ArgumentException e = Assert.Throws<ArgumentException>(() => Parse(svg));
+        Assert.Contains("applies more than 5000000 declarations", e.Message);
+        StringBuilder classes = new StringBuilder(
+                "<svg viewBox=\"0 0 10 10\"><style>.c1{fill:red}</style><path class=\"");
+        for (int i = 0; i < 50000; i++) {
+            classes.Append('c').Append(i).Append(' ');
         }
-        svg.Append("</svg>");
-        XMLNode style = XMLParser.Parse(System.Text.Encoding.UTF8.GetBytes(svg.ToString()))
-                .GetChildren()[0].GetChildren()[0].GetChildren()[0];
-        SVGStyleSheet sheet = new SVGStyleSheet();
-        sheet.AddElement(style);
-        sheet.AddElement(style);
-        Assert.Equal(1, sheet.Count);
-        Assert.NotNull(new SVGImage(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(svg.ToString()))));
+        classes.Append("\" d=\"M0 0L5 5\"/></svg>");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Parse(classes.ToString());
+        Assert.True(watch.ElapsedMilliseconds < 5000, "50,000 classes took " + watch.ElapsedMilliseconds + " ms");
     }
 
     private static String Content(String svg) {

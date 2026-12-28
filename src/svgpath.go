@@ -34,9 +34,11 @@ type svgPath struct {
 	gradient    *svgGradientFill // The gradient the fill is, or nil for its color
 	// The gradient the stroke is, or nil for its color
 	strokeGradient *svgGradientFill
-	// Of an element with a mask, which has no operations: what it draws, and
-	// what its mask does, whose alpha fades it, or else its luminosity
+	// Of an element with a mask or an opacity, which has no operations: what it
+	// draws, its opacity, and what its mask draws, or nil, whose alpha fades it,
+	// or else its luminosity
 	group     []*svgPath
+	opacity   float32
 	mask      []*svgPath
 	maskAlpha bool
 }

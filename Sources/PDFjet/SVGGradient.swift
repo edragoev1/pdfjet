@@ -595,7 +595,8 @@ extension SVGImage {
     // Reads the stops of a gradient element itself, at most MAX_STOPS: an
     // offset is a number or a percentage, kept from 0 to 1 and never before
     // the offset of the stop before it; a stop-color is black and a
-    // stop-opacity 1 unless given, as attributes or in its style.
+    // stop-opacity 1 unless given, as attributes, in rules for it or in its
+    // style.
     private func readStops(_ gradient: PDFjetXMLNode) throws -> [SVGStop] {
         var stops = [SVGStop]()
         var previous = 0.0
@@ -606,7 +607,7 @@ extension SVGImage {
             let offset = node.getAttribute("offset") ?? ""
             var stopColor = node.getAttribute("stop-color") ?? ""
             var stopOpacity = node.getAttribute("stop-opacity") ?? ""
-            for (name, value) in SVGRule.parseDeclarations(node.getAttribute("style") ?? "") {
+            for (name, value) in try stopDeclarations(node) {
                 if name == "stop-color" {
                     stopColor = value
                 } else if name == "stop-opacity" {

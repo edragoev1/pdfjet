@@ -9,6 +9,20 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **SVG: the opacity of a group, and style sheets, in every port.** An element
+  with an opacity that draws more than one thing, as a group, a use or a line
+  with markers, is faded as one: shapes that overlap in it no longer show
+  through each other. The fill and the stroke of one shape are still each
+  faded by itself. The rules of a `<style>` are read for the names of elements,
+  ids, classes and `*`, one or several together, in others (`g .b`) or directly
+  in them (`g > .b`), the most specific last, as CSS has it, and for the stops
+  of gradients; only rules for one class were read. An `@media` and other
+  selectors are left out.
+  Behavior change: the rules above used to be left out, and a rule was not for
+  the elements before its `<style>`, and is now; the rules in an `@media` but
+  the first were read, and are not. A style sheet may apply 5,000,000
+  declarations, not 1,000,000.
+
 - **SVG: masks are drawn, and gradients on strokes and texts, in every
   port.** A `mask` fades what its element draws, as one group, by the
   luminosity of what is in it, or by its alpha with a mask-type of alpha, as

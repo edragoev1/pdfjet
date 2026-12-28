@@ -26,7 +26,7 @@ class SVGImageTest {
         return content.startsWith("q\n4 M\n") ? content.substring(6, content.length() - 2) : content;
     }
 
-    private static String draw(String svg) throws Exception {
+    static String draw(String svg) throws Exception {
         return withoutMiterLimit(drawAsItIs(svg));
     }
 
@@ -447,7 +447,7 @@ class SVGImageTest {
             }
         }
         // The rules are applied in the order of the style sheet, whatever the
-        // order of the classes; the selectors that are not a class alone are left out.
+        // order of the classes; .green is in no g, and a :hover is left out.
         assertEquals("1 0 0 rg|0 0 1 rg|1 1 0 rg|1 0 0 RG|3 w|0 0 0 rg", fills.toString(), content);
     }
 
@@ -691,17 +691,17 @@ class SVGImageTest {
     @Test
     void aStyleSheetAppliesALimitedNumberOfDeclarations() throws Exception {
         StringBuilder svg = new StringBuilder("<svg viewBox=\"0 0 10 10\"><style>");
-        for (int i = 0; i < 1001; i++) {
+        for (int i = 0; i < 2300; i++) {
             svg.append(".a{fill:red}");
         }
         svg.append("</style>");
-        for (int i = 0; i < 1001; i++) {
+        for (int i = 0; i < 2300; i++) {
             svg.append("<g class=\"a\"/>");
         }
         svg.append("</svg>");
         Exception e = org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
                 () -> new SVGImage(new ByteArrayInputStream(svg.toString().getBytes(StandardCharsets.UTF_8))));
-        assertTrue(e.getMessage().contains("applies more than 1000000 declarations"), e.getMessage());
+        assertTrue(e.getMessage().contains("applies more than 5000000 declarations"), e.getMessage());
 
         StringBuilder classes = new StringBuilder(
                 "<svg viewBox=\"0 0 10 10\"><style>.c1{fill:red}</style><path class=\"");
@@ -1910,25 +1910,6 @@ class SVGImageTest {
         // A clipPath reads its shapes and texts with no language.
         assertFalse(drawInLanguage(
                 "<svg width=\"200\" height=\"100\"><clipPath id=\"c\"><text y=\"20\"><tspan systemLanguage=\"de\">Hallo</tspan></text></clipPath><rect width=\"50\" height=\"50\" clip-path=\"url(#c)\"/></svg>", "en").isEmpty());
-    }
-
-    // A style element in an element that is drawn again is added once.
-    @Test
-    void aStyleElementThatIsReusedIsAddedOnce() throws Exception {
-        StringBuilder svg = new StringBuilder(
-                "<svg viewBox=\"0 0 10 10\"><defs><g id=\"a\"><style>.c{fill:red}</style></g></defs>");
-        for (int i = 0; i < 1000; i++) {
-            svg.append("<use href=\"#a\"/>");
-        }
-        svg.append("</svg>");
-        byte[] bytes = svg.toString().getBytes(StandardCharsets.UTF_8);
-        XMLNode style = XMLParser.parse(bytes).getChildren().get(0).getChildren().get(0).getChildren().get(0);
-        assertEquals("style", style.getLocalName());
-        SVGState.StyleSheet sheet = new SVGState.StyleSheet();
-        sheet.addElement(style);
-        sheet.addElement(style);
-        assertEquals(1, sheet.forClasses(java.util.Arrays.asList("c")).size());
-        new SVGImage(new ByteArrayInputStream(bytes));
     }
 
     private static String content(String svg) throws Exception {

@@ -29,9 +29,11 @@ class SVGPath {
     var glyphs = 0                          // Of such a clip path: what is written for its texts, as operations
     var gradient: SVGGradientFill? = nil    // The gradient the fill is, or nil for its color
     var strokeGradient: SVGGradientFill? = nil  // The gradient the stroke is, or nil for its color
-    // Of an element with a mask, which has no operations: what it draws, and
-    // what its mask does, whose alpha fades it, or else its luminosity
+    // Of an element with a mask or an opacity, which has no operations: what it
+    // draws, its opacity, and what its mask draws, or nil, whose alpha fades it,
+    // or else its luminosity
     var group: [SVGPath]? = nil
+    var opacity: Float = 1.0
     var mask: [SVGPath]? = nil
     var maskAlpha = false
 

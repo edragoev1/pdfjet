@@ -104,8 +104,6 @@ type svgReader struct {
 	stack    []svgState
 	root     bool
 	ids      map[string]*xmlparser.XMLNode
-	document *xmlparser.XMLNode
-	parents  map[*xmlparser.XMLNode]*xmlparser.XMLNode // The element each is in, once a mask is drawn
 	reusing  map[*xmlparser.XMLNode]bool
 	drawing  map[*xmlparser.XMLNode]bool // The element being drawn and those it is in
 	reused   int64
@@ -144,8 +142,10 @@ var svgTemplates = map[string]bool{
 // stroke, stroke-width, stroke-dasharray, stroke-dashoffset, fill-rule,
 // stroke-linecap, stroke-linejoin, stroke-miterlimit, opacity, fill-opacity,
 // stroke-opacity, visibility, paint-order, clip-path, mask and markers they
-// have or inherit, as attributes, in a style attribute or in rules for their
-// classes in a <style> element that comes before them. It draws the elements a <use> element names, a <symbol>
+// have or inherit, as attributes, in a style attribute or in the rules of a
+// <style> element, wherever it is, for the names of elements, ids, classes and
+// *, one or several together, in others or, with >, directly in them; an
+// @media and the like are left out. It draws the elements a <use> element names, a <symbol>
 // at the size of the <use>, a nested <svg> at its x, y and viewBox, the first
 // child of a <switch> that it can draw and whose systemLanguage has the language
 // of the PDF, which is known when the image is drawn, and, of any element, one
@@ -183,7 +183,9 @@ var svgTemplates = map[string]bool{
 // and a soft mask, which PDF/A-1 forbids, is not used for it. A <mask> fades
 // what its element draws, as one group, by the luminosity or, with a mask-type
 // of alpha, the alpha of what is in it, in its maskUnits and maskContentUnits;
-// PDF/A-1 has no transparency, so there the element is drawn whole. Filters
+// PDF/A-1 has no transparency, so there the element is drawn whole. An opacity
+// fades what an element draws as one group too, but for the fill and the stroke
+// of one shape, each faded by itself. Filters
 // and blend modes are not drawn. It returns an error
 // for a file that nests what it draws more than 48 deep, or that draws more
 // than 4,000,000 path operations again, by use elements, markers, clip paths and
@@ -199,9 +201,8 @@ func NewSVGImage(reader io.Reader) (*SVGImage, error) {
 	r := &svgReader{
 		image:    image,
 		colorMap: svgColorMap,
-		rules:    newSVGStyleSheet(),
+		rules:    newSVGStyleSheet(document),
 		root:     true,
-		document: document,
 		ids:      make(map[string]*xmlparser.XMLNode),
 		reusing:  make(map[*xmlparser.XMLNode]bool),
 		drawing:  make(map[*xmlparser.XMLNode]bool),
@@ -219,6 +220,9 @@ func NewSVGImage(reader io.Reader) (*SVGImage, error) {
 			if _, found := r.ids[id]; !found {
 				r.ids[id] = element
 			}
+		}
+		if element.LocalName() == "style" {
+			r.rules.add(parseSVGStyleSheet(element.Text()))
 		}
 		children := element.Children()
 		for i := len(children) - 1; i >= 0; i-- {
@@ -299,8 +303,11 @@ func (r *svgReader) gradientStops(gradient *xmlparser.XMLNode) (*svgStops, error
 				return nil, err
 			}
 		}
-		style, _ := stop.Attribute("style")
-		for _, declaration := range parseSVGDeclarations(style) {
+		declarations, err := r.stopDeclarations(stop)
+		if err != nil {
+			return nil, err
+		}
+		for _, declaration := range declarations {
 			if declaration[0] == "stop-color" {
 				if err := state.setProperty(r.colorMap, "fill", declaration[1]); err != nil {
 					return nil, err
@@ -323,6 +330,21 @@ func (r *svgReader) gradientStops(gradient *xmlparser.XMLNode) (*svgStops, error
 	}
 	stops.next = r.ids[svgHref(gradient)]
 	return stops, nil
+}
+
+// stopDeclarations returns the declarations for a stop: those of the rules for
+// it, and then those of its style.
+func (r *svgReader) stopDeclarations(stop *xmlparser.XMLNode) ([][2]string, error) {
+	rules, err := r.rules.forElement(stop)
+	if err != nil {
+		return nil, err
+	}
+	declarations := make([][2]string, 0)
+	for _, rule := range rules {
+		declarations = append(declarations, rule.declarations...)
+	}
+	style, _ := stop.Attribute("style")
+	return append(declarations, parseSVGDeclarations(style)...), nil
 }
 
 // isSVGGradient reports whether the element is a gradient.
@@ -429,25 +451,76 @@ func errSVGDepth() error {
 	return fmt.Errorf("The SVG nests elements, use elements and markers more than %d deep.", maxSVGDepth)
 }
 
-// draw draws the element, then the ones in it, in the order of the document;
-// the rules of a <style> element apply from its end. An element that is used,
-// by a use element or as a marker, is drawn even where it is a template, as a
+// draw draws the element, then the ones in it, in the order of the document.
+// An element that is used, by a use element or as a marker, is drawn even where it is a template, as a
 // symbol or a marker is.
 func (r *svgReader) draw(node *xmlparser.XMLNode, used bool) error {
 	before := len(r.image.paths)
 	masked := new(svgState)
-	if err := r.drawElement(node, used, masked); err != nil {
+	opacity := float32(1.0)
+	if err := r.drawElement(node, used, masked, &opacity); err != nil {
 		return err
 	}
 	if masked.mask != "" && len(r.image.paths) > before {
-		return r.mask(masked, before)
+		if err := r.mask(masked, before); err != nil {
+			return err
+		}
+	}
+	if opacity != 1.0 {
+		r.image.fade(opacity, before)
 	}
 	return nil
 }
 
+// fade fades what an element drew, the paths since before, by its opacity: more
+// than one as one group, so that shapes that overlap fade as one, and one by its
+// own. A shape with a fill and a stroke is one here, and its stroke shows half
+// of the fill under it: a group for each would make a chart of thousands of
+// circles several times larger.
+func (image *SVGImage) fade(opacity float32, before int) {
+	painted := 0
+	for _, path := range image.paths[before:] {
+		if path.group != nil || path.text != nil || path.fill != color.Transparent || path.stroke != color.Transparent {
+			painted++
+		}
+	}
+	if painted > 1 {
+		group := slices.Clone(image.paths[before:])
+		image.clipShapes = append(image.clipShapes, group...)
+		image.paths = append(image.paths[:before], newSVGGroup(group))
+	}
+	for _, path := range image.paths[before:] {
+		path.opacity = float32(path.opacity * opacity)
+		path.fillAlpha = float32(path.fillAlpha * opacity)
+		path.strokeAlpha = float32(path.strokeAlpha * opacity)
+		if path.fillAlpha == 0.0 {
+			path.fill = color.Transparent
+		}
+		if path.strokeAlpha == 0.0 {
+			path.stroke = color.Transparent
+		}
+		if path.text != nil {
+			for _, run := range path.text.runs {
+				run.fillAlpha = float32(run.fillAlpha * opacity)
+				run.strokeAlpha = float32(run.strokeAlpha * opacity)
+			}
+		}
+	}
+}
+
+// newSVGGroup returns the path of an element that is drawn as one group.
+func newSVGGroup(group []*svgPath) *svgPath {
+	path := new(svgPath)
+	path.fill = color.Transparent
+	path.stroke = color.Transparent
+	path.group = group
+	path.opacity = 1.0
+	return path
+}
+
 // drawElement draws the element for draw, and sets masked to its state when it
-// has a mask.
-func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgState) error {
+// has a mask, and opacity to its own, which is not drawn yet.
+func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgState, opacity *float32) error {
 	if len(r.stack) > maxSVGDepth {
 		return errSVGDepth()
 	}
@@ -464,7 +537,7 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 		}
 	}
 	attributes, order := svgAttributes(node)
-	state, err := elementState(r.stack[len(r.stack)-1], r.colorMap, r.rules, attributes, order)
+	state, err := elementState(r.stack[len(r.stack)-1], r.colorMap, r.rules, node, attributes, order)
 	if err != nil {
 		return err
 	}
@@ -472,6 +545,8 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 		state.hidden = true
 	}
 	state.choices = r.withLanguage(node, state.choices)
+	*opacity = state.opacity
+	state.opacity = 1.0
 	if state.mask != "" {
 		*masked = state
 	}
@@ -589,9 +664,6 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 		if err := r.draw(child, false); err != nil {
 			return err
 		}
-	}
-	if name == "style" {
-		r.rules.addElement(node)
 	}
 	return nil
 }
@@ -752,7 +824,9 @@ func svgChosen(paths []*svgPath) []*svgPath {
 		if path.group != nil {
 			masked := *path
 			masked.group = svgChosen(path.group)
-			masked.mask = svgChosen(path.mask)
+			if path.mask != nil { // None is not an empty one, which hides the group
+				masked.mask = svgChosen(path.mask)
+			}
 			path = &masked
 		}
 		chosen = append(chosen, path)
@@ -762,9 +836,9 @@ func svgChosen(paths []*svgPath) []*svgPath {
 
 // elementState returns the state of an element whose parent has the given
 // one: its presentation attributes, in their order, then the rules of the
-// style sheet for its classes, in the order of the style sheet, then its
-// style attribute, and its transform.
-func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleSheet,
+// style sheet for it, the least specific first, then its style attribute, and
+// its transform.
+func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleSheet, node *xmlparser.XMLNode,
 	attributes map[string]string, order []string) (svgState, error) {
 	state := parent
 	state.parentFontSize = parent.fontSize
@@ -779,11 +853,11 @@ func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleShe
 			return state, err
 		}
 	}
-	ofClasses, err := rules.forClasses(strings.Fields(attributes["class"]))
+	ofElement, err := rules.forElement(node)
 	if err != nil {
 		return state, err
 	}
-	for _, rule := range ofClasses {
+	for _, rule := range ofElement {
 		for _, declaration := range rule.declarations {
 			if err := state.setProperty(colorMap, declaration[0], declaration[1]); err != nil {
 				return state, err
@@ -1067,7 +1141,7 @@ func (r *svgReader) clip(state *svgState) error {
 	base := newSVGState()
 	base.matrix = state.matrix
 	attributes, order := svgAttributes(clipPath)
-	base, err := elementState(base, r.colorMap, r.rules, attributes, order)
+	base, err := elementState(base, r.colorMap, r.rules, clipPath, attributes, order)
 	if err != nil {
 		return err
 	}
@@ -1082,7 +1156,7 @@ func (r *svgReader) clip(state *svgState) error {
 			return err
 		}
 		attributes, order := svgAttributes(child)
-		shape, err := elementState(base, r.colorMap, r.rules, attributes, order)
+		shape, err := elementState(base, r.colorMap, r.rules, child, attributes, order)
 		if err != nil {
 			return err
 		}
@@ -1099,7 +1173,7 @@ func (r *svgReader) clip(state *svgState) error {
 			shape.matrix = svgMultiply(shape.matrix, [6]float64{
 				1, 0, 0, 1, parseSVGCoordinate(attributes["x"]), parseSVGCoordinate(attributes["y"])})
 			attributes, order = svgAttributes(target)
-			shape, err = elementState(shape, r.colorMap, r.rules, attributes, order)
+			shape, err = elementState(shape, r.colorMap, r.rules, target, attributes, order)
 			if err != nil {
 				return err
 			}
@@ -1183,7 +1257,7 @@ func (r *svgReader) mask(state *svgState, before int) error {
 	base.choices = state.choices
 	base.viewport = state.viewport
 	// The mask inherits from the elements it is in, not from the one it masks
-	elements := r.withAncestors(node)
+	elements := r.rules.withAncestors(node)
 	if err := r.countOperations(len(elements)); err != nil {
 		return err
 	}
@@ -1195,7 +1269,7 @@ func (r *svgReader) mask(state *svgState, before int) error {
 		var order []string
 		attributes, order = svgAttributes(element)
 		var err error
-		if base, err = elementState(base, r.colorMap, r.rules, attributes, order); err != nil {
+		if base, err = elementState(base, r.colorMap, r.rules, element, attributes, order); err != nil {
 			return err
 		}
 	}
@@ -1263,37 +1337,12 @@ func (r *svgReader) mask(state *svgState, before int) error {
 		return nil
 	}
 	image.clipShapes = append(append(image.clipShapes, group...), mask...)
-	path := new(svgPath)
-	path.fill = color.Transparent
-	path.stroke = color.Transparent
+	path := newSVGGroup(group)
 	path.choices = state.choices
-	path.group = group
 	path.mask = mask
 	path.maskAlpha = maskAlpha
 	image.paths = append(image.paths, path)
 	return nil
-}
-
-// withAncestors returns the element after those it is in, from the svg element.
-func (r *svgReader) withAncestors(node *xmlparser.XMLNode) []*xmlparser.XMLNode {
-	if r.parents == nil {
-		r.parents = make(map[*xmlparser.XMLNode]*xmlparser.XMLNode)
-		elements := []*xmlparser.XMLNode{r.document}
-		for len(elements) > 0 {
-			element := elements[len(elements)-1]
-			elements = elements[:len(elements)-1]
-			for _, child := range element.Children() {
-				r.parents[child] = element
-				elements = append(elements, child)
-			}
-		}
-	}
-	elements := make([]*xmlparser.XMLNode, 0)
-	for element := node; element != nil; element = r.parents[element] {
-		elements = append(elements, element)
-	}
-	slices.Reverse(elements)
-	return elements
 }
 
 // svgBoundingBox takes the operations back to the user space of the matrix, and
@@ -1852,7 +1901,7 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 				}
 			}
 			childAttributes, childOrder := svgAttributes(item)
-			childState, err := elementState(state, r.colorMap, r.rules, childAttributes, childOrder)
+			childState, err := elementState(state, r.colorMap, r.rules, item, childAttributes, childOrder)
 			if err != nil {
 				return err
 			}
@@ -2354,7 +2403,7 @@ func appendSVGDash(path *svgPath, page *Page) {
 func (image *SVGImage) drawPaths(paths []*svgPath, page *Page) {
 	for _, path := range paths {
 		if path.group != nil {
-			image.drawMasked(path, page)
+			image.drawGroup(path, page)
 		} else if path.text != nil {
 			image.drawText(path.text, path.clips, page)
 		} else {
@@ -2363,11 +2412,14 @@ func (image *SVGImage) drawPaths(paths []*svgPath, page *Page) {
 	}
 }
 
-// drawMasked draws an element with a mask: what it draws is one transparency
-// group, so that shapes in it that overlap fade as one, and what its mask draws
-// is the group of the soft mask that fades it. PDF/A-1 has no transparency, so
-// there the element is drawn whole.
-func (image *SVGImage) drawMasked(path *svgPath, page *Page) {
+// drawGroup draws an element with a mask or an opacity: what it draws is one
+// transparency group, so that shapes in it that overlap fade as one, and what
+// its mask draws is the group of the soft mask that fades it. PDF/A-1 has no
+// transparency, so there the element is drawn whole.
+func (image *SVGImage) drawGroup(path *svgPath, page *Page) {
+	if path.opacity == 0.0 {
+		return
+	}
 	if page.pdf.isPDFA1() {
 		image.drawPaths(path.group, page)
 		return
@@ -2376,14 +2428,25 @@ func (image *SVGImage) drawMasked(path *svgPath, page *Page) {
 	if !ok {
 		return
 	}
-	page.beginForm()
-	image.drawPaths(path.mask, page)
-	mask := page.endForm(box, "/DeviceRGB")
+	var mask *pageForm
+	if path.mask != nil {
+		page.beginForm()
+		image.drawPaths(path.mask, page)
+		mask = page.endForm(box, "/DeviceRGB")
+	}
 	page.beginForm()
 	image.drawPaths(path.group, page)
 	group := page.endForm(box, "/DeviceRGB")
 	page.SaveGraphicsState()
-	page.setFormMask(mask, path.maskAlpha)
+	if mask != nil {
+		page.setFormMask(mask, path.maskAlpha)
+	}
+	if path.opacity < 1.0 {
+		gs := NewGraphicsState()
+		gs.SetAlphaNonStroking(path.opacity)
+		gs.SetAlphaStroking(path.opacity)
+		page.SetGraphicsState(gs)
+	}
 	page.drawForm(group)
 	page.RestoreGraphicsState()
 }

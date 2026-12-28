@@ -112,7 +112,8 @@ class SVGGradient {
     // attributes and the stops it inherits by href from the gradients it
     // names, up to ten of them, which may go round in a circle. A gradient
     // without stops is none, and is left out, as gradientColors leaves it out.
-    static Map<String, SVGGradient> readGradients(Map<String, XMLNode> ids, ColorMap colorMap) {
+    static Map<String, SVGGradient> readGradients(
+            Map<String, XMLNode> ids, ColorMap colorMap, SVGStyleSheet rules) {
         Map<String, SVGGradient> gradients = new HashMap<String, SVGGradient>();
         Map<XMLNode, List<Stop>> stopsOf = new HashMap<XMLNode, List<Stop>>();
         for (Map.Entry<String, XMLNode> entry : ids.entrySet()) {
@@ -161,7 +162,7 @@ class SVGGradient {
                 if (!haveStops) {
                     List<Stop> stops = stopsOf.get(chain);
                     if (stops == null) {
-                        stops = readStops(chain, colorMap);
+                        stops = readStops(chain, colorMap, rules);
                         stopsOf.put(chain, stops);
                     }
                     if (stops.size() > 0) {
@@ -194,8 +195,8 @@ class SVGGradient {
     // Returns the stops of a gradient element itself, at most MAX_STOPS: an
     // offset is a number or a percentage, kept from 0 to 1 and never before the
     // offset of the stop before it; a stop-color is black and a stop-opacity 1
-    // unless given, as attributes or in its style.
-    static List<Stop> readStops(XMLNode gradient, ColorMap colorMap) {
+    // unless given, as attributes, in rules for it or in its style.
+    static List<Stop> readStops(XMLNode gradient, ColorMap colorMap, SVGStyleSheet rules) {
         List<Stop> stops = new ArrayList<Stop>();
         double previous = 0.0;
         for (XMLNode node : gradient.getChildren()) {
@@ -205,8 +206,7 @@ class SVGGradient {
             String offset = attribute(node, "offset");
             String stopColor = attribute(node, "stop-color");
             String stopOpacity = attribute(node, "stop-opacity");
-            String style = attribute(node, "style");
-            for (String[] declaration : SVGState.parseDeclarations(style)) {
+            for (String[] declaration : SVGImage.stopDeclarations(node, rules)) {
                 if (declaration[0].equals("stop-color")) {
                     stopColor = declaration[1];
                 } else if (declaration[0].equals("stop-opacity")) {

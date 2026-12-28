@@ -22,7 +22,6 @@ import (
 	"github.com/edragoev1/pdfjet/v9/src/color"
 	"github.com/edragoev1/pdfjet/v9/src/internal/fastfloat"
 	"github.com/edragoev1/pdfjet/v9/src/joinstyle"
-	"github.com/edragoev1/pdfjet/v9/src/xmlparser"
 )
 
 // svgState is what an element of an SVG file draws with: the properties it
@@ -111,128 +110,6 @@ func newSVGState() svgState {
 		fontWeight:    400,
 		fontFamily:    bundledSans,
 	}
-}
-
-// svgRule is a rule of the style sheet of an SVG file for one class: .name
-// followed by its declarations. Selectors of other kinds are left out.
-type svgRule struct {
-	class        string
-	declarations [][2]string
-}
-
-// svgStyleSheet holds the rules of the <style> elements of an SVG file, in
-// their order, and where the rules of each class are among them, so that an
-// element finds the rules of its classes without going through all of them.
-type svgStyleSheet struct {
-	rules   []svgRule
-	byClass map[string][]int
-	// The declarations its rules have applied to elements, maxSVGApplied at
-	// most
-	applied int
-	// The <style> elements added, each once, as an element that is drawn again
-	// by a use element or a marker adds nothing new.
-	added map[*xmlparser.XMLNode]bool
-}
-
-func newSVGStyleSheet() *svgStyleSheet {
-	return &svgStyleSheet{byClass: make(map[string][]int), added: make(map[*xmlparser.XMLNode]bool)}
-}
-
-// addElement adds the rules of the <style> element after those before it,
-// unless it was added.
-func (sheet *svgStyleSheet) addElement(node *xmlparser.XMLNode) {
-	if !sheet.added[node] {
-		sheet.added[node] = true
-		sheet.add(parseSVGStyleSheet(node.Text()))
-	}
-}
-
-// add adds the rules of a <style> element after those before it.
-func (sheet *svgStyleSheet) add(rules []svgRule) {
-	for _, rule := range rules {
-		sheet.byClass[rule.class] = append(sheet.byClass[rule.class], len(sheet.rules))
-		sheet.rules = append(sheet.rules, rule)
-	}
-}
-
-// forClasses returns the rules for any of the classes, in the order of the
-// style sheet, each rule once.
-func (sheet *svgStyleSheet) forClasses(classes []string) ([]svgRule, error) {
-	indexes := make([]int, 0)
-	// A set, not the classes before each: one element of N classes was N x N
-	seen := make(map[string]bool, len(classes))
-	for _, class := range classes {
-		if seen[class] {
-			continue // A class named twice has its rules once.
-		}
-		seen[class] = true
-		indexes = append(indexes, sheet.byClass[class]...)
-	}
-	slices.Sort(indexes)
-	rules := make([]svgRule, len(indexes))
-	for i, index := range indexes {
-		rules[i] = sheet.rules[index]
-		sheet.applied += len(rules[i].declarations)
-		if sheet.applied > maxSVGApplied {
-			return nil, fmt.Errorf("The style sheet of the SVG applies more than %d declarations.", maxSVGApplied)
-		}
-	}
-	return rules, nil
-}
-
-// maxSVGApplied is the most declarations the rules of a style sheet apply
-// to elements: N copies of a rule for a class and N elements of it were N x
-// N declarations, 20 s for 416 KB (review of 17 October 2026).
-const maxSVGApplied = 1000000
-
-// parseSVGStyleSheet returns the rules of the text of a <style> element that
-// are for a class, in the order of the text.
-func parseSVGStyleSheet(text string) []svgRule {
-	// Comments are left out first; they may hold braces. A comment that is
-	// not closed runs to the end of the text.
-	var uncommented strings.Builder
-	for {
-		start := strings.Index(text, "/*")
-		if start < 0 {
-			uncommented.WriteString(text)
-			break
-		}
-		uncommented.WriteString(text[:start])
-		end := strings.Index(text[start+2:], "*/")
-		if end < 0 {
-			break
-		}
-		uncommented.WriteString(" ")
-		text = text[start+2+end+2:]
-	}
-	text = uncommented.String()
-	rules := make([]svgRule, 0)
-	for _, block := range strings.Split(text, "}") {
-		open := strings.Index(block, "{")
-		if open < 0 {
-			continue
-		}
-		declarations := parseSVGDeclarations(block[open+1:])
-		for _, selector := range strings.Split(block[:open], ",") {
-			selector = strings.TrimSpace(selector)
-			if len(selector) > 1 && selector[0] == '.' && isSVGName(selector[1:]) {
-				rules = append(rules, svgRule{selector[1:], declarations})
-			}
-		}
-	}
-	return rules
-}
-
-// isSVGName reports whether the text is a name of a class alone, without the
-// combinators, the pseudo-classes and the like of other selectors.
-func isSVGName(text string) bool {
-	for _, ch := range text {
-		if !(ch == '-' || ch == '_' || ch >= '0' && ch <= '9' ||
-			ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch > 127) {
-			return false
-		}
-	}
-	return true
 }
 
 // parseSVGDeclarations returns the declarations of a style attribute or of a

@@ -27,7 +27,7 @@ public class SVGMaskTest {
     }
 
     // GradientPDF for an image of 100 by 100 with the content.
-    private static string[] MaskPDF(string svg, Compliance compliance) {
+    internal static string[] MaskPDF(string svg, Compliance compliance) {
         return SVGGradientTest.GradientPDF("<svg width=\"100\" height=\"100\">" + svg + "</svg>", compliance);
     }
 
@@ -36,7 +36,7 @@ public class SVGMaskTest {
     }
 
     // Returns the streams of the forms of an uncompressed PDF, in turn.
-    private static List<string> Forms(string pdf) {
+    internal static List<string> Forms(string pdf) {
         List<string> forms = new List<string>();
         string[] parts = pdf.Split(new string[] {"/Subtype /Form"}, StringSplitOptions.None);
         for (int i = 1; i < parts.Length; i++) {

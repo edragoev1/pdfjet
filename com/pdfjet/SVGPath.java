@@ -37,9 +37,11 @@ class SVGPath {
     int glyphs = 0;                 // Of such a clip path: what is written for its texts, as operations
     SVGGradient.Fill gradient = null;   // The gradient the fill is, or null for its color
     SVGGradient.Fill strokeGradient = null;     // The gradient the stroke is, or null for its color
-    // Of an element with a mask, which has no operations: what it draws, and
-    // what its mask does, whose alpha fades it, or else its luminosity
+    // Of an element with a mask or an opacity, which has no operations: what it
+    // draws, its opacity, and what its mask draws, or null, whose alpha fades it,
+    // or else its luminosity
     List<SVGPath> group = null;
+    float opacity = 1f;
     List<SVGPath> mask = null;
     boolean maskAlpha = false;
 
