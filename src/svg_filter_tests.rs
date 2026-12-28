@@ -48,7 +48,7 @@ fn image_of(svg: &str) -> SvgImage {
     SvgImage::new_with_text(&format!(r#"<svg width="300" height="300">{svg}</svg>"#)).unwrap()
 }
 
-fn drawn(svg: &str) -> (String, String) {
+pub(crate) fn drawn(svg: &str) -> (String, String) {
     let (content, pdf) = draw(&image_of(svg), 1);
     (content, pdf.unwrap())
 }
@@ -60,7 +60,7 @@ fn parts_of(image: &SvgImage) -> Vec<FilterPart> {
     filters.flat_map(|filter| filter.drawn_parts()).collect()
 }
 
-fn filter_parts(svg: &str) -> Vec<FilterPart> {
+pub(crate) fn filter_parts(svg: &str) -> Vec<FilterPart> {
     let image = image_of(svg);
     draw(&image, 1).1.unwrap();
     parts_of(&image)

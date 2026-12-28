@@ -76,6 +76,9 @@ pub mod saslprep;
 mod saslprep_tables;
 pub mod strings;
 pub mod svg;
+mod svg_blend;
+#[cfg(test)]
+mod svg_blend_tests;
 pub mod svg_cost;
 mod svg_filter;
 mod svg_filter_draw;

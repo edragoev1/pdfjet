@@ -4,6 +4,7 @@
 use crate::color_names::color_of;
 use crate::font::{Font, FontId, f};
 use crate::strings::{fields, quote, quote_bytes, trim_space};
+use crate::svg_blend::{BlendMode, Compositing, blend_mode};
 use crate::svg_filter::{Filter, filter_functions, read_filter};
 use crate::svg_filter_draw::ElementFilter;
 use crate::svg_gradient::{Gradient, GradientFill, bounds, fraction, gradients_of, inverse};
@@ -109,6 +110,10 @@ pub struct State {
     /// The filter of the element itself, as written, not inherited, "" for none
     pub filter: String,
     pub overflow: String,
+    /// The mix-blend-mode and the isolation of the element itself, not
+    /// inherited
+    pub(crate) blend: String,
+    pub(crate) isolation: String,
     pub clips: Vec<Clip>,
     pub choices: Vec<Choice>,
     pub paints: Rc<HashMap<String, i64>>,
@@ -166,6 +171,8 @@ pub fn new_state() -> State {
         mask_alpha: false,
         filter: String::new(),
         overflow: String::new(),
+        blend: String::new(),
+        isolation: String::new(),
         clips: Vec::new(),
         choices: Vec::new(),
         paints: Rc::new(HashMap::new()),
@@ -358,11 +365,15 @@ pub struct SvgPath {
     pub(crate) stroke_pattern: Option<PatternFill>,
     /// Of an image element, whose operations are its bounding box
     pub(crate) picture: Option<Picture>,
-    /// Of an element with a mask or an opacity, which has no operations: what
-    /// it draws, as one group
+    /// Of an element with a mask, an opacity or a blend mode, which has no
+    /// operations: what it draws, as one group
     pub group: Option<Group>,
     /// The filter of the element, a group whose clip paths are its own, or None
     pub(crate) filter: Option<ElementFilter>,
+    /// How it is mixed with what is under it, or "" for painted over it
+    pub(crate) blend: BlendMode,
+    /// A group in which something is blended, with what is in the group alone
+    pub(crate) isolated: bool,
 }
 
 /// What an element with a mask or an opacity draws, its opacity, and what its
@@ -412,6 +423,8 @@ pub fn new_path(operations: Vec<PathOp>) -> SvgPath {
         picture: None,
         group: None,
         filter: None,
+        blend: "",
+        isolated: false,
         operations,
         fill: NONE,
         stroke: NONE,
@@ -722,6 +735,18 @@ pub(crate) fn set_property(state: &mut State, name: &str, value: &str) -> Result
     }
     if name == "overflow" {
         state.overflow = value.to_lowercase();
+        return Ok(());
+    }
+    // Read by element_state, inherit too, and a value that is none is left out
+    if name == "mix-blend-mode" {
+        let value = value.to_lowercase();
+        if value == "inherit" || blend_mode(&value).is_some() {
+            state.blend = value;
+        }
+        return Ok(());
+    }
+    if name == "isolation" {
+        state.isolation = value.to_lowercase();
         return Ok(());
     }
     if value == "inherit" {
@@ -1055,8 +1080,13 @@ fn element_state(
     state.mask_alpha = false;
     state.filter = String::new();
     state.overflow = String::new();
+    state.blend = String::new();
+    state.isolation = String::new();
     for (name, value) in attributes {
-        set_property(&mut state, name, value)?;
+        // Properties of CSS, which are no attributes
+        if !matches!(*name, "mix-blend-mode" | "isolation") {
+            set_property(&mut state, name, value)?;
+        }
     }
     let get = |name: &str| attributes.iter().find(|(n, _)| *n == name).map(|(_, v)| *v);
     for declarations in rules.for_element(node)? {
@@ -1069,6 +1099,12 @@ fn element_state(
     }
     if state.overflow == "inherit" {
         state.overflow = if parent.overflow.is_empty() { "visible".into() } else { parent.overflow.clone() };
+    }
+    if state.blend == "inherit" {
+        state.blend = parent.blend.clone();
+    }
+    if state.isolation == "inherit" {
+        state.isolation = parent.isolation.clone();
     }
     state.opacity = f(state.opacity * state.own_opacity);
     if let Some(t) = get("transform")
@@ -1954,7 +1990,7 @@ fn attribute_map<'a>(order: &[(&'a str, &'a str)]) -> HashMap<&'a str, &'a str> 
 type Attrs<'a> = Rc<(Vec<(&'a str, &'a str)>, HashMap<&'a str, &'a str>)>;
 
 /// The reader of the elements, with or without the text of the SVG
-struct Reader<'a> {
+pub(crate) struct Reader<'a> {
     doc: &'a XmlDoc,
     rules: StyleSheet<'a>,
     /// The states of the elements being drawn, each shared, not copied, by
@@ -1972,8 +2008,11 @@ struct Reader<'a> {
     switches: HashMap<NodeId, (Rc<RefCell<Switch>>, Vec<NodeId>)>,
     tests: HashMap<NodeId, Rc<RefCell<Switch>>>,
     attribute_cache: HashMap<NodeId, Attrs<'a>>,
-    paths: Vec<SvgPath>,
-    clip_shapes: Vec<Clip>,
+    pub(crate) paths: Vec<SvgPath>,
+    pub(crate) clip_shapes: Vec<Clip>,
+    /// Whether something in the element being read is blended with what is
+    /// outside it
+    blended: bool,
     all_switches: Vec<Rc<RefCell<Switch>>>,
     size: ImageSize,
     /// Whether text is read and drawn, as PDFjet draws it; without it, the
@@ -2041,7 +2080,11 @@ impl<'a> Reader<'a> {
         svg.gradients = Rc::new(gradients_of(self.doc, &self.ids, &mut self.rules)?);
         svg.patterns = Rc::new(read_patterns(self.doc, &self.ids));
         self.stack = vec![Rc::new(svg)];
-        self.draw(document, false)
+        self.draw(document, false)?;
+        if self.blended {
+            self.isolate(0); // With what is in the image, not with the page under it
+        }
+        Ok(())
     }
 
     fn gradient_colors(&mut self) -> R<HashMap<String, i64>> {
@@ -2164,10 +2207,11 @@ impl<'a> Reader<'a> {
             return Err(depth_error());
         }
         let before = self.paths.len();
+        let outer = std::mem::replace(&mut self.blended, false);
         self.drawing.insert(node);
         let r = self.draw_element(node, used);
         self.drawing.remove(&node);
-        let (masked, opacity) = r?;
+        let (masked, own) = r?;
         if let Some(state) = masked
             && self.paths.len() > before
         {
@@ -2178,9 +2222,17 @@ impl<'a> Reader<'a> {
                 self.mask(&state, before)?;
             }
         }
-        if opacity != 1.0 {
-            self.fade(opacity, before);
+        if own.isolates && self.blended {
+            self.isolate(before);
+            self.blended = false;
         }
+        if own.opacity != 1.0 {
+            self.fade(own.opacity, before);
+        }
+        if !own.blend.is_empty() && self.blend(own.blend, before) {
+            self.blended = true;
+        }
+        self.blended |= outer;
         Ok(())
     }
 
@@ -2190,15 +2242,8 @@ impl<'a> Reader<'a> {
     /// shows half of the fill under it: a group for each would make a chart of
     /// thousands of circles several times larger.
     fn fade(&mut self, opacity: f64, before: usize) {
-        let painted = |p: &&SvgPath| {
-            p.group.is_some() || p.text.is_some() || p.picture.is_some() || p.fill != NONE || p.stroke != NONE
-        };
-        if self.paths[before..].iter().filter(painted).count() > 1 {
-            let paths = shared(self.paths.split_off(before));
-            self.clip_shapes.extend(paths.iter().cloned());
-            let mut path = new_path(Vec::new());
-            path.group = Some(Group { paths, opacity: 1.0, mask: None, mask_alpha: false });
-            self.paths.push(path);
+        if self.painted_since(before).0 > 1 {
+            self.group_since(before);
         }
         for path in &mut self.paths[before..] {
             if let Some(group) = &mut path.group {
@@ -2218,9 +2263,9 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// The element drawn, for draw: its state, when it has a mask or a filter, and its own
-    /// opacity, which is not drawn yet
-    fn draw_element(&mut self, node: NodeId, used: bool) -> R<(Option<State>, f64)> {
+    /// The element drawn, for draw: its state, when it has a mask or a filter,
+    /// and how what it draws is composited, which is not done yet
+    fn draw_element(&mut self, node: NodeId, used: bool) -> R<(Option<State>, Compositing)> {
         let n = self.node(node);
         let name = n.local_name();
         if !self.reusing.is_empty() {
@@ -2234,7 +2279,17 @@ impl<'a> Reader<'a> {
             state.hidden = true;
         }
         state.choices = self.with_language(node, &state.choices);
+        // A marker is not blended, as in a browser
+        let blend = if name == "marker" { "" } else { blend_mode(&state.blend).unwrap_or("") };
         let opacity = std::mem::replace(&mut state.opacity, 1.0);
+        let own = Compositing {
+            opacity,
+            blend,
+            isolates: opacity != 1.0
+                || !(state.clip_path.is_empty() && state.mask.is_empty() && state.filter.is_empty())
+                || state.isolation == "isolate"
+                || !blend.is_empty(),
+        };
         if !state.clip_path.is_empty() && !state.hidden {
             self.clip(&mut state)?;
         }
@@ -2257,7 +2312,7 @@ impl<'a> Reader<'a> {
         self.stack.push(Rc::new(state));
         let r = self.draw_content(node, name, attributes);
         self.stack.pop();
-        r.map(|()| (masked, opacity))
+        r.map(|()| (masked, own))
     }
 
     fn draw_content(&mut self, node: NodeId, name: &str, attributes: &HashMap<&str, &str>) -> R<()> {
@@ -2477,6 +2532,7 @@ impl<'a> Reader<'a> {
     /// to the image
     fn draw_apart(&mut self, node: NodeId, state: State) -> R<Vec<SvgPath>> {
         let before = self.paths.len();
+        let outer = std::mem::replace(&mut self.blended, false);
         self.stack.push(Rc::new(state));
         self.reusing.insert(node);
         for &child in &self.node(node).children {
@@ -2484,6 +2540,10 @@ impl<'a> Reader<'a> {
         }
         self.reusing.remove(&node);
         self.stack.pop();
+        if self.blended {
+            self.isolate(before); // With what is in it alone
+        }
+        self.blended = outer;
         Ok(self.paths.split_off(before))
     }
 
@@ -2497,6 +2557,7 @@ impl<'a> Reader<'a> {
         let mut path = new_path(Vec::new());
         path.choices = state.choices.clone();
         path.clips = state.clips.clone();
+        path.isolated = self.blended;
         path.filter = Some(ElementFilter::new(filter, state.matrix, state.viewport));
         path.group = Some(Group { paths, opacity: 1.0, mask: None, mask_alpha: false });
         self.paths.push(path);
@@ -3083,6 +3144,7 @@ impl<'a> Reader<'a> {
         let mut path = new_path(Vec::new());
         path.choices = state.choices.clone();
         path.group = Some(Group { paths, opacity: 1.0, mask: Some(mask), mask_alpha: alpha });
+        path.isolated = self.blended;
         self.paths.push(path);
         Ok(())
     }
@@ -3425,16 +3487,21 @@ impl Copier {
 /// its text along the path its href names, or that of its path attribute, by its
 /// startOffset and its side, and those past the ends of the path are not drawn.
 /// A <filter> draws shadows and blurs: its feGaussianBlur, feDropShadow,
-/// feOffset, feFlood, feComposite, feMerge, feMorphology, a feBlend as the
-/// normal mode, and a feColorMatrix or a feComponentTransfer that makes a shape
-/// one color or fades it; so do the blur, drop-shadow and opacity of a filter
-/// property. What is blurred is a picture under the element or over it, of 72 to
-/// 360 pixels to the inch, and the element itself is drawn as it is without one.
+/// feOffset, feFlood, feComposite, feMerge, feMorphology, feBlend, and a
+/// feColorMatrix or a feComponentTransfer that makes a shape one color or fades
+/// it; so do the blur, drop-shadow and opacity of a filter property. What is
+/// blurred is a picture under the element or over it, of 72 to 360 pixels to the
+/// inch, and the element itself is drawn as it is without one.
 /// The steps of other kinds are left out, an element that would not be drawn
 /// without them is drawn as it is, and so is a picture blurred in its own
 /// colors. An image with more shadows and blurs than can be drawn in some
-/// seconds has coarser ones, and then the PDF is not completed. Blend modes are
-/// not drawn.
+/// seconds has coarser ones, and then the PDF is not completed. The
+/// mix-blend-mode of an element mixes it with what is under it in the image, not
+/// with what is on the page under the image, and up to the element it is in that
+/// has an opacity, a clip-path, a mask, a filter, a blend mode or the isolation
+/// isolate, as in a browser; plus-lighter, and the blend mode of a tspan, are
+/// not drawn, and what a filter blurs in its own colors is blurred without blend
+/// modes.
 pub struct SvgImage {
     pub x: f64,
     pub y: f64,
@@ -3507,6 +3574,7 @@ impl SvgImage {
             attribute_cache: HashMap::new(),
             paths: Vec::new(),
             clip_shapes: Vec::new(),
+            blended: false,
             all_switches: Vec::new(),
             size: ImageSize::default(),
             with_text: options.text,

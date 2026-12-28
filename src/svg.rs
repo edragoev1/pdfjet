@@ -10,7 +10,8 @@ use crate::image::ORIENTATION_MATRICES;
 use crate::page::{BUTT, MITER_JOIN, PageRef};
 use crate::page_form::matrix_of;
 use crate::pdf::{PageId, Pdf};
-use crate::svg_filter_draw::{Filtering, draw_filter};
+use crate::svg_blend::group_space;
+use crate::svg_filter_draw::{ElementFilter, Filtering, draw_filter};
 use crate::svg_gradient::{GradientFill, bounds, inverse};
 use crate::svg_image::{
     Clip, Group, NONE, SVG_MITER_LIMIT, SvgImage, SvgPath, SvgText, dash_phase, decode_svg, multiply, run_clips,
@@ -208,8 +209,14 @@ pub(crate) fn draw_paths(p: &mut PageRef, image: &SvgImage, paths: &[Clip], draw
     }
 }
 
-/// A path, a text, a picture or an element that is one group, drawn
+/// A path, a text, a picture or an element that is one group, drawn in its
+/// blend mode
 fn draw_any(p: &mut PageRef, image: &SvgImage, path: &SvgPath, drawn: &mut Drawn) {
+    let blend = !path.blend.is_empty();
+    if blend {
+        p.save_graphics_state();
+        p.set_blend_mode(path.blend);
+    }
     if let Some(group) = &path.group {
         draw_group(p, image, path, group, drawn);
     } else if let Some(text) = &path.text {
@@ -219,16 +226,20 @@ fn draw_any(p: &mut PageRef, image: &SvgImage, path: &SvgPath, drawn: &mut Drawn
     } else {
         draw_path(p, image, path, drawn);
     }
+    if blend {
+        p.restore_graphics_state();
+    }
 }
 
-/// drawGroup: what an element with a mask or an opacity draws is one
-/// transparency group, so that shapes in it that overlap fade as one, and what
+/// drawGroup: what an element with a mask, an opacity or a blend mode draws is
+/// one transparency group, so that shapes in it that overlap fade as one, and what
 /// its mask draws is the group of the soft mask that fades it
 fn draw_group(p: &mut PageRef, image: &SvgImage, path: &SvgPath, group: &Group, drawn: &mut Drawn) {
     if group.opacity == 0.0 {
         return;
     }
-    if path.filter.is_some() && group.mask.is_none() && group.opacity == 1.0 {
+    let blends = path.filter.as_ref().is_some_and(ElementFilter::blends);
+    if path.filter.is_some() && group.mask.is_none() && group.opacity == 1.0 && path.blend.is_empty() && !blends {
         draw_filter(p, image, path, drawn);
         return;
     }
@@ -244,7 +255,7 @@ fn draw_group(p: &mut PageRef, image: &SvgImage, path: &SvgPath, group: &Group, 
     } else {
         draw_paths(p, image, &group.paths, drawn);
     }
-    let painted = p.end_form(bx, "/DeviceRGB");
+    let painted = p.end_form(bx, group_space(path.isolated || blends));
     p.save_graphics_state();
     if let Some(mask) = mask {
         p.set_form_mask(mask, group.mask_alpha);

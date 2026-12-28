@@ -8,6 +8,7 @@ use crate::font::{Font, FontId, f};
 use crate::page::{MITER_JOIN, PageRef};
 use crate::page_form::matrix_of;
 use crate::svg::{Drawn, append_operations, clip_to, draw_paths, draw_picture, form_box};
+use crate::svg_blend::{BlendMode, group_space};
 use crate::svg_filter::{Filter, Kind, Layer, Plane};
 use crate::svg_gradient::{bounds, finite_inverse, fraction, max, min};
 use crate::svg_image::{
@@ -89,6 +90,8 @@ pub(crate) struct FilterPart {
     /// The box of the filter, when it cuts the element
     pub(crate) region: Option<Vec<PathOp>>,
     pub(crate) picture: Option<Picture>,
+    /// How it is mixed with the parts under it, or ""
+    pub(crate) blend: BlendMode,
 }
 
 /// A layer that needs a picture, once it is drawn
@@ -102,6 +105,11 @@ enum Blurred {
 impl ElementFilter {
     pub(crate) fn new(filter: Rc<Filter>, matrix: Matrix, viewport: [f64; 2]) -> ElementFilter {
         ElementFilter { filter, matrix, viewport, parts: Parts::default() }
+    }
+
+    /// Whether a step of it blends its layers
+    pub(crate) fn blends(&self) -> bool {
+        self.filter.blends
     }
 
     /// What it drew
@@ -446,6 +454,7 @@ fn filter_parts(
             cut: None,
             region: None,
             picture: None,
+            blend: layer.blend,
         };
         let mut plane = &layer.plane;
         if let (Kind::In | Kind::Out, Some(a), Some(b)) = (plane.kind, &plane.a, &plane.b)
@@ -477,10 +486,14 @@ fn filter_parts(
         if moved[0] < inside[0] || moved[1] < inside[1] || moved[2] > inside[2] || moved[3] > inside[3] {
             part.region = Some(region.operations(&m));
         }
-        covered = covered || part.graphic && dx == 0.0 && dy == 0.0 && alpha == 1.0 && part.cut.is_none();
+        let whole = dx == 0.0 && dy == 0.0 && alpha == 1.0 && part.cut.is_none() && part.blend.is_empty();
+        covered = covered || part.graphic && whole;
         parts.push(part);
     }
     parts.reverse();
+    if let Some(first) = parts.first_mut() {
+        first.blend = ""; // There is nothing under it
+    }
     Some(parts)
 }
 
@@ -583,7 +596,17 @@ fn blur_layer(
 impl FilterPart {
     /// The element as it is
     fn plain() -> FilterPart {
-        FilterPart { graphic: true, color: 0, alpha: 1.0, dx: 0.0, dy: 0.0, cut: None, region: None, picture: None }
+        FilterPart {
+            graphic: true,
+            color: 0,
+            alpha: 1.0,
+            dx: 0.0,
+            dy: 0.0,
+            cut: None,
+            region: None,
+            picture: None,
+            blend: "",
+        }
     }
 
     fn is_plain(&self) -> bool {
@@ -593,6 +616,7 @@ impl FilterPart {
             && self.alpha == 1.0
             && self.cut.is_none()
             && self.region.is_none()
+            && self.blend.is_empty()
     }
 }
 
@@ -621,7 +645,7 @@ pub(crate) fn draw_filter(p: &mut PageRef, image: &SvgImage, path: &SvgPath, dra
         (dx, dy) = (max(dx, part.dx.abs()), max(dy, part.dy.abs()));
     }
     let plain = parts.iter().any(FilterPart::is_plain);
-    if uses == 1 && plain {
+    if uses == 1 && plain && !path.isolated {
         uses = 0; // Drawn as it is, with no form
     }
     // The element is drawn once, in a form for all parts, as each filter in it
@@ -640,7 +664,7 @@ pub(crate) fn draw_filter(p: &mut PageRef, image: &SvgImage, path: &SvgPath, dra
         };
         p.begin_form();
         draw_paths(p, image, &group.paths, drawn);
-        form = Some(p.end_form(own, "/DeviceRGB"));
+        form = Some(p.end_form(own, group_space(path.isolated)));
     }
     for part in parts.iter() {
         if !part.is_plain() {
@@ -667,6 +691,14 @@ fn draw_filter_part(
     if !image.clips_are_writable(&path.clips, height)
         || !image.are_writable(part.region.as_deref().unwrap_or(&[]), height)
     {
+        return;
+    }
+    if !part.blend.is_empty() {
+        let normal = FilterPart { blend: "", ..part.clone() };
+        p.save_graphics_state();
+        p.set_blend_mode(part.blend);
+        draw_filter_part(p, image, path, &normal, group, bx);
+        p.restore_graphics_state();
         return;
     }
     if let (Some(cut), Some(shape), Some(bx)) = (part.cut, group, bx) {

@@ -5,6 +5,7 @@
 //! The numbers are those of Go's svgfilter.go, each operation in its order.
 
 use crate::strings::trim_space;
+use crate::svg_blend::{BlendMode, blend_mode};
 use crate::svg_image::{
     NONE, State, attribute, lower_each, new_state, parse_svg_numbers, parse_svg_opacity, set_property, svg_text_length,
 };
@@ -24,6 +25,8 @@ pub struct Filter {
     pub(crate) user_space: bool,
     /// primitiveUnits="objectBoundingBox"
     in_box: bool,
+    /// A feBlend of it has a mode that is not normal
+    pub(crate) blends: bool,
     /// Functions, which have no x, y, width and height
     pub(crate) unbounded: bool,
     pub(crate) x: String,
@@ -53,6 +56,8 @@ pub(crate) struct Step {
     /// color-interpolation-filters="linearRGB", as it is unless given
     linear: bool,
     operator: String,
+    /// Of feBlend
+    blend: BlendMode,
     k: [f64; 4],
     /// Of feColorMatrix and feComponentTransfer, or None for one that is not
     /// drawn
@@ -70,6 +75,7 @@ impl Step {
             alpha: 1.0,
             linear: false,
             operator: String::new(),
+            blend: "",
             k: [0.0; 4],
             matrix: None,
         }
@@ -129,6 +135,7 @@ pub(crate) fn read_filter(
         steps: Vec::new(),
         user_space: value(element, "filterUnits") == "userSpaceOnUse",
         in_box: value(element, "primitiveUnits") == "objectBoundingBox",
+        blends: false,
         unbounded: false,
         x: value(element, "x"),
         y: value(element, "y"),
@@ -173,7 +180,11 @@ pub(crate) fn read_filter(
                 step.operator = value(child, "operator");
             }
             "feOffset" => (step.x, step.y) = (number("dx", 0.0), number("dy", 0.0)),
-            "feBlend" => step.inputs.push(input(child, "in2")),
+            "feBlend" => {
+                step.inputs.push(input(child, "in2"));
+                step.blend = blend_mode(&value(child, "mode")).unwrap_or("");
+                filter.blends |= !step.blend.is_empty();
+            }
             "feComposite" => {
                 step.inputs.push(input(child, "in2"));
                 step.operator = value(child, "operator");
@@ -407,6 +418,8 @@ pub(crate) struct Layer {
     /// In the colors of the element
     pub(crate) graphic: bool,
     pub(crate) color: i64,
+    /// How it is mixed with the layers under it, or ""
+    pub(crate) blend: BlendMode,
     /// In colors that are not known: it is not drawn, but its shape may be
     unknown: bool,
 }
@@ -416,7 +429,7 @@ fn plane_of(kind: Kind, a: Option<&Rc<Plane>>, b: Option<&Rc<Plane>>, k: [f64; 4
 }
 
 fn layer_of(plane: Rc<Plane>, color: i64) -> Layer {
-    Layer { plane, graphic: false, color, unknown: false }
+    Layer { plane, graphic: false, color, blend: "", unknown: false }
 }
 
 fn each(layers: &[Layer], change: impl Fn(&Rc<Plane>) -> Rc<Plane>) -> Vec<Layer> {
@@ -450,7 +463,7 @@ impl Filter {
         for step in &self.steps {
             let of = |input: Option<&Input>| match input {
                 Some(Input::Graphic) => {
-                    vec![Layer { plane: source.clone(), graphic: true, color: 0, unknown: false }]
+                    vec![Layer { plane: source.clone(), graphic: true, color: 0, blend: "", unknown: false }]
                 }
                 Some(Input::Alpha) => vec![layer_of(source.clone(), 0)],
                 Some(&Input::Step(step)) => results[step].clone(),
@@ -487,9 +500,13 @@ impl Filter {
                     result
                 }
                 "feMerge" => step.inputs.iter().flat_map(|input| of(Some(input))).collect(),
-                // On what is transparent, as a shadow is, every mode is the
-                // normal one
-                "feBlend" => over(&input2, &input),
+                "feBlend" => {
+                    let mut result = over(&input2, &input);
+                    for layer in result.iter_mut().skip(input2.len()).filter(|layer| layer.blend.is_empty()) {
+                        layer.blend = step.blend;
+                    }
+                    result
+                }
                 "feColorMatrix" | "feComponentTransfer" => match &step.matrix {
                     None => {
                         partly = true;
@@ -528,7 +545,7 @@ impl Filter {
                             } else {
                                 plane_of(Kind::Arithmetic, Some(&a), Some(&b), step.k)
                             };
-                            vec![Layer { plane, graphic: false, color: 0, unknown: true }]
+                            vec![Layer { plane, graphic: false, color: 0, blend: "", unknown: true }]
                         }
                         _ => over(&input2, &input),
                     }
@@ -620,6 +637,9 @@ impl Layer {
         if source && !one {
             self.plane = scaled(&self.plane, m[18], m[19]);
             return self;
+        }
+        if one {
+            self.blend = ""; // The same color as what is under it
         }
         let channel = |shift: u32| {
             // 0 to 1

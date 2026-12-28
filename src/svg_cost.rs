@@ -6,14 +6,15 @@
 //! stops of its gradient for a stroke or a text of a gradient, two forms for
 //! a fill or a stroke of a pattern and what is in its tile for each size it
 //! is read at, the pixels and the bytes of a picture, a form for a group with
-//! an opacity or a filter, the steps of the filter and its blurs, and what is
-//! in it again, as it is drawn as pixels, a matrix for each letter of a text on
-//! a path, and what the rules of the style sheet for an element take to
+//! an opacity or a filter, two for an element with a blend mode, the steps of
+//! the filter and its blurs, and what is in it again, as it is drawn as pixels,
+//! a matrix for each letter of a text on a path, and what the rules of the style sheet for an element take to
 //! find and to apply; an SVG that cannot be read costs nothing here, and is
 //! refused where it is drawn, but one past the limits of the style sheet is
 //! past the room.
 
 use crate::strings::trim_space;
+use crate::svg_blend::blend_mode;
 use crate::svg_image::{
     MAX_SVG_PROPERTY, attribute, determinant, is_gradient, parse_svg_declarations, parse_svg_opacity, parse_svg_paint,
     parse_svg_transform, svg_href, svg_href_value, svg_url_id,
@@ -52,6 +53,9 @@ const SLOTS: usize = 7;
 const REGION_COST: i64 = 9;
 /// The form of a group with an opacity, as an element
 const GROUP_COST: i64 = 20;
+/// The forms of an element with a blend mode: its own, and that of the element
+/// it is in that isolates it, or of the image
+const BLEND_COST: i64 = 40;
 /// A step of a filter that blurs: a picture, of up to 2,000,000 pixels
 const BLUR_COST: i64 = 100;
 /// The matrix of a letter on a path
@@ -106,12 +110,13 @@ pub fn svg_cost(bytes: &[u8], room: i64) -> i64 {
 
 /// What an element declares: of each slot the element it names, or that it
 /// names none, or None for a slot it does not set; whether it has an opacity
-/// other than 1, what its filter costs, how much its transform scales it, and what the rules for it
-/// cost
+/// other than 1 and a blend mode other than normal, what its filter costs, how
+/// much its transform scales it, and what the rules for it cost
 #[derive(Clone, Default)]
 struct Declared {
     slots: [Option<Option<NodeId>>; SLOTS],
     fades: bool,
+    blends: bool,
     /// What its filter costs, 0 for none
     filter: i64,
     scale: Option<f64>,
@@ -232,7 +237,8 @@ impl<'a> Cost<'a> {
         d.scale = transform.map(|m| determinant(&m).abs().sqrt());
         let mut style = None;
         for (name, value) in &n.attributes {
-            if name.contains(':') {
+            // The blend mode is a property of CSS, and no attribute
+            if name.contains(':') || name == "mix-blend-mode" {
                 continue;
             }
             self.declare(&mut d, name, value);
@@ -264,6 +270,15 @@ impl<'a> Cost<'a> {
     /// left out, as the engine leaves it out
     fn declare(&self, d: &mut Declared, name: &str, value: &str) {
         let value = trim_space(value);
+        if name == "mix-blend-mode" && value.len() <= MAX_SVG_PROPERTY {
+            let mode = value.to_lowercase();
+            if mode == "inherit" {
+                d.blends = true; // As what it is in may be
+            } else if let Some(mode) = blend_mode(&mode) {
+                d.blends = !mode.is_empty();
+            }
+            return;
+        }
         if value == "inherit" || value.len() > MAX_SVG_PROPERTY {
             return;
         }
@@ -493,6 +508,9 @@ impl<'a> Cost<'a> {
                 if d.filter > 0 && !matches!(name, "tspan" | "textPath") {
                     cost += d.filter;
                     within.filters += 1;
+                }
+                if d.blends && !matches!(name, "marker" | "tspan" | "textPath") {
+                    cost += BLEND_COST;
                 }
                 // One shape or text is faded with no form
                 let marked = MARKED.contains(&name) && inherited[..FILL].iter().any(Option::is_some);

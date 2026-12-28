@@ -570,6 +570,10 @@ The shadows and blurs of an SVG, a `<filter>` or the `drop-shadow()` and
 for all that are the same; the shapes stay sharp. The text of a `<textPath>`
 follows its path, and stays text.
 
+The blend modes of an SVG, the `mix-blend-mode` of a style and the `mode` of an
+`<feBlend>`, mix an element with what is under it in the image, not with what
+is on the page under the image. `plus-lighter` is not drawn.
+
 **Many documents with the same fonts and images,** a server's invoices or
 a batch of letters: prepare them once, and give what `prepareFont` and
 `prepareImage` return in place of the bytes. A prepared font is copied

@@ -10,6 +10,7 @@ use crate::otf::is_mark;
 use crate::page_form::FormDrawing;
 use crate::pdf::{AnnotId, Annotation, Core, ElemId, Heading, StructElement, hex_of};
 use crate::strings::{fields, trim_space};
+use crate::svg_blend::BlendMode;
 use crate::svg_text_path::TextPiece;
 use crate::table_lines::TableLines;
 
@@ -492,9 +493,23 @@ impl PageRef<'_> {
     }
 
     pub fn set_alphas(&mut self, stroking_alpha: f64, non_stroking_alpha: f64) {
+        self.set_state(stroking_alpha, non_stroking_alpha, "");
+    }
+
+    /// Mixes what is drawn next with what is under it in the blend mode, a name
+    /// of the PDF, until the graphics state is restored
+    pub(crate) fn set_blend_mode(&mut self, mode: BlendMode) {
+        self.set_state(1.0, 1.0, mode);
+    }
+
+    /// The graphics state of the opacities and of the blend mode, "" for none
+    fn set_state(&mut self, stroking_alpha: f64, non_stroking_alpha: f64, mode: BlendMode) {
         let stroking = if (0.0..=1.0).contains(&stroking_alpha) { f(stroking_alpha) } else { 1.0 };
         let non_stroking = if (0.0..=1.0).contains(&non_stroking_alpha) { f(non_stroking_alpha) } else { 1.0 };
-        let state = format!("/CA {} /ca {}", self.num(stroking), self.num(non_stroking));
+        let mut state = format!("/CA {} /ca {}", self.num(stroking), self.num(non_stroking));
+        if !mode.is_empty() {
+            state += &format!(" /BM /{mode}");
+        }
         let value = self.page.form.as_ref().map(|_| format!("<< {state} >>"));
         let n = self.core.state_number(state);
         if let Some(value) = value {

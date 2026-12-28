@@ -50,7 +50,8 @@ impl PageRef<'_> {
 
     /// The number of the form drawn since begin_form, one for each content
     /// however often it is drawn: its bounding box on the page, and the color
-    /// space of its transparency group, or "" for none
+    /// space of its transparency group, with what else the group is, or "" for
+    /// none
     pub(crate) fn end_form(&mut self, bx: [f64; 4], group: &str) -> i64 {
         let mut dict = format!("/Type /XObject /Subtype /Form /BBox [ {} ]", bx.map(format_float32).join(" "));
         if !group.is_empty() {
