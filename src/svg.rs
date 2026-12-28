@@ -10,7 +10,7 @@ use crate::page::{BUTT, MITER_JOIN, PageRef};
 use crate::pdf::{PageId, Pdf};
 use crate::svg_gradient::{GradientFill, bounds};
 use crate::svg_image::{
-    Clip, Masked, NONE, SVG_MITER_LIMIT, SvgImage, SvgPath, SvgText, dash_phase, decode_svg, run_clips, runes_of,
+    Clip, Group, NONE, SVG_MITER_LIMIT, SvgImage, SvgPath, SvgText, dash_phase, decode_svg, run_clips, runes_of,
 };
 use crate::svg_path_data::PathOp;
 
@@ -161,11 +161,11 @@ pub(crate) fn draw_svg_in_fonts(
     Ok(())
 }
 
-/// A path, a text or an element with a mask, drawn; spent is the pieces of the
-/// shadings of the gradients of the image so far
+/// A path, a text or an element that is one group, drawn; spent is the pieces
+/// of the shadings of the gradients of the image so far
 fn draw_any(p: &mut PageRef, image: &SvgImage, path: &SvgPath, spent: &mut i64) {
-    if let Some(masked) = &path.masked {
-        draw_masked(p, image, masked, spent);
+    if let Some(group) = &path.group {
+        draw_group(p, image, group, spent);
     } else if let Some(text) = &path.text {
         draw_text(p, image, &text.borrow(), &path.clips, spent);
     } else {
@@ -173,10 +173,13 @@ fn draw_any(p: &mut PageRef, image: &SvgImage, path: &SvgPath, spent: &mut i64) 
     }
 }
 
-/// drawMasked: what an element with a mask draws is one transparency group,
-/// so that shapes in it that overlap fade as one, and what its mask draws is
-/// the group of the soft mask that fades it
-fn draw_masked(p: &mut PageRef, image: &SvgImage, masked: &Masked, spent: &mut i64) {
+/// drawGroup: what an element with a mask or an opacity draws is one
+/// transparency group, so that shapes in it that overlap fade as one, and what
+/// its mask draws is the group of the soft mask that fades it
+fn draw_group(p: &mut PageRef, image: &SvgImage, group: &Group, spent: &mut i64) {
+    if group.opacity == 0.0 {
+        return;
+    }
     let Some(bx) = form_box(p, image) else { return };
     let mut form = |paths: &[Clip]| {
         p.begin_form();
@@ -188,11 +191,16 @@ fn draw_masked(p: &mut PageRef, image: &SvgImage, masked: &Masked, spent: &mut i
         }
         p.end_form(bx, "/DeviceRGB")
     };
-    let mask = form(&masked.mask);
-    let group = form(&masked.group);
+    let mask = group.mask.as_ref().map(|paths| form(paths));
+    let drawn = form(&group.paths);
     p.save_graphics_state();
-    p.set_form_mask(mask, masked.alpha);
-    p.draw_form(group);
+    if let Some(mask) = mask {
+        p.set_form_mask(mask, group.mask_alpha);
+    }
+    if group.opacity < 1.0 {
+        p.set_alphas(group.opacity, group.opacity);
+    }
+    p.draw_form(drawn);
     p.restore_graphics_state();
 }
 

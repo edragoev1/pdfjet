@@ -18,10 +18,11 @@ use crate::fastfloat::append_precise;
 use crate::font::f;
 use crate::strings::trim_space;
 use crate::svg_image::{
-    IDENTITY, Matrix, State, attribute, determinant, hypot, is_gradient, multiply, parse_svg_color,
-    parse_svg_declarations, parse_svg_length, parse_svg_transform, svg_href,
+    IDENTITY, Matrix, State, attribute, determinant, hypot, is_gradient, multiply, parse_svg_color, parse_svg_length,
+    parse_svg_transform, svg_href,
 };
 use crate::svg_path_data::{PathOp, parse_go_float};
+use crate::svg_style::StyleSheet;
 use crate::xml_parser::{NodeId, XmlDoc};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -120,6 +121,15 @@ fn max(x: f64, y: f64) -> f64 {
 /// which may go round in a circle. A gradient without stops is none, and is
 /// left out, as the mean colors of the gradients leave it out.
 pub fn read_gradients(doc: &XmlDoc, ids: &HashMap<String, NodeId>) -> Result<HashMap<String, Rc<Gradient>>, String> {
+    gradients_of(doc, ids, &mut StyleSheet::of(doc))
+}
+
+/// read_gradients, with the rules of the file for the stops
+pub(crate) fn gradients_of(
+    doc: &XmlDoc,
+    ids: &HashMap<String, NodeId>,
+    rules: &mut StyleSheet,
+) -> Result<HashMap<String, Rc<Gradient>>, String> {
     let mut gradients = HashMap::new();
     let mut stops_of: HashMap<NodeId, Rc<Vec<Stop>>> = HashMap::new();
     // In the order of the document, so that the first error is always the same
@@ -155,7 +165,7 @@ pub fn read_gradients(doc: &XmlDoc, ids: &HashMap<String, NodeId>) -> Result<Has
                 let own = match stops_of.get(&c) {
                     Some(s) => s.clone(),
                     None => {
-                        let s = Rc::new(read_stops(doc, c)?);
+                        let s = Rc::new(read_stops(doc, c, rules)?);
                         stops_of.insert(c, s.clone());
                         s
                     }
@@ -191,8 +201,8 @@ pub fn read_gradients(doc: &XmlDoc, ids: &HashMap<String, NodeId>) -> Result<Has
 /// The stops of a gradient element itself, at most MAX_STOPS: an offset is a
 /// number or a percentage, kept from 0 to 1 and never before the offset of the
 /// stop before it; a stop-color is black and a stop-opacity 1 unless given, as
-/// attributes or in its style
-fn read_stops(doc: &XmlDoc, gradient: NodeId) -> Result<Vec<Stop>, String> {
+/// attributes, in rules for it or in its style
+fn read_stops(doc: &XmlDoc, gradient: NodeId, rules: &mut StyleSheet) -> Result<Vec<Stop>, String> {
     let mut stops = Vec::new();
     let mut previous = 0.0;
     for &child in &doc.nodes[gradient].children {
@@ -204,7 +214,7 @@ fn read_stops(doc: &XmlDoc, gradient: NodeId) -> Result<Vec<Stop>, String> {
         let offset = attribute(a, "offset").unwrap_or("");
         let mut stop_color = attribute(a, "stop-color").unwrap_or("").to_string();
         let mut stop_opacity = attribute(a, "stop-opacity").unwrap_or("").to_string();
-        for (name, value) in parse_svg_declarations(attribute(a, "style").unwrap_or("")) {
+        for (name, value) in rules.stop_declarations(child)? {
             match name.as_str() {
                 "stop-color" => stop_color = value,
                 "stop-opacity" => stop_opacity = value,

@@ -4,8 +4,9 @@
 use crate::color_names::color_of;
 use crate::font::{Font, FontId, f};
 use crate::strings::{fields, quote, quote_bytes, trim_space};
-use crate::svg_gradient::{Gradient, GradientFill, bounds, fraction, inverse, read_gradients};
+use crate::svg_gradient::{Gradient, GradientFill, bounds, fraction, gradients_of, inverse};
 use crate::svg_path_data::{PathOp, after_exponent, is_svg_space, new_path_op, parse_go_float};
+use crate::svg_style::StyleSheet;
 use crate::trig;
 use crate::xml_parser::{NodeId, XmlDoc};
 use std::cell::RefCell;
@@ -50,7 +51,6 @@ const MAX_SVG_OPERATIONS: i64 = 400000;
 const MAX_SVG_ATTRIBUTE_TEXT: i64 = 2000000;
 const MAX_SVG_DEPTH: usize = 48;
 const KAPPA: f64 = 0.5522847498307936;
-const MAX_SVG_APPLIED: usize = 1000000;
 
 /// A <switch>: the languages of each child, and the child chosen
 pub struct Switch {
@@ -306,12 +306,6 @@ fn set_font(state: &mut State, value: &str) {
     }
 }
 
-#[derive(Clone)]
-pub(crate) struct Rule {
-    pub(crate) class_name: String,
-    pub(crate) declarations: Rc<Vec<(String, String)>>,
-}
-
 /// A clip path, which the paths it clips and the image share: the image
 /// scales it in place
 pub type Clip = Rc<RefCell<SvgPath>>;
@@ -342,19 +336,25 @@ pub struct SvgPath {
     pub gradient: Option<GradientFill>,
     /// The gradient the stroke is, or None for its color
     pub stroke_gradient: Option<GradientFill>,
-    /// Of an element with a mask, which has no operations: what it draws and
-    /// what its mask draws
-    pub masked: Option<Masked>,
+    /// Of an element with a mask or an opacity, which has no operations: what
+    /// it draws, as one group
+    pub group: Option<Group>,
 }
 
-/// What an element with a mask draws, and what its mask does, whose alpha
-/// fades it, or else its luminosity. The image scales the paths in place, as
-/// it does the clip paths.
+/// What an element with a mask or an opacity draws, its opacity, and what its
+/// mask draws, or None, whose alpha fades it, or else its luminosity. The image
+/// scales the paths in place, as it does the clip paths.
 #[derive(Clone)]
-pub struct Masked {
-    pub group: Vec<Rc<RefCell<SvgPath>>>,
-    pub mask: Vec<Rc<RefCell<SvgPath>>>,
-    pub alpha: bool,
+pub struct Group {
+    pub paths: Vec<Rc<RefCell<SvgPath>>>,
+    pub opacity: f64,
+    pub mask: Option<Vec<Rc<RefCell<SvgPath>>>>,
+    pub mask_alpha: bool,
+}
+
+/// The paths shared, for a group and the image, which scales them
+fn shared(paths: Vec<SvgPath>) -> Vec<Rc<RefCell<SvgPath>>> {
+    paths.into_iter().map(|path| Rc::new(RefCell::new(path))).collect()
 }
 
 impl SvgPath {
@@ -371,7 +371,7 @@ pub fn new_path(operations: Vec<PathOp>) -> SvgPath {
         glyphs: 0,
         gradient: None,
         stroke_gradient: None,
-        masked: None,
+        group: None,
         operations,
         fill: NONE,
         stroke: NONE,
@@ -610,7 +610,7 @@ pub(crate) fn svg_url_id(value: &str) -> String {
 }
 
 /// A paint: its color, its alpha and whether it is currentColor
-fn parse_svg_paint(paints: &HashMap<String, i64>, value: &str) -> Result<Option<(i64, f64, bool)>, String> {
+pub(crate) fn parse_svg_paint(paints: &HashMap<String, i64>, value: &str) -> Result<Option<(i64, f64, bool)>, String> {
     let mut value = value.to_string();
     if value.starts_with("url(") {
         let Some(end) = value.find(')') else { return Ok(None) };
@@ -631,7 +631,7 @@ fn parse_svg_paint(paints: &HashMap<String, i64>, value: &str) -> Result<Option<
     Ok(parse_svg_color(&value)?.map(|(c, a)| (c, a, false)))
 }
 
-fn parse_svg_opacity(value: &str) -> Option<f64> {
+pub(crate) fn parse_svg_opacity(value: &str) -> Option<f64> {
     let (v, scale) = match value.strip_suffix('%') {
         Some(v) => (v, 0.01),
         None => (value, 1.0),
@@ -837,81 +837,6 @@ fn drawn_stroke_alpha(state: &State) -> f64 {
     f(f(state.stroke_opacity * state.opacity) * alpha)
 }
 
-#[derive(Default)]
-struct StyleSheet {
-    rules: Vec<Rule>,
-    by_class: HashMap<String, Vec<usize>>,
-    applied: usize,
-    added: HashSet<NodeId>,
-}
-
-impl StyleSheet {
-    fn add_element(&mut self, id: NodeId, text: &str) {
-        if self.added.insert(id) {
-            self.add(parse_svg_style_sheet(text));
-        }
-    }
-
-    fn add(&mut self, rules: Vec<Rule>) {
-        for rule in rules {
-            self.by_class.entry(rule.class_name.clone()).or_default().push(self.rules.len());
-            self.rules.push(rule);
-        }
-    }
-
-    fn for_classes(&mut self, classes: &[&str]) -> Result<Vec<Rule>, String> {
-        let mut indexes = Vec::new();
-        let mut seen = HashSet::new();
-        for &c in classes {
-            if !seen.insert(c) {
-                continue;
-            }
-            if let Some(ix) = self.by_class.get(c) {
-                indexes.extend_from_slice(ix);
-            }
-        }
-        indexes.sort_unstable();
-        let rules: Vec<Rule> = indexes.iter().map(|&i| self.rules[i].clone()).collect();
-        for rule in &rules {
-            self.applied += rule.declarations.len();
-            if self.applied > MAX_SVG_APPLIED {
-                return Err(format!("The style sheet of the SVG applies more than {MAX_SVG_APPLIED} declarations."));
-            }
-        }
-        Ok(rules)
-    }
-}
-
-pub(crate) fn parse_svg_style_sheet(text: &str) -> Vec<Rule> {
-    let mut uncommented = String::new();
-    let mut text = text;
-    loop {
-        let Some(start) = text.find("/*") else {
-            uncommented += text;
-            break;
-        };
-        uncommented += &text[..start];
-        let Some(end) = text[start + 2..].find("*/").map(|e| e + start + 2) else { break };
-        uncommented.push(' ');
-        text = &text[end + 2..];
-    }
-    let mut rules = Vec::new();
-    for block in uncommented.split('}') {
-        let Some(open) = block.find('{') else { continue };
-        let declarations = Rc::new(parse_svg_declarations(&block[open + 1..]));
-        for selector in block[..open].split(',') {
-            let selector = trim_space(selector);
-            if selector.len() > 1
-                && selector.starts_with('.')
-                && selector[1..].chars().all(|c| c == '-' || c == '_' || c.is_ascii_alphanumeric() || c as u32 >= 0x80)
-            {
-                rules.push(Rule { class_name: selector[1..].to_string(), declarations: declarations.clone() });
-            }
-        }
-    }
-    rules
-}
-
 pub(crate) fn parse_svg_declarations(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for declaration in text.split(';') {
@@ -1044,7 +969,15 @@ pub(crate) fn svg_href(attrs: &[(String, String)]) -> String {
     if h.len() > 1 && h.starts_with('#') { h[1..].to_string() } else { String::new() }
 }
 
-fn element_state(parent: &State, rules: &mut StyleSheet, attributes: &[(&str, &str)]) -> Result<State, String> {
+/// The state of an element whose parent has the given one: its presentation
+/// attributes, in their order, then the rules of the style sheet for it, the
+/// least specific first, then its style attribute, and its transform
+fn element_state(
+    parent: &State,
+    rules: &mut StyleSheet,
+    node: NodeId,
+    attributes: &[(&str, &str)],
+) -> Result<State, String> {
     let mut state = parent.clone();
     state.parent_font_size = parent.font_size;
     state.parent_font_weight = parent.font_weight;
@@ -1057,9 +990,8 @@ fn element_state(parent: &State, rules: &mut StyleSheet, attributes: &[(&str, &s
         set_property(&mut state, name, value)?;
     }
     let get = |name: &str| attributes.iter().find(|(n, _)| *n == name).map(|(_, v)| *v);
-    let classes = fields(get("class").unwrap_or(""));
-    for rule in rules.for_classes(&classes)? {
-        for (name, value) in rule.declarations.iter() {
+    for declarations in rules.for_element(node)? {
+        for (name, value) in declarations.iter() {
             set_property(&mut state, name, value)?;
         }
     }
@@ -1679,6 +1611,14 @@ impl SvgText {
         self.all = Some(all);
     }
 
+    /// Its runs faded by the opacity of its element, those of every language
+    fn fade(&mut self, opacity: f64) {
+        for run in self.runs.iter_mut().chain(self.all.iter_mut().flatten()) {
+            run.fill_alpha = f(run.fill_alpha * opacity);
+            run.stroke_alpha = f(run.stroke_alpha * opacity);
+        }
+    }
+
     /// choose: the runs in the language of the PDF, the moves of those left
     /// out kept for the next
     pub fn choose(&mut self) {
@@ -1895,7 +1835,7 @@ type Attrs<'a> = Rc<(Vec<(&'a str, &'a str)>, HashMap<&'a str, &'a str>)>;
 /// The reader of the elements, with or without the text of the SVG
 struct Reader<'a> {
     doc: &'a XmlDoc,
-    rules: StyleSheet,
+    rules: StyleSheet<'a>,
     /// The states of the elements being drawn, each shared, not copied, by
     /// what draws it
     stack: Vec<Rc<State>>,
@@ -1907,8 +1847,6 @@ struct Reader<'a> {
     counted: i64,
     attribute_text: i64,
     drawing: HashSet<NodeId>,
-    /// The element each is in, once a mask is drawn
-    parents: Option<Vec<Option<NodeId>>>,
     marker: Option<[f64; 4]>,
     switches: HashMap<NodeId, (Rc<RefCell<Switch>>, Vec<NodeId>)>,
     tests: HashMap<NodeId, Rc<RefCell<Switch>>>,
@@ -1959,7 +1897,7 @@ impl<'a> Reader<'a> {
         }
         let mut svg = new_state();
         svg.paints = Rc::new(self.gradient_colors()?);
-        svg.gradients = Rc::new(read_gradients(self.doc, &self.ids)?);
+        svg.gradients = Rc::new(gradients_of(self.doc, &self.ids, &mut self.rules)?);
         self.stack = vec![Rc::new(svg)];
         self.draw(document, false)
     }
@@ -1995,7 +1933,7 @@ impl<'a> Reader<'a> {
         Ok(colors)
     }
 
-    fn gradient_stops(&self, gradient: NodeId) -> R<(i64, bool, Option<NodeId>)> {
+    fn gradient_stops(&mut self, gradient: NodeId) -> R<(i64, bool, Option<NodeId>)> {
         let (mut red, mut green, mut blue, mut count) = (0i64, 0i64, 0i64, 0i64);
         let g = self.node(gradient);
         for &stop in &g.children {
@@ -2008,7 +1946,7 @@ impl<'a> Reader<'a> {
             if let Some(c) = attribute(&s.attributes, "stop-color") {
                 set_property(&mut state, "fill", c)?;
             }
-            for (name, value) in parse_svg_declarations(attribute(&s.attributes, "style").unwrap_or("")) {
+            for (name, value) in self.rules.stop_declarations(stop)? {
                 if name == "stop-color" {
                     set_property(&mut state, "fill", &value)?;
                 }
@@ -2083,16 +2021,53 @@ impl<'a> Reader<'a> {
         self.drawing.insert(node);
         let r = self.draw_element(node, used);
         self.drawing.remove(&node);
-        if let Some(state) = r?
+        let (masked, opacity) = r?;
+        if let Some(state) = masked
             && self.paths.len() > before
         {
-            return self.mask(&state, before);
+            self.mask(&state, before)?;
+        }
+        if opacity != 1.0 {
+            self.fade(opacity, before);
         }
         Ok(())
     }
 
-    /// The element drawn, for draw: its state, when it has a mask
-    fn draw_element(&mut self, node: NodeId, used: bool) -> R<Option<State>> {
+    /// What an element drew, the paths since before, faded by its opacity: more
+    /// than one as one group, so that shapes that overlap fade as one, and one
+    /// by its own. A shape with a fill and a stroke is one here, and its stroke
+    /// shows half of the fill under it: a group for each would make a chart of
+    /// thousands of circles several times larger.
+    fn fade(&mut self, opacity: f64, before: usize) {
+        let painted = |p: &&SvgPath| p.group.is_some() || p.text.is_some() || p.fill != NONE || p.stroke != NONE;
+        if self.paths[before..].iter().filter(painted).count() > 1 {
+            let paths = shared(self.paths.split_off(before));
+            self.clip_shapes.extend(paths.iter().cloned());
+            let mut path = new_path(Vec::new());
+            path.group = Some(Group { paths, opacity: 1.0, mask: None, mask_alpha: false });
+            self.paths.push(path);
+        }
+        for path in &mut self.paths[before..] {
+            if let Some(group) = &mut path.group {
+                group.opacity = f(group.opacity * opacity);
+            }
+            path.fill_alpha = f(path.fill_alpha * opacity);
+            path.stroke_alpha = f(path.stroke_alpha * opacity);
+            if path.fill_alpha == 0.0 {
+                path.fill = NONE;
+            }
+            if path.stroke_alpha == 0.0 {
+                path.stroke = NONE;
+            }
+            if let Some(text) = &path.text {
+                text.borrow_mut().fade(opacity);
+            }
+        }
+    }
+
+    /// The element drawn, for draw: its state, when it has a mask, and its own
+    /// opacity, which is not drawn yet
+    fn draw_element(&mut self, node: NodeId, used: bool) -> R<(Option<State>, f64)> {
         let n = self.node(node);
         let name = n.local_name();
         if !self.reusing.is_empty() {
@@ -2101,11 +2076,12 @@ impl<'a> Reader<'a> {
         }
         let attrs = self.attributes_of(node);
         let (order, attributes) = (&attrs.0, &attrs.1);
-        let mut state = element_state(self.stack.last().unwrap(), &mut self.rules, order)?;
+        let mut state = element_state(self.stack.last().unwrap(), &mut self.rules, node, order)?;
         if TEMPLATES.contains(&name) && !used {
             state.hidden = true;
         }
         state.choices = self.with_language(node, &state.choices);
+        let opacity = std::mem::replace(&mut state.opacity, 1.0);
         let masked = (!state.mask.is_empty()).then(|| state.clone());
         if !state.clip_path.is_empty() && !state.hidden {
             self.clip(&mut state)?;
@@ -2128,7 +2104,7 @@ impl<'a> Reader<'a> {
         self.stack.push(Rc::new(state));
         let r = self.draw_content(node, name, attributes);
         self.stack.pop();
-        r.map(|()| masked)
+        r.map(|()| (masked, opacity))
     }
 
     fn draw_content(&mut self, node: NodeId, name: &str, attributes: &HashMap<&str, &str>) -> R<()> {
@@ -2198,9 +2174,6 @@ impl<'a> Reader<'a> {
         }
         for &child in &self.node(node).children {
             self.draw(child, false)?;
-        }
-        if name == "style" {
-            self.rules.add_element(node, &self.node(node).text);
         }
         Ok(())
     }
@@ -2404,7 +2377,7 @@ impl<'a> Reader<'a> {
                 self.count_attributes(item)?;
             }
             let child_order = svg_attributes(&child.attributes);
-            let mut child_state = element_state(state, &mut self.rules, &child_order)?;
+            let mut child_state = element_state(state, &mut self.rules, item, &child_order)?;
             child_state.matrix = state.matrix; // A tspan has no transform
             if !self.clipping {
                 text.languages = text.languages || attribute(&child.attributes, "systemLanguage").is_some();
@@ -2480,7 +2453,7 @@ impl<'a> Reader<'a> {
         self.count_attributes(clip_path)?;
         let mut start = new_state();
         start.matrix = state.matrix;
-        let mut base = element_state(&start, &mut self.rules, &svg_attributes(&cp.attributes))?;
+        let mut base = element_state(&start, &mut self.rules, clip_path, &svg_attributes(&cp.attributes))?;
         base.hidden = false;
         let mut clip = new_path(Vec::new());
         let mut shapes: Vec<Vec<PathOp>> = Vec::new();
@@ -2490,7 +2463,7 @@ impl<'a> Reader<'a> {
             self.count_attributes(child)?;
             let c = self.node(child);
             let mut order = svg_attributes(&c.attributes);
-            let mut shape = element_state(&base, &mut self.rules, &order)?;
+            let mut shape = element_state(&base, &mut self.rules, child, &order)?;
             let mut name = c.local_name();
             let mut node = child;
             if name == "use" {
@@ -2501,7 +2474,7 @@ impl<'a> Reader<'a> {
                     multiply(&shape.matrix, &translate(parse_svg_coordinate(get("x")), parse_svg_coordinate(get("y"))));
                 let t = self.node(target);
                 order = svg_attributes(&t.attributes);
-                shape = element_state(&shape, &mut self.rules, &order)?;
+                shape = element_state(&shape, &mut self.rules, target, &order)?;
                 name = t.local_name();
                 node = target;
             }
@@ -2582,12 +2555,12 @@ impl<'a> Reader<'a> {
         base.viewport = state.viewport;
         // The mask inherits from the elements it is in, not from the one it
         // masks
-        let elements = self.with_ancestors(node);
+        let elements = self.rules.with_ancestors(node);
         self.count_operations(elements.len() as i64)?;
         for element in elements {
             self.count_attributes(element)?;
             let attrs = self.attributes_of(element);
-            base = element_state(&base, &mut self.rules, &attrs.0)?;
+            base = element_state(&base, &mut self.rules, element, &attrs.0)?;
         }
         let attrs = self.attributes_of(node);
         let get = |name: &str| attrs.1.get(name).copied();
@@ -2652,29 +2625,13 @@ impl<'a> Reader<'a> {
         if mask.is_empty() {
             return Ok(());
         }
-        let shared =
-            |paths: Vec<SvgPath>| -> Vec<Clip> { paths.into_iter().map(|p| Rc::new(RefCell::new(p))).collect() };
-        let masked = Masked { group: shared(group), mask: shared(mask), alpha };
-        self.clip_shapes.extend(masked.group.iter().chain(&masked.mask).cloned());
+        let (paths, mask) = (shared(group), shared(mask));
+        self.clip_shapes.extend(paths.iter().chain(&mask).cloned());
         let mut path = new_path(Vec::new());
         path.choices = state.choices.clone();
-        path.masked = Some(masked);
+        path.group = Some(Group { paths, opacity: 1.0, mask: Some(mask), mask_alpha: alpha });
         self.paths.push(path);
         Ok(())
-    }
-
-    /// The element after those it is in, from the svg element
-    fn with_ancestors(&mut self, node: NodeId) -> Vec<NodeId> {
-        let doc = self.doc;
-        let parents = self.parents.get_or_insert_with(|| parents_of(doc));
-        let mut elements = Vec::new();
-        let mut element = Some(node);
-        while let Some(e) = element {
-            elements.push(e);
-            element = parents[e];
-        }
-        elements.reverse();
-        elements
     }
 
     fn add_clip(&mut self, state: &mut State, clip: SvgPath) {
@@ -2846,17 +2803,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// The element each element of the document is in, by their numbers
-pub(crate) fn parents_of(doc: &XmlDoc) -> Vec<Option<NodeId>> {
-    let mut parents = vec![None; doc.nodes.len()];
-    for (element, node) in doc.nodes.iter().enumerate() {
-        for &child in &node.children {
-            parents[child] = Some(element);
-        }
-    }
-    parents
-}
-
 /// The operations taken back to the user space of the matrix, and their
 /// bounding box there, its x, y, width and height, or None for one of no width
 /// or height
@@ -2877,7 +2823,7 @@ fn add_operations(path: &SvgPath, operations: &mut Vec<PathOp>) -> bool {
         return false;
     }
     operations.extend(path.operations.iter().cloned());
-    path.masked.iter().flat_map(|m| &m.group).all(|p| add_operations(&p.borrow(), operations))
+    path.group.iter().flat_map(|g| &g.paths).all(|p| add_operations(&p.borrow(), operations))
 }
 
 pub(crate) fn is_gradient(n: &crate::xml_parser::XmlNode) -> bool {
@@ -2964,10 +2910,11 @@ impl Copier {
         path.choices = self.choices(&p.choices);
         path.text = p.text.as_ref().map(|t| self.text(t));
         path.parts = p.parts.iter().map(|c| self.clip(c)).collect();
-        path.masked = p.masked.as_ref().map(|m| Masked {
-            group: m.group.iter().map(|c| self.clip(c)).collect(),
-            mask: m.mask.iter().map(|c| self.clip(c)).collect(),
-            alpha: m.alpha,
+        path.group = p.group.as_ref().map(|g| Group {
+            paths: g.paths.iter().map(|c| self.clip(c)).collect(),
+            opacity: g.opacity,
+            mask: g.mask.as_ref().map(|m| m.iter().map(|c| self.clip(c)).collect()),
+            mask_alpha: g.mask_alpha,
         });
         path
     }
@@ -2988,7 +2935,13 @@ impl Copier {
 /// is drawn in the mean color of the stops, as viewers differ on a gradient
 /// there. A <mask> fades what its element draws, as one group, by the
 /// luminosity or, with a mask-type of alpha, the alpha of what is in it, in its
-/// maskUnits and maskContentUnits. Filters and blend modes are not drawn.
+/// maskUnits and maskContentUnits. An opacity fades what an element draws as
+/// one group too, but for the fill and the stroke of one shape, each faded by
+/// itself. Elements are styled by their attributes, a style attribute and the
+/// rules of a <style> element, wherever it is, for the names of elements, ids,
+/// classes and *, one or several together, in others or, with >, directly in
+/// them; an @media and the like are left out. Filters and blend modes are not
+/// drawn.
 pub struct SvgImage {
     pub x: f64,
     pub y: f64,
@@ -3025,7 +2978,7 @@ impl SvgImage {
         let doc = crate::xml_parser::parse_xml_skipping_doctype(&source).map_err(|e| format!("parsing SVG: {e}"))?;
         let mut r = Reader {
             doc: &doc,
-            rules: StyleSheet::default(),
+            rules: StyleSheet::of(&doc),
             stack: Vec::new(),
             root: true,
             ids: HashMap::new(),
@@ -3035,7 +2988,6 @@ impl SvgImage {
             counted: 0,
             attribute_text: 0,
             drawing: HashSet::new(),
-            parents: None,
             marker: None,
             switches: HashMap::new(),
             tests: HashMap::new(),
@@ -3255,7 +3207,7 @@ impl SvgImage {
     }
 
     /// The paths of the language's choices, as chosenPaths; those of the
-    /// elements with a mask and of their masks are asked is_chosen as they are
+    /// groups and of their masks are asked is_chosen as they are
     /// drawn
     pub fn chosen_paths(&self, language: &str) -> Vec<&SvgPath> {
         if self.switches.is_empty() {
@@ -3277,8 +3229,8 @@ impl SvgImage {
             px < -e || py < -e || px > f(self.w + e) || py > f(self.h + e)
         };
         for path in paths {
-            if let Some(masked) = &path.masked
-                && masked.group.iter().map(|p| p.borrow()).any(|p| p.is_chosen() && self.overflows(&[&p], page_height))
+            if let Some(group) = &path.group
+                && group.paths.iter().map(|p| p.borrow()).any(|p| p.is_chosen() && self.overflows(&[&p], page_height))
             {
                 return true;
             }

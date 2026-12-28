@@ -48,6 +48,7 @@ const same = (bytes) =>
     Buffer.from(bytes)
         .toString("latin1")
         .replace(/\/CreationDate <[0-9a-f]+>/, (m) => m.replace(/<[0-9a-f]+>/, (h) => `<${"0".repeat(h.length - 2)}>`))
+        .replace(/\/ModDate <[0-9a-f]+>/g, "/ModDate <0>") // Of an attached file
         .replace(/<xmp:CreateDate>[^<]*</, "<xmp:CreateDate>0<")
         .replace(/uuid:[0-9a-f]{32}/g, `uuid:${"0".repeat(32)}`)
         .replace(/\/ID\[<[0-9a-f]{32}><[0-9a-f]{32}>\]/, "/ID[0]");
