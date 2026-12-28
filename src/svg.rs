@@ -10,13 +10,14 @@ use crate::image::ORIENTATION_MATRICES;
 use crate::page::{BUTT, MITER_JOIN, PageRef};
 use crate::page_form::matrix_of;
 use crate::pdf::{PageId, Pdf};
+use crate::svg_filter_draw::{Filtering, draw_filter};
 use crate::svg_gradient::{GradientFill, bounds, inverse};
 use crate::svg_image::{
     Clip, Group, NONE, SVG_MITER_LIMIT, SvgImage, SvgPath, SvgText, dash_phase, decode_svg, multiply, run_clips,
-    runes_of,
 };
 use crate::svg_path_data::PathOp;
 use crate::svg_pattern::{PatternFill, Tile};
+use crate::svg_text_path::pieces_are_writable;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -37,11 +38,13 @@ pub fn draw_svg_element(
         let text = decode_svg(&crate::base64::base64_bytes(data))?;
         d.svgs.insert(data.to_string(), SvgImage::new(&text)?);
     }
-    let mut svg = d.svgs[data].deep_clone();
-    if element_width > 0.0 && svg.width() > 0.0 {
-        let w = svg.width();
-        svg.scale_by(f(element_width / w));
-    }
+    let svg = &d.svgs[data];
+    let mut svg = if element_width > 0.0 && svg.width() > 0.0 {
+        svg.scaled_copy(f(element_width / svg.width()))
+    } else {
+        svg.deep_clone()
+    };
+    pdf.core.svg_filter_work.get_or_insert(0);
     let language = pdf.language.clone();
     svg.set_location(e.num("x"), e.num("y"));
     draw_svg_on(&mut pdf.page(page), &svg, alt, &language, None, None)
@@ -131,14 +134,7 @@ pub(crate) fn draw_svg_in_fonts(
         p.set_line_cap_style(BUTT);
         p.set_line_join_style(MITER_JOIN);
     }
-    let miter = paths.iter().any(|path| match &path.text {
-        Some(text) => text
-            .borrow()
-            .runs
-            .iter()
-            .any(|run| run.stroke != NONE && run.line_join == MITER_JOIN && run.miter_limit == SVG_MITER_LIMIT),
-        None => path.stroke != NONE && path.line_join == MITER_JOIN && path.miter_limit == SVG_MITER_LIMIT,
-    });
+    let miter = paths.iter().any(|path| strokes_miters(path));
     if miter {
         p.save_graphics_state();
         p.float(SVG_MITER_LIMIT);
@@ -149,9 +145,18 @@ pub(crate) fn draw_svg_in_fonts(
         p.save_graphics_state();
         p.clip_rect(image.x, image.y, image.width(), image.height());
     }
-    let mut drawing = Drawn { spent: image.shading_pieces(), tiles: HashMap::new(), in_tile: false };
+    let mut used = vec![font, bold_font];
+    used.extend(markdown.iter().flat_map(|m| [m.italic, m.bold_italic, m.mono].map(Some)));
+    // What the filters of an image do is limited, or that of all the images of
+    // a document that counts it
+    let work = p.core.svg_filter_work.unwrap_or(0);
+    let filtering = Filtering::new(image, p.fonts, &used, work);
+    let mut drawing = Drawn { spent: image.shading_pieces(), tiles: HashMap::new(), in_tile: false, filtering };
     for path in &paths {
         draw_any(p, image, path, &mut drawing);
+    }
+    if let Some(work) = &mut p.core.svg_filter_work {
+        *work = drawing.filtering.work;
     }
     if clip {
         p.restore_graphics_state();
@@ -170,16 +175,43 @@ pub(crate) fn draw_svg_in_fonts(
 /// What an image has drawn so far: the pieces of the shadings of its
 /// gradients, with those of its texts, and the forms of the tiles of its
 /// patterns; and whether a tile is being drawn, which can be outside the image
-struct Drawn {
+pub(crate) struct Drawn {
     spent: i64,
     tiles: HashMap<*const Tile, i64>,
-    in_tile: bool,
+    pub(crate) in_tile: bool,
+    pub(crate) filtering: Filtering,
+}
+
+/// Whether the path strokes miters at the limit of an SVG on the page, or, of
+/// an element with a filter, what it draws there
+fn strokes_miters(path: &SvgPath) -> bool {
+    let is_svg = |stroke, join, limit| stroke != NONE && join == MITER_JOIN && limit == SVG_MITER_LIMIT;
+    if path.filter.is_some()
+        && let Some(group) = &path.group
+        && group.paths.iter().map(|path| path.borrow()).any(|path| path.is_chosen() && strokes_miters(&path))
+    {
+        return true;
+    }
+    match &path.text {
+        Some(text) => text.borrow().runs.iter().any(|run| is_svg(run.stroke, run.line_join, run.miter_limit)),
+        None => is_svg(path.stroke, path.line_join, path.miter_limit),
+    }
+}
+
+/// drawPaths: those of the paths that are chosen
+pub(crate) fn draw_paths(p: &mut PageRef, image: &SvgImage, paths: &[Clip], drawn: &mut Drawn) {
+    for path in paths {
+        let path = path.borrow();
+        if path.is_chosen() {
+            draw_any(p, image, &path, drawn);
+        }
+    }
 }
 
 /// A path, a text, a picture or an element that is one group, drawn
 fn draw_any(p: &mut PageRef, image: &SvgImage, path: &SvgPath, drawn: &mut Drawn) {
     if let Some(group) = &path.group {
-        draw_group(p, image, group, drawn);
+        draw_group(p, image, path, group, drawn);
     } else if let Some(text) = &path.text {
         draw_text(p, image, &text.borrow(), &path.clips, drawn);
     } else if path.picture.is_some() {
@@ -192,23 +224,27 @@ fn draw_any(p: &mut PageRef, image: &SvgImage, path: &SvgPath, drawn: &mut Drawn
 /// drawGroup: what an element with a mask or an opacity draws is one
 /// transparency group, so that shapes in it that overlap fade as one, and what
 /// its mask draws is the group of the soft mask that fades it
-fn draw_group(p: &mut PageRef, image: &SvgImage, group: &Group, drawn: &mut Drawn) {
+fn draw_group(p: &mut PageRef, image: &SvgImage, path: &SvgPath, group: &Group, drawn: &mut Drawn) {
     if group.opacity == 0.0 {
         return;
     }
+    if path.filter.is_some() && group.mask.is_none() && group.opacity == 1.0 {
+        draw_filter(p, image, path, drawn);
+        return;
+    }
     let Some(bx) = form_box(p, image, drawn) else { return };
-    let mut form = |paths: &[Clip]| {
+    let mask = group.mask.as_ref().map(|paths| {
         p.begin_form();
-        for path in paths {
-            let path = path.borrow();
-            if path.is_chosen() {
-                draw_any(p, image, &path, drawn);
-            }
-        }
+        draw_paths(p, image, paths, drawn);
         p.end_form(bx, "/DeviceRGB")
-    };
-    let mask = group.mask.as_ref().map(|paths| form(paths));
-    let painted = form(&group.paths);
+    });
+    p.begin_form();
+    if path.filter.is_some() {
+        draw_filter(p, image, path, drawn);
+    } else {
+        draw_paths(p, image, &group.paths, drawn);
+    }
+    let painted = p.end_form(bx, "/DeviceRGB");
     p.save_graphics_state();
     if let Some(mask) = mask {
         p.set_form_mask(mask, group.mask_alpha);
@@ -224,7 +260,7 @@ fn draw_group(p: &mut PageRef, image: &SvgImage, group: &Group, drawn: &mut Draw
 /// outside which nothing is drawn, or, of an image of no known size or of what
 /// a pattern draws, which its tiling puts in the image, more than a page; None
 /// for one a PDF cannot hold
-fn form_box(p: &PageRef, image: &SvgImage, drawn: &Drawn) -> Option<[f64; 4]> {
+pub(crate) fn form_box(p: &PageRef, image: &SvgImage, drawn: &Drawn) -> Option<[f64; 4]> {
     let (w, h) = (image.width(), image.height());
     if drawn.in_tile || w <= 0.0 || h <= 0.0 {
         return Some([-14400.0, -14400.0, 14400.0, 14400.0]);
@@ -309,12 +345,7 @@ fn paint_pattern(
             let in_tile = std::mem::replace(&mut drawn.in_tile, true);
             let Some(tile_box) = form_box(p, image, drawn) else { return };
             p.begin_form();
-            for path in &fill.tile.paths {
-                let path = path.borrow();
-                if path.is_chosen() {
-                    draw_any(p, image, &path, drawn);
-                }
-            }
+            draw_paths(p, image, &fill.tile.paths, drawn);
             let form = p.end_form(tile_box, "");
             drawn.in_tile = in_tile;
             drawn.tiles.insert(Rc::as_ptr(&fill.tile), form);
@@ -345,7 +376,7 @@ fn paint_pattern(
 }
 
 /// drawPicture: the picture of an image element
-fn draw_picture(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
+pub(crate) fn draw_picture(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
     let Some(picture) = &path.picture else { return };
     let m = picture.matrix;
     let matrix =
@@ -516,7 +547,7 @@ fn fill_gradient(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
 }
 
 /// clip: the clip paths, each a path of shapes or the glyphs of its texts
-fn clip_to(p: &mut PageRef, image: &SvgImage, clips: &[Clip]) {
+pub(crate) fn clip_to(p: &mut PageRef, image: &SvgImage, clips: &[Clip]) {
     for clip in clips {
         let c = clip.borrow();
         if !c.parts.is_empty() {
@@ -527,13 +558,8 @@ fn clip_to(p: &mut PageRef, image: &SvgImage, clips: &[Clip]) {
                 let text = part.text.as_ref().expect("a text of the clip path").borrow();
                 for run in &text.runs {
                     if run_clips(run) {
-                        let tm = image.text_matrix(&text, run, height);
-                        p.add_svg_clip_text(
-                            run.font.expect("a font for the text"),
-                            run.font_size,
-                            &runes_of(&run.text),
-                            &tm,
-                        );
+                        let font = run.font.expect("a font for the text");
+                        p.add_svg_clip_pieces(font, run.font_size, &image.text_pieces(&text, run, height));
                     }
                 }
             }
@@ -554,11 +580,11 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], 
         if run.text.is_empty() || run.font_size.is_nan() || run.font_size <= 0.0 {
             continue;
         }
-        let str = runes_of(&run.text);
-        let tm = image.text_matrix(text, run, p.height());
+        let pieces = image.text_pieces(text, run, p.height());
         let writable = image.clips_are_writable(clips, p.height())
             && is_writable(run.font_size)
-            && tm.iter().all(|&v| is_writable(v));
+            && !pieces.is_empty()
+            && pieces_are_writable(&pieces);
         let stroke_width = f(run.stroke_width * scale);
         let mut fill = run.fill != NONE && run.fill_alpha > 0.0;
         let stroke = run.stroke != NONE && run.stroke_alpha > 0.0 && stroke_width > 0.0 && is_writable(stroke_width);
@@ -601,22 +627,22 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], 
             if stroke_pass && stroke {
                 p.set_pen_color(run.stroke);
                 p.set_pen_width(stroke_width);
-                p.draw_svg_text(font, run.font_size, &str, &tm, 1);
+                p.draw_svg_pieces(font, run.font_size, &pieces, 1);
             } else if !stroke_pass
                 && fill
                 && let Some(pattern) = &fill_pattern
             {
-                paint_pattern(p, image, pattern, false, drawn, |p| p.draw_svg_text(font, run.font_size, &str, &tm, 0));
+                paint_pattern(p, image, pattern, false, drawn, |p| p.draw_svg_pieces(font, run.font_size, &pieces, 0));
             } else if !stroke_pass
                 && fill
                 && let Some(gradient) = &fill_gradient
             {
                 paint_gradient(p, image, gradient, false, drawn, |p| {
-                    p.draw_svg_text(font, run.font_size, &str, &tm, 0)
+                    p.draw_svg_pieces(font, run.font_size, &pieces, 0)
                 });
             } else if !stroke_pass && fill {
                 p.set_brush_color(fill_color);
-                p.draw_svg_text(font, run.font_size, &str, &tm, 0);
+                p.draw_svg_pieces(font, run.font_size, &pieces, 0);
             }
         }
         if state {
@@ -625,7 +651,7 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], 
     }
 }
 
-fn append_operations(p: &mut PageRef, image: &SvgImage, ops: &[PathOp], close: bool) {
+pub(crate) fn append_operations(p: &mut PageRef, image: &SvgImage, ops: &[PathOp], close: bool) {
     let x = |v: f64| f(v + image.x);
     let y = |v: f64| f(v + image.y);
     for op in ops {

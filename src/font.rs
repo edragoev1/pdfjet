@@ -2,11 +2,12 @@
 //! and kerning, and the glyphs drawn with it, recorded for its subset.
 
 use crate::characters::{is_control, is_ignorable, is_joiner_or_rlm};
+use crate::glyph_outline::GlyphOutline;
 use crate::gpos::{GposTables, read_gpos};
 use crate::kerning::Kerning;
 use crate::ligature::{GsubCache, LigatedGlyph, Ligatures};
 use crate::otf::{GlyphMap, OpenTypeFont, is_mark, is_nonspacing_mark, unicode_of_glyphs};
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -38,6 +39,9 @@ pub struct FontProgram {
     /// The text first drawn with each ligature's glyph, for the ToUnicode
     /// map: "fi" of the glyph of the fi ligature
     pub ligature_texts: HashMap<i64, String>,
+    /// The outlines of the glyphs, once they are asked for; None inside for a
+    /// font whose outlines cannot be read
+    outlines: OnceCell<Option<Rc<GlyphOutline>>>,
 }
 
 impl FontProgram {
@@ -54,6 +58,7 @@ impl FontProgram {
             used: vec![0; count.div_ceil(64) * 64],
             chars: Vec::new(),
             ligature_texts: HashMap::new(),
+            outlines: OnceCell::new(),
         };
         p.add(0);
         p
@@ -61,6 +66,18 @@ impl FontProgram {
 
     pub fn cff(&self) -> &[u8] {
         &self.font[self.cff_off..self.cff_off + self.cff_len]
+    }
+
+    /// The outlines of the glyphs, read the first time, or None for a font
+    /// whose outlines cannot be read
+    pub(crate) fn outlines(&self) -> Option<Rc<GlyphOutline>> {
+        self.outlines
+            .get_or_init(|| {
+                let (from, to) =
+                    if self.cff { (self.cff_off, self.cff_off + self.cff_len) } else { (0, self.font.len()) };
+                GlyphOutline::new(&self.font, from, to, self.cff).map(Rc::new)
+            })
+            .clone()
     }
 
     pub fn add(&mut self, gid: i64) {
@@ -674,7 +691,7 @@ impl Font {
         f(self.get_ascent(size) + self.get_descent(size))
     }
 
-    fn advance_width_of(&self, c: u32) -> i64 {
+    pub(crate) fn advance_width_of(&self, c: u32) -> i64 {
         if is_joiner_or_rlm(c) || c == 0xfeff || is_ignorable(c) {
             return 0;
         }

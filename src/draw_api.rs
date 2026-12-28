@@ -560,10 +560,7 @@ impl Session {
         }
         let alt = needs_alt(op, "an SVG")?.to_string();
         let read = self.svgs.get(id).ok_or("svg: not an SVG of this PDF")?;
-        let mut svg = read.deep_clone();
-        if scale != 1.0 {
-            svg.scale_by(scale);
-        }
+        let mut svg = if scale != 1.0 { read.scaled_copy(scale) } else { read.deep_clone() };
         svg.set_location(num(op, "x", 0.0)?, num(op, "y", 0.0)?);
         let has_text = svg.has_text();
         let (font, bold) = match (op.get("font").filter(|v| !v.is_null()), op.get("boldFont").filter(|v| !v.is_null()))

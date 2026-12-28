@@ -11,22 +11,22 @@
 use std::collections::HashMap;
 
 /// The table cannot be subset
-enum Fail {
+pub(crate) enum Fail {
     NotSubset,
 }
 
-type R<T> = Result<T, Fail>;
+pub(crate) type R<T> = Result<T, Fail>;
 
 fn not_subset<T>() -> R<T> {
     Err(Fail::NotSubset)
 }
 
-struct Index {
-    end: usize,
-    objects: Vec<usize>,
+pub(crate) struct Index {
+    pub(crate) end: usize,
+    pub(crate) objects: Vec<usize>,
 }
 
-fn read_index(cff: &[u8], at: usize) -> R<Index> {
+pub(crate) fn read_index(cff: &[u8], at: usize) -> R<Index> {
     if at + 2 > cff.len() {
         return not_subset();
     }
@@ -103,24 +103,24 @@ fn index_bytes(objects: &[&[u8]]) -> Vec<u8> {
 }
 
 #[derive(Clone)]
-struct Entry {
-    op: u32,
-    raw: Vec<u8>,
+pub(crate) struct Entry {
+    pub(crate) op: u32,
+    pub(crate) raw: Vec<u8>,
     integers: Option<Vec<i64>>,
 }
 
 const CHARSET: u32 = 15;
 const ENCODING: u32 = 16;
-const CHAR_STRINGS: u32 = 17;
-const PRIVATE: u32 = 18;
+pub(crate) const CHAR_STRINGS: u32 = 17;
+pub(crate) const PRIVATE: u32 = 18;
 const SUBRS: u32 = 19;
-const FD_ARRAY: u32 = 12 << 8 | 36;
-const FD_SELECT: u32 = 12 << 8 | 37;
-const ROS: u32 = 12 << 8 | 30;
+pub(crate) const FD_ARRAY: u32 = 12 << 8 | 36;
+pub(crate) const FD_SELECT: u32 = 12 << 8 | 37;
+pub(crate) const ROS: u32 = 12 << 8 | 30;
 const CID_COUNT: u32 = 12 << 8 | 34;
-const FONT_MATRIX: u32 = 12 << 8 | 7;
+pub(crate) const FONT_MATRIX: u32 = 12 << 8 | 7;
 
-fn read_dict(dict: &[u8]) -> R<Vec<Entry>> {
+pub(crate) fn read_dict(dict: &[u8]) -> R<Vec<Entry>> {
     let mut entries = Vec::new();
     let mut start = 0;
     let mut integers = Vec::new();
@@ -193,7 +193,7 @@ fn read_dict(dict: &[u8]) -> R<Vec<Entry>> {
     Ok(entries)
 }
 
-fn entry_of(entries: &[Entry], op: u32) -> Option<&Option<Vec<i64>>> {
+pub(crate) fn entry_of(entries: &[Entry], op: u32) -> Option<&Option<Vec<i64>>> {
     entries.iter().find(|e| e.op == op).map(|e| &e.integers)
 }
 
@@ -222,7 +222,7 @@ fn write_dict(entries: &[Entry], offsets: &HashMap<u32, i64>, private_size: i64)
     out
 }
 
-fn block(cff: &[u8], at: i64, length: i64) -> R<&[u8]> {
+pub(crate) fn block(cff: &[u8], at: i64, length: i64) -> R<&[u8]> {
     if at < 0 || length < 0 || at + length > cff.len() as i64 {
         return not_subset();
     }
@@ -248,13 +248,13 @@ pub fn subset_cff(cff: &[u8], used: Option<&[u8]>) -> Result<Option<Subset>, Str
 }
 
 /// A Private DICT: its entries and the INDEX of its local subroutines
-struct PrivateDict {
+pub(crate) struct PrivateDict {
     entries: Vec<Entry>,
-    subrs: Option<Index>,
+    pub(crate) subrs: Option<Index>,
 }
 
 /// readCFFPrivate: the Private DICT of the size at the offset
-fn read_private(cff: &[u8], size: i64, at: i64) -> R<PrivateDict> {
+pub(crate) fn read_private(cff: &[u8], size: i64, at: i64) -> R<PrivateDict> {
     let entries = read_dict(block(cff, at, size)?)?;
     let subrs = match entry_of(&entries, SUBRS) {
         None | Some(None) => None,
@@ -265,7 +265,7 @@ fn read_private(cff: &[u8], size: i64, at: i64) -> R<PrivateDict> {
 }
 
 /// cffFDSelectLength: the length of the FDSelect at the offset
-fn fd_select_length(cff: &[u8], at: i64, num_glyphs: usize) -> R<i64> {
+pub(crate) fn fd_select_length(cff: &[u8], at: i64, num_glyphs: usize) -> R<i64> {
     if at < 0 || at as usize >= cff.len() {
         return not_subset();
     }
@@ -285,7 +285,7 @@ fn fd_select_length(cff: &[u8], at: i64, num_glyphs: usize) -> R<i64> {
 
 /// cffFDOf: the Font DICT of each glyph, from the FDSelect of a CID-keyed
 /// font, or None for a name-keyed one
-fn fd_of(fd_select: Option<&[u8]>, num_glyphs: usize, fds: usize) -> R<Option<Vec<usize>>> {
+pub(crate) fn fd_of(fd_select: Option<&[u8]>, num_glyphs: usize, fds: usize) -> R<Option<Vec<usize>>> {
     let Some(sel) = fd_select else { return Ok(None) };
     let mut out = vec![0usize; num_glyphs];
     match sel[0] {
@@ -318,7 +318,7 @@ fn fd_of(fd_select: Option<&[u8]>, num_glyphs: usize, fds: usize) -> R<Option<Ve
 }
 
 /// cffBias: the bias of the subroutine numbers of an INDEX of the count
-fn bias(count: usize) -> i64 {
+pub(crate) fn bias(count: usize) -> i64 {
     if count < 1240 {
         107
     } else if count < 33900 {

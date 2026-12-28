@@ -29,8 +29,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// The spreadMethod of a gradient: what is drawn past its ends
-const SPREAD_PAD: u8 = 0;
-const SPREAD_REFLECT: u8 = 1;
+pub(crate) const SPREAD_PAD: u8 = 0;
+pub(crate) const SPREAD_REFLECT: u8 = 1;
 const SPREAD_REPEAT: u8 = 2;
 
 /// The most stops of a gradient that are read, and the most pieces of the
@@ -52,10 +52,10 @@ const MAX_IMAGE_COPYING: f64 = 32768.0;
 /// A stop of a gradient: where it is, from 0 to 1, its color and its opacity,
 /// its stop-opacity times the alpha of its stop-color
 #[derive(Clone, Copy)]
-struct Stop {
-    offset: f64,
-    color: i64,
-    opacity: f64,
+pub(crate) struct Stop {
+    pub(crate) offset: f64,
+    pub(crate) color: i64,
+    pub(crate) opacity: f64,
 }
 
 /// A gradient as its element and the gradients its href names give it: its
@@ -69,7 +69,17 @@ pub struct Gradient {
     geometry: HashMap<&'static str, String>,
     transform: Matrix,
     spread: u8,
-    stops: Vec<Stop>,
+    stops: Rc<[Stop]>,
+}
+
+/// A gradient without its copies: the coordinates of its start and its end, or
+/// of its first circle and its last, its spread and its stops
+#[derive(Clone)]
+pub(crate) struct Ramp {
+    pub(crate) radial: bool,
+    pub(crate) spread: u8,
+    pub(crate) coords: Vec<f64>,
+    pub(crate) stops: Rc<[Stop]>,
 }
 
 /// What a shape is filled with by a gradient: the shading, as the entries of
@@ -87,10 +97,12 @@ pub struct GradientFill {
     pub solid: bool,
     pub color: i64,
     pub alpha: f64,
+    /// Of a shading: the gradient from its start to its end
+    pub(crate) ramp: Option<Ramp>,
 }
 
 /// math.Min of Go: NaN if either is, and -0 the lesser of the zeros
-fn min(x: f64, y: f64) -> f64 {
+pub(crate) fn min(x: f64, y: f64) -> f64 {
     if x.is_infinite() && x < 0.0 || y.is_infinite() && y < 0.0 {
         return f64::NEG_INFINITY;
     }
@@ -104,7 +116,7 @@ fn min(x: f64, y: f64) -> f64 {
 }
 
 /// math.Max of Go: NaN if either is, and +0 the greater of the zeros
-fn max(x: f64, y: f64) -> f64 {
+pub(crate) fn max(x: f64, y: f64) -> f64 {
     if x.is_infinite() && x > 0.0 || y.is_infinite() && y > 0.0 {
         return f64::INFINITY;
     }
@@ -198,7 +210,7 @@ pub(crate) fn gradients_of(
                 geometry,
                 transform: transform.unwrap_or(IDENTITY),
                 spread,
-                stops: stops.to_vec(),
+                stops: stops[..].into(),
             }),
         );
     }
@@ -272,6 +284,11 @@ pub(crate) fn fraction(value: &str, given: f64) -> f64 {
 }
 
 impl Gradient {
+    /// Whether none of its stops is see-through
+    pub(crate) fn is_opaque(&self) -> bool {
+        self.stops.iter().all(|stop| stop.opacity >= 1.0)
+    }
+
     /// How the shape of the operations, in the user space of the state, is
     /// filled with the gradient, or None when it is not drawn with it: a
     /// shape of no width or height for a gradient of objectBoundingBox, or a
@@ -304,12 +321,19 @@ impl Gradient {
     ) -> Option<GradientFill> {
         let first = self.stops.first()?;
         let last = *self.stops.last()?;
-        let mut fill =
-            GradientFill { shading: Rc::from(""), mask: None, matrix: IDENTITY, solid: false, color: 0, alpha: 0.0 };
+        let mut fill = GradientFill {
+            shading: Rc::from(""),
+            mask: None,
+            matrix: IDENTITY,
+            solid: false,
+            color: 0,
+            alpha: 0.0,
+            ramp: None,
+        };
         fill.alpha = first.opacity;
         let mut sum = 0.0;
         let mut same = true;
-        for stop in &self.stops {
+        for stop in self.stops.iter() {
             sum += stop.opacity;
             if (stop.opacity - first.opacity).abs() > 1.0 / 512.0 {
                 same = false;
@@ -359,6 +383,8 @@ impl Gradient {
         let inverse = inverse(&m);
         let points = (spread != SPREAD_PAD).then(|| corners(operations, reach, &multiply(&inverse, &state.matrix)));
         let (mut t0, mut t1) = (0.0, 1.0);
+        // Without its copies
+        let own;
         let coords: Vec<f64> = if self.radial {
             let cx = value("cx", "50%", w);
             let cy = value("cy", "50%", h);
@@ -388,6 +414,7 @@ impl Gradient {
                 }
                 t1 = max(1.0, ((far + fr) / (grows - moved)).ceil());
             }
+            own = vec![fx, fy, fr, cx, cy, r];
             let circle = |t: f64| [fx + t * (cx - fx), fy + t * (cy - fy), fr + t * (r - fr)];
             [circle(t0), circle(t1)].concat()
         } else {
@@ -409,6 +436,7 @@ impl Gradient {
                 }
                 (t0, t1) = (min(0.0, lo.floor()), max(1.0, hi.ceil()));
             }
+            own = vec![x1, y1, x2, y2];
             vec![x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy]
         };
         let mut pieces = (t1 - t0) * (self.stops.len() + 1) as f64;
@@ -433,6 +461,8 @@ impl Gradient {
             fill.alpha = 1.0;
         }
         fill.matrix = m;
+        let stops = self.stops.clone();
+        fill.ramp = Some(Ramp { radial: self.radial, spread: self.spread, coords: own, stops });
         Some(fill)
     }
 
@@ -642,4 +672,11 @@ pub(crate) fn inverse(m: &Matrix) -> Matrix {
     }
     let (a, b, c, d) = (m[3] / det, -m[1] / det, -m[2] / det, m[0] / det);
     [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])]
+}
+
+/// inverse, or None for one that flattens or whose numbers are too large to be
+/// calculated with
+pub(crate) fn finite_inverse(m: &Matrix) -> Option<Matrix> {
+    let inverse = inverse(m);
+    (determinant(m) != 0.0 && inverse.iter().all(|v| v.abs() <= 1e100)).then_some(inverse)
 }

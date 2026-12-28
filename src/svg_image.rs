@@ -4,11 +4,14 @@
 use crate::color_names::color_of;
 use crate::font::{Font, FontId, f};
 use crate::strings::{fields, quote, quote_bytes, trim_space};
+use crate::svg_filter::{Filter, MAX_FILTER_PROPERTY, filter_functions, read_filter};
+use crate::svg_filter_draw::ElementFilter;
 use crate::svg_gradient::{Gradient, GradientFill, bounds, fraction, gradients_of, inverse};
 use crate::svg_path_data::{PathOp, after_exponent, is_svg_space, new_path_op, parse_go_float};
-use crate::svg_pattern::{Pattern, PatternFill, Tile, TileKey, read_patterns, scale_of, tile_scale};
+use crate::svg_pattern::{Pattern, PatternFill, Tile, TileKey, read_patterns, scale_of, short, tile_scale};
 use crate::svg_picture::{MAX_SVG_PIXELS, Picture, PictureData, data_of, given_length, picture_of, pixels_of};
 use crate::svg_style::StyleSheet;
+use crate::svg_text_path::{Curve, Letter, TextCurve, pieces_are_writable};
 use crate::trig;
 use crate::xml_parser::{NodeId, XmlDoc};
 use std::cell::{Cell, RefCell};
@@ -103,6 +106,8 @@ pub struct State {
     pub mask: String,
     /// mask-type="alpha", of a mask element, not inherited
     pub mask_alpha: bool,
+    /// The filter of the element itself, as written, not inherited, "" for none
+    pub filter: String,
     pub overflow: String,
     pub clips: Vec<Clip>,
     pub choices: Vec<Choice>,
@@ -159,6 +164,7 @@ pub fn new_state() -> State {
         clip_path: String::new(),
         mask: String::new(),
         mask_alpha: false,
+        filter: String::new(),
         overflow: String::new(),
         clips: Vec::new(),
         choices: Vec::new(),
@@ -218,7 +224,7 @@ fn bundled_family_of(font_family: &str) -> usize {
 }
 
 /// Each character lower-cased by itself, as strings.ToLower
-fn lower_each(text: &str) -> String {
+pub(crate) fn lower_each(text: &str) -> String {
     text.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect()
 }
 
@@ -355,6 +361,8 @@ pub struct SvgPath {
     /// Of an element with a mask or an opacity, which has no operations: what
     /// it draws, as one group
     pub group: Option<Group>,
+    /// The filter of the element, a group whose clip paths are its own, or None
+    pub(crate) filter: Option<ElementFilter>,
 }
 
 /// What an element with a mask or an opacity draws, its opacity, and what its
@@ -369,7 +377,7 @@ pub struct Group {
 }
 
 /// The paths shared, for a group and the image, which scales them
-fn shared(paths: Vec<SvgPath>) -> Vec<Rc<RefCell<SvgPath>>> {
+pub(crate) fn shared(paths: Vec<SvgPath>) -> Vec<Rc<RefCell<SvgPath>>> {
     paths.into_iter().map(|path| Rc::new(RefCell::new(path))).collect()
 }
 
@@ -386,6 +394,9 @@ impl SvgPath {
         for matrix in gradients.chain(patterns).chain(self.picture.iter_mut().map(|p| &mut p.matrix)) {
             *matrix = multiply(m, matrix);
         }
+        if let Some(filter) = &mut self.filter {
+            filter.transform(m);
+        }
     }
 }
 
@@ -400,6 +411,7 @@ pub fn new_path(operations: Vec<PathOp>) -> SvgPath {
         stroke_pattern: None,
         picture: None,
         group: None,
+        filter: None,
         operations,
         fill: NONE,
         stroke: NONE,
@@ -698,7 +710,7 @@ fn parse_svg_dash_array(value: &str) -> Option<Vec<f64>> {
     Some((0..n).map(|i| lengths[i % count]).collect())
 }
 
-fn set_property(state: &mut State, name: &str, value: &str) -> Result<(), String> {
+pub(crate) fn set_property(state: &mut State, name: &str, value: &str) -> Result<(), String> {
     let value = trim_space(value);
     if name == "overflow" {
         state.overflow = value.to_lowercase();
@@ -850,6 +862,14 @@ fn set_property(state: &mut State, name: &str, value: &str) -> Result<(), String
             state.marker_end = state.marker_start.clone();
         }
         "clip-path" => state.clip_path = svg_url_id(value),
+        "filter" => {
+            // The url alone, or functions of a length that is read, as each
+            // state has its own copy
+            let url = value.find(')').filter(|_| !svg_url_id(value).is_empty());
+            let value = url.map_or(value, |end| &value[..=end]);
+            let left_out = value == "none" || url.is_none() && value.len() > MAX_FILTER_PROPERTY;
+            state.filter = if left_out { String::new() } else { value.into() };
+        }
         "mask" => state.mask = svg_url_id(value),
         "mask-type" => state.mask_alpha = value == "alpha",
         _ => {}
@@ -907,7 +927,7 @@ pub fn transform_point(m: &Matrix, x: f64, y: f64) -> (f64, f64) {
     (f(m[0] * x + m[2] * y + m[4]), f(m[1] * x + m[3] * y + m[5]))
 }
 
-fn transform_all(m: &Matrix, ops: &mut [PathOp]) {
+pub(crate) fn transform_all(m: &Matrix, ops: &mut [PathOp]) {
     if *m == IDENTITY {
         return;
     }
@@ -1027,6 +1047,7 @@ fn element_state(
     state.clip_path = String::new();
     state.mask = String::new();
     state.mask_alpha = false;
+    state.filter = String::new();
     state.overflow = String::new();
     for (name, value) in attributes {
         set_property(&mut state, name, value)?;
@@ -1105,7 +1126,7 @@ fn radius(value: Option<&str>) -> Option<f64> {
     parse_svg_length(v).filter(|&l| l >= 0.0 && !v.ends_with('%'))
 }
 
-fn shape_operations(name: &str, attrs: &HashMap<&str, &str>) -> Result<Vec<PathOp>, String> {
+pub(crate) fn shape_operations(name: &str, attrs: &HashMap<&str, &str>) -> Result<Vec<PathOp>, String> {
     let number = |n: &str| parse_svg_coordinate(attrs.get(n).copied());
     let mut b = Builder::default();
     match name {
@@ -1208,7 +1229,7 @@ fn area(ops: &[PathOp]) -> f64 {
     sum
 }
 
-fn reversed(ops: &[PathOp]) -> Vec<PathOp> {
+pub(crate) fn reversed(ops: &[PathOp]) -> Vec<PathOp> {
     let mut result = Vec::new();
     let mut start = 0;
     for end in 1..=ops.len() {
@@ -1531,7 +1552,7 @@ pub fn decode_svg(bytes: &[u8]) -> Result<String, String> {
     crate::xml_parser::decode_xml(bytes).map_err(|e| format!("parsing SVG: {e}"))
 }
 
-fn clip_operations(clips: &[Clip]) -> i64 {
+pub(crate) fn clip_operations(clips: &[Clip]) -> i64 {
     clips
         .iter()
         .map(|c| {
@@ -1611,6 +1632,10 @@ pub struct TextRun {
     pub py: f64,
     pub width: f64,
     pub font: Option<FontId>,
+    /// Of the characters in a textPath: its path, where px and py are along it
+    /// and off it, and the letters on it, once they are placed
+    pub(crate) curve: Option<Rc<TextCurve>>,
+    pub(crate) letters: Vec<Letter>,
 }
 
 fn are_chosen(choices: &[Choice]) -> bool {
@@ -1628,11 +1653,13 @@ pub struct SvgText {
     languages: bool,
     /// All the runs, of a text with languages, which choose picks from
     all: Option<Vec<TextRun>>,
+    /// The textPath being read, or None
+    curve: Option<Rc<TextCurve>>,
 }
 
 impl SvgText {
     fn new(matrix: Matrix, viewport: [f64; 2]) -> SvgText {
-        SvgText { matrix, viewport, runs: Vec::new(), moves: None, languages: false, all: None }
+        SvgText { matrix, viewport, runs: Vec::new(), moves: None, languages: false, all: None, curve: None }
     }
 
     pub fn clips(&self) -> bool {
@@ -1720,22 +1747,49 @@ impl SvgText {
 
     /// place: where each run is drawn, in chunks that start where an x or a
     /// y is given, each anchored as its first run with text says; its runs'
-    /// fonts set first
+    /// fonts set first. A textPath is a chunk too, whose x is along its path,
+    /// whose dy is off it, and whose y is none; the text after it goes on from
+    /// the end of the path.
     pub fn place(&mut self, fonts: &[Font]) {
         let (mut x, mut y) = (0.0f64, 0.0f64);
         let mut chunk = 0;
+        // A run before has characters, and how far dy moved the text before the
+        // first of them
+        let (mut drawn, mut down) = (false, 0.0);
+        let mut curve: Option<Rc<TextCurve>> = None;
         for i in 0..self.runs.len() {
-            if i == 0 || !self.runs[i].x.is_nan() || !self.runs[i].y.is_nan() {
+            let run = &self.runs[i];
+            let moves = run.curve.as_ref().map(Rc::as_ptr) != curve.as_ref().map(Rc::as_ptr);
+            if i == 0 || !run.x.is_nan() || (!run.y.is_nan() && run.curve.is_none()) || moves {
                 self.anchor(chunk, i);
                 chunk = i;
             }
             let run = &mut self.runs[i];
+            if moves {
+                match (&run.curve, &curve) {
+                    (Some(next), _) => {
+                        y = down;
+                        if drawn {
+                            (x, y) = (0.0, 0.0);
+                        }
+                        x += next.start;
+                    }
+                    (None, Some(before)) => (x, y) = before.curve.end,
+                    (None, None) => {}
+                }
+                curve = run.curve.clone();
+            }
             if !run.x.is_nan() {
                 x = run.x;
+                if let Some(curve) = &curve {
+                    x += curve.start;
+                }
             }
-            if !run.y.is_nan() {
+            if !run.y.is_nan() && curve.is_none() {
                 y = run.y;
             }
+            down += run.dy;
+            drawn = drawn || !run.text.is_empty();
             x += run.dx;
             y += run.dy;
             run.width = match run.font {
@@ -1752,6 +1806,11 @@ impl SvgText {
             x += run.width;
         }
         self.anchor(chunk, self.runs.len());
+        for run in &mut self.runs {
+            if let Some(font) = run.font {
+                run.place_on_curve(&fonts[font]);
+            }
+        }
     }
 
     fn anchor(&mut self, from: usize, to: usize) {
@@ -1819,22 +1878,22 @@ impl SvgText {
             if run.text.is_empty() || run.font_size.is_nan() || run.font_size <= 0.0 {
                 continue;
             }
-            let top = f(run.py - fonts[font].get_ascent(run.font_size));
-            let bottom = f(run.py + fonts[font].get_descent(run.font_size));
-            let right = f(run.px + run.width);
-            if first || run.px < x0 {
-                x0 = run.px;
+            let size = run.font_size;
+            for (x, y) in run.corners(fonts[font].get_ascent(size), fonts[font].get_descent(size)) {
+                if first || x < x0 {
+                    x0 = x;
+                }
+                if first || y < y0 {
+                    y0 = y;
+                }
+                if first || x > x1 {
+                    x1 = x;
+                }
+                if first || y > y1 {
+                    y1 = y;
+                }
+                first = false;
             }
-            if first || top < y0 {
-                y0 = top;
-            }
-            if first || right > x1 {
-                x1 = right;
-            }
-            if first || bottom > y1 {
-                y1 = bottom;
-            }
-            first = false;
         }
         let mut b = Builder::default();
         b.move_to(x0, y0);
@@ -1860,7 +1919,7 @@ pub fn runes_of(text: &str) -> Vec<u32> {
 
 /// svgTextLength: the first of a list of lengths, em of the font size, or
 /// NaN for none, a percentage or what is not a length
-fn svg_text_length(value: Option<&str>, font_size: f64) -> f64 {
+pub(crate) fn svg_text_length(value: Option<&str>, font_size: f64) -> f64 {
     let value = value.unwrap_or("").replace(',', " ");
     let fs = fields(&value);
     let Some(&first) = fs.first() else { return f64::NAN };
@@ -1929,6 +1988,16 @@ struct Reader<'a> {
     pictures: HashMap<&'a str, Option<Rc<PictureData>>>,
     picture_of_node: HashMap<NodeId, Option<Rc<PictureData>>>,
     pixels: i64,
+    /// The filter elements, by their ids, None for one that is not drawn, and
+    /// whether an element has one
+    filters: HashMap<String, Option<Rc<Filter>>>,
+    /// The filters of the filter properties, by their values and by the color,
+    /// its opacity and the font size, on which their functions depend too
+    functions: HashMap<(String, i64, [u64; 2]), Option<Rc<Filter>>>,
+    filtered: bool,
+    /// The paths of the textPath elements, by their elements and whether they
+    /// are gone along backwards, None for one of no length
+    curves: HashMap<(NodeId, bool), Option<Rc<Curve>>>,
 }
 
 #[derive(Default)]
@@ -2096,7 +2165,12 @@ impl<'a> Reader<'a> {
         if let Some(state) = masked
             && self.paths.len() > before
         {
-            self.mask(&state, before)?;
+            if !state.filter.is_empty() {
+                self.add_filter(&state, before)?;
+            }
+            if !state.mask.is_empty() {
+                self.mask(&state, before)?;
+            }
         }
         if opacity != 1.0 {
             self.fade(opacity, before);
@@ -2138,7 +2212,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// The element drawn, for draw: its state, when it has a mask, and its own
+    /// The element drawn, for draw: its state, when it has a mask or a filter, and its own
     /// opacity, which is not drawn yet
     fn draw_element(&mut self, node: NodeId, used: bool) -> R<(Option<State>, f64)> {
         let n = self.node(node);
@@ -2155,10 +2229,10 @@ impl<'a> Reader<'a> {
         }
         state.choices = self.with_language(node, &state.choices);
         let opacity = std::mem::replace(&mut state.opacity, 1.0);
-        let masked = (!state.mask.is_empty()).then(|| state.clone());
         if !state.clip_path.is_empty() && !state.hidden {
             self.clip(&mut state)?;
         }
+        let masked = (!state.mask.is_empty() || !state.filter.is_empty()).then(|| state.clone());
         let size = std::mem::take(&mut self.use_size);
         let marker = self.marker.take();
         if name == "svg" && self.root {
@@ -2348,7 +2422,7 @@ impl<'a> Reader<'a> {
         }
         let Some((cell, matrix)) = pattern.place(&state.matrix, state.viewport, shape) else { return Ok(None) };
         let tile = self.read_tile(pattern, tile_scale(scale_of(&matrix)), pattern.viewport(state.viewport), state)?;
-        Ok(Some(PatternFill { pattern: pattern.clone(), tile, cell, matrix }))
+        Ok(Some(PatternFill { pattern: pattern.clone(), tile, cell, matrix, mean: Cell::new(None) }))
     }
 
     /// What the pattern draws in a tile, read at the scale
@@ -2405,6 +2479,125 @@ impl<'a> Reader<'a> {
         self.reusing.remove(&node);
         self.stack.pop();
         Ok(self.paths.split_off(before))
+    }
+
+    /// addFilter: what an element drew, the paths since before, as a group that
+    /// its filter draws
+    fn add_filter(&mut self, state: &State, before: usize) -> R<()> {
+        let Some(filter) = self.filter_of(state)? else { return Ok(()) };
+        self.count_operations(filter.steps.len() as i64 + clip_operations(&state.clips))?;
+        let paths = shared(self.paths.split_off(before));
+        self.clip_shapes.extend(paths.iter().cloned());
+        let mut path = new_path(Vec::new());
+        path.choices = state.choices.clone();
+        path.clips = state.clips.clone();
+        path.filter = Some(ElementFilter::new(filter, state.matrix, state.viewport));
+        path.group = Some(Group { paths, opacity: 1.0, mask: None, mask_alpha: false });
+        self.paths.push(path);
+        self.filtered = true;
+        Ok(())
+    }
+
+    /// The filter of the element, or None for one that is not drawn
+    fn filter_of(&mut self, state: &State) -> R<Option<Rc<Filter>>> {
+        let id = svg_url_id(&state.filter);
+        if id.is_empty() {
+            if state.filter.is_empty() {
+                return Ok(None);
+            }
+            let numbers = [state.color_alpha.to_bits(), state.font_size.to_bits()];
+            let key = (state.filter.clone(), state.color, numbers);
+            if let Some(filter) = self.functions.get(&key) {
+                return Ok(filter.clone());
+            }
+            let filter = filter_functions(state)?.map(Rc::new);
+            self.functions.insert(key, filter.clone());
+            return Ok(filter);
+        }
+        if let Some(filter) = self.filters.get(&id) {
+            return Ok(filter.clone());
+        }
+        let mut filter = None;
+        if let Some(&node) = self.ids.get(&id)
+            && self.node(node).local_name() == "filter"
+        {
+            let (doc, rules) = (self.doc, &mut self.rules);
+            filter = read_filter(doc, node, &state.paints, |id, names| {
+                let declarations = rules.stop_declarations(id)?;
+                let mut properties = HashMap::new();
+                for &name in names {
+                    let own = attribute(&doc.nodes[id].attributes, name);
+                    let ruled = declarations.iter().filter(|(given, _)| given == name).map(|(_, value)| value.as_str());
+                    if let Some(value) = own.into_iter().chain(ruled).last() {
+                        properties.insert(name.to_string(), trim_space(value).to_string());
+                    }
+                }
+                Ok(properties)
+            })?
+            .map(Rc::new);
+        }
+        self.filters.insert(id, filter.clone());
+        Ok(filter)
+    }
+
+    /// textCurve: the path of a textPath element, that of its path attribute or
+    /// of the shape its href names, read once, and where on it the text starts,
+    /// or None for one with no path
+    fn text_curve(&mut self, node: NodeId, font_size: f64) -> R<Option<Rc<TextCurve>>> {
+        let element = &self.doc.nodes[node].attributes;
+        let reversal = trim_space(attribute(element, "side").unwrap_or("")) == "right";
+        let data = attribute(element, "path");
+        let source = match data {
+            Some(_) => node,
+            None => match self.ids.get(&svg_href(element)) {
+                Some(&source) => source,
+                None => return Ok(None),
+            },
+        };
+        let curve = match self.curves.get(&(source, reversal)) {
+            Some(curve) => curve.clone(),
+            None => {
+                let attributes = match data {
+                    Some(data) => HashMap::from([("d", data)]),
+                    None => attribute_map(&svg_attributes(&self.doc.nodes[source].attributes)),
+                };
+                let name = if data.is_some() { "path" } else { self.node(source).local_name() };
+                let mut operations = shape_operations(name, &attributes)?;
+                if let Some(matrix) = attributes.get("transform").and_then(|value| parse_svg_transform(value)) {
+                    transform_all(&matrix, &mut operations);
+                }
+                if reversal {
+                    operations = reversed(&operations);
+                }
+                let mut curve = Curve::new(&operations);
+                if let Some(curve) = &mut curve
+                    && let Some(given) = attributes.get("pathLength").and_then(|value| parse_svg_length(value))
+                    && given > 0.0
+                {
+                    curve.given = given;
+                }
+                let curve = curve.map(Rc::new);
+                self.curves.insert((source, reversal), curve.clone());
+                curve
+            }
+        };
+        let Some(curve) = curve else { return Ok(None) };
+        let mut start = 0.0;
+        let offset = trim_space(short(attribute(element, "startOffset").unwrap_or("")));
+        if let Some(percent) = offset.strip_suffix('%') {
+            if let Some(value) = parse_go_float(percent, false) {
+                start = value / 100.0 * curve.length;
+            }
+        } else {
+            let value = svg_text_length(Some(offset), font_size);
+            if !value.is_nan() {
+                start = if curve.given > 0.0 { value * curve.length / curve.given } else { value };
+            }
+        }
+        if !start.is_finite() {
+            start = 0.0;
+        }
+        Ok(Some(Rc::new(TextCurve { curve, start })))
     }
 
     /// The picture of an image element, read once however many have it, or
@@ -2596,6 +2789,8 @@ impl<'a> Reader<'a> {
                         py: 0.0,
                         width: 0.0,
                         font: None,
+                        curve: text.curve.clone(),
+                        letters: Vec::new(),
                     };
                     if state.fill_current {
                         run.fill = state.color;
@@ -2635,7 +2830,8 @@ impl<'a> Reader<'a> {
                 crate::xml_parser::Content::Node(n) => n,
             };
             let child = self.node(item);
-            if child.local_name() != "tspan" && child.local_name() != "a" {
+            let on_path = child.local_name() == "textPath";
+            if child.local_name() != "tspan" && child.local_name() != "a" && (!on_path || text.curve.is_some()) {
                 continue; // A title or a desc is not drawn
             }
             if !self.reusing.is_empty() || self.clipping {
@@ -2648,9 +2844,20 @@ impl<'a> Reader<'a> {
                 text.languages = text.languages || attribute(&child.attributes, "systemLanguage").is_some();
                 child_state.choices = self.with_language(item, &child_state.choices);
             }
-            if !child_state.hidden {
-                self.add_runs(text, item, &child_state, &attribute_map(&child_order), pending, depth + 1)?;
+            if child_state.hidden {
+                continue;
             }
+            if on_path {
+                text.curve = self.text_curve(item, child_state.font_size)?;
+                if text.curve.is_some() {
+                    // It has no x, y, dx and dy
+                    let read = self.add_runs(text, item, &child_state, &HashMap::new(), pending, depth + 1);
+                    text.curve = None;
+                    read?;
+                }
+                continue;
+            }
+            self.add_runs(text, item, &child_state, &attribute_map(&child_order), pending, depth + 1)?;
         }
         Ok(())
     }
@@ -3142,6 +3349,7 @@ impl Copier {
             moves,
             languages: b.languages,
             all,
+            curve: None,
         }));
         self.texts.insert(Rc::as_ptr(t), c.clone());
         c
@@ -3206,8 +3414,20 @@ impl Copier {
 /// itself. Elements are styled by their attributes, a style attribute and the
 /// rules of a <style> element, wherever it is, for the names of elements, ids,
 /// classes and *, one or several together, in others or, with >, directly in
-/// them; an @media and the like are left out. Filters and blend modes are not
-/// drawn.
+/// them; an @media and the like are left out. A <textPath> places the letters of
+/// its text along the path its href names, or that of its path attribute, by its
+/// startOffset and its side, and those past the ends of the path are not drawn.
+/// A <filter> draws shadows and blurs: its feGaussianBlur, feDropShadow,
+/// feOffset, feFlood, feComposite, feMerge, feMorphology, a feBlend as the
+/// normal mode, and a feColorMatrix or a feComponentTransfer that makes a shape
+/// one color or fades it; so do the blur, drop-shadow and opacity of a filter
+/// property. What is blurred is a picture under the element or over it, of 72 to
+/// 360 pixels to the inch, and the element itself is drawn as it is without one.
+/// The steps of other kinds are left out, an element that would not be drawn
+/// without them is drawn as it is, and so is a picture blurred in its own
+/// colors. An image with more shadows and blurs than can be drawn in some
+/// seconds has coarser ones, and then the PDF is not completed. Blend modes are
+/// not drawn.
 pub struct SvgImage {
     pub x: f64,
     pub y: f64,
@@ -3219,9 +3439,27 @@ pub struct SvgImage {
     shading_pieces: i64,
     /// What its patterns draw, whose paths are among the clip shapes
     tiles: Vec<Rc<Tile>>,
+    /// An element has a filter
+    filtered: bool,
+    /// The copies of an image with filters, by their scale
+    scaled: Rc<RefCell<HashMap<u64, SvgImage>>>,
 }
 
+/// The scales an image with filters is kept at: past them, what is blurred is
+/// drawn again
+const MAX_SCALES: usize = 16;
+
 impl SvgImage {
+    /// Whether an element has a filter
+    pub(crate) fn has_filters(&self) -> bool {
+        self.filtered
+    }
+
+    /// Whether what is drawn depends on the language
+    pub(crate) fn has_switches(&self) -> bool {
+        !self.switches.is_empty()
+    }
+
     /// The pieces of the shadings of the gradients of its shapes
     pub(crate) fn shading_pieces(&self) -> i64 {
         self.shading_pieces
@@ -3272,6 +3510,10 @@ impl SvgImage {
             pictures: HashMap::new(),
             picture_of_node: HashMap::new(),
             pixels: 0,
+            filters: HashMap::new(),
+            functions: HashMap::new(),
+            filtered: false,
+            curves: HashMap::new(),
         };
         r.read(doc.root)?;
         let size = std::mem::take(&mut r.size);
@@ -3284,6 +3526,8 @@ impl SvgImage {
             clip_shapes: r.clip_shapes,
             switches: r.all_switches,
             shading_pieces: r.shading_pieces,
+            filtered: r.filtered,
+            scaled: Rc::default(),
             tiles: r.tiles.into_values().collect(),
         };
         image.process_paths(&size)?;
@@ -3413,7 +3657,31 @@ impl SvgImage {
             clip_shapes,
             switches,
             shading_pieces: self.shading_pieces,
+            filtered: self.filtered,
+            scaled: Rc::default(),
             tiles: self.tiles.iter().map(|t| c.tile(t)).collect(),
+        }
+    }
+
+    /// A copy of the image scaled by the factor. One of an image with filters
+    /// has what they draw once a copy of the same scale drew it.
+    pub(crate) fn scaled_copy(&self, factor: f64) -> SvgImage {
+        let copy = |image: &SvgImage| {
+            let mut copy = image.deep_clone();
+            copy.scale_by(factor);
+            copy
+        };
+        if !self.filtered {
+            return copy(self);
+        }
+        let mut scaled = self.scaled.borrow_mut();
+        let count = scaled.len();
+        match scaled.entry(factor.to_bits()) {
+            std::collections::hash_map::Entry::Occupied(kept) => kept.get().deep_clone(),
+            std::collections::hash_map::Entry::Vacant(place) if count < MAX_SCALES => {
+                place.insert(copy(self)).deep_clone()
+            }
+            _ => copy(self),
         }
     }
 
@@ -3507,6 +3775,9 @@ impl SvgImage {
             px < -e || py < -e || px > f(self.w + e) || py > f(self.h + e)
         };
         for path in paths {
+            if path.filter.is_some() {
+                return true;
+            }
             if let Some(group) = &path.group
                 && group.paths.iter().map(|p| p.borrow()).any(|p| p.is_chosen() && self.overflows(&[&p], page_height))
             {
@@ -3516,10 +3787,7 @@ impl SvgImage {
                 let text = text.borrow();
                 let m = &text.matrix;
                 for run in &text.runs {
-                    let below = f(run.py + f(f(0.3) * run.font_size));
-                    let top = f(run.py - run.font_size);
-                    let right = f(run.px + run.width);
-                    for (cx, cy) in [(run.px, top), (right, top), (run.px, below), (right, below)] {
+                    for (cx, cy) in run.corners(run.font_size, f(f(0.3) * run.font_size)) {
                         let (x, y) = svg_transform(m, cx, cy);
                         if outside(x, y, 0.0) {
                             return true;
@@ -3568,25 +3836,10 @@ impl SvgImage {
                     text.runs.iter().all(|run| {
                         !run_clips(run)
                             || (is_writable(run.font_size)
-                                && self.text_matrix(&text, run, page_height).iter().all(|&v| is_writable(v)))
+                                && pieces_are_writable(&self.text_pieces(&text, run, page_height)))
                     })
                 })
         })
-    }
-
-    /// textMatrix: the text matrix of the run on the page, at the location
-    /// of the image, as textMatrix
-    pub fn text_matrix(&self, text: &SvgText, run: &TextRun, page_height: f64) -> [f64; 6] {
-        let m = &text.matrix;
-        let (px, py) = (run.px, run.py);
-        [
-            f(m[0]),
-            f(-m[1]),
-            f(-m[2]),
-            f(m[3]),
-            f(f(m[0] * px + m[2] * py + m[4]) + self.x),
-            f(page_height - f(f(m[1] * px + m[3] * py + m[5]) + self.y)),
-        ]
     }
 
     /// The texts drawn, of the paths and of the clip paths, which the page
@@ -3606,7 +3859,7 @@ impl SvgImage {
         texts
     }
 
-    fn are_writable(&self, ops: &[PathOp], page_height: f64) -> bool {
+    pub(crate) fn are_writable(&self, ops: &[PathOp], page_height: f64) -> bool {
         let point = |x: f64, y: f64| {
             let x = f(x + self.x);
             let y = f(y + self.y);

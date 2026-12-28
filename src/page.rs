@@ -10,6 +10,7 @@ use crate::otf::is_mark;
 use crate::page_form::FormDrawing;
 use crate::pdf::{AnnotId, Annotation, Core, ElemId, Heading, StructElement, hex_of};
 use crate::strings::{fields, trim_space};
+use crate::svg_text_path::TextPiece;
 use crate::table_lines::TableLines;
 
 /// A point of a path; a control point of a curve has the operator of its curve
@@ -934,14 +935,27 @@ impl PageRef<'_> {
     }
 
     pub fn draw_svg_text(&mut self, font: FontId, size: f64, text: &[u32], tm: &[f64], mode: i64) {
+        self.begin_svg_text(font, size, mode);
+        self.show_svg_text(font, text, tm);
+        self.s("ET\n");
+    }
+
+    /// draw_svg_text, of the letters of a text on a path, each by its matrix
+    pub(crate) fn draw_svg_pieces(&mut self, font: FontId, size: f64, pieces: &[TextPiece], mode: i64) {
+        self.begin_svg_text(font, size, mode);
+        for piece in pieces {
+            self.show_svg_text(font, &piece.text, &piece.matrix);
+        }
+        self.s("ET\n");
+    }
+
+    fn begin_svg_text(&mut self, font: FontId, size: f64, mode: i64) {
         self.s("BT\n");
         self.write_text_font(font, size, true);
         if mode != 0 || self.page.rendering_mode_set {
             self.page.rendering_mode_set = true;
             self.s(&format!("{mode} Tr\n"));
         }
-        self.show_svg_text(font, text, tm);
-        self.s("ET\n");
     }
 
     fn show_svg_text(&mut self, font: FontId, text: &[u32], tm: &[f64]) {
@@ -964,6 +978,14 @@ impl PageRef<'_> {
     pub fn add_svg_clip_text(&mut self, font: FontId, size: f64, text: &[u32], tm: &[f64]) {
         self.write_text_font(font, size, true);
         self.show_svg_text(font, text, tm);
+    }
+
+    /// add_svg_clip_text, of the letters of a text on a path
+    pub(crate) fn add_svg_clip_pieces(&mut self, font: FontId, size: f64, pieces: &[TextPiece]) {
+        self.write_text_font(font, size, true);
+        for piece in pieces {
+            self.show_svg_text(font, &piece.text, &piece.matrix);
+        }
     }
 
     pub fn end_text(&mut self) {

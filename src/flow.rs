@@ -262,6 +262,8 @@ struct Flow<'a> {
     /// The SVG images' own width and height, by id, read once: a table's or
     /// a header's measures, which draw nothing, read the SVG again for them
     svg_sizes: HashMap<String, (f64, f64)>,
+    /// The SVG images with filters, which draw what is blurred once
+    filtered_svgs: HashMap<String, SvgImage>,
     /// The page whose foot an extension draws in, its footer not drawn
     foot_page: Option<usize>,
     /// A block of Markdown's code being drawn: its lines one apart
@@ -1656,7 +1658,13 @@ impl<'a> Flow<'a> {
             let (natural, natural_h) = match self.svg_sizes.get(id) {
                 Some(&size) if self.dry => size,
                 _ => {
-                    let read = SvgImage::new_with_text(&decode_svg(data)?).map_err(|e| format!("{path}: {e}"))?;
+                    let read = match self.filtered_svgs.get(id) {
+                        Some(kept) => kept.deep_clone(),
+                        None => SvgImage::new_with_text(&decode_svg(data)?).map_err(|e| format!("{path}: {e}"))?,
+                    };
+                    if read.has_filters() && !self.filtered_svgs.contains_key(id) {
+                        self.filtered_svgs.insert(id.to_string(), read.deep_clone());
+                    }
                     let size = (read.get_width(), read.get_height());
                     self.svg_sizes.insert(id.to_string(), size);
                     svg = Some(read);
@@ -1674,7 +1682,10 @@ impl<'a> Flow<'a> {
             let scale = f(w / natural);
             let h = if fit_page { room } else { f(natural_h * scale) };
             if let Some(svg) = &mut svg {
-                svg.scale_by(scale);
+                match self.filtered_svgs.get(id) {
+                    Some(kept) => *svg = kept.scaled_copy(scale),
+                    None => svg.scale_by(scale),
+                }
             }
             if may_break && !fit_page {
                 self.ensure(h);
@@ -1689,6 +1700,7 @@ impl<'a> Flow<'a> {
                 if decorative {
                     p.add_artifact_bmc();
                 }
+                p.core.svg_filter_work.get_or_insert(0);
                 draw_svg_on(&mut p, &svg, alt, &language, Some(regular), Some(bold))?;
                 if decorative {
                     p.add_emc();
@@ -3359,6 +3371,7 @@ pub fn write_json_with(
         band: None,
         made: HashMap::new(),
         svg_sizes: HashMap::new(),
+        filtered_svgs: HashMap::new(),
         low_memory,
         code_block: false,
         foot_page: None,

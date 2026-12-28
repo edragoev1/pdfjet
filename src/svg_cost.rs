@@ -6,12 +6,15 @@
 //! stops of its gradient for a stroke or a text of a gradient, two forms for
 //! a fill or a stroke of a pattern and what is in its tile for each size it
 //! is read at, the pixels and the bytes of a picture, a form for a group with
-//! an opacity, and what the rules of the style sheet for an element take to
+//! an opacity or a filter, the steps of the filter and its blurs, and what is
+//! in it again, as it is drawn as pixels, a matrix for each letter of a text on
+//! a path, and what the rules of the style sheet for an element take to
 //! find and to apply; an SVG that cannot be read costs nothing here, and is
 //! refused where it is drawn, but one past the limits of the style sheet is
 //! past the room.
 
 use crate::strings::trim_space;
+use crate::svg_filter::MAX_FILTER_PROPERTY;
 use crate::svg_image::{
     attribute, determinant, is_gradient, parse_svg_declarations, parse_svg_opacity, parse_svg_paint,
     parse_svg_transform, svg_href, svg_href_value, svg_url_id,
@@ -20,6 +23,7 @@ use crate::svg_pattern::{Pattern, Shared};
 use crate::svg_picture::{data_of, pixels_of};
 use crate::svg_style::StyleSheet;
 use crate::xml_parser::{NodeId, XmlDoc, decode_xml, parse_xml_skipping_doctype};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -34,7 +38,7 @@ const SHAPES: [&str; 7] = ["path", "rect", "circle", "ellipse", "line", "polylin
 const MARKED: [&str; 4] = ["path", "line", "polyline", "polygon"];
 const TEMPLATES: [&str; 8] =
     ["defs", "clipPath", "mask", "pattern", "symbol", "marker", "linearGradient", "radialGradient"];
-const TEXTS: [&str; 3] = ["text", "tspan", "a"];
+const TEXTS: [&str; 4] = ["text", "tspan", "a", "textPath"];
 /// The slots of what an element declares: its three markers and the gradients
 /// of its fill and its stroke, which it inherits, then its clip path and its
 /// mask, which it does not
@@ -49,6 +53,10 @@ const SLOTS: usize = 7;
 const REGION_COST: i64 = 9;
 /// The form of a group with an opacity, as an element
 const GROUP_COST: i64 = 20;
+/// A step of a filter that blurs: a picture, of up to 2,000,000 pixels
+const BLUR_COST: i64 = 100;
+/// The matrix of a letter on a path
+const LETTER_COST: i64 = 2;
 /// The comparisons of the parts of selectors with elements, and the
 /// declarations applied to them, that cost 1
 const STYLE_WORK: i64 = 10;
@@ -87,6 +95,7 @@ pub fn svg_cost(bytes: &[u8], room: i64) -> i64 {
         tiles: HashSet::new(),
         pictures: HashSet::new(),
         pictured: HashSet::new(),
+        filters: RefCell::default(),
         spaces: 0,
         drawing: HashSet::new(),
         reusing: HashSet::new(),
@@ -98,12 +107,14 @@ pub fn svg_cost(bytes: &[u8], room: i64) -> i64 {
 
 /// What an element declares: of each slot the element it names, or that it
 /// names none, or None for a slot it does not set; whether it has an opacity
-/// other than 1, how much its transform scales it, and what the rules for it
+/// other than 1, what its filter costs, how much its transform scales it, and what the rules for it
 /// cost
 #[derive(Clone, Default)]
 struct Declared {
     slots: [Option<Option<NodeId>>; SLOTS],
     fades: bool,
+    /// What its filter costs, 0 for none
+    filter: i64,
     scale: Option<f64>,
     styling: i64,
 }
@@ -118,6 +129,10 @@ struct Within {
     hidden: bool,
     clip: i64,
     masks: i64,
+    /// The elements with a filter, each of which draws it as pixels
+    filters: i64,
+    /// In a textPath
+    on_path: bool,
     space: Space,
 }
 
@@ -157,6 +172,8 @@ struct Cost<'a> {
     tiles: HashSet<(NodeId, Space)>,
     pictures: HashSet<&'a str>,
     pictured: HashSet<NodeId>,
+    /// The steps of the filters asked for, and those that blur
+    filters: RefCell<HashMap<NodeId, (i64, i64)>>,
     spaces: u64,
     drawing: HashSet<NodeId>,
     reusing: HashSet<NodeId>,
@@ -192,7 +209,8 @@ impl<'a> Cost<'a> {
         }
         let mut own = (0, 0);
         for (name, value) in &self.doc.nodes[node].attributes {
-            if name == "d" || name == "points" {
+            let on_path = name == "path" && self.doc.nodes[node].local_name() == "textPath";
+            if name == "d" || name == "points" || on_path {
                 own.0 += svg_numbers(value);
             }
             if name == "d" {
@@ -256,6 +274,10 @@ impl<'a> Cost<'a> {
             }
             return;
         }
+        if name == "filter" {
+            d.filter = self.filter_cost(value);
+            return;
+        }
         let slots: &[usize] = match name {
             "marker" => &[0, 1, 2],
             "marker-start" => &[0],
@@ -293,6 +315,35 @@ impl<'a> Cost<'a> {
             }
             d.slots[slot] = Some(target);
         }
+    }
+
+    /// What the filter of the value costs an element: a form, its steps, and
+    /// its blurs
+    fn filter_cost(&self, value: &str) -> i64 {
+        let (steps, blurs);
+        let id = svg_url_id(value);
+        if id.is_empty() && value.len() > MAX_FILTER_PROPERTY {
+            return 0; // Left out
+        }
+        if id.is_empty() {
+            let lower = value.to_ascii_lowercase();
+            let count = |name: &str| lower.matches(name).count() as i64;
+            (steps, blurs) = (count("("), count("blur") + count("drop-shadow"));
+        } else {
+            let Some(&node) = self.ids.get(id.as_str()) else { return 0 };
+            let filter = &self.doc.nodes[node];
+            if filter.local_name() != "filter" {
+                return 0;
+            }
+            // Counted once however many elements have it
+            (steps, blurs) = *self.filters.borrow_mut().entry(node).or_insert_with(|| {
+                let names = filter.children.iter().map(|&child| self.doc.nodes[child].local_name());
+                let names: Vec<&str> = names.filter(|name| name.starts_with("fe")).collect();
+                let is_blur = |name: &&&str| matches!(**name, "feGaussianBlur" | "feDropShadow");
+                (names.len() as i64, names.iter().filter(is_blur).count() as i64)
+            });
+        }
+        if steps == 0 { 0 } else { GROUP_COST + steps + blurs * BLUR_COST }
     }
 
     /// What a clip path costs each element it is read for and each shape it
@@ -435,6 +486,7 @@ impl<'a> Cost<'a> {
         if masked {
             within.masks += 1;
         }
+        within.on_path |= name == "textPath";
         if !hidden {
             if !apart {
                 if let Some(Some(clip_path)) = d.slots[CLIP] {
@@ -442,15 +494,21 @@ impl<'a> Cost<'a> {
                     cost += c + styling;
                     within.clip = (within.clip + c).min(self.room + 1);
                 }
+                if d.filter > 0 && !matches!(name, "tspan" | "textPath") {
+                    cost += d.filter;
+                    within.filters += 1;
+                }
                 // One shape or text is faded with no form
                 let marked = MARKED.contains(&name) && inherited[..FILL].iter().any(Option::is_some);
-                if d.fades && (marked || !SHAPES.contains(&name) && !matches!(name, "text" | "tspan" | "image")) {
+                if d.fades
+                    && (marked || !SHAPES.contains(&name) && !matches!(name, "text" | "tspan" | "textPath" | "image"))
+                {
                     cost += GROUP_COST;
                 }
             }
             if SHAPES.contains(&name) {
                 cost += within.clip + self.gradient_cost(inherited[STROKE]);
-                cost += within.masks * (1 + own.0 + own.1);
+                cost += (within.masks + within.filters) * (1 + own.0 + own.1);
                 for slot in [FILL, STROKE] {
                     cost += self.pattern_cost(inherited[slot], 1, within.space, depth + 1);
                 }
@@ -465,6 +523,10 @@ impl<'a> Cost<'a> {
                 let runs = 1 + n.children.len() as i64;
                 cost += runs * self.gradient_cost(inherited[FILL]);
                 cost += self.pattern_cost(inherited[FILL], runs, within.space, depth + 1);
+                let each = within.filters + if within.on_path { LETTER_COST } else { 0 };
+                if each > 0 {
+                    cost += each * n.text.chars().count() as i64;
+                }
             }
         }
         if name == "use"

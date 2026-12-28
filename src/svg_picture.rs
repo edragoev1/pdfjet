@@ -33,9 +33,22 @@ pub struct PictureData {
 /// PNG, a JPEG or a BMP that can be read, and a JPEG in CMYK, which this engine
 /// refuses
 pub(crate) fn picture_of(buf: &[u8]) -> Option<Rc<PictureData>> {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
     let image = read_image(buf).ok().filter(|image| image.color_space != "DeviceCMYK")?;
-    Some(Rc::new(PictureData { id: NEXT.fetch_add(1, Ordering::Relaxed), image }))
+    Some(PictureData::new(image))
+}
+
+#[cfg(test)]
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "a picture of {} by {}", self.data.image.pixel_width, self.data.image.pixel_height)
+    }
+}
+
+impl PictureData {
+    pub(crate) fn new(image: ImageData) -> Rc<PictureData> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Rc::new(PictureData { id: NEXT.fetch_add(1, Ordering::Relaxed), image })
+    }
 }
 
 /// The pixels a PNG or a BMP says it has, one more than the most when they are

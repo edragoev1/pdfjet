@@ -565,6 +565,11 @@ The pictures inside an SVG are drawn when they are in the file itself, as
 in gray or RGB; one in CMYK is left out. PDFjet does not open the files and
 addresses an SVG names.
 
+The shadows and blurs of an SVG, a `<filter>` or the `drop-shadow()` and
+`blur()` of a `filter` property, are drawn as small pictures, once in the PDF
+for all that are the same; the shapes stay sharp. The text of a `<textPath>`
+follows its path, and stays text.
+
 **Many documents with the same fonts and images,** a server's invoices or
 a batch of letters: prepare them once, and give what `prepareFont` and
 `prepareImage` return in place of the bytes. A prepared font is copied

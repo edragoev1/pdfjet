@@ -305,6 +305,9 @@ pub struct Core {
     /// the numbers of their objects, and those in their order
     pub(crate) forms: HashMap<Vec<u8>, i64>,
     pub(crate) form_numbers: Vec<i64>,
+    /// What the filters of its SVG images have done, of a document that limits
+    /// them together, or None where each drawing of an image has its own limit
+    pub(crate) svg_filter_work: Option<i64>,
     /// The gradients of strokes and texts, by their entries: their numbers,
     /// /P1 and on
     pub(crate) patterns: HashMap<String, i64>,
@@ -715,6 +718,7 @@ impl Pdf {
             soft_masks: HashMap::new(),
             forms: HashMap::new(),
             form_numbers: Vec::new(),
+            svg_filter_work: None,
             patterns: HashMap::new(),
             pictures: HashMap::new(),
             compression: options.compression,

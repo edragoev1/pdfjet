@@ -54,6 +54,9 @@ pub struct PatternFill {
     pub(crate) tile: Rc<Tile>,
     pub(crate) cell: [f64; 4],
     pub(crate) matrix: Matrix,
+    /// The mean color of what a tile draws, and its alpha, once a filter needs
+    /// it
+    pub(crate) mean: Cell<Option<(i64, f64)>>,
 }
 
 /// The patterns of the file, by their ids. A pattern of no children is none,
