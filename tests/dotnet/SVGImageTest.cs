@@ -883,7 +883,7 @@ public class SVGImageTest {
     }
 
     // An SVG of elements nested levels deep in the svg element, around the content.
-    private static string Nested(string open, string end, string content, int levels) {
+    internal static string Nested(string open, string end, string content, int levels) {
         StringBuilder svg = new StringBuilder("<svg width=\"10\" height=\"10\">");
         for (int i = 0; i < levels; i++) {
             svg.Append(open);

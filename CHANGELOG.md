@@ -9,6 +9,20 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **SVG: blend modes, in every port.** The `mix-blend-mode` of an element, in
+  its style or in a style sheet, mixes it with what is under it in the image:
+  multiply, screen, overlay, darken, lighten, color-dodge, color-burn,
+  hard-light, soft-light, difference, exclusion, hue, saturation, color and
+  luminosity. As in a browser, an element is mixed up to the one it is in that
+  has an opacity, a clip-path, a mask, a filter, a blend mode or
+  `isolation: isolate`, and never with the page under the image. The mode of
+  a feBlend is drawn too. Nothing becomes a picture for it. PDF/A-1 has no
+  blend modes, so there the elements are painted over. plus-lighter, and the
+  blend mode of a tspan, are not drawn, and what a filter blurs in its own
+  colors is blurred without blend modes.
+  Behavior change: an element with a blend mode, and a feBlend with a mode
+  other than normal, used to be painted over what is under it.
+
 - **SVG: a value of a property of more than 4,096 bytes is left out, in every
   port**, whatever the property, as it is read again for each element that has
   it: a style sheet with one fill of 1 MB and 20,000 elements took 43 s to read.
@@ -65,8 +79,7 @@ This is the first entry in this file; earlier releases were not tracked here.
   text stays text. PDF/A-1 has no transparency, so there an element with a
   mask is drawn whole, and the gradients are opaque. The stroke of a text is
   still drawn in the mean color of its stops, as some viewers draw a gradient
-  there in black. Filters and blend modes are still not drawn. All of it works
-  on pages read from a PDF too.
+  there in black. All of it works on pages read from a PDF too.
   Behavior change: an element with a mask used to be drawn whole, and is
   faded or cut by its mask now, or not drawn at all when the mask is empty; a
   gradient on a stroke or a text used to be drawn in the mean color of its

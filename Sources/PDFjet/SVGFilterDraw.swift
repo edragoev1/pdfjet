@@ -41,10 +41,12 @@ struct SVGFilterPart {
     var cut: SVGPlane.Kind?     // Inside or outside the shape of the element, or nil
     var region: [PathOp]?       // The box of the filter, when it cuts the element, or nil
     var picture: SVGPicture?
+    var blend = BlendMode.NORMAL    // How it is mixed with the parts under it
 
     // Returns true for the element as it is.
     func isPlain() -> Bool {
         return graphic && dx == 0.0 && dy == 0.0 && alpha == 1.0 && cut == nil && region == nil
+                && blend == .NORMAL
     }
 }
 
@@ -214,6 +216,7 @@ extension SVGImage {
         path.group = group
         path.choices = state.choices
         path.clips = state.clips
+        path.isolated = blended
         path.filter = SVGElementFilter(filter, state.matrix, state.viewport)
         try countOperations(filter.steps.count + SVGImage.clipOperations(state.clips))
         paths.removeSubrange(before...)
@@ -414,6 +417,7 @@ extension SVGImage {
             var part = SVGFilterPart()
             part.graphic = layer.graphic
             part.color = layer.color
+            part.blend = layer.blend
             var plane = layer.plane
             if plane.kind == .inside || plane.kind == .outside, let shape = plane.b!.sharp(opaque),
                     shape.dx == 0.0 && shape.dy == 0.0 && shape.alpha == 1.0 {
@@ -443,10 +447,14 @@ extension SVGImage {
                 part.region = region.operations(m)
             }
             covered = covered || part.graphic && shape.dx == 0.0 && shape.dy == 0.0 && shape.alpha == 1.0
-                    && part.cut == nil
+                    && part.cut == nil && part.blend == .NORMAL
             parts.append(part)
         }
-        return parts.reversed()
+        parts.reverse()
+        if !parts.isEmpty {
+            parts[0].blend = .NORMAL    // There is nothing under it
+        }
+        return parts
     }
 
     // Draws a layer that needs a picture, as the part. It returns false for one that
@@ -553,7 +561,7 @@ extension SVGImage {
         // would double what is drawn otherwise
         var form: PageForm?
         var box = [Float]()
-        if SVGImage.needForm(parts) {
+        if SVGImage.needForm(parts, path.isolated) {
             guard let wide = filterBox(parts, page) else {      // A shadow too far away to be written
                 if parts.contains(where: { $0.isPlain() }) {
                     drawPaths(path.group!, page)
@@ -563,13 +571,14 @@ extension SVGImage {
             box = wide
             page.beginForm()
             drawPaths(path.group!, page)
-            form = page.endForm(box, "/DeviceRGB")
+            form = page.endForm(box, SVGBlend.groupSpace(path.isolated))
         }
         drawParts(path, parts, form, box, page)
     }
 
-    // Returns true when the element is drawn as more than itself, once.
-    private static func needForm(_ parts: [SVGFilterPart]) -> Bool {
+    // Returns true when the element is drawn as more than itself, once, or when what
+    // is blended in it is mixed with what is in it alone.
+    private static func needForm(_ parts: [SVGFilterPart], _ isolated: Bool) -> Bool {
         var uses = 0
         var plain = false
         for part in parts {
@@ -577,7 +586,7 @@ extension SVGImage {
             uses += (part.cut != nil) ? 1 : 0
             plain = plain || part.isPlain()
         }
-        return uses > 1 || uses == 1 && !plain
+        return uses > 1 || uses == 1 && (!plain || isolated)
     }
 
     // Returns the box of the form of the element: that of the image, as far as what
@@ -620,6 +629,13 @@ extension SVGImage {
     private func drawFilterPart(_ path: SVGPath, _ part: SVGFilterPart, _ group: PageForm?, _ box: [Float],
             _ page: Page) {
         if !clipsAreWritable(path.clips, page) || !areWritable(part.region ?? [], page) {
+            return
+        }
+        if page.beginBlend(part.blend) {
+            var normal = part
+            normal.blend = .NORMAL
+            drawFilterPart(path, normal, group, box, page)
+            page.restoreGraphicsState()
             return
         }
         if let cut = part.cut {

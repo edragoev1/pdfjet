@@ -74,7 +74,7 @@ namespace PDFjet.NET {
 /// path attribute, by its startOffset and its side, and those past the ends of
 /// the path are not drawn. A filter element draws shadows and blurs: its
 /// feGaussianBlur, feDropShadow, feOffset, feFlood, feComposite, feMerge,
-/// feMorphology, a feBlend as the normal mode, and a feColorMatrix or a
+/// feMorphology, feBlend, and a feColorMatrix or a
 /// feComponentTransfer that makes a shape one color or fades it; so do the blur,
 /// drop-shadow and opacity of a filter property. What is blurred is a picture
 /// under the element or over it, of 72 to 360 pixels to the inch, and the
@@ -83,7 +83,12 @@ namespace PDFjet.NET {
 /// and so is a picture blurred in its own colors. PDF/A-1 has no transparency, so
 /// there only the element is drawn. An image with more shadows and blurs than can
 /// be drawn in some seconds has coarser ones, and then the PDF is not completed.
-/// Blend modes are not drawn. It
+/// The mix-blend-mode of an element mixes it with what is under it in the image,
+/// not with what is on the page under the image, and up to the element it is in
+/// that has an opacity, a clip-path, a mask, a filter, a blend mode or the
+/// isolation isolate, as in a browser; plus-lighter, and the blend mode of a
+/// tspan, are not drawn, what a filter blurs in its own colors is blurred without
+/// blend modes, and PDF/A-1 has none. It
 /// throws for a file that nests what it draws more than 48 deep, or that draws
 /// more than 4,000,000 path operations again, by use elements, markers, clip
 /// paths and masks, or reads more than 20,000,000 characters of attributes again
@@ -123,6 +128,7 @@ public partial class SVGImage : IDrawable {
     private Dictionary<XMLNode, XMLNode> hrefs;     // What the hrefs of the gradients and the patterns name
     private List<SVGPath> clipShapes = new List<SVGPath>();
     private HashSet<XMLNode> reusing;
+    private bool blended = false;       // Something in the element being read is blended with what is outside it
     private HashSet<XMLNode> drawing;   // The element being drawn and those it is in
     private long reused = 0;
     private long counted = 0;
@@ -266,6 +272,9 @@ public partial class SVGImage : IDrawable {
         stack.Add(svg);
         bool root = true;
         Draw(document, stack, rules, ref root, false);
+        if (blended) {      // With what is in the image, not with the page under it
+            Isolate(0);
+        }
         ProcessPaths(paths);
         ids = null;
         hrefs = null;
@@ -594,17 +603,27 @@ public partial class SVGImage : IDrawable {
     // it is a template, as a symbol or a marker is.
     private void Draw(XMLNode node, List<SVGState> stack, SVGStyleSheet rules, ref bool root, bool used) {
         int before = paths.Count;
-        float opacity;
-        SVGState masked = DrawElement(node, stack, rules, ref root, used, out opacity);
+        bool outer = blended;
+        blended = false;
+        SVGCompositing own = new SVGCompositing();
+        SVGState masked = DrawElement(node, stack, rules, ref root, used, own);
         if (masked != null && masked.filter != null && paths.Count > before) {
             AddFilter(masked, rules, before);
         }
         if (masked != null && masked.mask != null && paths.Count > before) {
             Mask(masked, stack, rules, ref root, before);
         }
-        if (opacity != 1f) {
-            Fade(opacity, before);
+        if (own.isolates && blended) {
+            Isolate(before);
+            blended = false;
         }
+        if (own.opacity != 1f) {
+            Fade(own.opacity, before);
+        }
+        if (own.blend != null && Blend(own.blend.Value, before)) {
+            blended = true;
+        }
+        blended = blended || outer;
     }
 
     // Fades what an element drew, the paths since before, by its opacity: more
@@ -613,19 +632,9 @@ public partial class SVGImage : IDrawable {
     // half of the fill under it: a group for each would make a chart of
     // thousands of circles several times larger.
     private void Fade(float opacity, int before) {
-        int painted = 0;
-        for (int i = before; i < paths.Count; i++) {
-            SVGPath path = paths[i];
-            if (path.group != null || path.text != null || path.picture != null
-                    || path.fill != Color.transparent || path.stroke != Color.transparent) {
-                painted++;
-            }
-        }
-        if (painted > 1) {
-            List<SVGPath> group = paths.GetRange(before, paths.Count - before);
-            clipShapes.AddRange(group);
-            paths.RemoveRange(before, paths.Count - before);
-            paths.Add(NewGroup(group));
+        SVGPath last;
+        if (PaintedSince(before, out last) > 1) {
+            GroupSince(before);
         }
         for (int i = before; i < paths.Count; i++) {
             SVGPath path = paths[i];
@@ -656,9 +665,9 @@ public partial class SVGImage : IDrawable {
     }
 
     // Draws the element for Draw, and returns its state when it has a mask or
-    // a filter, or null, and its own opacity, which is not drawn yet.
+    // a filter, or null, and sets own to how what it draws is composited.
     private SVGState DrawElement(XMLNode node, List<SVGState> stack, SVGStyleSheet rules, ref bool root,
-            bool used, out float opacity) {
+            bool used, SVGCompositing own) {
         if (stack.Count + tspans > MAX_DEPTH) {
             throw DepthError();
         }
@@ -684,7 +693,13 @@ public partial class SVGImage : IDrawable {
             state.hidden = true;
         }
         state.choices = WithLanguage(node, state.choices);
-        opacity = state.opacity;
+        own.opacity = state.opacity;
+        own.isolates = state.opacity != 1f || state.clipPath != null || state.mask != null || state.filter != null
+                || state.isolation == "isolate";
+        if (!name.Equals("marker")) {   // It is not blended, as in a browser
+            own.blend = SVGBlend.ModeOf(state.blend);
+            own.isolates = own.isolates || own.blend != null;
+        }
         state.opacity = 1f;
         if (state.clipPath != null && !state.hidden) {
             Clip(state, rules, stack.Count + tspans);
@@ -1000,7 +1015,12 @@ public partial class SVGImage : IDrawable {
         state.filter = null;
         state.maskAlpha = false;
         state.overflow = null;
+        state.blend = null;
+        state.isolation = null;
         foreach (String name in order) {
+            if (name.Equals("mix-blend-mode") || name.Equals("isolation")) {
+                continue;   // Properties of CSS, which are no attributes
+            }
             state.SetProperty(name, attributes[name]);
         }
         foreach (SVGRule rule in rules.ForElement(node)) {
@@ -1014,6 +1034,12 @@ public partial class SVGImage : IDrawable {
         if (state.overflow == "inherit") {
             // What an element has unless given
             state.overflow = (parent.overflow != null) ? parent.overflow : "visible";
+        }
+        if (state.blend == "inherit") {
+            state.blend = parent.blend;
+        }
+        if (state.isolation == "inherit") {
+            state.isolation = parent.isolation;
         }
         state.opacity *= state.ownOpacity;
         String transform;
@@ -1476,6 +1502,7 @@ public partial class SVGImage : IDrawable {
         path.choices = state.choices;
         path.mask = mask;
         path.maskAlpha = maskAlpha;
+        path.isolated = blended;
         paths.Add(path);
     }
 
@@ -2676,6 +2703,11 @@ public partial class SVGImage : IDrawable {
     // Draws the paths, the texts and the elements with a mask, in turn.
     private void DrawPaths(List<SVGPath> paths, Page page) {
         foreach (SVGPath path in paths) {
+            bool blend = path.blend != null && !page.pdf.IsPDFA1();     // Which has no transparency
+            if (blend) {
+                page.SaveGraphicsState();
+                page.SetGraphicsState(new GraphicsState().SetBlendMode(path.blend));
+            }
             if (path.group != null) {
                 DrawGroup(path, page);
             } else if (path.text != null) {
@@ -2685,10 +2717,13 @@ public partial class SVGImage : IDrawable {
             } else {
                 drawPath(path, page);
             }
+            if (blend) {
+                page.RestoreGraphicsState();
+            }
         }
     }
 
-    // Draws an element with a mask or an opacity: what it draws is one
+    // Draws an element with a mask, an opacity or a blend mode: what it draws is one
     // transparency group, so that shapes in it that overlap fade as one, and
     // what its mask draws is the group of the soft mask that fades it. PDF/A-1
     // has no transparency, so there the element is drawn whole.
@@ -2696,7 +2731,8 @@ public partial class SVGImage : IDrawable {
         if (path.opacity == 0f) {
             return;
         }
-        if (page.pdf.IsPDFA1() || (path.filter != null && path.mask == null && path.opacity == 1f)) {
+        if (page.pdf.IsPDFA1() || (path.filter != null && path.mask == null && path.opacity == 1f
+                && path.blend == null && !path.filter.filter.blends)) {
             DrawFilterOrGroup(path, page);
             return;
         }
@@ -2712,7 +2748,8 @@ public partial class SVGImage : IDrawable {
         }
         page.BeginForm();
         DrawFilterOrGroup(path, page);
-        PageForm group = page.EndForm(box, "/DeviceRGB");
+        PageForm group = page.EndForm(box, SVGBlend.GroupSpace(path.isolated
+                || (path.filter != null && path.filter.filter.blends)));
         page.SaveGraphicsState();
         if (mask != null) {
             page.SetFormMask(mask, path.maskAlpha);

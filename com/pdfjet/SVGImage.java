@@ -83,7 +83,7 @@ import java.util.Set;
  * that of its path attribute, by its startOffset and its side, and those past the
  * ends of the path are not drawn. A filter draws shadows and blurs: its
  * feGaussianBlur, feDropShadow, feOffset, feFlood, feComposite, feMerge,
- * feMorphology, a feBlend as the normal mode, and a feColorMatrix or a
+ * feMorphology, feBlend, and a feColorMatrix or a
  * feComponentTransfer that makes a shape one color or fades it; so do the blur,
  * drop-shadow and opacity of a filter property. What is blurred is a picture
  * under the element or over it, of 72 to 360 pixels to the inch, and the element
@@ -91,12 +91,17 @@ import java.util.Set;
  * element that would not be drawn without them is drawn as it is, and so is a
  * picture blurred in its own colors. PDF/A-1 has no transparency, so there only
  * the element is drawn. An image with more shadows and blurs than can be drawn in
- * some seconds has coarser ones, and then the PDF is not completed. Blend modes
- * are not drawn. It throws for a file that nests what it draws more than 48 deep,
- * or that draws more than 4,000,000 path operations again, by use elements,
- * markers, clip paths and masks, or reads more than 20,000,000 characters of
- * attributes again for them, or whose PNG and BMP pictures have more than
- * 50,000,000 pixels.
+ * some seconds has coarser ones, and then the PDF is not completed. The
+ * mix-blend-mode of an element mixes it with what is under it in the image, not
+ * with what is on the page under the image, and up to the element it is in that
+ * has an opacity, a clip-path, a mask, a filter, a blend mode or the isolation
+ * isolate, as in a browser; plus-lighter, and the blend mode of a tspan, are not
+ * drawn, what a filter blurs in its own colors is blurred without blend modes,
+ * and PDF/A-1 has none. It throws for a file that nests what it draws more than
+ * 48 deep, or that draws more than 4,000,000 path operations again, by use
+ * elements, markers, clip paths and masks, or reads more than 20,000,000
+ * characters of attributes again for them, or whose PNG and BMP pictures have
+ * more than 50,000,000 pixels.
  */
 public class SVGImage implements Drawable {
     float x = 0f;
@@ -130,6 +135,7 @@ public class SVGImage implements Drawable {
     private Map<String, XMLNode> ids;
     private List<SVGPath> clipShapes = new ArrayList<SVGPath>();
     private Set<XMLNode> reusing;
+    private boolean blended = false;    // Something in the element being read is blended with what is outside it
     private Set<XMLNode> drawing;       // The element being drawn and those it is in
     private long reused = 0;
     private long counted = 0;
@@ -280,6 +286,9 @@ public class SVGImage implements Drawable {
         stack.add(svg);
         boolean[] root = {true};
         draw(document, ColorMap.SVG_COLORS, rules, stack, root, false);
+        if (blended) {      // With what is in the image, not with the page under it
+            isolate(0);
+        }
         processPaths(paths);
         ids = null;
         reusing = null;
@@ -480,17 +489,86 @@ public class SVGImage implements Drawable {
     private void draw(XMLNode node, ColorMap colorMap, SVGStyleSheet rules,
             List<SVGState> stack, boolean[] root, boolean used) throws Exception {
         int before = paths.size();
-        float[] opacity = {1f};
-        SVGState masked = drawElement(node, colorMap, rules, stack, root, used, opacity);
+        boolean outer = blended;
+        blended = false;
+        SVGBlend own = new SVGBlend();
+        SVGState masked = drawElement(node, colorMap, rules, stack, root, used, own);
         if (masked != null && masked.filter != null && paths.size() > before) {
             addFilter(masked, before, colorMap, rules);
         }
         if (masked != null && masked.mask != null && paths.size() > before) {
             mask(masked, before, colorMap, rules, stack, root);
         }
-        if (opacity[0] != 1f) {
-            fade(opacity[0], before);
+        if (own.isolates && blended) {
+            isolate(before);
+            blended = false;
         }
+        if (own.opacity != 1f) {
+            fade(own.opacity, before);
+        }
+        if (own.mode != null && blend(own.mode, before)) {
+            blended = true;
+        }
+        blended = blended || outer;
+    }
+
+    // Returns those of the paths since before that paint something.
+    private List<SVGPath> paintedSince(int before) {
+        List<SVGPath> painted = new ArrayList<SVGPath>();
+        for (SVGPath path : paths.subList(before, paths.size())) {
+            if (path.group != null || path.text != null || path.picture != null
+                    || path.fill != Color.transparent || path.stroke != Color.transparent) {
+                painted.add(path);
+            }
+        }
+        return painted;
+    }
+
+    // Makes the paths since before one group, and returns it.
+    private SVGPath groupSince(int before) {
+        List<SVGPath> drawn = paths.subList(before, paths.size());
+        List<SVGPath> group = new ArrayList<SVGPath>(drawn);
+        clipShapes.addAll(group);
+        drawn.clear();
+        SVGPath path = newGroup(group);
+        paths.add(path);
+        return path;
+    }
+
+    // Makes the paths since before, some of which are blended, a group in which
+    // they are blended with one another alone, unless they are one already: that
+    // of a filter or a mask.
+    private void isolate(int before) {
+        if (paths.size() == before) {
+            return;
+        }
+        SVGPath first = paths.get(before);
+        if (paths.size() == before + 1 && first.isolated && first.blend == null) {
+            return;
+        }
+        groupSince(before).isolated = true;
+    }
+
+    // Blends what an element drew, the paths since before, as one: a shape of only
+    // a fill or only a stroke by itself, and anything else as a group. It returns
+    // false when nothing was drawn.
+    private boolean blend(BlendMode mode, int before) {
+        List<SVGPath> painted = paintedSince(before);
+        if (painted.isEmpty()) {
+            return false;
+        }
+        SVGPath path = painted.get(painted.size() - 1);
+        boolean one = painted.size() == 1 && path.blend == null && path.text == null;
+        if (one && path.group == null && path.picture == null) {
+            one = (path.fill == Color.transparent || path.stroke == Color.transparent)
+                    && path.pattern == null && path.strokePattern == null;
+        }
+        if (!one) {
+            path = groupSince(before);
+            path.isolated = true;
+        }
+        path.blend = mode;
+        return true;
     }
 
     // Makes what an element drew, the paths since before, a group that its filter
@@ -506,6 +584,7 @@ public class SVGImage implements Drawable {
         SVGPath path = newGroup(group);
         path.choices = state.choices;
         path.clips = state.clips;
+        path.isolated = blended;
         path.filter = new SVGFilterDraw.ElementFilter(filter, state.matrix, state.viewport);
         countOperations(filter.steps.size() + clipOperations(state.clips));
         drawn.clear();
@@ -540,21 +619,10 @@ public class SVGImage implements Drawable {
     // half of the fill under it: a group for each would make a chart of
     // thousands of circles several times larger.
     private void fade(float opacity, int before) {
-        List<SVGPath> drawn = paths.subList(before, paths.size());
-        int painted = 0;
-        for (SVGPath path : drawn) {
-            if (path.group != null || path.text != null || path.picture != null
-                    || path.fill != Color.transparent || path.stroke != Color.transparent) {
-                painted++;
-            }
+        if (paintedSince(before).size() > 1) {
+            groupSince(before);
         }
-        if (painted > 1) {
-            List<SVGPath> group = new ArrayList<SVGPath>(drawn);
-            clipShapes.addAll(group);
-            drawn.clear();
-            drawn.add(newGroup(group));
-        }
-        for (SVGPath path : drawn) {
+        for (SVGPath path : paths.subList(before, paths.size())) {
             path.opacity *= opacity;
             path.fillAlpha *= opacity;
             path.strokeAlpha *= opacity;
@@ -582,9 +650,9 @@ public class SVGImage implements Drawable {
     }
 
     // Draws the element for draw, and returns its state when it has a mask or a
-    // filter, or null, and in opacity[0] its own opacity, which is not drawn yet.
+    // filter, or null, and sets own to how what it draws is composited.
     private SVGState drawElement(XMLNode node, ColorMap colorMap, SVGStyleSheet rules,
-            List<SVGState> stack, boolean[] root, boolean used, float[] opacity) throws Exception {
+            List<SVGState> stack, boolean[] root, boolean used, SVGBlend own) throws Exception {
         if (stack.size() + tspans > MAX_DEPTH) {
             throw depthError();
         }
@@ -609,7 +677,13 @@ public class SVGImage implements Drawable {
             state.hidden = true;
         }
         state.choices = withLanguage(node, state.choices);
-        opacity[0] = state.opacity;
+        own.opacity = state.opacity;
+        own.isolates = state.opacity != 1f || state.clipPath != null || state.mask != null || state.filter != null
+                || "isolate".equals(state.isolation);
+        if (!name.equals("marker")) {   // It is not blended, as in a browser
+            own.mode = SVGBlend.MODES.get(state.blend);
+            own.isolates = own.isolates || own.mode != null;
+        }
         state.opacity = 1f;
         if (state.clipPath != null && !state.hidden) {
             clip(state, colorMap, rules, stack.size() + tspans);
@@ -904,6 +978,8 @@ public class SVGImage implements Drawable {
                 // A group without a mask still has none
                 group.mask = (path.mask != null) ? chosen(path.mask) : null;
                 group.maskAlpha = path.maskAlpha;
+                group.blend = path.blend;
+                group.isolated = path.isolated;
                 group.clips = path.clips;
                 group.filter = path.filter;
                 path = group;
@@ -928,7 +1004,12 @@ public class SVGImage implements Drawable {
         state.filter = null;
         state.maskAlpha = false;
         state.overflow = null;
+        state.blend = null;
+        state.isolation = null;
         for (String name : order) {
+            if (name.equals("mix-blend-mode") || name.equals("isolation")) {
+                continue;   // Properties of CSS, which are no attributes
+            }
             state.setProperty(colorMap, name, attributes.get(name));
         }
         for (SVGStyleSheet.Rule rule : rules.forElement(node)) {
@@ -942,6 +1023,12 @@ public class SVGImage implements Drawable {
         if ("inherit".equals(state.overflow)) {
             // What an element has unless given
             state.overflow = (parent.overflow != null) ? parent.overflow : "visible";
+        }
+        if ("inherit".equals(state.blend)) {
+            state.blend = parent.blend;
+        }
+        if ("inherit".equals(state.isolation)) {
+            state.isolation = parent.isolation;
         }
         state.opacity *= state.ownOpacity;
         String transform = attributes.get("transform");
@@ -1394,6 +1481,7 @@ public class SVGImage implements Drawable {
         path.choices = state.choices;
         path.mask = mask;
         path.maskAlpha = maskAlpha;
+        path.isolated = blended;
         paths.add(path);
     }
 
@@ -1427,6 +1515,8 @@ public class SVGImage implements Drawable {
     private List<SVGPath> drawApart(XMLNode node, SVGState state, ColorMap colorMap, SVGStyleSheet rules,
             List<SVGState> stack, boolean[] root) throws Exception {
         int before = paths.size();
+        boolean outer = blended;
+        blended = false;
         stack.add(state);
         reusing.add(node);
         for (XMLNode child : node.getChildren()) {
@@ -1434,6 +1524,10 @@ public class SVGImage implements Drawable {
         }
         reusing.remove(node);
         stack.remove(stack.size() - 1);
+        if (blended) {      // With what is in it alone
+            isolate(before);
+        }
+        blended = outer;
         List<SVGPath> drawn = paths.subList(before, paths.size());
         List<SVGPath> apart = new ArrayList<SVGPath>(drawn);
         drawn.clear();
@@ -2850,6 +2944,11 @@ public class SVGImage implements Drawable {
     // Draws the paths, the texts and the elements with a mask, in turn.
     void drawPaths(List<SVGPath> paths, Page page) {
         for (SVGPath path : paths) {
+            boolean blend = path.blend != null && !page.pdf.isPDFA1();  // Which has no transparency
+            if (blend) {
+                page.saveGraphicsState();
+                page.setGraphicsState(new GraphicsState().setBlendMode(path.blend));
+            }
             if (path.group != null) {
                 drawGroup(path, page);
             } else if (path.text != null) {
@@ -2859,18 +2958,22 @@ public class SVGImage implements Drawable {
             } else {
                 drawPath(path, page);
             }
+            if (blend) {
+                page.restoreGraphicsState();
+            }
         }
     }
 
-    // Draws an element with a mask or an opacity: what it draws is one
-    // transparency group, so that shapes in it that overlap fade as one, and what
+    // Draws an element with a mask, an opacity or a blend mode: what it draws is
+    // one transparency group, so that shapes in it that overlap fade as one, and what
     // its mask draws is the group of the soft mask that fades it. PDF/A-1 has no
     // transparency, so there the element is drawn whole.
     private void drawGroup(SVGPath path, Page page) {
         if (path.opacity == 0f) {
             return;
         }
-        if (page.pdf.isPDFA1() || path.filter != null && path.mask == null && path.opacity == 1f) {
+        if (page.pdf.isPDFA1() || path.filter != null && path.mask == null && path.opacity == 1f
+                && path.blend == null && !path.filter.filter.blends) {
             drawContent(path, page);
             return;
         }
@@ -2886,7 +2989,8 @@ public class SVGImage implements Drawable {
         }
         page.beginForm();
         drawContent(path, page);
-        PageForm group = page.endForm(box, "/DeviceRGB");
+        PageForm group = page.endForm(box,
+                SVGBlend.groupSpace(path.isolated || path.filter != null && path.filter.filter.blends));
         page.saveGraphicsState();
         if (mask != null) {
             page.setFormMask(mask, path.maskAlpha);

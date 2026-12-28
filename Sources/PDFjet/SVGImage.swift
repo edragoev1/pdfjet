@@ -41,6 +41,7 @@ public class SVGImage : Drawable {
     var clipShapes = [SVGPath]()
     var reusing = Set<ObjectIdentifier>()
     var drawing = Set<ObjectIdentifier>()   // The element being drawn and those it is in
+    var blended = false     // Whether something in the element being read is blended with what is outside it
     private var reused = 0
     private var counted = 0
     private var attributeText = 0   // The characters of attributes counted by MAX_ATTRIBUTE_TEXT
@@ -215,7 +216,7 @@ public class SVGImage : Drawable {
      * names, or that of its path attribute, by its startOffset and its side, and
      * those past the ends of the path are not drawn. A <filter> draws shadows and
      * blurs: its feGaussianBlur, feDropShadow, feOffset, feFlood, feComposite,
-     * feMerge, feMorphology, a feBlend as the normal mode, and a feColorMatrix or
+     * feMerge, feMorphology, feBlend, and a feColorMatrix or
      * a feComponentTransfer that makes a shape one color or fades it; so do the
      * blur, drop-shadow and opacity of a filter property. What is blurred is a
      * picture under the element or over it, of 72 to 360 pixels to the inch, and
@@ -224,7 +225,13 @@ public class SVGImage : Drawable {
      * it is, and so is a picture blurred in its own colors. PDF/A-1 has no
      * transparency, so there only the element is drawn. An image with more
      * shadows and blurs than can be drawn in some seconds has coarser ones, and
-     * then the PDF is not completed. Blend modes are not drawn. It
+     * then the PDF is not completed. The mix-blend-mode of an element mixes it
+     * with what is under it in the image, not with what is on the page under the
+     * image, and up to the element it is in that has an opacity, a clip-path, a
+     * mask, a filter, a blend mode or the isolation isolate, as in a browser;
+     * plus-lighter, and the blend mode of a tspan, are not drawn, what a filter
+     * blurs in its own colors is blurred without blend modes, and PDF/A-1 has
+     * none. It
      * throws for a file that nests what it draws more than
      * 48 deep, or that draws more than 4,000,000 path operations again, by use
      * elements, markers, clip paths and masks, or reads more than 20,000,000
@@ -283,6 +290,10 @@ public class SVGImage : Drawable {
         svg.patterns = patterns.isEmpty ? nil : patterns
         stack = [svg]
         try draw(document, false)
+        if blended {    // With what is in the image, not with the page under it
+            isolate(0)
+            blended = false
+        }
         try processPaths(paths)
         ids = [:]
         reusing = []
@@ -478,18 +489,13 @@ public class SVGImage : Drawable {
     // size of the threads other than the main one on macOS (11 December 2026).
     func draw(_ node: PDFjetXMLNode, _ used: Bool) throws {
         let before = paths.count
-        let (masked, opacity) = try drawElement(node, used)
+        let outer = setBlended(false)
+        let (masked, own) = try drawElement(node, used)
         if let masked = masked, paths.count > before {
-            if masked.state.filter != nil {
-                try addFilter(masked.state, before)
-            }
-            if masked.state.mask != nil {
-                try mask(masked, before)
-            }
+            try filter(masked, before)
+            try mask(masked, before)
         }
-        if opacity != 1.0 {
-            fade(opacity, before)
-        }
+        composite(own, before, outer)
     }
 
     // Fades what an element drew, the paths since before, by its opacity: more
@@ -498,20 +504,9 @@ public class SVGImage : Drawable {
     // half of the fill under it: a group for each would make a chart of
     // thousands of circles several times larger.
     @inline(never)
-    private func fade(_ opacity: Float, _ before: Int) {
-        var painted = 0
-        for path in paths[before...] {
-            if path.group != nil || path.text != nil || path.picture != nil
-                    || path.fill != Color.transparent || path.stroke != Color.transparent {
-                painted += 1
-            }
-        }
-        if painted > 1 {
-            let path = SVGPath()
-            path.group = Array(paths[before...])
-            clipShapes += path.group!
-            paths.removeSubrange(before...)
-            paths.append(path)
+    func fade(_ opacity: Float, _ before: Int) {
+        if paintedSince(before).0 > 1 {
+            groupSince(before)
         }
         for path in paths[before...] {
             path.opacity *= opacity
@@ -548,9 +543,17 @@ public class SVGImage : Drawable {
         }
     }
 
+    // Draws what an element drew, the paths since before, by its filter, if any.
+    @inline(never)
+    private func filter(_ masked: Masked, _ before: Int) throws {
+        if masked.state.filter != nil {
+            try addFilter(masked.state, before)
+        }
+    }
+
     // Draws the element for draw, and returns its state when it has a mask or a
-    // filter, and its own opacity, which is not drawn yet.
-    private func drawElement(_ node: PDFjetXMLNode, _ used: Bool) throws -> (Masked?, Float) {
+    // filter, and how what it draws is composited.
+    private func drawElement(_ node: PDFjetXMLNode, _ used: Bool) throws -> (Masked?, SVGCompositing) {
         if stack.count + tspans > SVGImage.MAX_DEPTH {
             throw SVGImage.depthError()
         }
@@ -559,7 +562,7 @@ public class SVGImage : Drawable {
             drawing.remove(ObjectIdentifier(node))
         }
         let name = node.getLocalName()
-        let (values, masked, opacity) = try enter(node, name, used)
+        let (values, masked, own) = try enter(node, name, used)
         defer {
             stack.removeLast()
         }
@@ -568,11 +571,11 @@ public class SVGImage : Drawable {
             if !stack[stack.count - 1].hidden {
                 try addText(node, stack[stack.count - 1], values)
             }
-            return (masked, opacity)
+            return (masked, own)
         }
         if name == "use" {
             try drawUse(node, values)
-            return (masked, opacity)
+            return (masked, own)
         }
         try drawShape(node, name, values)
 
@@ -583,15 +586,15 @@ public class SVGImage : Drawable {
                 try draw(child, false)
             }
         }
-        return (masked, opacity)
+        return (masked, own)
     }
 
     // Puts the state of the element, from its parent's and its attributes, on
     // the stack, and returns its attributes, the state when it has a mask or
-    // a filter, and its opacity, which is not that of the state.
+    // a filter, and how what it draws is composited, which is not in the state.
     @inline(never)
     private func enter(_ node: PDFjetXMLNode, _ name: String,
-            _ used: Bool) throws -> ([String: String], Masked?, Float) {
+            _ used: Bool) throws -> ([String: String], Masked?, SVGCompositing) {
         if !reusing.isEmpty {
             try countReused()
             try countAttributes(node)
@@ -603,7 +606,14 @@ public class SVGImage : Drawable {
             state.hidden = true
         }
         state.choices = withLanguage(node, state.choices)
-        let opacity = state.opacity
+        var own = SVGCompositing()
+        own.opacity = state.opacity
+        own.isolates = state.opacity != 1.0 || state.clipPath != nil || state.mask != nil || state.filter != nil
+                || state.isolated
+        if name != "marker" {   // It is not blended, as in a browser
+            own.blend = state.blend
+            own.isolates = own.isolates || own.blend != .NORMAL
+        }
         state.opacity = 1.0
         if state.clipPath != nil && !state.hidden {
             try clip(&state)
@@ -645,7 +655,7 @@ public class SVGImage : Drawable {
             }
         }
         stack.append(state)
-        return (values, masked, opacity)
+        return (values, masked, own)
     }
 
     @inline(never)
@@ -803,6 +813,8 @@ public class SVGImage : Drawable {
                 masked.opacity = path.opacity
                 masked.mask = path.mask.map { SVGImage.chosen($0) }
                 masked.maskAlpha = path.maskAlpha
+                masked.blend = path.blend
+                masked.isolated = path.isolated
                 masked.filter = path.filter
                 masked.clips = path.clips
                 chosen.append(masked)
@@ -828,7 +840,12 @@ public class SVGImage : Drawable {
         state.filter = nil
         state.maskAlpha = false
         state.overflow = nil
-        for name in order {
+        state.blend = .NORMAL
+        state.blendInherited = false
+        state.isolated = false
+        state.isolationInherited = false
+        // Those left out are properties of CSS, which are no attributes
+        for name in order where name != "mix-blend-mode" && name != "isolation" {
             try state.setProperty(name, attributes[name]!)
         }
         for rule in try rules.forElement(node) {
@@ -841,6 +858,12 @@ public class SVGImage : Drawable {
         }
         if state.overflow == "inherit" {
             state.overflow = parent.overflow ?? "visible"   // What an element has unless given
+        }
+        if state.blendInherited {
+            state.blend = parent.blend
+        }
+        if state.isolationInherited {
+            state.isolated = parent.isolated
         }
         state.opacity *= state.ownOpacity
         if let transform = attributes["transform"], let matrix = SVGState.parseTransform(transform) {
@@ -1235,6 +1258,7 @@ public class SVGImage : Drawable {
         path.group = group
         path.mask = mask
         path.maskAlpha = maskAlpha
+        path.isolated = blended
         paths.append(path)
     }
 
@@ -2331,6 +2355,7 @@ public class SVGImage : Drawable {
     // turn.
     func drawPaths(_ paths: [SVGPath], _ page: Page) {
         for path in paths {
+            let blend = page.beginBlend(path.blend)
             if path.group != nil {
                 drawGroup(path, page)
             } else if let text = path.text {
@@ -2340,10 +2365,13 @@ public class SVGImage : Drawable {
             } else {
                 drawPath(path, page)
             }
+            if blend {
+                page.restoreGraphicsState()
+            }
         }
     }
 
-    // Draws an element with a mask or an opacity: what it draws is one
+    // Draws an element with a mask, an opacity or a blend mode: what it draws is one
     // transparency group, so that shapes in it that overlap fade as one, and
     // what its mask draws is the group of the soft mask that fades it. PDF/A-1
     // has no transparency, so there the element is drawn whole.
@@ -2351,7 +2379,7 @@ public class SVGImage : Drawable {
         if path.opacity == 0.0 {
             return
         }
-        if page.pdf.isPDFA1() || path.filter != nil && path.mask == nil && path.opacity == 1.0 {
+        if page.pdf.isPDFA1() || path.isFilterAlone() {
             drawContent(path, page)
             return
         }
@@ -2366,7 +2394,7 @@ public class SVGImage : Drawable {
         }
         page.beginForm()
         drawContent(path, page)
-        let group = page.endForm(box, "/DeviceRGB")
+        let group = page.endForm(box, SVGBlend.groupSpace(path.isolated || path.filterBlends()))
         page.saveGraphicsState()
         if let mask = mask {
             page.setFormMask(mask, path.maskAlpha)

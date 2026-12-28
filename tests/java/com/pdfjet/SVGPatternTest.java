@@ -188,7 +188,7 @@ class SVGPatternTest {
     private static final String TRANSPARENT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4"
             + "z8DQAAAEgQGALFXOsAAAAABJRU5ErkJggg==";
 
-    private static String picture(String attributes) {
+    static String picture(String attributes) {
         return "<image " + attributes + " href='data:image/png;base64," + PICTURE + "'/>";
     }
 

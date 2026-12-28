@@ -38,16 +38,25 @@ internal sealed class SVGFilterPart {
     internal int cut = 0;       // SVGPlane.IN or SVGPlane.OUT, by the shape of the element, or 0
     internal List<PathOp> region = null;    // The box of the filter, when it cuts the element, or null
     internal SVGPicture picture = null;
+    internal BlendMode? blend = null;       // How it is mixed with the parts under it, or null
 
     // Returns true for the element as it is.
     internal bool IsPlain() {
-        return graphic && dx == 0.0 && dy == 0.0 && alpha == 1.0 && cut == 0 && region == null;
+        return graphic && dx == 0.0 && dy == 0.0 && alpha == 1.0 && cut == 0 && region == null
+                && blend == null;
     }
 
     // Returns the part before it is cut.
     internal SVGFilterPart Uncut() {
         SVGFilterPart part = (SVGFilterPart) MemberwiseClone();
         part.cut = 0;
+        return part;
+    }
+
+    // Returns the part before it is blended.
+    internal SVGFilterPart Unblended() {
+        SVGFilterPart part = (SVGFilterPart) MemberwiseClone();
+        part.blend = null;
         return part;
     }
 }
@@ -258,6 +267,7 @@ public partial class SVGImage {
         SVGPath path = NewGroup(group);
         path.choices = state.choices;
         path.clips = state.clips;
+        path.isolated = blended;
         path.filter = new SVGElementFilter(filter, state.matrix, state.viewport);
         CountOperations(filter.steps.Count + ClipOperations(state.clips));
         paths.RemoveRange(before, paths.Count - before);
@@ -464,6 +474,7 @@ public partial class SVGImage {
             SVGFilterPart part = new SVGFilterPart();
             part.graphic = layer.graphic;
             part.color = layer.color;
+            part.blend = layer.blend;
             SVGPlane plane = layer.plane;
             double dx;
             double dy;
@@ -499,10 +510,14 @@ public partial class SVGImage {
             if (moved.x0 < inside.x0 || moved.y0 < inside.y0 || moved.x1 > inside.x1 || moved.y1 > inside.y1) {
                 part.region = region.Operations(m);
             }
-            covered = covered || (part.graphic && dx == 0.0 && dy == 0.0 && alpha == 1.0 && part.cut == 0);
+            covered = covered || (part.graphic && dx == 0.0 && dy == 0.0 && alpha == 1.0 && part.cut == 0
+                    && part.blend == null);
             parts.Add(part);
         }
         parts.Reverse();
+        if (parts.Count > 0) {
+            parts[0].blend = null;      // There is nothing under it
+        }
         return parts;
     }
 
@@ -630,7 +645,7 @@ public partial class SVGImage {
             dy = Math.Max(dy, Math.Abs(part.dy));
             plain = plain || part.IsPlain();
         }
-        if (uses == 1 && plain) {
+        if (uses == 1 && plain && !path.isolated) {
             uses = 0;   // Drawn as it is, with no form
         }
         // The element is drawn once, in a form for all parts, as each filter in
@@ -657,7 +672,7 @@ public partial class SVGImage {
             }
             page.BeginForm();
             DrawPaths(path.group, page);
-            form = page.EndForm(box, "/DeviceRGB");
+            form = page.EndForm(box, SVGBlend.GroupSpace(path.isolated));
         }
         foreach (SVGFilterPart part in parts) {
             if (!part.IsPlain()) {
@@ -675,6 +690,13 @@ public partial class SVGImage {
     private void DrawFilterPart(SVGPath path, SVGFilterPart part, PageForm group, float[] box, Page page) {
         if (!ClipsAreWritable(path.clips, page)
                 || (part.region != null && !AreWritable(part.region, page))) {
+            return;
+        }
+        if (part.blend != null) {
+            page.SaveGraphicsState();
+            page.SetGraphicsState(new GraphicsState().SetBlendMode(part.blend));
+            DrawFilterPart(path, part.Unblended(), group, box, page);
+            page.RestoreGraphicsState();
             return;
         }
         if (part.cut != 0) {

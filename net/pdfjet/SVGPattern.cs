@@ -329,6 +329,8 @@ public partial class SVGImage {
     // added to the image.
     private List<SVGPath> DrawApart(XMLNode node, SVGState state, List<SVGState> stack, SVGStyleSheet rules) {
         int before = paths.Count;
+        bool outer = blended;
+        blended = false;
         bool root = false;      // The svg element of the file is being drawn already
         stack.Add(state);
         reusing.Add(node);
@@ -337,6 +339,10 @@ public partial class SVGImage {
         }
         reusing.Remove(node);
         stack.RemoveAt(stack.Count - 1);
+        if (blended) {      // With what is in it alone
+            Isolate(before);
+        }
+        blended = outer;
         List<SVGPath> drawn = paths.GetRange(before, paths.Count - before);
         paths.RemoveRange(before, paths.Count - before);
         return drawn;

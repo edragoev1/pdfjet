@@ -70,6 +70,8 @@ type svgState struct {
 	clipPath         string // The id of the clip path of the element itself, not inherited
 	mask             string // The id of its mask, not inherited
 	filter           string // Its filter, as written, not inherited; "" for none
+	blend            string // mix-blend-mode, of the element itself, not inherited
+	isolation        string // isolation, not inherited
 	maskAlpha        bool   // mask-type="alpha", of a mask element, not inherited
 	// The overflow of the element, not inherited unless it says inherit; "" unless given
 	overflow string
@@ -152,6 +154,18 @@ func (state *svgState) setProperty(colorMap map[string]int32, name, value string
 	}
 	if name == "overflow" { // Read by elementState, inherit too
 		state.overflow = strings.ToLower(value)
+		return nil
+	}
+	// Read by elementState, inherit too, and a value that is none is left out
+	if name == "mix-blend-mode" {
+		value = strings.ToLower(value)
+		if _, ok := svgBlendModes[value]; ok || value == "inherit" {
+			state.blend = value
+		}
+		return nil
+	}
+	if name == "isolation" {
+		state.isolation = strings.ToLower(value)
 		return nil
 	}
 	if value == "inherit" {

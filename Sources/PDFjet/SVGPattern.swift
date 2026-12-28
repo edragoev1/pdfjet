@@ -283,12 +283,18 @@ extension SVGImage {
     /// the stack, which it takes off. It is not added to the image.
     func drawApart(_ node: PDFjetXMLNode) throws -> [SVGPath] {
         let before = paths.count
+        let outer = blended
+        blended = false
         reusing.insert(ObjectIdentifier(node))
         for child in node.getChildren() {
             try draw(child, false)
         }
         reusing.remove(ObjectIdentifier(node))
         stack.removeLast()
+        if blended {    // With what is in it alone
+            isolate(before)
+        }
+        blended = outer
         let drawn = Array(paths[before...])
         paths.removeSubrange(before...)
         return drawn

@@ -39,7 +39,22 @@ class SVGPath {
     var opacity: Float = 1.0
     var mask: [SVGPath]? = nil
     var maskAlpha = false
+    var blend = BlendMode.NORMAL            // How it is mixed with what is under it
+    var isolated = false                    // A group in which something is blended, with what is in the group alone
     var filter: SVGElementFilter? = nil     // The filter of the element, whose clip paths are those of the group
+
+    // Returns true for a group that has a filter in which something is blended.
+    @inline(never)
+    func filterBlends() -> Bool {
+        return filter?.filter.blends ?? false
+    }
+
+    // Returns true for a group that is only drawn by its filter, in no group of its
+    // own.
+    @inline(never)
+    func isFilterAlone() -> Bool {
+        return filter != nil && mask == nil && opacity == 1.0 && blend == .NORMAL && !filterBlends()
+    }
 
     // Returns the gradients of the fill and of the stroke, those it has.
     func gradients() -> [SVGGradientFill] {

@@ -96,6 +96,12 @@ func FuzzSVGImage(f *testing.F) {
 		`style="filter:blur(1px) drop-shadow(1px 1px)">a</text></g><path id="p" d="M5 5 Q20 40 45 5" fill="none"/>` +
 		`<text font-size="9"><textPath href="#p" startOffset="10%" side="right">ab<tspan dy="2">c</tspan></textPath>d` +
 		`</text></svg>`)
+	// Blend modes, in each other, in a mask, in a pattern and in a filter.
+	f.Add(`<svg width="50" height="50"><style>.m{mix-blend-mode:multiply}.i{isolation:isolate}</style><filter id="f">` +
+		`<feFlood flood-color="red" result="a"/><feBlend in="SourceGraphic" in2="a" mode="screen"/></filter>` +
+		`<pattern id="p" width=".5" height=".5"><circle r="9" class="m"/></pattern><mask id="k"><rect width="40" ` +
+		`height="40" fill="#fff" class="m"/></mask><g class="m" filter="url(#f)" mask="url(#k)"><circle r="20" ` +
+		`fill="url(#p)" class="m"/><g class="i" opacity=".5"><text y="20" class="m">a</text></g></g></svg>`)
 	f.Fuzz(func(t *testing.T, svg string) {
 		fuzzRun(t, len(svg), func() {
 			fuzzDrawSVGDocument(t, svg, false)

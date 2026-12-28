@@ -85,7 +85,9 @@ class PageForm {
         dict.addAll(Arrays.asList(bbox.split(" ")));
         dict.add("]");
         if (!group.isEmpty()) {
-            dict.addAll(Arrays.asList("/Group", "<<", "/S", "/Transparency", "/CS", group, ">>"));
+            dict.addAll(Arrays.asList("/Group", "<<", "/S", "/Transparency", "/CS"));
+            dict.addAll(Arrays.asList(group.split(" ")));
+            dict.add(">>");
         }
         dict.add("/Resources");
         dict.add("<<");

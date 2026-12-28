@@ -37,7 +37,7 @@ class SVGFilterTest {
 
     // Returns what the filters of the SVG image draw, the parts of each after
     // those of the one before.
-    private static List<SVGFilterDraw.Part> parts(String svg) throws Exception {
+    static List<SVGFilterDraw.Part> parts(String svg) throws Exception {
         SVGImage image = newSVG(svgOf(svg));
         PDF pdf = TestSupport.newPDF();
         image.drawOn(new Page(pdf, Letter.PORTRAIT));
@@ -60,7 +60,7 @@ class SVGFilterTest {
 
     // Returns the content of the page and the PDF of an image of 300 by 300 with
     // the content.
-    private static String[] filterPDF(String svg, Compliance compliance) throws Exception {
+    static String[] filterPDF(String svg, Compliance compliance) throws Exception {
         return gradientPDF(svgOf(svg), compliance);
     }
 

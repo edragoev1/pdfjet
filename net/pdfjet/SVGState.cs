@@ -60,6 +60,8 @@ internal class SVGState {
     internal String clipPath = null;            // The id of the clip path of the element itself, not inherited
     internal String mask = null;                // The id of its mask, not inherited
     internal String filter = null;              // Its filter, as written, not inherited; null for none
+    internal String blend = null;               // mix-blend-mode, of the element itself, not inherited
+    internal String isolation = null;           // isolation, not inherited
     internal bool maskAlpha = false;            // mask-type="alpha", of a mask element, not inherited
     internal String overflow = null;            // The overflow of the element, not inherited unless it says inherit
     internal List<SVGPath> clips = null;        // The clip paths of the element and of its ancestors
@@ -111,6 +113,18 @@ internal class SVGState {
         }
         if (name.Equals("overflow")) {      // Read by ElementState, inherit too
             overflow = ToLower(value);
+            return;
+        }
+        // Read by ElementState, inherit too, and a value that is none is left out
+        if (name.Equals("mix-blend-mode")) {
+            value = ToLower(value);
+            if (SVGBlend.MODES.ContainsKey(value) || value.Equals("inherit")) {
+                blend = value;
+            }
+            return;
+        }
+        if (name.Equals("isolation")) {
+            isolation = ToLower(value);
             return;
         }
         if (value.Equals("inherit")) {

@@ -60,6 +60,7 @@ class SVGFilterDraw {
         int cut = 0;                    // Plane.IN or Plane.OUT, by the shape of the element, or 0
         List<PathOp> region = null;     // The box of the filter, when it cuts the element, or null
         SVGPicture picture = null;
+        BlendMode blend = null;         // How it is mixed with the parts under it, or null
 
         Part(boolean graphic, int color) {
             this.graphic = graphic;
@@ -73,14 +74,16 @@ class SVGFilterDraw {
 
         // Returns true for the element as it is.
         boolean isPlain() {
-            return isInPlace() && alpha == 1.0 && cut == 0 && region == null;
+            return isInPlace() && alpha == 1.0 && cut == 0 && region == null && blend == null;
         }
 
-        Part uncut() {
+        // Returns the part with the cut, painted over what is under it.
+        Part normal(int cut) {
             Part part = new Part(graphic, color);
             part.alpha = alpha;
             part.dx = dx;
             part.dy = dy;
+            part.cut = cut;
             part.region = region;
             part.picture = picture;
             return part;
@@ -337,6 +340,7 @@ class SVGFilterDraw {
         for (int i = layers.size() - 1; i >= 0; i--) {
             SVGFilter.Layer layer = layers.get(i);
             Part part = new Part(layer.graphic, layer.color);
+            part.blend = layer.blend;
             SVGFilter.Plane plane = layer.plane;
             if (plane.kind == SVGFilter.Plane.IN || plane.kind == SVGFilter.Plane.OUT) {
                 double[] by = plane.b.sharp(opaque);
@@ -372,10 +376,14 @@ class SVGFilterDraw {
             if (moved.x0 < inside.x0 || moved.y0 < inside.y0 || moved.x1 > inside.x1 || moved.y1 > inside.y1) {
                 part.region = region.operations(m);
             }
-            covered = covered || part.graphic && dx == 0.0 && dy == 0.0 && part.alpha == 1.0 && part.cut == 0;
+            covered = covered || part.graphic && dx == 0.0 && dy == 0.0 && part.alpha == 1.0 && part.cut == 0
+                    && part.blend == null;
             parts.add(part);
         }
         Collections.reverse(parts);
+        if (!parts.isEmpty()) {
+            parts.get(0).blend = null;  // There is nothing under it
+        }
         return parts;
     }
 
@@ -498,7 +506,7 @@ class SVGFilterDraw {
             dx = Math.max(dx, Math.abs(part.dx));
             dy = Math.max(dy, Math.abs(part.dy));
         }
-        if (uses == 1 && plain) {
+        if (uses == 1 && plain && !path.isolated) {
             uses = 0;   // Drawn as it is, with no form
         }
         // The element is drawn once, in a form for all parts, as each filter in it
@@ -515,7 +523,7 @@ class SVGFilterDraw {
             }
             page.beginForm();
             image.drawPaths(path.group, page);
-            form = page.endForm(box, "/DeviceRGB");
+            form = page.endForm(box, SVGBlend.groupSpace(path.isolated));
         }
         for (Part part : parts) {
             if (!part.isPlain()) {
@@ -553,9 +561,16 @@ class SVGFilterDraw {
                 || part.region != null && !image.areWritable(part.region, page)) {
             return;
         }
+        if (part.blend != null) {
+            page.saveGraphicsState();
+            page.setGraphicsState(new GraphicsState().setBlendMode(part.blend));
+            draw(path, part.normal(part.cut), group, box, page);
+            page.restoreGraphicsState();
+            return;
+        }
         if (part.cut != 0) {
             page.beginForm();
-            draw(path, part.uncut(), group, box, page);
+            draw(path, part.normal(0), group, box, page);
             PageForm form = page.endForm(box, "/DeviceRGB");
             PageForm shape = group;
             boolean inside = part.cut == SVGFilter.Plane.IN;

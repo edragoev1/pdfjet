@@ -61,6 +61,8 @@ class SVGState {
     String clipPath = null;             // The id of the clip path of the element itself, not inherited
     String mask = null;                 // The id of its mask, not inherited
     String filter = null;               // Its filter, as written, not inherited, or null
+    String blend = null;                // mix-blend-mode, of the element itself, not inherited
+    String isolation = null;            // isolation, not inherited
     boolean maskAlpha = false;          // mask-type="alpha", of a mask element, not inherited
     String overflow = null;             // The overflow of the element, not inherited unless it says inherit
     List<SVGPath> clips = null;         // The clip paths of the element and of its ancestors
@@ -126,6 +128,8 @@ class SVGState {
         this.filter = parent.filter;
         this.maskAlpha = parent.maskAlpha;
         this.overflow = parent.overflow;    // For a use element, as the parent of what it draws
+        this.blend = parent.blend;
+        this.isolation = parent.isolation;
         this.paints = parent.paints;
         this.gradients = parent.gradients;
         this.fillGradient = parent.fillGradient;
@@ -185,6 +189,18 @@ class SVGState {
         }
         if (name.equals("overflow")) {      // Read by elementState, inherit too
             this.overflow = toLower(value);
+            return;
+        }
+        // Read by elementState, inherit too, and a value that is none is left out
+        if (name.equals("mix-blend-mode")) {
+            value = toLower(value);
+            if (SVGBlend.MODES.containsKey(value) || value.equals("inherit")) {
+                this.blend = value;
+            }
+            return;
+        }
+        if (name.equals("isolation")) {
+            this.isolation = toLower(value);
             return;
         }
         if (value.equals("inherit")) {

@@ -168,7 +168,8 @@ func (form *pageForm) entries(value func(resource readResource) []string) []stri
 	}
 	dict = append(append(append(dict, "/BBox", "["), strings.Split(form.bbox, " ")...), "]")
 	if form.group != "" {
-		dict = append(dict, "/Group", "<<", "/S", "/Transparency", "/CS", form.group, ">>")
+		dict = append(dict, "/Group", "<<", "/S", "/Transparency", "/CS")
+		dict = append(append(dict, strings.Split(form.group, " ")...), ">>")
 	}
 	dict = append(dict, "/Resources", "<<")
 	for _, category := range []string{"/ExtGState", "/Font", "/Pattern", "/Shading", "/XObject"} {

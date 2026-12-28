@@ -37,6 +37,7 @@ final class SVGFilter {
         var alpha = 1.0
         var linear = false      // color-interpolation-filters="linearRGB", as it is unless given
         var operation = ""
+        var blend = BlendMode.NORMAL    // Of feBlend
         var k = [0.0, 0.0, 0.0, 0.0]
         var matrix: [Double]?   // Of feColorMatrix and feComponentTransfer, or nil for one that is not drawn
 
@@ -48,6 +49,7 @@ final class SVGFilter {
     var steps = [Step]()
     var userSpace = false       // filterUnits="userSpaceOnUse"
     var inBox = false           // primitiveUnits="objectBoundingBox"
+    var blends = false          // A feBlend of it has a mode that is not normal
     var unbounded = false       // Functions, which have no x, y, width and height
     var x = ""
     var y = ""
@@ -396,6 +398,7 @@ struct SVGLayer {
     var plane: SVGPlane
     var graphic = false             // In the colors of the element
     var color: Int32 = Color.black
+    var blend = BlendMode.NORMAL    // How it is mixed with the layers under it
     var unknown = false             // In colors that are not known: it is not drawn, but its shape may be
 
     // Returns the alpha of the layers together, or nil for none.
@@ -445,6 +448,9 @@ struct SVGLayer {
         let red = channel(color >> 16 & 0xFF)
         let green = channel(color >> 8 & 0xFF)
         let blue = channel(color & 0xFF)
+        if one {
+            layer.blend = .NORMAL   // The same color as what is under it
+        }
         func mix(_ row: Int) -> Double {
             return m[5*row]*red + m[5*row + 1]*green + m[5*row + 2]*blue
         }
@@ -523,8 +529,13 @@ extension SVGFilter {
             case "feMerge":
                 result = step.inputs.flatMap(of)
             case "feBlend":
-                // On what is transparent, as a shadow is, every mode is the normal one
-                result = of(step.inputs[1]) + below
+                let under = of(step.inputs[1])
+                result = under + below
+                if step.blend != .NORMAL {
+                    for k in under.count..<result.count where result[k].blend == .NORMAL {
+                        result[k].blend = step.blend
+                    }
+                }
             case "feColorMatrix", "feComponentTransfer":
                 guard let matrix = step.matrix else {
                     partly = true
@@ -651,6 +662,7 @@ extension SVGImage {
             }
             var step = try SVGFilter.readStep(child, properties, filter.steps.count - 1, named)
             step.linear = linear != "sRGB"
+            filter.blends = filter.blends || step.blend != .NORMAL
             filter.steps.append(step)
             let result = SVGFilter.attribute(child, "result")
             if !result.isEmpty {
@@ -723,6 +735,7 @@ extension SVGFilter {
             step.y = number("dy", 0.0)
         case "feBlend":
             step.inputs.append(input(node, "in2"))
+            step.blend = SVGBlend.mode(attribute(node, "mode")) ?? .NORMAL
         case "feComposite":
             step.inputs.append(input(node, "in2"))
             step.operation = attribute(node, "operator")

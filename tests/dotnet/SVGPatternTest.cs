@@ -46,7 +46,7 @@ public class SVGPatternTest {
         return tilings;
     }
 
-    private static string Picture(string attributes) {
+    internal static string Picture(string attributes) {
         return "<image " + attributes + " href=\"data:image/png;base64," + PICTURE_DATA + "\"/>";
     }
 

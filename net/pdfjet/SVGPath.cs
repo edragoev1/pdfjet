@@ -58,7 +58,8 @@ internal class SVGPath {
     internal SVGPatternFill strokePattern = null;
     /// <summary>The picture of an image element, whose operations are its bounding box, or null.</summary>
     internal SVGPicture picture = null;
-    /// <summary>Of an element with a mask or an opacity, which has no operations: what it draws, or null.</summary>
+    /// <summary>Of an element with a mask, an opacity or a blend mode, which has no operations: what it draws, or
+    /// null.</summary>
     internal List<SVGPath> group = null;
     /// <summary>Of such an element: its opacity.</summary>
     internal float opacity = 1f;
@@ -66,6 +67,10 @@ internal class SVGPath {
     internal List<SVGPath> mask = null;
     /// <summary>True when the alpha of the mask fades it, or else its luminosity.</summary>
     internal bool maskAlpha = false;
+    /// <summary>How it is mixed with what is under it, or null for painted over it.</summary>
+    internal BlendMode? blend = null;
+    /// <summary>True for a group in which something is blended, with what is in the group alone.</summary>
+    internal bool isolated = false;
     /// <summary>The filter of the element, whose clip paths are then those of the path, or null.</summary>
     internal SVGElementFilter filter = null;
 

@@ -295,6 +295,8 @@ func (r *svgReader) stateOf(node *xmlparser.XMLNode, state *svgState) (svgState,
 func (r *svgReader) drawApart(node *xmlparser.XMLNode, state svgState) ([]*svgPath, error) {
 	image := r.image
 	before := len(image.paths)
+	outer := r.blended
+	r.blended = false
 	r.stack = append(r.stack, state)
 	r.reusing[node] = true
 	for _, child := range node.Children() {
@@ -304,6 +306,10 @@ func (r *svgReader) drawApart(node *xmlparser.XMLNode, state svgState) ([]*svgPa
 	}
 	delete(r.reusing, node)
 	r.stack = r.stack[:len(r.stack)-1]
+	if r.blended { // With what is in it alone
+		image.isolate(before)
+	}
+	r.blended = outer
 	paths := slices.Clone(image.paths[before:])
 	image.paths = image.paths[:before]
 	return paths, nil

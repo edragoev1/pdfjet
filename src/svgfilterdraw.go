@@ -13,6 +13,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/edragoev1/pdfjet/v9/src/blendmode"
 	"github.com/edragoev1/pdfjet/v9/src/color"
 	"github.com/edragoev1/pdfjet/v9/src/internal/compressor"
 	"github.com/edragoev1/pdfjet/v9/src/internal/fastfloat"
@@ -49,6 +50,7 @@ type svgFilterPart struct {
 	cut     byte         // svgPlaneIn or svgPlaneOut, by the shape of the element, or 0
 	region  []*svgPathOp // The box of the filter, when it cuts the element, or nil
 	picture *svgPicture
+	blend   blendmode.BlendMode // How it is mixed with the parts under it, or ""
 }
 
 // svgBox is a rectangle, from its left and top to its right and bottom.
@@ -126,6 +128,7 @@ func (r *svgReader) addFilter(state *svgState, before int) error {
 	path := newSVGGroup(group)
 	path.choices = state.choices
 	path.clips = state.clips
+	path.isolated = r.blended
 	path.filter = &svgElementFilter{filter, state.matrix, state.viewport}
 	if err := r.countOperations(len(filter.steps) + svgClipOperations(state.clips)); err != nil {
 		return err
@@ -389,7 +392,7 @@ func (image *SVGImage) filterParts(path *svgPath) ([]svgFilterPart, bool) {
 	parts := make([]svgFilterPart, 0, len(layers))
 	for i := len(layers) - 1; i >= 0; i-- {
 		layer := layers[i]
-		part := svgFilterPart{graphic: layer.graphic, color: layer.color, alpha: 1.0}
+		part := svgFilterPart{graphic: layer.graphic, color: layer.color, alpha: 1.0, blend: layer.blend}
 		plane := layer.plane
 		if plane.kind == svgPlaneIn || plane.kind == svgPlaneOut {
 			if dx, dy, alpha, ok := plane.b.sharp(opaque); ok && dx == 0.0 && dy == 0.0 && alpha == 1.0 {
@@ -423,10 +426,14 @@ func (image *SVGImage) filterParts(path *svgPath) ([]svgFilterPart, bool) {
 		if moved[0] < inside[0] || moved[1] < inside[1] || moved[2] > inside[2] || moved[3] > inside[3] {
 			part.region = region.operations(m)
 		}
-		covered = covered || part.graphic && dx == 0.0 && dy == 0.0 && alpha == 1.0 && part.cut == 0
+		covered = covered || part.graphic && dx == 0.0 && dy == 0.0 && alpha == 1.0 && part.cut == 0 &&
+			part.blend == ""
 		parts = append(parts, part)
 	}
 	slices.Reverse(parts)
+	if len(parts) > 0 {
+		parts[0].blend = "" // There is nothing under it
+	}
 	return parts, true
 }
 
@@ -534,7 +541,8 @@ func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 		return
 	}
 	plain := func(part *svgFilterPart) bool {
-		return part.graphic && part.dx == 0.0 && part.dy == 0.0 && part.alpha == 1.0 && part.cut == 0 && part.region == nil
+		return part.graphic && part.dx == 0.0 && part.dy == 0.0 && part.alpha == 1.0 && part.cut == 0 && part.region == nil &&
+			part.blend == ""
 	}
 	uses := 0
 	dx, dy := 0.0, 0.0
@@ -548,7 +556,7 @@ func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 		}
 		dx, dy = math.Max(dx, math.Abs(part.dx)), math.Max(dy, math.Abs(part.dy))
 	}
-	if uses == 1 {
+	if uses == 1 && !path.isolated {
 		for i := range parts {
 			if plain(&parts[i]) {
 				uses = 0 // Drawn as it is, with no form
@@ -579,7 +587,7 @@ func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 		}
 		page.beginForm()
 		image.drawPaths(path.group, page)
-		form = page.endForm(box, "/DeviceRGB")
+		form = page.endForm(box, svgGroupSpace(path.isolated))
 	}
 	for i := range parts {
 		part := &parts[i]
@@ -599,6 +607,15 @@ func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 func (image *SVGImage) drawFilterPart(path *svgPath, part *svgFilterPart, group *pageForm, box [4]float32,
 	page *Page) {
 	if !image.clipsAreWritable(path.clips, page) || !image.areWritable(part.region, page) {
+		return
+	}
+	if part.blend != "" {
+		normal := *part
+		normal.blend = ""
+		page.SaveGraphicsState()
+		page.SetGraphicsState(NewGraphicsState().SetBlendMode(part.blend))
+		image.drawFilterPart(path, &normal, group, box, page)
+		page.RestoreGraphicsState()
 		return
 	}
 	if part.cut != 0 {

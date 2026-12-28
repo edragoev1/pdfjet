@@ -88,7 +88,9 @@ internal sealed class PageForm {
         dict.AddRange(bbox.Split(' '));
         dict.Add("]");
         if (group != null) {
-            dict.AddRange(new String[] {"/Group", "<<", "/S", "/Transparency", "/CS", group, ">>"});
+            dict.AddRange(new String[] {"/Group", "<<", "/S", "/Transparency", "/CS"});
+            dict.AddRange(group.Split(' '));
+            dict.Add(">>");
         }
         dict.Add("/Resources");
         dict.Add("<<");

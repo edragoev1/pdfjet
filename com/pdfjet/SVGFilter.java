@@ -35,6 +35,7 @@ class SVGFilter {
     final List<Step> steps = new ArrayList<Step>();
     boolean userSpace = false;      // filterUnits="userSpaceOnUse"
     boolean inBox = false;          // primitiveUnits="objectBoundingBox"
+    boolean blends = false;         // A feBlend of it has a mode that is not normal
     boolean unbounded = false;      // Functions, which have no x, y, width and height
     String x = "";
     String y = "";
@@ -51,6 +52,7 @@ class SVGFilter {
         double alpha = 1.0;
         boolean linear = false; // color-interpolation-filters="linearRGB", as it is unless given
         String operator = "";
+        BlendMode blend = null; // Of feBlend, or null for normal
         double[] k = {0.0, 0.0, 0.0, 0.0};
         double[] matrix = null; // Of feColorMatrix and feComponentTransfer, or null for one that is not drawn
 
@@ -166,6 +168,8 @@ class SVGFilter {
                 break;
             case "feBlend":
                 step.inputs = new int[] {step.inputs[0], input(child, "in2", named, last)};
+                step.blend = SVGBlend.MODES.get(attribute(child, "mode"));
+                filter.blends = filter.blends || step.blend != null;
                 break;
             case "feComposite":
                 step.inputs = new int[] {step.inputs[0], input(child, "in2", named, last)};
@@ -567,17 +571,29 @@ class SVGFilter {
         final Plane plane;
         final boolean graphic;  // In the colors of the element
         final int color;
+        final BlendMode blend;  // How it is mixed with the layers under it, or null
         final boolean unknown;  // In colors that are not known: it is not drawn, but its shape may be
 
         Layer(Plane plane, boolean graphic, int color, boolean unknown) {
+            this(plane, graphic, color, null, unknown);
+        }
+
+        private Layer(Plane plane, boolean graphic, int color, BlendMode blend, boolean unknown) {
             this.plane = plane;
             this.graphic = graphic;
             this.color = color;
+            this.blend = blend;
             this.unknown = unknown;
         }
 
         Layer of(Plane plane) {
-            return new Layer(plane, graphic, color, unknown);
+            return new Layer(plane, graphic, color, blend, unknown);
+        }
+
+        // Returns the layer mixed so with those under it, itself when it is
+        // blended already.
+        Layer blended(BlendMode mode) {
+            return (blend == null) ? new Layer(plane, graphic, color, mode, unknown) : this;
         }
 
         // Returns the layer with its color, and its alpha, by the matrix of an
@@ -606,7 +622,8 @@ class SVGFilter {
                         ? fromLinear((int) Math.floor(value*65535.0 + 0.5)) : (int) Math.floor(value*255.0 + 0.5);
                 rgb = rgb << 8 | to;
             }
-            return new Layer(scaled, false, rgb, false);
+            // Of one color, it is the same color as what is under it
+            return new Layer(scaled, false, rgb, one ? null : blend, false);
         }
 
         // Returns the channel from 0 to 1.
@@ -715,8 +732,10 @@ class SVGFilter {
                 }
                 break;
             case "feBlend":
-                // On what is transparent, as a shadow is, every mode is the normal one
-                result = joined(in2, in);
+                result = new ArrayList<Layer>(in2);
+                for (Layer layer : in) {
+                    result.add((step.blend != null) ? layer.blended(step.blend) : layer);
+                }
                 break;
             case "feColorMatrix":
             case "feComponentTransfer":

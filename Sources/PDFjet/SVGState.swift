@@ -54,6 +54,10 @@ struct SVGState {
     var clipPath: String? = nil             // The id of the clip path of the element itself, not inherited
     var mask: String? = nil                 // The id of its mask, not inherited
     var filter: String? = nil               // Its filter, as written, not inherited
+    var blend = BlendMode.NORMAL            // mix-blend-mode, of the element itself, not inherited
+    var blendInherited = false              // Unless it says inherit
+    var isolated = false                    // isolation="isolate", the same
+    var isolationInherited = false
     var maskAlpha = false                   // mask-type="alpha", of a mask element, not inherited
     var overflow: String? = nil             // The overflow of the element, not inherited unless it says inherit
     var clips: [SVGPath]? = nil             // The clip paths of the element and of its ancestors
@@ -97,6 +101,23 @@ struct SVGState {
         }
         if name == "overflow" {     // Read by elementState, inherit too
             overflow = SVGState.toLower(value)
+            return
+        }
+        // Read by elementState, inherit too, and a value that is none is left out
+        if name == "mix-blend-mode" {
+            let value = SVGState.toLower(value)
+            if let mode = SVGBlend.mode(value) {
+                blend = mode
+                blendInherited = false
+            } else if value == "inherit" {
+                blendInherited = true
+            }
+            return
+        }
+        if name == "isolation" {
+            let value = SVGState.toLower(value)
+            isolated = value == "isolate"
+            isolationInherited = value == "inherit"
             return
         }
         if value == "inherit" {

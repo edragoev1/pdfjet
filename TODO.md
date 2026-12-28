@@ -371,10 +371,9 @@ example PDFs as its check.
   strokes and texts since December 2026, in the five ports, so that Forms can
   embed such logos as SVG, not as a PNG of 0.8 MB (the Thunderbird logo: 13 KB
   as SVG). Left to do in Forms: src/SVGImage.ts, src/pdf/SVG.ts, the editor's
-  preview and svgWarnings.ts, with the sizes before and after. A filter that
-  changes nothing, as Illustrator's Adobe_OpacityMaskFilter, is ignored; any
-  other filter, as the drop shadows of the VS Code icon, and blend modes are
-  not drawn, and Forms keeps sending such a file to PNG.
+  preview and svgWarnings.ts, with the sizes before and after. PDFjet draws
+  shadows, blurs and blend modes since December 2026 too, as the VS Code icon
+  has them, and Forms still sends such a file to PNG.
 
 - **SVG in PDF/A-1: numbers past 32,767.** The matrix of a gradient placed far
   outside its image, as in the Messenger logo, is written with numbers larger

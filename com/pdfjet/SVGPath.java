@@ -47,6 +47,8 @@ class SVGPath {
     float opacity = 1f;
     List<SVGPath> mask = null;
     boolean maskAlpha = false;
+    BlendMode blend = null;         // How it is mixed with what is under it, or null for painted over it
+    boolean isolated = false;       // A group in which something is blended, with what is in the group alone
     // The filter of the element, or null, and the clip paths are those of the element
     SVGFilterDraw.ElementFilter filter = null;
 

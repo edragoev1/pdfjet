@@ -6,6 +6,7 @@
 package pdfjet
 
 import (
+	"github.com/edragoev1/pdfjet/v9/src/blendmode"
 	"github.com/edragoev1/pdfjet/v9/src/capstyle"
 	"github.com/edragoev1/pdfjet/v9/src/joinstyle"
 )
@@ -45,7 +46,10 @@ type svgPath struct {
 	opacity   float32
 	mask      []*svgPath
 	maskAlpha bool
-	filter    *svgElementFilter // The filter of the element, or nil, and the clip paths are those of the element
+	// How it is mixed with what is under it, or "" for painted over it
+	blend    blendmode.BlendMode
+	isolated bool              // A group in which something is blended, with what is in the group alone
+	filter   *svgElementFilter // The filter of the element, or nil, and the clip paths are those of the element
 }
 
 // isChosen reports whether it is in the children chosen of the switches it is in.

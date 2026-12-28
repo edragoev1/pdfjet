@@ -32,7 +32,7 @@ public class SVGFilterTest {
 
     // Returns what the filters of the SVG image draw, the parts of each after
     // those of the one before.
-    private static List<SVGFilterPart> Parts(string svg) {
+    internal static List<SVGFilterPart> Parts(string svg) {
         SVGImage image = Parse(svg);
         PDF pdf = TestSupport.NewPDF();
         image.DrawOn(new Page(pdf, Letter.PORTRAIT));
@@ -48,7 +48,7 @@ public class SVGFilterTest {
     }
 
     // GradientPDF for an image of 300 by 300 with the content.
-    private static string[] FilterPDF(string svg, Compliance compliance) {
+    internal static string[] FilterPDF(string svg, Compliance compliance) {
         return SVGGradientTest.GradientPDF("<svg width=\"300\" height=\"300\">" + svg + "</svg>", compliance);
     }
 

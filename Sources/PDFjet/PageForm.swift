@@ -72,7 +72,9 @@ final class PageForm {
         dict += bbox.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         dict.append("]")
         if !group.isEmpty {
-            dict += ["/Group", "<<", "/S", "/Transparency", "/CS", group, ">>"]
+            dict += ["/Group", "<<", "/S", "/Transparency", "/CS"]
+            dict += group.split(separator: " ").map(String.init)
+            dict += [">>"]
         }
         dict += ["/Resources", "<<"]
         for category in ["/ExtGState", "/Font", "/Pattern", "/Shading", "/XObject"] {

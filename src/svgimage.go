@@ -111,6 +111,7 @@ type svgReader struct {
 	root      bool
 	ids       map[string]*xmlparser.XMLNode
 	reusing   map[*xmlparser.XMLNode]bool
+	blended   bool                        // Whether something in the element being read is blended with what is outside it
 	drawing   map[*xmlparser.XMLNode]bool // The element being drawn and those it is in
 	reused    int64
 	useSize   [2]string // The width and the height of the use element of the element drawn next
@@ -212,7 +213,7 @@ var svgTemplates = map[string]bool{
 // that of its path attribute, by its startOffset and its side, and those past
 // the ends of the path are not drawn. A <filter> draws shadows and blurs: its
 // feGaussianBlur, feDropShadow, feOffset, feFlood, feComposite, feMerge,
-// feMorphology, a feBlend as the normal mode, and a feColorMatrix or a
+// feMorphology, feBlend, and a feColorMatrix or a
 // feComponentTransfer that makes a shape one color or fades it; so do the blur,
 // drop-shadow and opacity of a filter property. What is blurred is a picture
 // under the element or over it, of 72 to 360 pixels to the inch, and the
@@ -221,7 +222,12 @@ var svgTemplates = map[string]bool{
 // and so is a picture blurred in its own colors. PDF/A-1 has no transparency, so
 // there only the element is drawn. An image with more shadows and blurs than can
 // be drawn in some seconds has coarser ones, and then the PDF is not completed.
-// Blend modes are not drawn. It returns an error
+// The mix-blend-mode of an element mixes it with what is under it in the image,
+// not with what is on the page under the image, and up to the element it is in
+// that has an opacity, a clip-path, a mask, a filter, a blend mode or the
+// isolation isolate, as in a browser; plus-lighter, and the blend mode of a
+// tspan, are not drawn, what a filter blurs in its own colors is blurred without
+// blend modes, and PDF/A-1 has none. It returns an error
 // for a file that nests what it draws more than 48 deep, or that draws more
 // than 4,000,000 path operations again, by use elements, markers, clip paths and
 // masks, or reads more than 20,000,000 characters of attributes again for them,
@@ -284,6 +290,9 @@ func NewSVGImage(reader io.Reader) (*SVGImage, error) {
 	r.stack = []svgState{svg}
 	if err := r.draw(document, false); err != nil {
 		return nil, err
+	}
+	if r.blended { // With what is in the image, not with the page under it
+		image.isolate(0)
 	}
 
 	if err := image.processPaths(image.paths); err != nil {
@@ -503,9 +512,11 @@ func errSVGDepth() error {
 // symbol or a marker is.
 func (r *svgReader) draw(node *xmlparser.XMLNode, used bool) error {
 	before := len(r.image.paths)
+	outer := r.blended
+	r.blended = false
 	masked := new(svgState)
-	opacity := float32(1.0)
-	if err := r.drawElement(node, used, masked, &opacity); err != nil {
+	own := svgCompositing{opacity: 1.0}
+	if err := r.drawElement(node, used, masked, &own); err != nil {
 		return err
 	}
 	if masked.filter != "" && len(r.image.paths) > before {
@@ -518,9 +529,17 @@ func (r *svgReader) draw(node *xmlparser.XMLNode, used bool) error {
 			return err
 		}
 	}
-	if opacity != 1.0 {
-		r.image.fade(opacity, before)
+	if own.isolates && r.blended {
+		r.image.isolate(before)
+		r.blended = false
 	}
+	if own.opacity != 1.0 {
+		r.image.fade(own.opacity, before)
+	}
+	if own.blend != "" && r.image.blend(own.blend, before) {
+		r.blended = true
+	}
+	r.blended = r.blended || outer
 	return nil
 }
 
@@ -530,17 +549,8 @@ func (r *svgReader) draw(node *xmlparser.XMLNode, used bool) error {
 // of the fill under it: a group for each would make a chart of thousands of
 // circles several times larger.
 func (image *SVGImage) fade(opacity float32, before int) {
-	painted := 0
-	for _, path := range image.paths[before:] {
-		if path.group != nil || path.text != nil || path.picture != nil ||
-			path.fill != color.Transparent || path.stroke != color.Transparent {
-			painted++
-		}
-	}
-	if painted > 1 {
-		group := slices.Clone(image.paths[before:])
-		image.clipShapes = append(image.clipShapes, group...)
-		image.paths = append(image.paths[:before], newSVGGroup(group))
+	if painted, _ := image.paintedSince(before); painted > 1 {
+		image.groupSince(before)
 	}
 	for _, path := range image.paths[before:] {
 		path.opacity = float32(path.opacity * opacity)
@@ -572,8 +582,8 @@ func newSVGGroup(group []*svgPath) *svgPath {
 }
 
 // drawElement draws the element for draw, and sets masked to its state when it
-// has a mask or a filter, and opacity to its own, which is not drawn yet.
-func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgState, opacity *float32) error {
+// has a mask or a filter, and own to how what it draws is composited.
+func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgState, own *svgCompositing) error {
 	if len(r.stack)+r.tspans > maxSVGDepth {
 		return errSVGDepth()
 	}
@@ -598,7 +608,13 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 		state.hidden = true
 	}
 	state.choices = r.withLanguage(node, state.choices)
-	*opacity = state.opacity
+	own.opacity = state.opacity
+	own.isolates = state.opacity != 1.0 || state.clipPath != "" || state.mask != "" || state.filter != "" ||
+		state.isolation == "isolate"
+	if name != "marker" { // It is not blended, as in a browser
+		own.blend = svgBlendModes[state.blend]
+		own.isolates = own.isolates || own.blend != ""
+	}
 	state.opacity = 1.0
 	if state.clipPath != "" && !state.hidden {
 		if err := r.clip(&state); err != nil {
@@ -910,7 +926,12 @@ func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleShe
 	state.filter = ""
 	state.maskAlpha = false
 	state.overflow = ""
+	state.blend = ""
+	state.isolation = ""
 	for _, name := range order {
+		if name == "mix-blend-mode" || name == "isolation" {
+			continue // Properties of CSS, which are no attributes
+		}
 		if err := state.setProperty(colorMap, name, attributes[name]); err != nil {
 			return state, err
 		}
@@ -936,6 +957,12 @@ func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleShe
 		if state.overflow == "" {
 			state.overflow = "visible" // What an element has unless given
 		}
+	}
+	if state.blend == "inherit" {
+		state.blend = parent.blend
+	}
+	if state.isolation == "inherit" {
+		state.isolation = parent.isolation
 	}
 	state.opacity = float32(state.opacity * state.ownOpacity)
 	if transform, ok := attributes["transform"]; ok {
@@ -1397,6 +1424,7 @@ func (r *svgReader) mask(state *svgState, before int) error {
 	path.choices = state.choices
 	path.mask = mask
 	path.maskAlpha = maskAlpha
+	path.isolated = r.blended
 	image.paths = append(image.paths, path)
 	return nil
 }
@@ -2519,6 +2547,11 @@ func appendSVGDash(path *svgPath, page *Page) {
 // drawPaths draws the paths, the texts and the elements with a mask, in turn.
 func (image *SVGImage) drawPaths(paths []*svgPath, page *Page) {
 	for _, path := range paths {
+		blend := path.blend != "" && !page.pdf.isPDFA1() // Which has no transparency
+		if blend {
+			page.SaveGraphicsState()
+			page.SetGraphicsState(NewGraphicsState().SetBlendMode(path.blend))
+		}
 		if path.group != nil {
 			image.drawGroup(path, page)
 		} else if path.text != nil {
@@ -2528,10 +2561,13 @@ func (image *SVGImage) drawPaths(paths []*svgPath, page *Page) {
 		} else {
 			image.drawPath(path, page)
 		}
+		if blend {
+			page.RestoreGraphicsState()
+		}
 	}
 }
 
-// drawGroup draws an element with a mask or an opacity: what it draws is one
+// drawGroup draws an element with a mask, an opacity or a blend mode: what it draws is one
 // transparency group, so that shapes in it that overlap fade as one, and what
 // its mask draws is the group of the soft mask that fades it. PDF/A-1 has no
 // transparency, so there the element is drawn whole.
@@ -2546,7 +2582,8 @@ func (image *SVGImage) drawGroup(path *svgPath, page *Page) {
 			image.drawPaths(path.group, page)
 		}
 	}
-	if page.pdf.isPDFA1() || path.filter != nil && path.mask == nil && path.opacity == 1.0 {
+	if page.pdf.isPDFA1() || path.filter != nil && path.mask == nil && path.opacity == 1.0 &&
+		path.blend == "" && !path.filter.filter.blends {
 		draw()
 		return
 	}
@@ -2562,7 +2599,7 @@ func (image *SVGImage) drawGroup(path *svgPath, page *Page) {
 	}
 	page.beginForm()
 	draw()
-	group := page.endForm(box, "/DeviceRGB")
+	group := page.endForm(box, svgGroupSpace(path.isolated || path.filter != nil && path.filter.filter.blends))
 	page.SaveGraphicsState()
 	if mask != nil {
 		page.setFormMask(mask, path.maskAlpha)

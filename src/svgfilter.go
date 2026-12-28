@@ -12,6 +12,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/edragoev1/pdfjet/v9/src/blendmode"
 	"github.com/edragoev1/pdfjet/v9/src/color"
 	"github.com/edragoev1/pdfjet/v9/src/xmlparser"
 )
@@ -22,6 +23,7 @@ type svgFilter struct {
 	steps     []svgFilterStep
 	userSpace bool // filterUnits="userSpaceOnUse"
 	inBox     bool // primitiveUnits="objectBoundingBox"
+	blends    bool // A feBlend of it has a mode that is not normal
 	unbounded bool // Functions, which have no x, y, width and height
 	x, y      string
 	w, h      string
@@ -43,6 +45,7 @@ type svgFilterStep struct {
 	alpha    float64
 	linear   bool // color-interpolation-filters="linearRGB", as it is unless given
 	operator string
+	blend    blendmode.BlendMode // Of feBlend, or "" for normal
 	k        [4]float64
 	matrix   *[20]float64 // Of feColorMatrix and feComponentTransfer, or nil for one that is not drawn
 }
@@ -198,6 +201,8 @@ func (r *svgReader) readFilter(node *xmlparser.XMLNode) (*svgFilter, error) {
 			step.x, step.y = number("dx", 0.0), number("dy", 0.0)
 		case "feBlend":
 			step.inputs = append(step.inputs, input(child, "in2"))
+			step.blend = svgBlendModes[attribute(child, "mode")]
+			filter.blends = filter.blends || step.blend != ""
 		case "feComposite":
 			step.inputs = append(step.inputs, input(child, "in2"))
 			step.operator = attribute(child, "operator")
@@ -461,7 +466,8 @@ type svgLayer struct {
 	plane   *svgPlane
 	graphic bool // In the colors of the element
 	color   int32
-	unknown bool // In colors that are not known: it is not drawn, but its shape may be
+	blend   blendmode.BlendMode // How it is mixed with the layers under it, or ""
+	unknown bool                // In colors that are not known: it is not drawn, but its shape may be
 }
 
 // layers returns what the filter draws of an element whose bounding box is of
@@ -537,8 +543,14 @@ func (filter *svgFilter) layers(width, height float64) ([]svgLayer, bool) {
 				result = append(result, of(input)...)
 			}
 		case "feBlend":
-			// On what is transparent, as a shadow is, every mode is the normal one
 			result = append(append(make([]svgLayer, 0), in2...), in...)
+			if step.blend != "" {
+				for k := len(in2); k < len(result); k++ {
+					if result[k].blend == "" {
+						result[k].blend = step.blend
+					}
+				}
+			}
 		case "feColorMatrix", "feComponentTransfer":
 			if step.matrix == nil {
 				partly = true
@@ -687,6 +699,9 @@ func (layer svgLayer) recolored(m *[20]float64, linear bool) svgLayer {
 			return float64(svgLinearized[value]) / 65535.0
 		}
 		return float64(value) / 255.0
+	}
+	if one {
+		layer.blend = "" // The same color as what is under it
 	}
 	c := int(layer.color)
 	from := [3]float64{channel(c >> 16 & 0xFF), channel(c >> 8 & 0xFF), channel(c & 0xFF)}

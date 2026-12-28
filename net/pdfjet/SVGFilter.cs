@@ -17,6 +17,7 @@ internal sealed class SVGFilter {
     internal List<SVGFilterStep> steps = new List<SVGFilterStep>();
     internal bool userSpace = false;    // filterUnits="userSpaceOnUse"
     internal bool inBox = false;        // primitiveUnits="objectBoundingBox"
+    internal bool blends = false;       // A feBlend of it has a mode that is not normal
     internal bool unbounded = false;    // Functions, which have no x, y, width and height
     internal String x = "";
     internal String y = "";
@@ -252,8 +253,16 @@ internal sealed class SVGFilter {
                     }
                     break;
                 case "feBlend":
-                    // On what is transparent, as a shadow is, every mode is the normal one
                     result = Over(input2, input);
+                    if (step.blend != null) {
+                        for (int k = input2.Count; k < result.Count; k++) {
+                            SVGLayer mixed = result[k];
+                            if (mixed.blend == null) {
+                                mixed.blend = step.blend;
+                                result[k] = mixed;
+                            }
+                        }
+                    }
                     break;
                 case "feColorMatrix":
                 case "feComponentTransfer":
@@ -396,6 +405,7 @@ internal sealed class SVGFilterStep {
     internal double alpha = 1.0;
     internal bool linear = false;   // color-interpolation-filters="linearRGB", as it is unless given
     internal String operation = ""; // Its operator
+    internal BlendMode? blend = null;   // Of feBlend, or null for normal
     internal double[] k = new double[4];
     // Of feColorMatrix and feComponentTransfer, or null for one that is not drawn
     internal double[] matrix = null;
@@ -517,12 +527,14 @@ internal struct SVGLayer {
     internal SVGPlane plane;
     internal bool graphic;      // In the colors of the element
     internal int color;
+    internal BlendMode? blend;  // How it is mixed with the layers under it, or null
     internal bool unknown;      // In colors that are not known: it is not drawn, but its shape may be
 
     internal SVGLayer(SVGPlane plane, int color) {
         this.plane = plane;
         this.graphic = false;
         this.color = color;
+        this.blend = null;
         this.unknown = false;
     }
 
@@ -550,6 +562,9 @@ internal struct SVGLayer {
         if ((layer.graphic || layer.unknown) && !one) {
             layer.plane = layer.plane.Scaled(m[18], m[19]);
             return layer;
+        }
+        if (one) {
+            layer.blend = null;     // The same color as what is under it
         }
         int c = layer.color;
         double[] from = {Channel((c >> 16) & 0xFF, linear), Channel((c >> 8) & 0xFF, linear),
@@ -690,6 +705,8 @@ public partial class SVGImage {
                     break;
                 case "feBlend":
                     step.inputs.Add(FilterInput(child, "in2", named, last));
+                    step.blend = SVGBlend.ModeOf(FilterAttribute(child, "mode"));
+                    filter.blends = filter.blends || step.blend != null;
                     break;
                 case "feComposite":
                     step.inputs.Add(FilterInput(child, "in2", named, last));
