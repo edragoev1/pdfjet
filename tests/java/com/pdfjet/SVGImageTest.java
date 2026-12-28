@@ -136,18 +136,16 @@ class SVGImageTest {
     }
 
     @Test
-    void aGradientFillIsAShadingAndAGradientStrokeTheMeanColorOfItsStops() throws Exception {
+    void aGradientFillIsAShadingAndAGradientStrokeAForm() throws Exception {
         String stops = "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" style=\"stop-color: blue\"/>";
         String content = draw("<svg width=\"100\" height=\"50\"><defs><linearGradient id=\"g\">" + stops
                 + "</linearGradient><radialGradient id=\"h\" href=\"#g\"/></defs>"
                 + "<path d=\"M10 10 L90 40 L10 40 Z\" fill=\"url(#g)\"/>"
                 + "<path d=\"M10 10 L90 40\" fill=\"none\" stroke=\"url('#h')\"/></svg>");
         // The fill: the shading inside the triangle, its bounding box the space of
-        // the gradient. The stroke: 255/2 rounds half up; the second gradient takes
-        // the stops of the first.
+        // the gradient. The stroke: a form, whose pattern is the second gradient.
         String fill = "q\n10 782 m\n90 752 l\n10 752 l\nW\nn\n80 0 0 -30 10 782 cm\n/Sh1 sh\nQ\n";
-        assertTrue(content.startsWith(fill), content);
-        assertTrue(content.contains("0.5 0 0.5 RG\n"), content);
+        assertTrue(content.startsWith(fill + "q\n/Fm") && content.endsWith(" Do\nQ\n"), content);
     }
     // The numbers of path data are written as SVG 1.1 section 8.3.9 gives them:
     // a sign, digits, a point and an exponent, and a sign or a point starts the

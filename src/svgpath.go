@@ -32,6 +32,13 @@ type svgPath struct {
 	parts       []*svgPath       // Of a clip path that clips with texts: one for each, with its text
 	glyphs      int              // Of such a clip path: what is written for its texts, as operations
 	gradient    *svgGradientFill // The gradient the fill is, or nil for its color
+	// The gradient the stroke is, or nil for its color
+	strokeGradient *svgGradientFill
+	// Of an element with a mask, which has no operations: what it draws, and
+	// what its mask does, whose alpha fades it, or else its luminosity
+	group     []*svgPath
+	mask      []*svgPath
+	maskAlpha bool
 }
 
 // isChosen reports whether it is in the children chosen of the switches it is in.

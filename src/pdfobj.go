@@ -1099,6 +1099,7 @@ func (obj *PDFobj) AddCoreFontResource(coreFont *corefont.CoreFont, objects *[]*
 	}
 	obj2.dict = append(obj2.dict, ">>")
 	obj2.number = len(*objects) + 1
+	font.objNumber = obj2.number // For a form of an SVG image that draws with it
 	*objects = append(*objects, obj2)
 
 	// The first /Resources of the page is the one, and the font is added to

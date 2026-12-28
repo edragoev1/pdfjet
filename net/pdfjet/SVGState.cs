@@ -58,14 +58,18 @@ internal class SVGState {
     internal String markerMid = null;
     internal String markerEnd = null;
     internal String clipPath = null;            // The id of the clip path of the element itself, not inherited
+    internal String mask = null;                // The id of its mask, not inherited
+    internal bool maskAlpha = false;            // mask-type="alpha", of a mask element, not inherited
     internal String overflow = null;            // The overflow of the element, not inherited unless it says inherit
     internal List<SVGPath> clips = null;        // The clip paths of the element and of its ancestors
     // The children of the switches it is in, and its tests of systemLanguage; never changed in place
     internal List<SVGImage.Choice> choices = null;
     internal Dictionary<String, int> paints = null;     // The colors of the gradients, by id, shared by every state
-    // The gradients, by id, shared by every state, and the one the fill is, or null
+    // The gradients, by id, shared by every state, and those the fill and the
+    // stroke are, or null
     internal Dictionary<String, SVGGradient> gradients = null;
     internal SVGGradient fillGradient = null;
+    internal SVGGradient strokeGradient = null;
 
     // The state of the svg element before its attributes: an SVG fills black,
     // strokes nothing, and a stroke is one unit wide.
@@ -121,21 +125,23 @@ internal class SVGState {
                 if (!ParsePaint(paints, name, value, out paint, out paintAlpha, out current)) {
                     return;
                 }
+                SVGGradient gradient = null;
+                if (value.StartsWith("url(", StringComparison.Ordinal)) {
+                    String id = UrlId(value);
+                    if (id != null && gradients != null) {
+                        gradients.TryGetValue(id, out gradient);
+                    }
+                }
                 if (name.Equals("fill")) {
                     fill = paint;
                     fillAlpha = paintAlpha;
                     fillCurrent = current;
-                    fillGradient = null;
-                    if (value.StartsWith("url(", StringComparison.Ordinal)) {
-                        String id = UrlId(value);
-                        if (id != null && gradients != null) {
-                            gradients.TryGetValue(id, out fillGradient);
-                        }
-                    }
+                    fillGradient = gradient;
                 } else {
                     stroke = paint;
                     strokeAlpha = paintAlpha;
                     strokeCurrent = current;
+                    strokeGradient = gradient;
                 }
                 break;
             case "color":
@@ -298,6 +304,12 @@ internal class SVGState {
                 break;
             case "clip-path":
                 clipPath = UrlId(value);
+                break;
+            case "mask":
+                mask = UrlId(value);
+                break;
+            case "mask-type":
+                maskAlpha = value.Equals("alpha");
                 break;
         }
     }

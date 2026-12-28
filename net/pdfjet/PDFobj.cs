@@ -1054,6 +1054,7 @@ public class PDFobj {
         }
         obj.dict.Add(">>");
         obj.number = objects.Count + 1;
+        font.objNumber = obj.number;    // For a form of an SVG image that draws with it
         objects.Add(obj);
 
         // The first /Resources of the page is the one, and the font is added

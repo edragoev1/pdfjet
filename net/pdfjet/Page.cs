@@ -44,6 +44,7 @@ public class Page {
     // raised by, past the names it holds, and the resources drawn with
     private int resourceBase;
     private readonly List<ReadResource> readResources = new List<ReadResource>();
+    private PageForm.Drawing form = null;   // The form being drawn, or null
     internal int objNumber;
 
     internal MemoryStream buf;
@@ -251,20 +252,7 @@ public class Page {
         RestoreGraphicsState();
         CheckBalanced();
         foreach (ReadResource resource in readResources) {
-            List<String> value = resource.value;
-            if (resource.source is ReadSoftMask) {
-                value = AddSoftMaskObjects((ReadSoftMask) resource.source, objects);
-            } else if (resource.source is Stamp) {
-                value = ((Stamp) resource.source).AddToObjects(objects);
-            } else if (resource.source is OptionalContentGroup) {
-                value = ((OptionalContentGroup) resource.source).AddToObjects(objects);
-            } else if (resource.number != 0) {
-                PDFobj written = new PDFobj();
-                written.number = objects.Count + 1;
-                written.writtenNumber = resource.number;
-                objects.Add(written);
-                value = new List<String> {written.number.ToString(CultureInfo.InvariantCulture), "0", "R"};
-            }
+            List<String> value = AddReadResource(resource, objects);
             pageObj.AddResourceEntry(resource.category, resource.name, value, objects);
         }
         byte[] content = GetContent();
@@ -306,6 +294,35 @@ public class Page {
         destinations.Clear();
     }
 
+    // Returns the value of the resource in the dictionary of its category, and
+    // adds what it refers to to the objects.
+    internal List<String> AddReadResource(ReadResource resource, List<PDFobj> objects) {
+        int number = resource.number;
+        if (resource.source is ReadSoftMask) {
+            return AddSoftMaskObjects((ReadSoftMask) resource.source, objects);
+        } else if (resource.source is Stamp) {
+            return ((Stamp) resource.source).AddToObjects(objects);
+        } else if (resource.source is OptionalContentGroup) {
+            return ((OptionalContentGroup) resource.source).AddToObjects(objects);
+        } else if (resource.source is PageForm) {
+            return ((PageForm) resource.source).AddToObjects(this, objects);
+        } else if (resource.source is Font) {
+            Font font = (Font) resource.source;
+            number = font.objNumber;
+            if (font.pdf == null) {
+                return PageForm.Reference(number);  // A font of the objects
+            }
+        }
+        if (number == 0) {
+            return resource.value;
+        }
+        PDFobj written = new PDFobj();
+        written.number = objects.Count + 1;
+        written.writtenNumber = number;
+        objects.Add(written);
+        return PageForm.Reference(written.number);
+    }
+
     // Returns the name for a resource of the PDF on this page, and keeps it for
     // Complete on a page that was read: the resources of the PDF do not reach
     // that page, whose own resources have to name it, and its own names stay as
@@ -317,7 +334,7 @@ public class Page {
     }
 
     // Returns the name, the prefix and the number, of what Complete adds to
-    // the objects of this page that was read: a fade, a stamp or a group.
+    // the objects of this page that was read: a fade, a stamp, a group or a form.
     internal String ReadResourceName(String category, String prefix, int n, Object source) {
         return ReadResourceName(category, prefix, n, null, 0, source);
     }
@@ -333,20 +350,33 @@ public class Page {
     }
 
     // Returns the name of the resource, the prefix and the number, and keeps
-    // the resource under it on a page that was read.
+    // the resource under it on a page that was read, and in a form, which names
+    // its own.
     private String ReadResourceName(
             String category, String prefix, int n, List<String> value, int number, Object source) {
-        if (pageObj == null) {
-            return prefix + n.ToString(CultureInfo.InvariantCulture);
+        if (pageObj != null) {
+            n += resourceBase;
         }
-        String name = prefix + (resourceBase + n).ToString(CultureInfo.InvariantCulture);
-        foreach (ReadResource resource in readResources) {
-            if (resource.name == name) {
-                return name;
+        String name = prefix + n.ToString(CultureInfo.InvariantCulture);
+        KeepResource(new ReadResource(category, name, value, number, source));
+        return name;
+    }
+
+    // Keeps the resource under its name, once, for the form being drawn, or
+    // else for the page that was read.
+    private void KeepResource(ReadResource resource) {
+        List<ReadResource> resources = readResources;
+        if (form != null) {
+            resources = form.resources;
+        } else if (pageObj == null) {
+            return;
+        }
+        foreach (ReadResource kept in resources) {
+            if (kept.name == resource.name) {
+                return;
             }
         }
-        readResources.Add(new ReadResource(category, name, value, number, source));
-        return name;
+        resources.Add(resource);
     }
 
     // Checks that every SaveGraphicsState has its RestoreGraphicsState and every
@@ -2692,6 +2722,11 @@ public class Page {
         if (font.pdf == null || font.pdf == pdf) {
             font.referenced = true;     // Never a write to the font of another PDF
         }
+        if (form != null) {
+            String name = (font.fontID != null)
+                    ? font.fontID : "F" + font.objNumber.ToString(CultureInfo.InvariantCulture);
+            KeepResource(new ReadResource("/Font", "/" + name, null, 0, font));
+        }
         if (font.fontID != null) {
             Append('/');
             Append(font.fontID);
@@ -2913,7 +2948,14 @@ public class Page {
     // a reference to the graphics state.
     private List<String> AddSoftMaskObjects(ReadSoftMask mask, List<PDFobj> objects) {
         PDFobj state = mask.state;
-        if (!InObjects(state, objects)) {
+        if (!InObjects(state, objects) && mask.form != null) {
+            mask.form.AddToObjects(this, objects);
+            state = new PDFobj();
+            state.number = objects.Count + 1;
+            state.dict.AddRange(PageForm.MaskEntries(mask.form.obj.number, mask.alpha));
+            objects.Add(state);
+            mask.state = state;
+        } else if (!InObjects(state, objects)) {
             byte[] stream = Encoding.ASCII.GetBytes(mask.content);
             PDFobj group = new PDFobj();
             group.number = objects.Count + 1;
@@ -2938,6 +2980,115 @@ public class Page {
             mask.state = state;
         }
         return new List<String> {state.number.ToString(CultureInfo.InvariantCulture), "0", "R"};
+    }
+
+    // Draws what follows in a form, until EndForm. The form sets all it draws
+    // with: the graphics state the group of a soft mask starts with is not one
+    // a reader can be relied on for.
+    internal void BeginForm() {
+        form = new PageForm.Drawing(form, buf, renderingModeSet);
+        buf = new MemoryStream(8192);
+        renderingModeSet = true;
+        SaveGraphicsState();
+        brushColorWritten = false;
+        penColorWritten = false;
+        penWidthWritten = false;
+        writtenFont = null;
+        Append("[] 0 d\n0 J\n0 j\n4 M\n");
+    }
+
+    // Returns the form drawn since BeginForm, one for each content however
+    // often it is drawn: its bounding box on the page, and the color space of
+    // its transparency group, or null for none.
+    internal PageForm EndForm(float[] box, String group) {
+        RestoreGraphicsState();
+        PageForm drawn = new PageForm();
+        drawn.group = group;
+        drawn.content = buf.ToArray();
+        drawn.resources = form.resources;
+        buf = form.buf;
+        renderingModeSet = form.renderingModeSet;
+        form = form.outer;
+        StringBuilder bbox = new StringBuilder(64);
+        for (int i = 0; i < box.Length; i++) {
+            if (i > 0) {
+                bbox.Append(' ');
+            }
+            bbox.Append(Encoding.ASCII.GetString(FastFloat.ToByteArray(box[i])));
+        }
+        drawn.bbox = bbox.ToString();
+        // The names of a page that was read are raised by a number of its own
+        int raised = (pageObj != null) ? resourceBase : -1;
+        String key = raised.ToString(CultureInfo.InvariantCulture) + "\n" + drawn.bbox + "\n" + group + "\n"
+                + Encoding.Latin1.GetString(drawn.content);
+        PageForm made;
+        if (pdf.forms.TryGetValue(key, out made)) {
+            return made;
+        }
+        if (pageObj != null) {
+            drawn.n = ++pdf.readStamps;     // Named among the stamps
+        } else {
+            drawn.Write(pdf);
+            pdf.formNumbers.Add(drawn.n);
+        }
+        pdf.forms[key] = drawn;
+        return drawn;
+    }
+
+    // Draws the form on the page, or in the form being drawn.
+    internal void DrawForm(PageForm drawn) {
+        Append(ReadResourceName("/XObject", "/Fm", drawn.n, null, drawn.n, (pageObj != null) ? drawn : null));
+        Append(" Do\n");
+    }
+
+    // Fades what is drawn next by the form: by its luminosity, or by its alpha.
+    internal void SetFormMask(PageForm drawn, bool alpha) {
+        String key = String.Join(" ", PageForm.MaskEntries(drawn.n, alpha));
+        if (pageObj != null) {
+            ReadSoftMask mask;
+            if (!pdf.readSoftMasks.TryGetValue(key, out mask)) {
+                mask = new ReadSoftMask(pdf.readSoftMasks.Count + 1, drawn, alpha);
+                pdf.readSoftMasks[key] = mask;
+            }
+            Append(ReadResourceName("/ExtGState", "/SM", mask.n, mask));
+        } else {
+            Int32 n;
+            if (!pdf.softMasks.TryGetValue(key, out n)) {
+                pdf.NewObj();
+                pdf.Append(key);
+                pdf.Append("\n");
+                pdf.EndObj();
+                n = pdf.GetObjNumber();
+                pdf.softMasks[key] = n;
+            }
+            Append(ResourceName("/ExtGState", "/SM", n, null, n));
+        }
+        Append(" gs\n");
+    }
+
+    // Sets the color of the fill, or of the stroke, in the form being drawn to
+    // the shading of the entries, by the matrix to the coordinates of the page,
+    // its six numbers written. A pattern is in the coordinates of the form it
+    // is a resource of, those of the page transformed or not, where a pattern
+    // on the page would not move with the page.
+    internal void SetPattern(String shading, String matrix, bool stroke) {
+        String entries = "/Type /Pattern /PatternType 2 /Matrix [ " + matrix + " ] /Shading << " + shading + " >>";
+        Int32 n;
+        if (!pdf.patterns.TryGetValue(entries, out n)) {
+            n = pdf.patterns.Count + 1;
+            pdf.patterns[entries] = n;
+        }
+        List<String> value = new List<String>(entries.Split(' '));
+        value.Insert(0, "<<");
+        value.Add(">>");
+        String name = ResourceName("/Pattern", "/P", n, value, 0);
+        if (stroke) {
+            Append("/Pattern CS\n" + name + " SCN\n");
+            penColorWritten = false;
+        } else {
+            Append("/Pattern cs\n" + name + " scn\n");
+            brushColorWritten = false;
+        }
     }
 
     /// <summary>
@@ -4340,15 +4491,16 @@ public class Page {
         return new String(chars);
     }
 
-    // A resource of the PDF that a page that was read draws with. It goes in the
+    // A resource of the PDF that a page that was read, or a form, draws with. It goes in the
     // category of the resources of the page, like /ExtGState, under the name: the
     // value, or a reference to the object of the PDF with the number.
-    private sealed class ReadResource {
+    internal sealed class ReadResource {
         internal readonly String category;
         internal readonly String name;
         internal readonly List<String> value;
         internal readonly int number;
-        // A fade, a stamp or a group, whose objects Complete adds to the objects
+        // A fade, a stamp, a group or a form of an SVG image, whose objects
+        // Complete adds to the objects, or a font a form draws text in
         internal readonly Object source;
 
         internal ReadResource(String category, String name, List<String> value, int number, Object source) {
@@ -4370,12 +4522,22 @@ public class Page {
         internal readonly String content;
         internal readonly String shading;
         internal PDFobj state; // The graphics state, once it is added to the objects
+        // The group of a mask of an SVG image, in place of the content and the
+        // shading, whose alpha is the mask or else its luminosity
+        internal readonly PageForm form;
+        internal readonly bool alpha;
 
         internal ReadSoftMask(int n, String bbox, String content, String shading) {
             this.n = n;
             this.bbox = bbox;
             this.content = content;
             this.shading = shading;
+        }
+
+        internal ReadSoftMask(int n, PageForm form, bool alpha) {
+            this.n = n;
+            this.form = form;
+            this.alpha = alpha;
         }
     }
 }   // End of Page.cs

@@ -17,8 +17,8 @@ namespace PDFjet.NET {
 /// elements, in groups or not, with their transforms, and the fill, stroke,
 /// stroke-width, stroke-dasharray, stroke-dashoffset, fill-rule,
 /// stroke-linecap, stroke-linejoin, stroke-miterlimit, opacity, fill-opacity,
-/// stroke-opacity, visibility, paint-order, clip-path and markers they have or
-/// inherit, as attributes, in a
+/// stroke-opacity, visibility, paint-order, clip-path, mask and markers they
+/// have or inherit, as attributes, in a
 /// style attribute or in rules for their classes in a style element that comes
 /// before them. It draws the elements a use element names, a symbol at the size
 /// of the use, a nested svg at its x, y and viewBox, the first child of a switch
@@ -32,11 +32,12 @@ namespace PDFjet.NET {
 /// serif, Times and the like, Cascadia Mono for monospace, Courier and the
 /// like, regular, semibold or bold, upright or italic, as the font-family,
 /// font-weight and font-style of the text ask. A linearGradient or
-/// radialGradient fill is drawn as a gradient of the PDF, a shading, with its
+/// radialGradient fill or stroke is drawn as a gradient of the PDF, a shading, with its
 /// stops, gradientUnits, gradientTransform, spreadMethod and the attributes
 /// and stops it takes by href; stops of different opacities fade it, through
-/// a soft mask (opaque in PDF/A-1, which has no transparency), and a gradient
-/// stroke or text is drawn in the mean color of its stops. The width,
+/// a soft mask (opaque in PDF/A-1, which has no transparency). Only the stroke
+/// of a text is drawn in the mean color of the stops, as viewers differ on a
+/// gradient there. The width,
 /// height, viewBox and preserveAspectRatio of the svg element give the size of
 /// the image, and what is drawn outside it is cut off, as a browser does, and so
 /// is what a symbol, a marker or a nested svg draws outside its viewport, unless
@@ -54,10 +55,15 @@ namespace PDFjet.NET {
 /// union, by the nonzero rule, so a clip-rule of evenodd is drawn only in a
 /// clipPath of one shape: clip paths in a PDF only intersect and a path has one
 /// rule, so even-odd shapes in one union would have to be cut where they cross,
-/// and a soft mask, which PDF/A-1 forbids, is not used for it. It
+/// and a soft mask, which PDF/A-1 forbids, is not used for it. A mask
+/// fades what its element draws, as one group, by the luminosity or, with a
+/// mask-type of alpha, the alpha of what is in it, in its maskUnits and
+/// maskContentUnits; PDF/A-1 has no transparency, so there the element is drawn
+/// whole. Filters and blend modes are not drawn. It
 /// throws for a file that nests what it draws more than 48 deep, or that draws
-/// more than 4,000,000 path operations again, by use elements, markers and clip
-/// paths, or reads more than 20,000,000 characters of attributes again for them.
+/// more than 4,000,000 path operations again, by use elements, markers, clip
+/// paths and masks, or reads more than 20,000,000 characters of attributes again
+/// for them.
 /// </para>
 /// </summary>
 public class SVGImage : IDrawable {
@@ -91,6 +97,8 @@ public class SVGImage : IDrawable {
     // marker, which are not drawn inside themselves.
     private Dictionary<String, XMLNode> ids;
     private List<SVGPath> clipShapes = new List<SVGPath>();
+    private XMLNode document;
+    private Dictionary<XMLNode, XMLNode> parents;   // The element each is in, once a mask is drawn
     private HashSet<XMLNode> reusing;
     private HashSet<XMLNode> drawing;   // The element being drawn and those it is in
     private long reused = 0;
@@ -103,6 +111,7 @@ public class SVGImage : IDrawable {
     private Dictionary<XMLNode, Switch> testOf;
     private List<Switch> switches = new List<Switch>();
     private int shadingPieces = 0;      // The pieces of the shadings of its gradients, MAX_IMAGE_PIECES at most
+    private int drawnPieces = 0;        // The same, with those of its texts, as it is drawn
     // The elements drawn again, by use elements and as markers, at most: a
     // use of a group of uses, and so on, draws ten to the power of the
     // number of groups, as an XML of entities in entities does.
@@ -169,7 +178,6 @@ public class SVGImage : IDrawable {
     private void Read(Stream stream) {
         paths = new List<SVGPath>();
         SVGStyleSheet rules = new SVGStyleSheet();
-        XMLNode document;
         try {
             document = XMLParser.ParseSkippingDoctype(stream);
         } catch (XMLException e) {
@@ -207,6 +215,8 @@ public class SVGImage : IDrawable {
         Draw(document, stack, rules, ref root, false);
         ProcessPaths(paths);
         ids = null;
+        document = null;
+        parents = null;
         reusing = null;
         drawing = null;
     }
@@ -453,7 +463,7 @@ public class SVGImage : IDrawable {
         counted += count;
         if (counted > MAX_OPERATIONS) {
             throw new ArgumentException("The SVG draws more than " + MAX_OPERATIONS
-                    + " path operations again, with use elements, markers or clip paths.");
+                    + " path operations again, with use elements, markers, clip paths or masks.");
         }
     }
 
@@ -470,7 +480,7 @@ public class SVGImage : IDrawable {
         }
         if (attributeText > MAX_ATTRIBUTE_TEXT) {
             throw new ArgumentException("The SVG reads more than " + MAX_ATTRIBUTE_TEXT
-                    + " characters of attributes again, with use elements, markers or clip paths.");
+                    + " characters of attributes again, with use elements, markers, clip paths or masks.");
         }
     }
 
@@ -497,6 +507,16 @@ public class SVGImage : IDrawable {
     // used, by a use element or as a marker, is drawn even where it is a
     // template, as a symbol or a marker is.
     private void Draw(XMLNode node, List<SVGState> stack, SVGStyleSheet rules, ref bool root, bool used) {
+        int before = paths.Count;
+        SVGState masked = DrawElement(node, stack, rules, ref root, used);
+        if (masked != null && paths.Count > before) {
+            Mask(masked, stack, rules, ref root, before);
+        }
+    }
+
+    // Draws the element for Draw, and returns its state when it has a mask, or null.
+    private SVGState DrawElement(
+            XMLNode node, List<SVGState> stack, SVGStyleSheet rules, ref bool root, bool used) {
         if (stack.Count > MAX_DEPTH) {
             throw DepthError();
         }
@@ -522,6 +542,7 @@ public class SVGImage : IDrawable {
             state.hidden = true;
         }
         state.choices = WithLanguage(node, state.choices);
+        SVGState masked = (state.mask != null) ? state.Copy() : null;
         if (state.clipPath != null && !state.hidden) {
             Clip(state, rules, stack.Count);
         }
@@ -565,7 +586,7 @@ public class SVGImage : IDrawable {
             }
             stack.RemoveAt(stack.Count - 1);
             drawing.Remove(node);
-            return;
+            return masked;
         }
         if (name.Equals("use")) {
             XMLNode target = ElementOf(Href(node));
@@ -587,7 +608,7 @@ public class SVGImage : IDrawable {
             }
             stack.RemoveAt(stack.Count - 1);
             drawing.Remove(node);
-            return;
+            return masked;
         }
         List<PathOp> operations = ShapeOperations(name, attributes);
         int count = (reusing.Count > 0) ? operations.Count : 0;
@@ -623,6 +644,7 @@ public class SVGImage : IDrawable {
         }
         stack.RemoveAt(stack.Count - 1);
         drawing.Remove(node);
+        return masked;
     }
 
     // Returns the value of the attribute, and "" for one the element does not have.
@@ -794,9 +816,23 @@ public class SVGImage : IDrawable {
         foreach (Switch choice in switches) {
             choice.Choose(primary);
         }
+        return Chosen(paths);
+    }
+
+    // Returns the paths that are chosen, and those of the elements with a mask
+    // and of their masks.
+    private static List<SVGPath> Chosen(List<SVGPath> paths) {
         List<SVGPath> chosen = new List<SVGPath>(paths.Count);
         foreach (SVGPath path in paths) {
-            if (path.IsChosen()) {
+            if (!path.IsChosen()) {
+                continue;
+            }
+            if (path.group != null) {
+                SVGPath masked = path.Copy();
+                masked.group = Chosen(path.group);
+                masked.mask = Chosen(path.mask);
+                chosen.Add(masked);
+            } else {
                 chosen.Add(path);
             }
         }
@@ -814,6 +850,8 @@ public class SVGImage : IDrawable {
         state.parentFontWeight = parent.fontWeight;
         state.ownOpacity = 1f;
         state.clipPath = null;
+        state.mask = null;
+        state.maskAlpha = false;
         state.overflow = null;
         foreach (String name in order) {
             state.SetProperty(name, attributes[name]);
@@ -1012,7 +1050,7 @@ public class SVGImage : IDrawable {
         // A fill of a gradient: its shading, or its one color, at the opacity of
         // its stops, in the space of the shape as it is before it is moved
         if (state.fillGradient != null && !state.fillCurrent && path.fill != Color.transparent) {
-            SVGGradientFill f = state.fillGradient.Fill(state, operations, ref shadingPieces);
+            SVGGradientFill f = state.fillGradient.Fill(state, operations, 0.0, ref shadingPieces);
             if (f != null) {
                 if (f.solid) {
                     path.fill = f.color;
@@ -1020,6 +1058,22 @@ public class SVGImage : IDrawable {
                     path.gradient = f;
                 }
                 path.fillAlpha = (float) (((double) path.fillAlpha) * f.alpha);
+            }
+        }
+        if (state.strokeGradient != null && !state.strokeCurrent && path.stroke != Color.transparent
+                && state.strokeWidth > 0f) {
+            // Its miter joins reach as far as their limit, and square caps by their
+            // corner; a limit far above the usual ones counts as 10
+            double reach = ((double) state.strokeWidth) / 2.0
+                    * Math.Max(1.5, Math.Min((double) state.miterLimit, 10.0));
+            SVGGradientFill f = state.strokeGradient.Fill(state, operations, reach, ref shadingPieces);
+            if (f != null) {
+                if (f.solid) {
+                    path.stroke = f.color;
+                } else {
+                    path.strokeGradient = f;
+                }
+                path.strokeAlpha = (float) (((double) path.strokeAlpha) * f.alpha);
             }
         }
         if (path.fillAlpha == 0f) {
@@ -1187,6 +1241,176 @@ public class SVGImage : IDrawable {
             return;
         }
         AddClip(state, clip);
+    }
+
+    // Makes what an element drew, the paths since before, a group that its mask
+    // fades: what the mask element draws, in the user space of the element,
+    // inside its x, y, width and height, by its luminosity, or by its alpha for
+    // a mask-type of alpha. A mask that is not there, or that is being drawn,
+    // is left out; one that draws nothing hides the element. The mask is read
+    // again for each element it masks, and counted as an element drawn again
+    // is. The bounding box of an element with text is not known until its fonts
+    // are: a mask in objectBoundingBox units is then not cut to its x, y, width
+    // and height, and one whose content is in those units is left out.
+    private void Mask(SVGState state, List<SVGState> stack, SVGStyleSheet rules, ref bool root, int before) {
+        XMLNode node = ElementOf(state.mask);
+        if (node == null || !node.GetLocalName().Equals("mask") || reusing.Contains(node) || drawing.Contains(node)) {
+            return;
+        }
+        List<SVGPath> group = paths.GetRange(before, paths.Count - before);
+        SVGState parent = new SVGState();
+        parent.paints = state.paints;
+        parent.gradients = state.gradients;
+        parent.choices = state.choices;
+        parent.viewport = state.viewport;
+        // The mask inherits from the elements it is in, not from the one it masks
+        List<XMLNode> elements = WithAncestors(node);
+        CountOperations(elements.Count);
+        Dictionary<String, String> attributes = null;
+        foreach (XMLNode element in elements) {
+            CountAttributes(element);
+            List<String> order = new List<String>();
+            attributes = Attributes(element, order);
+            parent = ElementState(parent, rules, attributes, order);
+        }
+        bool maskAlpha = parent.maskAlpha;
+        // A mask element is not displayed, and is itself neither moved, faded,
+        // clipped nor masked, as a browser has it
+        parent.hidden = false;
+        parent.opacity = 1f;
+        parent.matrix = state.matrix;
+        bool userSpace = SVGState.Trim(Attribute(attributes, "maskUnits")).Equals("userSpaceOnUse");
+        bool inBox = SVGState.Trim(Attribute(attributes, "maskContentUnits")).Equals("objectBoundingBox");
+        double[] box = new double[4];   // The x, y, width and height of the bounding box
+        bool known = false;
+        if (!userSpace || inBox) {
+            List<PathOp> operations = new List<PathOp>();
+            known = AddOperations(group, operations);
+            CountOperations(known ? operations.Count : 0);
+            if (known) {
+                known = BoundingBox(operations, state.matrix, box);
+            }
+        }
+        if (inBox && !known) {
+            return;
+        }
+        double x;
+        double y;
+        double w;
+        double h;
+        if (userSpace) {
+            double vw = state.viewport[0];
+            double vh = state.viewport[1];
+            x = ViewportLength(Attribute(attributes, "x"), vw, -0.1*vw);
+            y = ViewportLength(Attribute(attributes, "y"), vh, -0.1*vh);
+            w = ViewportLength(Attribute(attributes, "width"), vw, 1.2*vw);
+            h = ViewportLength(Attribute(attributes, "height"), vh, 1.2*vh);
+            known = (vw > 0.0 && vh > 0.0) || (w > 0.0 && h > 0.0);
+        } else {
+            x = box[0] + SVGGradient.Fraction(Attribute(attributes, "x"), -0.1)*box[2];
+            y = box[1] + SVGGradient.Fraction(Attribute(attributes, "y"), -0.1)*box[3];
+            w = SVGGradient.Fraction(Attribute(attributes, "width"), 1.2)*box[2];
+            h = SVGGradient.Fraction(Attribute(attributes, "height"), 1.2)*box[3];
+        }
+        paths.RemoveRange(before, paths.Count - before);
+        if (known) {
+            if (!(w > 0.0 && h > 0.0)) {
+                return;     // Nothing is inside the mask
+            }
+            ClipToViewport(parent, x, y, w, h);
+        }
+        if (inBox) {
+            parent.matrix = SVGState.Multiply(parent.matrix, new double[] {box[2], 0.0, 0.0, box[3], box[0], box[1]});
+            parent.viewport = new double[] {1.0, 1.0};
+        }
+        stack.Add(parent);
+        reusing.Add(node);
+        foreach (XMLNode child in node.GetChildren()) {
+            Draw(child, stack, rules, ref root, false);
+        }
+        reusing.Remove(node);
+        stack.RemoveAt(stack.Count - 1);
+        List<SVGPath> mask = paths.GetRange(before, paths.Count - before);
+        paths.RemoveRange(before, paths.Count - before);
+        if (mask.Count == 0) {
+            return;
+        }
+        clipShapes.AddRange(group);
+        clipShapes.AddRange(mask);
+        SVGPath path = new SVGPath();
+        path.operations = new List<PathOp>();
+        path.choices = state.choices;
+        path.group = group;
+        path.mask = mask;
+        path.maskAlpha = maskAlpha;
+        paths.Add(path);
+    }
+
+    // Returns the element after those it is in, from the svg element.
+    private List<XMLNode> WithAncestors(XMLNode node) {
+        List<XMLNode> elements = new List<XMLNode>();
+        if (parents == null) {
+            parents = new Dictionary<XMLNode, XMLNode>();
+            elements.Add(document);
+            while (elements.Count > 0) {
+                XMLNode element = elements[elements.Count - 1];
+                elements.RemoveAt(elements.Count - 1);
+                foreach (XMLNode child in element.GetChildren()) {
+                    parents[child] = element;
+                    elements.Add(child);
+                }
+            }
+        }
+        while (node != null) {
+            elements.Add(node);
+            XMLNode parent;
+            node = parents.TryGetValue(node, out parent) ? parent : null;
+        }
+        elements.Reverse();
+        return elements;
+    }
+
+    // Takes the operations back to the user space of the matrix, and sets the
+    // box to their bounding box there, its x, y, width and height. Returns
+    // false for one of no width or height.
+    private static bool BoundingBox(List<PathOp> operations, double[] matrix, double[] box) {
+        if (matrix[0]*matrix[3] - matrix[1]*matrix[2] == 0.0) {
+            return false;
+        }
+        Transform(SVGGradient.Inverse(matrix), operations);
+        double x0;
+        double y0;
+        double x1;
+        double y1;
+        bool ok = SVGGradient.Bounds(operations, out x0, out y0, out x1, out y1);
+        box[0] = x0;
+        box[1] = y0;
+        box[2] = x1 - x0;
+        box[3] = y1 - y0;
+        return ok && x1 > x0 && y1 > y0;
+    }
+
+    // Adds copies of the operations of the paths, and of those in the elements
+    // with a mask among them, or returns false when there is a text, whose size
+    // is not known before its font is.
+    private static bool AddOperations(List<SVGPath> paths, List<PathOp> operations) {
+        foreach (SVGPath path in paths) {
+            if (path.text != null) {
+                return false;
+            }
+            foreach (PathOp op in path.operations) {
+                PathOp moved = new PathOp(op.cmd, op.x, op.y);
+                moved.x1 = op.x1;
+                moved.y1 = op.y1;
+                moved.x2 = op.x2;
+                moved.y2 = op.y2;
+                operations.Add(moved);
+            }
+            if (path.group != null && !AddOperations(path.group, operations)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // Adds the clip path to those of the element.
@@ -1611,6 +1835,7 @@ public class SVGImage : IDrawable {
             Dictionary<String, String> attributes, int depth) {
         SVGText text = new SVGText();
         text.matrix = state.matrix;
+        text.viewport = state.viewport;
         AddRuns(text, node, rules, state, attributes, new double[] {double.NaN, double.NaN, 0.0, 0.0}, depth);
         if (text.languages) {
             text.KeepRuns();
@@ -1669,6 +1894,7 @@ public class SVGImage : IDrawable {
                 }
                 run.strokeWidth = state.strokeWidth;
                 run.strokeFirst = state.strokeFirst;
+                run.fillGradient = state.fillGradient;
                 run.lineJoin = state.lineJoin;
                 run.miterLimit = state.miterLimit;
                 run.choices = state.choices;
@@ -1845,14 +2071,17 @@ public class SVGImage : IDrawable {
                 path.text.matrix = new double[] {
                     m[0]*ax, m[1]*ay, m[2]*ax, m[3]*ay, (m[4] - box[0])*ax + ox, (m[5] - box[1])*ay + oy};
             }
-            if (path.gradient != null) {
+            foreach (SVGGradientFill gradient in new SVGGradientFill[] {path.gradient, path.strokeGradient}) {
+                if (gradient == null) {
+                    continue;
+                }
                 double[] v = {(double) (w/box[2]), 0.0, 0.0, (double) (h/box[3]),
                         -(double) (box[0]*(w/box[2])), -(double) (box[1]*(h/box[3]))};
                 if (uniform) {
                     v = new double[] {(double) sx, 0.0, 0.0, (double) sy,
                             (double) (-box[0]*sx) + (double) tx, (double) (-box[1]*sy) + (double) ty};
                 }
-                path.gradient.matrix = SVGState.Multiply(v, path.gradient.matrix);
+                gradient.matrix = SVGState.Multiply(v, gradient.matrix);
             }
             foreach (PathOp op in path.operations) {
                 if (uniform) {
@@ -1914,9 +2143,11 @@ public class SVGImage : IDrawable {
                 path.text.matrix = new double[] {
                     m[0]*factor, m[1]*factor, m[2]*factor, m[3]*factor, m[4]*factor, m[5]*factor};
             }
-            if (path.gradient != null) {
-                double f = (double) factor;
-                path.gradient.matrix = SVGState.Multiply(new double[] {f, 0.0, 0.0, f, 0.0, 0.0}, path.gradient.matrix);
+            foreach (SVGGradientFill gradient in new SVGGradientFill[] {path.gradient, path.strokeGradient}) {
+                if (gradient != null) {
+                    double f = (double) factor;
+                    gradient.matrix = SVGState.Multiply(new double[] {f, 0.0, 0.0, f, 0.0, 0.0}, gradient.matrix);
+                }
             }
             foreach (PathOp op in path.operations) {
                 op.x1 *= factor;
@@ -2155,16 +2386,7 @@ public class SVGImage : IDrawable {
             page.SaveGraphicsState();
             Clip(path, page);
             if (dash) {
-                page.Append('[');
-                for (int i = 0; i < path.dashArray.Length; i++) {
-                    if (i > 0) {
-                        page.Append(' ');
-                    }
-                    page.Append(path.dashArray[i]);
-                }
-                page.Append("] ");
-                page.Append(DashPhase(path));
-                page.Append(" d\n");
+                AppendDash(path, page);
             }
             if (alpha) {
                 GraphicsState gs = new GraphicsState();
@@ -2209,25 +2431,31 @@ public class SVGImage : IDrawable {
                 }
             }
 
-            if (strokePass && stroke) {
+            if (strokePass && stroke && path.strokeGradient != null) {
+                PaintGradient(path.strokeGradient, page, true, delegate() {
+                    if (dash) {
+                        AppendDash(path, page);
+                    }
+                    if (lineCap) {
+                        page.SetLineCapStyle(path.lineCap);
+                    }
+                    if (lineJoin) {
+                        page.SetLineJoinStyle(path.lineJoin);
+                    }
+                    if (miter) {
+                        page.Append(path.miterLimit);
+                        page.Append(" M\n");
+                    }
+                    page.SetPenWidth(path.strokeWidth);
+                    AppendClosed(path.operations, page);
+                    page.StrokePath();
+                });
+            } else if (strokePass && stroke) {
                 page.SetPenColor(path.stroke);
                 page.SetPenWidth(path.strokeWidth);
                 // Z closes a subpath, and the path is stroked once, all of its
                 // subpaths together, as SVG strokes it.
-                foreach (PathOp op in path.operations) {
-                    if (op.cmd == 'M') {
-                        page.MoveTo(op.x + x, op.y + y);
-                    } else if (op.cmd == 'L') {
-                        page.LineTo(op.x + x, op.y + y);
-                    } else if (op.cmd == 'C') {
-                        page.CurveTo(
-                            op.x1 + x, op.y1 + y,
-                            op.x2 + x, op.y2 + y,
-                            op.x + x, op.y + y);
-                    } else if (op.cmd == 'Z') {
-                        page.Append("h\n");
-                    }
-                }
+                AppendClosed(path.operations, page);
                 page.StrokePath();
             }
         }
@@ -2237,11 +2465,128 @@ public class SVGImage : IDrawable {
         }
     }
 
-    // Fills the path with its gradient: the shading painted inside the path as
-    // a clip, in the space of the gradient's coordinates, which the matrix
-    // takes to the image's and cm to the page's.
-    private void FillGradient(SVGPath path, Page page) {
-        double[] m = path.gradient.matrix;
+    // Appends the operations of a path that is stroked or clips, whose Z closes
+    // a subpath.
+    private void AppendClosed(List<PathOp> operations, Page page) {
+        foreach (PathOp op in operations) {
+            if (op.cmd == 'M') {
+                page.MoveTo(op.x + x, op.y + y);
+            } else if (op.cmd == 'L') {
+                page.LineTo(op.x + x, op.y + y);
+            } else if (op.cmd == 'C') {
+                page.CurveTo(op.x1 + x, op.y1 + y, op.x2 + x, op.y2 + y, op.x + x, op.y + y);
+            } else if (op.cmd == 'Z') {
+                page.Append("h\n");
+            }
+        }
+    }
+
+    // Sets the dashes of the stroke of the path.
+    private static void AppendDash(SVGPath path, Page page) {
+        page.Append('[');
+        for (int i = 0; i < path.dashArray.Length; i++) {
+            if (i > 0) {
+                page.Append(' ');
+            }
+            page.Append(path.dashArray[i]);
+        }
+        page.Append("] ");
+        page.Append(DashPhase(path));
+        page.Append(" d\n");
+    }
+
+    // Draws the paths, the texts and the elements with a mask, in turn.
+    private void DrawPaths(List<SVGPath> paths, Page page) {
+        foreach (SVGPath path in paths) {
+            if (path.group != null) {
+                DrawMasked(path, page);
+            } else if (path.text != null) {
+                DrawText(path.text, path.clips, page);
+            } else {
+                drawPath(path, page);
+            }
+        }
+    }
+
+    // Draws an element with a mask: what it draws is one transparency group, so
+    // that shapes in it that overlap fade as one, and what its mask draws is the
+    // group of the soft mask that fades it. PDF/A-1 has no transparency, so
+    // there the element is drawn whole.
+    private void DrawMasked(SVGPath path, Page page) {
+        if (page.pdf.IsPDFA1()) {
+            DrawPaths(path.group, page);
+            return;
+        }
+        float[] box = FormBox(page);
+        if (box == null) {
+            return;
+        }
+        page.BeginForm();
+        DrawPaths(path.mask, page);
+        PageForm mask = page.EndForm(box, "/DeviceRGB");
+        page.BeginForm();
+        DrawPaths(path.group, page);
+        PageForm group = page.EndForm(box, "/DeviceRGB");
+        page.SaveGraphicsState();
+        page.SetFormMask(mask, path.maskAlpha);
+        page.DrawForm(group);
+        page.RestoreGraphicsState();
+    }
+
+    // Returns the bounding box of the forms of the image on the page: the
+    // image, outside which nothing is drawn, or, of an image of no known size,
+    // more than a page. Returns null for one a PDF cannot hold.
+    private float[] FormBox(Page page) {
+        if (w <= 0f || h <= 0f) {
+            return new float[] {-14400f, -14400f, 14400f, 14400f};
+        }
+        double top = (double) page.height - (double) y;
+        float[] box = new float[] {
+            (float) Math.Floor((double) x),
+            (float) Math.Floor(top - (double) h),
+            (float) Math.Ceiling((double) x + (double) w),
+            (float) Math.Ceiling(top),
+        };
+        foreach (float v in box) {
+            if (!FastFloat.IsWritable(v)) {
+                return null;
+            }
+        }
+        return box;
+    }
+
+    // Draws a stroke, or the fill of a text, in the gradient: what paint draws,
+    // in a form whose color is a pattern of the shading. A fade is the same, in
+    // the opacities of the stops, as a soft mask, but in PDF/A-1, which has no
+    // transparency.
+    private void PaintGradient(SVGGradientFill f, Page page, bool stroke, Action paint) {
+        String matrix = GradientMatrix(f, page);
+        if (matrix == null) {
+            page.pdf.Fail(new ArgumentException(FastFloat.NOT_WRITABLE));
+            return;
+        }
+        float[] box = FormBox(page);
+        if (box == null) {
+            return;
+        }
+        page.SaveGraphicsState();
+        if (f.mask != null && !page.pdf.IsPDFA1()) {
+            page.BeginForm();
+            page.SetPattern(f.mask, matrix, stroke);
+            paint();
+            page.SetFormMask(page.EndForm(box, "/DeviceGray"), false);
+        }
+        page.BeginForm();
+        page.SetPattern(f.shading, matrix, stroke);
+        paint();
+        page.DrawForm(page.EndForm(box, null));
+        page.RestoreGraphicsState();
+    }
+
+    // Returns the matrix from the space of the gradient's coordinates to the
+    // page, its six numbers written, or null for one that a PDF cannot hold.
+    private String GradientMatrix(SVGGradientFill f, Page page) {
+        double[] m = f.matrix;
         float[] values = new float[] {
             (float) m[0], (float) -m[1], (float) m[2], (float) -m[3],
             (float) (m[4] + (double) x), (float) ((double) page.height - (double) y - m[5]),
@@ -2250,8 +2595,7 @@ public class SVGImage : IDrawable {
         for (int i = 0; i < values.Length; i++) {
             float v = values[i];
             if (!FastFloat.IsWritable(v)) {
-                page.pdf.Fail(new ArgumentException(FastFloat.NOT_WRITABLE));
-                return;
+                return null;
             }
             if (i < 4) {
                 cm.Append(Encoding.ASCII.GetString(FastFloat.ToPreciseByteArray(v)));
@@ -2262,7 +2606,19 @@ public class SVGImage : IDrawable {
                 cm.Append(' ');
             }
         }
-        cm.Append(" cm\n");
+        return cm.ToString();
+    }
+
+    // Fills the path with its gradient: the shading painted inside the path as
+    // a clip, in the space of the gradient's coordinates, which the matrix
+    // takes to the image's and cm to the page's.
+    private void FillGradient(SVGPath path, Page page) {
+        String cm = GradientMatrix(path.gradient, page);
+        if (cm == null) {
+            page.pdf.Fail(new ArgumentException(FastFloat.NOT_WRITABLE));
+            return;
+        }
+        cm += " cm\n";
         page.SaveGraphicsState();
         // A fade: the shading of the opacities of the stops, painted the same,
         // is the soft mask of the fill. PDF/A-1 has no transparency, so there the
@@ -2279,7 +2635,7 @@ public class SVGImage : IDrawable {
                     (float) Math.Ceiling(x1 + (double) x),
                     (float) Math.Ceiling((double) page.height - (double) y - y0),
                 };
-                page.Append(page.SoftMaskName(path.gradient.mask, cm.ToString() + "/Sh1 sh\n", box));
+                page.Append(page.SoftMaskName(path.gradient.mask, cm + "/Sh1 sh\n", box));
                 page.Append(" gs\n");
             }
         }
@@ -2300,7 +2656,7 @@ public class SVGImage : IDrawable {
         } else {
             page.ClipPath();
         }
-        page.Append(cm.ToString());
+        page.Append(cm);
         page.Append(page.ShadingName(path.gradient.shading));
         page.Append(" sh\n");
         page.RestoreGraphicsState();
@@ -2316,17 +2672,7 @@ public class SVGImage : IDrawable {
                 ClipToText(clip, page);
                 continue;
             }
-            foreach (PathOp op in clip.operations) {
-                if (op.cmd == 'M') {
-                    page.MoveTo(op.x + x, op.y + y);
-                } else if (op.cmd == 'L') {
-                    page.LineTo(op.x + x, op.y + y);
-                } else if (op.cmd == 'C') {
-                    page.CurveTo(op.x1 + x, op.y1 + y, op.x2 + x, op.y2 + y, op.x + x, op.y + y);
-                } else if (op.cmd == 'Z') {
-                    page.Append("h\n");
-                }
-            }
+            AppendClosed(clip.operations, page);
             if (clip.evenOdd) {
                 page.Append("W*\nn\n");
             } else {
@@ -2386,7 +2732,13 @@ public class SVGImage : IDrawable {
             if (!writable || (!fill && !stroke)) {
                 continue;
             }
-            bool alpha = !page.pdf.IsPDFA1() && ((fill && run.fillAlpha < 1f) || (stroke && run.strokeAlpha < 1f));
+            int fillColor = run.fill;
+            float fillAlpha = run.fillAlpha;
+            SVGGradientFill fillGradient = null;
+            if (fill && run.fillGradient != null) {
+                fillGradient = text.Gradient(run.fillGradient, ref fillColor, ref fillAlpha, ref drawnPieces);
+            }
+            bool alpha = !page.pdf.IsPDFA1() && ((fill && fillAlpha < 1f) || (stroke && run.strokeAlpha < 1f));
             bool lineJoin = stroke && run.lineJoin != JoinStyle.MITER;
             bool miter = stroke && run.lineJoin == JoinStyle.MITER && run.miterLimit != 4f;
             bool state = alpha || lineJoin || miter || clips != null;
@@ -2397,7 +2749,7 @@ public class SVGImage : IDrawable {
                 Clip(clipped, page);
                 if (alpha) {
                     GraphicsState gs = new GraphicsState();
-                    gs.SetAlphaNonStroking(run.fillAlpha);
+                    gs.SetAlphaNonStroking(fillAlpha);
                     gs.SetAlphaStroking(run.strokeAlpha);
                     page.SetGraphicsState(gs);
                 }
@@ -2415,8 +2767,12 @@ public class SVGImage : IDrawable {
                     page.SetPenColor(run.stroke);
                     page.SetPenWidth(strokeWidth);
                     page.DrawSVGText(run.font, run.fontSize, str, tm, 1);
+                } else if (!strokePass && fill && fillGradient != null) {
+                    PaintGradient(fillGradient, page, false, delegate() {
+                        page.DrawSVGText(run.font, run.fontSize, str, tm, 0);
+                    });
                 } else if (!strokePass && fill) {
-                    page.SetBrushColor(run.fill);
+                    page.SetBrushColor(fillColor);
                     page.DrawSVGText(run.font, run.fontSize, str, tm, 0);
                 }
             }
@@ -2427,9 +2783,14 @@ public class SVGImage : IDrawable {
     }
 
     // Returns true when a path or a run of a text is stroked with miter
-    // joins and the limit of SVG unless given.
-    private bool StrokesMiters(List<SVGPath> paths) {
+    // joins and the limit of SVG unless given. What is in a form is drawn with
+    // that limit already, so that of an element with a mask is looked at in
+    // PDF/A-1 alone, where it is drawn on the page.
+    private bool StrokesMiters(List<SVGPath> paths, Page page) {
         foreach (SVGPath path in paths) {
+            if (path.group != null && page.pdf.IsPDFA1() && StrokesMiters(path.group, page)) {
+                return true;
+            }
             if (path.text != null) {
                 foreach (SVGText.Run run in path.text.runs) {
                     if (run.stroke != Color.transparent && run.lineJoin == JoinStyle.MITER && run.miterLimit == 4f) {
@@ -2451,6 +2812,9 @@ public class SVGImage : IDrawable {
             return false;
         }
         foreach (SVGPath path in paths) {
+            if (path.group != null && Overflows(path.group, page)) {
+                return true;
+            }
             if (path.text != null) {
                 double[] m = path.text.matrix;
                 foreach (SVGText.Run run in path.text.runs) {
@@ -2515,7 +2879,7 @@ public class SVGImage : IDrawable {
         }
         // The miter limit, set once: a stroked map has as many paths as a PDF
         // would hold, and the few with another limit set their own.
-        bool miter = StrokesMiters(paths);
+        bool miter = StrokesMiters(paths, page);
         if (miter) {
             page.SaveGraphicsState();
             page.Append(4f);
@@ -2526,13 +2890,8 @@ public class SVGImage : IDrawable {
             page.SaveGraphicsState();
             page.ClipRect(x, y, w, h);
         }
-        foreach (SVGPath path in paths) {
-            if (path.text != null) {
-                DrawText(path.text, path.clips, page);
-            } else {
-                drawPath(path, page);
-            }
-        }
+        drawnPieces = shadingPieces;
+        DrawPaths(paths, page);
         if (clip) {
             page.RestoreGraphicsState();
         }

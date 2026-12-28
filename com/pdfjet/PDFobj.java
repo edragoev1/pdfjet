@@ -1169,6 +1169,7 @@ public class PDFobj {
         }
         obj.dict.add(">>");
         obj.number = objects.size() + 1;
+        font.objNumber = obj.number;    // For a form of an SVG image that draws with it
         objects.add(obj);
 
         // The first /Resources of the page is the one, and the font is added

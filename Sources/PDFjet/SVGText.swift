@@ -15,6 +15,7 @@ class SVGText {
     // the svg element, and after the svg element is drawn at its size, to the
     // space of the image.
     var matrix = SVGState.identity
+    var viewport = [0.0, 0.0]   // Of the svg element it is in, in user units, for its gradients
     var runs = [Run]()
 
     // A tspan with a systemLanguage: an image is read before the language is
@@ -60,6 +61,7 @@ class SVGText {
         var fillAlpha: Float = 0.0
         var strokeAlpha: Float = 0.0
         var strokeWidth: Float = 0.0    // In the user space of the text element
+        var fillGradient: SVGGradient?  // The gradient the fill is, or nil; a stroke is drawn in its mean color
         var strokeFirst = false
         var lineJoin = JoinStyle.MITER
         var miterLimit: Float = 4.0
@@ -219,5 +221,51 @@ class SVGText {
             return run.text
         }
         return SVGState.string(run.text.unicodeScalars.map { $0 == "\u{2212}" ? "-" : $0 })
+    }
+
+    // Returns how a run of the text is drawn in the gradient: the color and the
+    // alpha, those given unless the gradient is one color, and the gradient
+    // itself, or nil when it is one color or cannot be drawn. The bounding box
+    // of a gradient in objectBoundingBox units is that of the whole text
+    // element, from the ascent to the descent of its fonts, once its runs are
+    // placed. spent is as in fill.
+    func gradient(_ g: SVGGradient, _ color: Int32, _ alpha: Float,
+            _ spent: inout Int) -> (Int32, Float, SVGGradientFill?) {
+        var first = true
+        var x0: Float = 0.0
+        var y0: Float = 0.0
+        var x1: Float = 0.0
+        var y1: Float = 0.0
+        for run in runs {
+            if SVGText.text(run).isEmpty || !(run.fontSize > 0.0) {
+                continue
+            }
+            let top = run.py - run.font!.getAscent(run.fontSize)
+            let bottom = run.py + run.font!.getDescent(run.fontSize)
+            if first || run.px < x0 {
+                x0 = run.px
+            }
+            if first || top < y0 {
+                y0 = top
+            }
+            if first || run.px + run.width > x1 {
+                x1 = run.px + run.width
+            }
+            if first || bottom > y1 {
+                y1 = bottom
+            }
+            first = false
+        }
+        var state = SVGState()
+        state.matrix = matrix
+        state.viewport = viewport
+        guard let f = g.fill(state, [PathOp("M", x0, y0), PathOp("L", x1, y1)], 0.0, &spent) else {
+            return (color, alpha, nil)
+        }
+        let faded = Float(Double(alpha) * f.alpha)
+        if f.solid {
+            return (f.color, faded, nil)
+        }
+        return (color, faded, f)
     }
 }   // End of SVGText.swift

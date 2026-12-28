@@ -29,6 +29,11 @@ public final class PDF {
     var shadings = [String : Int]()   // The shadings of the gradients of SVG images, by their entries
     var softMasks = [String : Int]()  // The graphics states of the fades of SVG images, by their masks
     var readSoftMasks = [String : Page.ReadSoftMask]()  // The fades drawn on pages that were read, by their masks
+    // The forms SVG images draw apart from their page, by the bytes of what they
+    // draw, and the numbers of their objects
+    var forms = [[UInt8] : PageForm]()
+    var formNumbers = [Int]()
+    var patterns = [String : Int]()   // The gradients of strokes and texts, by their entries
     var stamps = [Stamp]()
     var compliance = Compliance.PDF_1_7
 
@@ -763,8 +768,8 @@ public final class PDF {
         newObj()
         append(Token.beginDictionary)
         checkPDFA1Size(fonts.count + importedFontNames.count, PDF.MAX_PDFA1_DICT_ENTRIES, "the /Font resources")
-        checkPDFA1Size(images.count + stamps.count + importedXObjectNames.count, PDF.MAX_PDFA1_DICT_ENTRIES,
-                "the /XObject resources")
+        checkPDFA1Size(images.count + stamps.count + formNumbers.count + importedXObjectNames.count,
+                PDF.MAX_PDFA1_DICT_ENTRIES, "the /XObject resources")
         checkPDFA1Size(states.count + softMasks.count + importedExtGStateNames.count, PDF.MAX_PDFA1_DICT_ENTRIES,
                 "the /ExtGState resources")
         checkPDFA1Size(shadings.count, PDF.MAX_PDFA1_DICT_ENTRIES, "the /Shading resources")
@@ -787,7 +792,7 @@ public final class PDF {
             }
             append(Token.endDictionary)
         }
-        if images.count > 0 || stamps.count > 0 || importedXObjects.count > 0 {
+        if images.count > 0 || stamps.count > 0 || formNumbers.count > 0 || importedXObjects.count > 0 {
             append("/XObject\n")
             append(Token.beginDictionary)
             appendImportedEntries(importedXObjects)
@@ -803,6 +808,13 @@ public final class PDF {
                 append(stamp.objNumber!)
                 append(Token.space)
                 append(stamp.objNumber!)
+                append(Token.objRef)
+            }
+            for number in formNumbers {
+                append("/Fm")
+                append(number)
+                append(Token.space)
+                append(number)
                 append(Token.objRef)
             }
             append(Token.endDictionary)

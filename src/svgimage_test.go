@@ -163,16 +163,15 @@ func TestSVGImageAPathWithoutColorsIsFilledBlackAndOneOfAnUnknownURLIsNotFilled(
 	}
 }
 
-func TestSVGImageAGradientFillIsAShadingAndAGradientStrokeTheMeanColorOfItsStops(t *testing.T) {
+func TestSVGImageAGradientFillIsAShadingAndAGradientStrokeAForm(t *testing.T) {
 	stops := `<stop offset="0" stop-color="#ff0000"/><stop offset="1" style="stop-color: blue"/>`
 	content := testDrawSVG(t, `<svg width="100" height="50"><defs><linearGradient id="g">`+stops+
 		`</linearGradient><radialGradient id="h" href="#g"/></defs>`+
 		`<path d="M10 10 L90 40 L10 40 Z" fill="url(#g)"/><path d="M10 10 L90 40" fill="none" stroke="url('#h')"/></svg>`)
 	// The fill: the shading inside the triangle, its bounding box the space of
-	// the gradient. The stroke: 255/2 rounds half up; the second gradient takes
-	// the stops of the first.
+	// the gradient. The stroke: a form, whose pattern is the second gradient.
 	fill := "q\n10 782 m\n90 752 l\n10 752 l\nW\nn\n80 0 0 -30 10 782 cm\n/Sh1 sh\nQ\n"
-	if !strings.HasPrefix(content, fill) || !strings.Contains(content, "0.5 0 0.5 RG\n") {
+	if !strings.HasPrefix(content, fill+"q\n/Fm") || !strings.HasSuffix(content, " Do\nQ\n") {
 		t.Errorf("content %q", content)
 	}
 }

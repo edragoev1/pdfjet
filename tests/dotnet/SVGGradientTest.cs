@@ -19,7 +19,7 @@ public class SVGGradientTest {
 
     // Draws the SVG at 0, 0 on a Letter page and returns the page's content
     // and the PDF, uncompressed.
-    private static string[] GradientPDF(string svg, Compliance compliance) {
+    internal static string[] GradientPDF(string svg, Compliance compliance) {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream);
         pdf.SetCompression(false);
@@ -35,10 +35,10 @@ public class SVGGradientTest {
         return new string[] {content, TestSupport.Latin1(stream.ToArray())};
     }
 
-    private const string STOPS =
+    internal const string STOPS =
             "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/>";
 
-    private static int Count(string text, string part) {
+    internal static int Count(string text, string part) {
         int count = 0;
         for (int i = text.IndexOf(part, StringComparison.Ordinal); i >= 0;
                 i = text.IndexOf(part, i + part.Length, StringComparison.Ordinal)) {
@@ -179,7 +179,7 @@ public class SVGGradientTest {
         Assert.True(ok && x0 == 0.0 && y0 == 0.0 && x1 == 100.0 && y1 == 75.0, x0 + " " + y0 + " " + x1 + " " + y1);
     }
 
-    private const string FADE = "<stop offset=\"0\" stop-color=\"#ff0000\"/>"
+    internal const string FADE = "<stop offset=\"0\" stop-color=\"#ff0000\"/>"
             + "<stop offset=\"1\" stop-color=\"#0000ff\" stop-opacity=\"0\"/>";
 
     [Fact]

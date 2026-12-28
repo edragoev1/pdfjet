@@ -50,10 +50,23 @@ internal class SVGPath {
     internal int glyphs = 0;
     /// <summary>The gradient the fill is, or null for its color.</summary>
     internal SVGGradientFill gradient = null;
+    /// <summary>The gradient the stroke is, or null for its color.</summary>
+    internal SVGGradientFill strokeGradient = null;
+    /// <summary>Of an element with a mask, which has no operations: what it draws, or null.</summary>
+    internal List<SVGPath> group = null;
+    /// <summary>Of such an element: what its mask draws.</summary>
+    internal List<SVGPath> mask = null;
+    /// <summary>True when the alpha of the mask fades it, or else its luminosity.</summary>
+    internal bool maskAlpha = false;
 
     /// <summary>True when it is in the children chosen of the switches it is in.</summary>
     internal bool IsChosen() {
         return AreChosen(choices);
+    }
+
+    /// <summary>Returns a copy of this path, for other paths of a mask to be chosen in.</summary>
+    internal SVGPath Copy() {
+        return (SVGPath) MemberwiseClone();
     }
 
     // Returns true when each of the choices is the child chosen.

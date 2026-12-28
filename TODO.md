@@ -367,32 +367,18 @@ example PDFs as its check.
   files, to show beside it, both on the tag of the release, the machine
   otherwise idle.
 
-- **2027: the masks and filters of logos made in Illustrator (the
-  owner, 11 December 2026).** So that Forms embeds such logos as SVG, not
-  as a PNG of 0.8 MB (the Thunderbird logo: 13 KB as SVG): a filter that
-  changes nothing, as Illustrator's Adobe_OpacityMaskFilter, a single
-  feColorMatrix of the identity matrix, is ignored; a mask whose content
-  is a single shape filled with a gradient is drawn as a soft mask of that
-  gradient, as the fades of gradient stops are. Any other mask or filter
-  is drawn as now, and Forms keeps sending such a file to PNG (the VS Code
-  icon's drop shadows). In the five ports, then Forms (src/SVGImage.ts,
-  src/pdf/SVG.ts, the editor's preview, svgWarnings.ts), with the sizes
-  before and after.
+- **2027: the masks of logos in Forms.** SVGImage draws masks and gradients on
+  strokes and texts since December 2026, in the five ports, so that Forms can
+  embed such logos as SVG, not as a PNG of 0.8 MB (the Thunderbird logo: 13 KB
+  as SVG). Left to do in Forms: src/SVGImage.ts, src/pdf/SVG.ts, the editor's
+  preview and svgWarnings.ts, with the sizes before and after. A filter that
+  changes nothing, as Illustrator's Adobe_OpacityMaskFilter, is ignored; any
+  other filter, as the drop shadows of the VS Code icon, and blend modes are
+  not drawn, and Forms keeps sending such a file to PNG.
 
-- **SVG masks: planned.** They matter for PDFjet itself: a program that
-  draws an SVG with a mask has no other way, where Forms sends such a file
-  to PNG. SVGImage draws gradients as shadings and fades their stops through
-  a soft mask (December 2026), but a mask element is not drawn: the shapes
-  it masks are drawn whole. A mask would be its content, drawn into a
-  transparency group of its own (a form XObject with its own /Resources, its
-  shadings and graphics states), the /SMask of a graphics state with /S
-  /Luminosity, under the mask's maskUnits, maskContentUnits and its x, y,
-  width and height. SVG masks a group as one, where the reader draws path by
-  path, so a masked group would be drawn into a group XObject too. Of the
-  logos tried, only the Thunderbird logo has one, a faint highlight near the
-  head, not seen at the size of a logo (1.9% from Chrome without it).
-  Gradients on strokes and on text, drawn in the mean color of their stops,
-  are left for the same day.
+- **SVG in PDF/A-1: numbers past 32,767.** The matrix of a gradient placed far
+  outside its image, as in the Messenger logo, is written with numbers larger
+  than PDF/A-1 allows, and veraPDF fails the file. PDF/A-2 and later pass.
 
 - **Later (2027): complex scripts in Rust and PDFjet.wasm with HarfRust.**
   HarfRust (github.com/harfbuzz/harfrust, MIT) is the HarfBuzz project's

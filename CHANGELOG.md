@@ -9,6 +9,22 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **SVG: masks are drawn, and gradients on strokes and texts, in every
+  port.** A `mask` fades what its element draws, as one group, by the
+  luminosity of what is in it, or by its alpha with a mask-type of alpha, as
+  Figma writes it: maskUnits, maskContentUnits, the x, y, width and height of
+  the mask, masks in masks, and gradients and text in one. A gradient on a
+  stroke, dashed or not, and on the fill of a text is drawn as one, and the
+  text stays text. PDF/A-1 has no transparency, so there an element with a
+  mask is drawn whole, and the gradients are opaque. The stroke of a text is
+  still drawn in the mean color of its stops, as some viewers draw a gradient
+  there in black. Filters and blend modes are still not drawn. All of it works
+  on pages read from a PDF too.
+  Behavior change: an element with a mask used to be drawn whole, and is
+  faded or cut by its mask now, or not drawn at all when the mask is empty; a
+  gradient on a stroke or a text used to be drawn in the mean color of its
+  stops.
+
 - **Font.setItalic is deprecated, in Java, C#, Go and Swift.** It slants the
   glyphs of a regular font, in horizontal text only; PDFjet has real italics
   of Plex Sans, Plex Serif and Cascadia Mono. Use the italic font of the

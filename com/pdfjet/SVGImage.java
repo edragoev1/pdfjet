@@ -10,6 +10,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -24,8 +25,8 @@ import java.util.Set;
  * elements, in groups or not, with their transforms, and the fill, stroke,
  * stroke-width, stroke-dasharray, stroke-dashoffset, fill-rule,
  * stroke-linecap, stroke-linejoin, stroke-miterlimit, opacity, fill-opacity,
- * stroke-opacity, visibility, paint-order, clip-path and markers they have or
- * inherit, as attributes, in a
+ * stroke-opacity, visibility, paint-order, clip-path, mask and markers they
+ * have or inherit, as attributes, in a
  * style attribute or in rules for their classes in a style element that comes
  * before them. It draws the elements a use element names, a symbol at the size
  * of the use, a nested svg at its x, y and viewBox, the first child of a switch
@@ -39,11 +40,12 @@ import java.util.Set;
  * serif, Times and the like, Cascadia Mono for monospace, Courier and the
  * like, regular, semibold or bold, upright or italic, as the font-family,
  * font-weight and font-style of the text ask. A linearGradient or
- * radialGradient fill is drawn as a gradient of the PDF, a shading, with its
+ * radialGradient fill or stroke is drawn as a gradient of the PDF, a shading, with its
  * stops, gradientUnits, gradientTransform, spreadMethod and the attributes and
  * stops it takes by href; stops of different opacities fade it, through a
- * soft mask (opaque in PDF/A-1, which has no transparency), and a gradient
- * stroke or text is drawn in the mean color of its stops. The width,
+ * soft mask (opaque in PDF/A-1, which has no transparency). Only the stroke of
+ * a text is drawn in the mean color of the stops, as viewers differ on a
+ * gradient there. The width,
  * height, viewBox and preserveAspectRatio of the svg element give the size of
  * the image, and what is drawn outside it is cut off, as a browser does, and so
  * is what a symbol, a marker or a nested svg draws outside its viewport, unless
@@ -61,10 +63,15 @@ import java.util.Set;
  * union, by the nonzero rule, so a clip-rule of evenodd is drawn only in a
  * clipPath of one shape: clip paths in a PDF only intersect and a path has one
  * rule, so even-odd shapes in one union would have to be cut where they cross,
- * and a soft mask, which PDF/A-1 forbids, is not used for it. It
+ * and a soft mask, which PDF/A-1 forbids, is not used for it. A mask element
+ * fades what its element draws, as one group, by the luminosity or, with a
+ * mask-type of alpha, the alpha of what is in it, in its maskUnits and
+ * maskContentUnits; PDF/A-1 has no transparency, so there the element is drawn
+ * whole. Filters and blend modes are not drawn. It
  * throws for a file that nests what it draws more than 48 deep, or that draws
- * more than 4,000,000 path operations again, by use elements, markers and clip
- * paths, or reads more than 20,000,000 characters of attributes again for them.
+ * more than 4,000,000 path operations again, by use elements, markers, clip
+ * paths and masks, or reads more than 20,000,000 characters of attributes again
+ * for them.
  */
 public class SVGImage implements Drawable {
     float x = 0f;
@@ -96,6 +103,8 @@ public class SVGImage implements Drawable {
     // the image, and the elements drawn again by a use element or as a
     // marker, which are not drawn inside themselves.
     private Map<String, XMLNode> ids;
+    private XMLNode document;
+    private Map<XMLNode, XMLNode> parents;  // The element each is in, once a mask is drawn
     private List<SVGPath> clipShapes = new ArrayList<SVGPath>();
     private Set<XMLNode> reusing;
     private Set<XMLNode> drawing;       // The element being drawn and those it is in
@@ -110,6 +119,7 @@ public class SVGImage implements Drawable {
     private List<Switch> switches = new ArrayList<Switch>();
     // The pieces of the shadings of its gradients, SVGGradient.MAX_IMAGE_PIECES at most
     private final int[] shadingPieces = {0};
+    private final int[] drawnPieces = {0};      // The same, with those of its texts, as it is drawn
     // The elements drawn again, by use elements and as markers, at most: a
     // use of a group of uses, and so on, draws ten to the power of the
     // number of groups, as an XML of entities in entities does.
@@ -178,7 +188,6 @@ public class SVGImage implements Drawable {
 
     private void read(InputStream stream) throws Exception {
         paths = new ArrayList<SVGPath>();
-        XMLNode document;
         try {
             document = XMLParser.parseSkippingDoctype(stream);
         } catch (XMLException e) {
@@ -215,6 +224,8 @@ public class SVGImage implements Drawable {
         draw(document, ColorMap.SVG_COLORS, new SVGState.StyleSheet(), stack, root, false);
         processPaths(paths);
         ids = null;
+        document = null;
+        parents = null;
         reusing = null;
         drawing = null;
     }
@@ -333,7 +344,7 @@ public class SVGImage implements Drawable {
         counted += count;
         if (counted > MAX_OPERATIONS) {
             throw new IllegalArgumentException("The SVG draws more than " + MAX_OPERATIONS
-                    + " path operations again, with use elements, markers or clip paths.");
+                    + " path operations again, with use elements, markers, clip paths or masks.");
         }
     }
 
@@ -352,7 +363,7 @@ public class SVGImage implements Drawable {
         }
         if (attributeText > MAX_ATTRIBUTE_TEXT) {
             throw new IllegalArgumentException("The SVG reads more than " + MAX_ATTRIBUTE_TEXT
-                    + " characters of attributes again, with use elements, markers or clip paths.");
+                    + " characters of attributes again, with use elements, markers, clip paths or masks.");
         }
     }
 
@@ -380,6 +391,17 @@ public class SVGImage implements Drawable {
     // template, as a symbol or a marker is.
     private void draw(XMLNode node, ColorMap colorMap, SVGState.StyleSheet rules,
             List<SVGState> stack, boolean[] root, boolean used) throws Exception {
+        int before = paths.size();
+        SVGState masked = drawElement(node, colorMap, rules, stack, root, used);
+        if (masked != null && paths.size() > before) {
+            mask(masked, before, colorMap, rules, stack, root);
+        }
+    }
+
+    // Draws the element for draw, and returns its state when it has a mask, or
+    // null.
+    private SVGState drawElement(XMLNode node, ColorMap colorMap, SVGState.StyleSheet rules,
+            List<SVGState> stack, boolean[] root, boolean used) throws Exception {
         if (stack.size() > MAX_DEPTH) {
             throw depthError();
         }
@@ -404,6 +426,7 @@ public class SVGImage implements Drawable {
             state.hidden = true;
         }
         state.choices = withLanguage(node, state.choices);
+        SVGState masked = (state.mask != null) ? new SVGState(state) : null;
         if (state.clipPath != null && !state.hidden) {
             clip(state, colorMap, rules, stack.size());
         }
@@ -446,7 +469,7 @@ public class SVGImage implements Drawable {
             }
             stack.remove(stack.size() - 1);
             drawing.remove(node);
-            return;
+            return masked;
         }
         if (name.equals("use")) {
             XMLNode target = ids.get(href(node));
@@ -468,7 +491,7 @@ public class SVGImage implements Drawable {
             }
             stack.remove(stack.size() - 1);
             drawing.remove(node);
-            return;
+            return masked;
         }
         List<PathOp> operations = shapeOperations(name, attributes);
         int count = reusing.isEmpty() ? 0 : operations.size();
@@ -504,6 +527,7 @@ public class SVGImage implements Drawable {
         }
         stack.remove(stack.size() - 1);
         drawing.remove(node);
+        return masked;
     }
 
     // Returns the value of the attribute, or an empty one for an attribute
@@ -676,13 +700,36 @@ public class SVGImage implements Drawable {
         for (Switch choice : switches) {
             choice.choose(primary);
         }
+        return chosen(paths);
+    }
+
+    // Returns the paths that are chosen, and those of the elements with a mask
+    // and of their masks.
+    private static List<SVGPath> chosen(List<SVGPath> paths) {
         List<SVGPath> chosen = new ArrayList<SVGPath>(paths.size());
         for (SVGPath path : paths) {
-            if (path.isChosen()) {
-                chosen.add(path);
+            if (!path.isChosen()) {
+                continue;
             }
+            if (path.group != null) {
+                path = maskedPath(chosen(path.group), chosen(path.mask), path.maskAlpha, path.choices);
+            }
+            chosen.add(path);
         }
         return chosen;
+    }
+
+    // Returns the path of an element with a mask: what it draws, and what its
+    // mask does.
+    private static SVGPath maskedPath(
+            List<SVGPath> group, List<SVGPath> mask, boolean maskAlpha, List<Choice> choices) {
+        SVGPath path = new SVGPath();
+        path.operations = new ArrayList<PathOp>();
+        path.choices = choices;
+        path.group = group;
+        path.mask = mask;
+        path.maskAlpha = maskAlpha;
+        return path;
     }
 
     // Returns the state of an element whose parent has the given one: its
@@ -696,6 +743,8 @@ public class SVGImage implements Drawable {
         state.parentFontWeight = parent.fontWeight;
         state.ownOpacity = 1f;
         state.clipPath = null;
+        state.mask = null;
+        state.maskAlpha = false;
         state.overflow = null;
         for (String name : order) {
             state.setProperty(colorMap, name, attributes.get(name));
@@ -728,7 +777,7 @@ public class SVGImage implements Drawable {
     private static final double KAPPA = 0.5522847498307936;
 
     // Builds the PDF path operations of a shape.
-    private static class ShapeBuilder {
+    static class ShapeBuilder {
         List<PathOp> operations = new ArrayList<PathOp>();
         double x0;  // The start of the subpath
         double y0;
@@ -889,7 +938,7 @@ public class SVGImage implements Drawable {
         // A fill of a gradient: its shading, or its one color, at the opacity of
         // its stops, in the space of the shape as it is before it is moved
         if (state.fillGradient != null && !state.fillCurrent && path.fill != Color.transparent) {
-            SVGGradient.Fill f = state.fillGradient.fill(state, operations, shadingPieces);
+            SVGGradient.Fill f = state.fillGradient.fill(state, operations, 0.0, shadingPieces);
             if (f != null) {
                 if (f.solid) {
                     path.fill = f.color;
@@ -897,6 +946,22 @@ public class SVGImage implements Drawable {
                     path.gradient = f;
                 }
                 path.fillAlpha = (float) (((double) path.fillAlpha)*f.alpha);
+            }
+        }
+        if (state.strokeGradient != null && !state.strokeCurrent && path.stroke != Color.transparent
+                && state.strokeWidth > 0f) {
+            // Its miter joins reach as far as their limit, and square caps by their
+            // corner; a limit far above the usual ones counts as 10
+            double reach = ((double) state.strokeWidth)/2.0
+                    * Math.max(1.5, Math.min((double) state.miterLimit, 10.0));
+            SVGGradient.Fill f = state.strokeGradient.fill(state, operations, reach, shadingPieces);
+            if (f != null) {
+                if (f.solid) {
+                    path.stroke = f.color;
+                } else {
+                    path.strokeGradient = f;
+                }
+                path.strokeAlpha = (float) (((double) path.strokeAlpha)*f.alpha);
             }
         }
         if (path.fillAlpha == 0f) {
@@ -1055,6 +1120,161 @@ public class SVGImage implements Drawable {
             return;
         }
         addClip(state, clip);
+    }
+
+    // Makes what an element drew, the paths since before, a group that its mask
+    // fades: what the mask element draws, in the user space of the element,
+    // inside its x, y, width and height, by its luminosity, or by its alpha for a
+    // mask-type of alpha. A mask that is not there, or that is being drawn, is
+    // left out; one that draws nothing hides the element. The mask is read again
+    // for each element it masks, and counted as an element drawn again is. The
+    // bounding box of an element with text is not known until its fonts are: a
+    // mask in objectBoundingBox units is then not cut to its x, y, width and
+    // height, and one whose content is in those units is left out.
+    private void mask(SVGState state, int before, ColorMap colorMap, SVGState.StyleSheet rules,
+            List<SVGState> stack, boolean[] root) throws Exception {
+        XMLNode node = ids.get(state.mask);
+        if (node == null || !node.getLocalName().equals("mask") || reusing.contains(node) || drawing.contains(node)) {
+            return;
+        }
+        List<SVGPath> drawn = paths.subList(before, paths.size());
+        List<SVGPath> group = new ArrayList<SVGPath>(drawn);
+        SVGState base = new SVGState();
+        base.paints = state.paints;
+        base.gradients = state.gradients;
+        base.choices = state.choices;
+        base.viewport = state.viewport;
+        // The mask inherits from the elements it is in, not from the one it masks
+        List<XMLNode> elements = withAncestors(node);
+        countOperations(elements.size());
+        Map<String, String> attributes = null;
+        for (XMLNode element : elements) {
+            countAttributes(element);
+            List<String> order = new ArrayList<String>();
+            attributes = attributes(element, order);
+            base = elementState(base, colorMap, rules, attributes, order);
+        }
+        boolean maskAlpha = base.maskAlpha;
+        // A mask element is not displayed, and is itself neither moved, faded,
+        // clipped nor masked, as a browser has it
+        base.hidden = false;
+        base.opacity = 1f;
+        base.matrix = state.matrix;
+        boolean userSpace = SVGState.trim(attribute(attributes, "maskUnits")).equals("userSpaceOnUse");
+        boolean inBox = SVGState.trim(attribute(attributes, "maskContentUnits")).equals("objectBoundingBox");
+        double[] box = null;    // The x, y, width and height of the bounding box, or null
+        if (!userSpace || inBox) {
+            List<PathOp> operations = new ArrayList<PathOp>();
+            if (addOperations(group, operations)) {
+                countOperations(operations.size());
+                box = boundingBox(operations, state.matrix);
+            }
+        }
+        if (inBox && box == null) {
+            return;
+        }
+        boolean known = box != null;
+        double x = 0.0;
+        double y = 0.0;
+        double w = 0.0;
+        double h = 0.0;
+        if (userSpace) {
+            double[] viewport = state.viewport;
+            x = viewportLength(attribute(attributes, "x"), viewport[0], -0.1*viewport[0]);
+            y = viewportLength(attribute(attributes, "y"), viewport[1], -0.1*viewport[1]);
+            w = viewportLength(attribute(attributes, "width"), viewport[0], 1.2*viewport[0]);
+            h = viewportLength(attribute(attributes, "height"), viewport[1], 1.2*viewport[1]);
+            known = viewport[0] > 0.0 && viewport[1] > 0.0 || w > 0.0 && h > 0.0;
+        } else if (known) {
+            x = box[0] + SVGGradient.fraction(attribute(attributes, "x"), -0.1)*box[2];
+            y = box[1] + SVGGradient.fraction(attribute(attributes, "y"), -0.1)*box[3];
+            w = SVGGradient.fraction(attribute(attributes, "width"), 1.2)*box[2];
+            h = SVGGradient.fraction(attribute(attributes, "height"), 1.2)*box[3];
+        }
+        drawn.clear();
+        if (known) {
+            if (!(w > 0.0 && h > 0.0)) {
+                return;     // Nothing is inside the mask
+            }
+            clipToViewport(base, x, y, w, h);
+        }
+        if (inBox) {
+            base.matrix = SVGState.multiply(base.matrix, new double[] {box[2], 0, 0, box[3], box[0], box[1]});
+            base.viewport = new double[] {1.0, 1.0};
+        }
+        stack.add(base);
+        reusing.add(node);
+        for (XMLNode child : node.getChildren()) {
+            draw(child, colorMap, rules, stack, root, false);
+        }
+        reusing.remove(node);
+        stack.remove(stack.size() - 1);
+        drawn = paths.subList(before, paths.size());
+        List<SVGPath> mask = new ArrayList<SVGPath>(drawn);
+        drawn.clear();
+        if (mask.isEmpty()) {
+            return;
+        }
+        clipShapes.addAll(group);
+        clipShapes.addAll(mask);
+        paths.add(maskedPath(group, mask, maskAlpha, state.choices));
+    }
+
+    // Returns the element after those it is in, from the svg element.
+    private List<XMLNode> withAncestors(XMLNode node) {
+        if (parents == null) {
+            parents = new HashMap<XMLNode, XMLNode>();
+            List<XMLNode> open = new ArrayList<XMLNode>();
+            open.add(document);
+            while (!open.isEmpty()) {
+                XMLNode element = open.remove(open.size() - 1);
+                for (XMLNode child : element.getChildren()) {
+                    parents.put(child, element);
+                    open.add(child);
+                }
+            }
+        }
+        List<XMLNode> elements = new ArrayList<XMLNode>();
+        for (XMLNode element = node; element != null; element = parents.get(element)) {
+            elements.add(element);
+        }
+        Collections.reverse(elements);
+        return elements;
+    }
+
+    // Takes the operations back to the user space of the matrix, and returns
+    // their bounding box there, its x, y, width and height, or null for one of
+    // no width or height.
+    private static double[] boundingBox(List<PathOp> operations, double[] matrix) {
+        if (matrix[0]*matrix[3] - matrix[1]*matrix[2] == 0.0) {
+            return null;
+        }
+        transform(SVGGradient.inverse(matrix), operations);
+        double[] b = SVGGradient.bounds(operations);
+        if (b == null || !(b[2] > b[0] && b[3] > b[1])) {
+            return null;
+        }
+        return new double[] {b[0], b[1], b[2] - b[0], b[3] - b[1]};
+    }
+
+    // Adds copies of the operations of the paths, and of those in the elements
+    // with a mask among them, or returns false when there is a text, whose size
+    // is not known before its font is.
+    private static boolean addOperations(List<SVGPath> paths, List<PathOp> operations) {
+        for (SVGPath path : paths) {
+            if (path.text != null) {
+                return false;
+            }
+            for (PathOp op : path.operations) {
+                PathOp moved = new PathOp(op.cmd);
+                moved.setCubicPoints(op.x1, op.y1, op.x2, op.y2, op.x, op.y);
+                operations.add(moved);
+            }
+            if (path.group != null && !addOperations(path.group, operations)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // Adds the clip path to those of the element.
@@ -1475,6 +1695,7 @@ public class SVGImage implements Drawable {
             SVGState state, Map<String, String> attributes, int depth) {
         SVGText text = new SVGText();
         text.matrix = state.matrix;
+        text.viewport = state.viewport;
         addRuns(text, node, colorMap, rules, state, attributes, new double[] {Double.NaN, Double.NaN, 0, 0}, depth);
         if (text.languages) {
             text.keepRuns();
@@ -1532,6 +1753,7 @@ public class SVGImage implements Drawable {
                 }
                 run.strokeWidth = state.strokeWidth;
                 run.strokeFirst = state.strokeFirst;
+                run.fillGradient = state.fillGradient;
                 run.lineJoin = state.lineJoin;
                 run.miterLimit = state.miterLimit;
                 run.choices = state.choices;
@@ -1723,14 +1945,17 @@ public class SVGImage implements Drawable {
                 path.text.matrix = new double[] {
                         m[0]*ax, m[1]*ay, m[2]*ax, m[3]*ay, (m[4] - box[0])*ax + ox, (m[5] - box[1])*ay + oy};
             }
-            if (path.gradient != null) {
+            for (SVGGradient.Fill gradient : new SVGGradient.Fill[] {path.gradient, path.strokeGradient}) {
+                if (gradient == null) {
+                    continue;
+                }
                 double[] v = {(double) (w/box[2]), 0, 0, (double) (h/box[3]),
                         -((double) (box[0]*(w/box[2]))), -((double) (box[1]*(h/box[3])))};
                 if (uniform) {
                     v = new double[] {(double) sx, 0, 0, (double) sy,
                             ((double) (-box[0]*sx)) + ((double) tx), ((double) (-box[1]*sy)) + ((double) ty)};
                 }
-                path.gradient.matrix = SVGState.multiply(v, path.gradient.matrix);
+                gradient.matrix = SVGState.multiply(v, gradient.matrix);
             }
             for (PathOp op : path.operations) {
                 if (uniform) {
@@ -1798,9 +2023,11 @@ public class SVGImage implements Drawable {
                 path.text.matrix = new double[] {
                         m[0]*factor, m[1]*factor, m[2]*factor, m[3]*factor, m[4]*factor, m[5]*factor};
             }
-            if (path.gradient != null) {
-                double f = (double) factor;
-                path.gradient.matrix = SVGState.multiply(new double[] {f, 0, 0, f, 0, 0}, path.gradient.matrix);
+            for (SVGGradient.Fill gradient : new SVGGradient.Fill[] {path.gradient, path.strokeGradient}) {
+                if (gradient != null) {
+                    double f = (double) factor;
+                    gradient.matrix = SVGState.multiply(new double[] {f, 0, 0, f, 0, 0}, gradient.matrix);
+                }
             }
             for (PathOp op : path.operations) {
                 op.x1 *= factor;
@@ -2073,16 +2300,7 @@ public class SVGImage implements Drawable {
             page.saveGraphicsState();
             clip(path, page);
             if (dash) {
-                page.append('[');
-                for (int i = 0; i < path.dashArray.length; i++) {
-                    if (i > 0) {
-                        page.append(' ');
-                    }
-                    page.append(path.dashArray[i]);
-                }
-                page.append("] ");
-                page.append(dashPhase(path));
-                page.append(" d\n");
+                appendDash(path, page);
             }
             if (alpha) {
                 GraphicsState gs = new GraphicsState();
@@ -2116,7 +2334,26 @@ public class SVGImage implements Drawable {
                 }
             }
 
-            if (strokePass && stroke) {
+            if (strokePass && stroke && path.strokeGradient != null) {
+                paintGradient(path.strokeGradient, page, true, () -> {
+                    if (dash) {
+                        appendDash(path, page);
+                    }
+                    if (lineCap) {
+                        page.setLineCapStyle(path.lineCap);
+                    }
+                    if (lineJoin) {
+                        page.setLineJoinStyle(path.lineJoin);
+                    }
+                    if (miter) {
+                        page.append(path.miterLimit);
+                        page.append(" M\n");
+                    }
+                    page.setPenWidth(path.strokeWidth);
+                    appendPath(page, path.operations, true);
+                    page.strokePath();
+                });
+            } else if (strokePass && stroke) {
                 page.setPenColor(path.stroke);
                 page.setPenWidth(path.strokeWidth);
                 // Z closes a subpath, and the path is stroked once, all of its
@@ -2131,11 +2368,115 @@ public class SVGImage implements Drawable {
         }
     }
 
-    // Fills the path with its gradient: the shading painted inside the path as
-    // a clip, in the space of the gradient's coordinates, which the matrix
-    // takes to the image's and cm to the page's.
-    private void fillGradient(SVGPath path, Page page) {
-        double[] m = path.gradient.matrix;
+    // Sets the dashes of the stroke of the path.
+    private static void appendDash(SVGPath path, Page page) {
+        page.append('[');
+        for (int i = 0; i < path.dashArray.length; i++) {
+            if (i > 0) {
+                page.append(' ');
+            }
+            page.append(path.dashArray[i]);
+        }
+        page.append("] ");
+        page.append(dashPhase(path));
+        page.append(" d\n");
+    }
+
+    // Draws the paths, the texts and the elements with a mask, in turn.
+    private void drawPaths(List<SVGPath> paths, Page page) {
+        for (SVGPath path : paths) {
+            if (path.group != null) {
+                drawMasked(path, page);
+            } else if (path.text != null) {
+                drawText(path.text, path.clips, page);
+            } else {
+                drawPath(path, page);
+            }
+        }
+    }
+
+    // Draws an element with a mask: what it draws is one transparency group, so
+    // that shapes in it that overlap fade as one, and what its mask draws is the
+    // group of the soft mask that fades it. PDF/A-1 has no transparency, so
+    // there the element is drawn whole.
+    private void drawMasked(SVGPath path, Page page) {
+        if (page.pdf.isPDFA1()) {
+            drawPaths(path.group, page);
+            return;
+        }
+        float[] box = formBox(page);
+        if (box == null) {
+            return;
+        }
+        page.beginForm();
+        drawPaths(path.mask, page);
+        PageForm mask = page.endForm(box, "/DeviceRGB");
+        page.beginForm();
+        drawPaths(path.group, page);
+        PageForm group = page.endForm(box, "/DeviceRGB");
+        page.saveGraphicsState();
+        page.setFormMask(mask, path.maskAlpha);
+        page.drawForm(group);
+        page.restoreGraphicsState();
+    }
+
+    // Returns the bounding box of the forms of the image on the page: the image,
+    // outside which nothing is drawn, or, of an image of no known size, more
+    // than a page. It returns null for one a PDF cannot hold.
+    private float[] formBox(Page page) {
+        if (w <= 0f || h <= 0f) {
+            return new float[] {-14400f, -14400f, 14400f, 14400f};
+        }
+        double top = (double) page.height - (double) y;
+        float[] box = {
+            (float) Math.floor((double) x),
+            (float) Math.floor(top - (double) h),
+            (float) Math.ceil((double) x + (double) w),
+            (float) Math.ceil(top),
+        };
+        for (float v : box) {
+            if (!FastFloat.isWritable(v)) {
+                return null;
+            }
+        }
+        return box;
+    }
+
+    // Draws a stroke, or the fill of a text, in the gradient: what paint draws,
+    // in a form whose color is a pattern of the shading. A fade is the same, in
+    // the opacities of the stops, as a soft mask, but in PDF/A-1, which has no
+    // transparency.
+    private void paintGradient(SVGGradient.Fill f, Page page, boolean stroke, Runnable paint) {
+        String matrix = gradientMatrix(f, page);
+        if (matrix == null) {
+            page.pdf.fail(new IllegalArgumentException(FastFloat.NOT_WRITABLE));
+            return;
+        }
+        float[] box = formBox(page);
+        if (box == null) {
+            return;
+        }
+        page.saveGraphicsState();
+        if (f.mask != null && !page.pdf.isPDFA1()) {
+            page.setFormMask(patternForm(f.mask, "/DeviceGray", matrix, box, page, stroke, paint), false);
+        }
+        page.drawForm(patternForm(f.shading, "", matrix, box, page, stroke, paint));
+        page.restoreGraphicsState();
+    }
+
+    // Returns the form of what paint draws in the pattern of the shading.
+    private static PageForm patternForm(String shading, String group, String matrix, float[] box, Page page,
+            boolean stroke, Runnable paint) {
+        page.beginForm();
+        page.setPattern(shading, matrix, stroke);
+        paint.run();
+        return page.endForm(box, group);
+    }
+
+    // Returns the matrix from the space of the gradient's coordinates to the
+    // page, its six numbers written, or null for one that a PDF cannot hold.
+    private String gradientMatrix(SVGGradient.Fill f, Page page) {
+        double[] m = f.matrix;
         float[] values = {
             (float) m[0], (float) -m[1], (float) m[2], (float) -m[3],
             (float) (m[4] + (double) x), (float) ((double) page.height - (double) y - m[5]),
@@ -2144,8 +2485,7 @@ public class SVGImage implements Drawable {
         for (int i = 0; i < values.length; i++) {
             float v = values[i];
             if (!FastFloat.isWritable(v)) {
-                page.pdf.fail(new IllegalArgumentException(FastFloat.NOT_WRITABLE));
-                return;
+                return null;
             }
             if (i < 4) {
                 cm.append(new String(FastFloat.toPreciseByteArray(v), StandardCharsets.US_ASCII));
@@ -2156,7 +2496,19 @@ public class SVGImage implements Drawable {
                 cm.append(' ');
             }
         }
-        cm.append(" cm\n");
+        return cm.toString();
+    }
+
+    // Fills the path with its gradient: the shading painted inside the path as
+    // a clip, in the space of the gradient's coordinates, which the matrix
+    // takes to the image's and cm to the page's.
+    private void fillGradient(SVGPath path, Page page) {
+        String cm = gradientMatrix(path.gradient, page);
+        if (cm == null) {
+            page.pdf.fail(new IllegalArgumentException(FastFloat.NOT_WRITABLE));
+            return;
+        }
+        cm += " cm\n";
         page.saveGraphicsState();
         // A fade: the shading of the opacities of the stops, painted the same,
         // is the soft mask of the fill. PDF/A-1 has no transparency, so there the
@@ -2180,7 +2532,7 @@ public class SVGImage implements Drawable {
         } else {
             page.clipPath();
         }
-        page.append(cm.toString());
+        page.append(cm);
         page.append(page.shadingName(path.gradient.shading));
         page.append(" sh\n");
         page.restoreGraphicsState();
@@ -2276,7 +2628,10 @@ public class SVGImage implements Drawable {
             if (!writable || !fill && !stroke) {
                 continue;
             }
-            boolean alpha = !page.pdf.isPDFA1() && (fill && run.fillAlpha < 1f || stroke && run.strokeAlpha < 1f);
+            SVGText.Paint paint = (fill && run.fillGradient != null)
+                    ? text.gradient(run.fillGradient, run.fill, run.fillAlpha, drawnPieces)
+                    : new SVGText.Paint(run.fill, run.fillAlpha, null);
+            boolean alpha = !page.pdf.isPDFA1() && (fill && paint.alpha < 1f || stroke && run.strokeAlpha < 1f);
             boolean lineJoin = stroke && run.lineJoin != JoinStyle.MITER;
             boolean miter = stroke && run.lineJoin == JoinStyle.MITER && run.miterLimit != 4f;
             boolean state = alpha || lineJoin || miter || clips != null;
@@ -2287,7 +2642,7 @@ public class SVGImage implements Drawable {
                 clip(clipped, page);
                 if (alpha) {
                     GraphicsState gs = new GraphicsState();
-                    gs.setAlphaNonStroking(run.fillAlpha);
+                    gs.setAlphaNonStroking(paint.alpha);
                     gs.setAlphaStroking(run.strokeAlpha);
                     page.setGraphicsState(gs);
                 }
@@ -2305,8 +2660,11 @@ public class SVGImage implements Drawable {
                     page.setPenColor(run.stroke);
                     page.setPenWidth(strokeWidth);
                     page.drawSVGText(run.font, run.fontSize, str, tm, 1);
+                } else if (!strokePass && fill && paint.gradient != null) {
+                    paintGradient(paint.gradient, page, false,
+                            () -> page.drawSVGText(run.font, run.fontSize, str, tm, 0));
                 } else if (!strokePass && fill) {
-                    page.setBrushColor(run.fill);
+                    page.setBrushColor(paint.color);
                     page.drawSVGText(run.font, run.fontSize, str, tm, 0);
                 }
             }
@@ -2317,9 +2675,14 @@ public class SVGImage implements Drawable {
     }
 
     // Returns true when a path or a run of a text is stroked with miter
-    // joins and the limit of SVG unless given.
-    private boolean strokesMiters(List<SVGPath> paths) {
+    // joins and the limit of SVG unless given. What is in a form is drawn with
+    // that limit already, so that of an element with a mask is looked at in
+    // PDF/A-1 alone, where it is drawn on the page.
+    private boolean strokesMiters(List<SVGPath> paths, Page page) {
         for (SVGPath path : paths) {
+            if (path.group != null && page.pdf.isPDFA1() && strokesMiters(path.group, page)) {
+                return true;
+            }
             if (path.text != null) {
                 for (SVGText.Run run : path.text.runs) {
                     if (run.stroke != Color.transparent && run.lineJoin == JoinStyle.MITER && run.miterLimit == 4f) {
@@ -2341,6 +2704,9 @@ public class SVGImage implements Drawable {
             return false;
         }
         for (SVGPath path : paths) {
+            if (path.group != null && overflows(path.group, page)) {
+                return true;
+            }
             if (path.text != null) {
                 double[] m = path.text.matrix;
                 for (SVGText.Run run : path.text.runs) {
@@ -2410,7 +2776,7 @@ public class SVGImage implements Drawable {
         }
         // The miter limit, set once: a stroked map has as many paths as a PDF
         // would hold, and the few with another limit set their own.
-        boolean miter = strokesMiters(paths);
+        boolean miter = strokesMiters(paths, page);
         if (miter) {
             page.saveGraphicsState();
             page.append(4f);
@@ -2421,13 +2787,8 @@ public class SVGImage implements Drawable {
             page.saveGraphicsState();
             page.clipRect(x, y, w, h);
         }
-        for (SVGPath path : paths) {
-            if (path.text != null) {
-                drawText(path.text, path.clips, page);
-            } else {
-                drawPath(path, page);
-            }
-        }
+        drawnPieces[0] = shadingPieces[0];
+        drawPaths(paths, page);
         if (clip) {
             page.restoreGraphicsState();
         }

@@ -273,7 +273,10 @@ class SVGGradient {
     //
     // spent[0] is the number of pieces of the shadings of the image so far,
     // which the fill adds its own to.
-    Fill fill(SVGState state, List<PathOp> operations, int[] spent) {
+    //
+    // reach is how far from the shape is drawn, in its user space, for a
+    // stroke: a reflected or repeated gradient goes as far.
+    Fill fill(SVGState state, List<PathOp> operations, double reach, int[] spent) {
         Fill f = new Fill();
         f.alpha = stops.get(0).opacity;
         double sum = 0.0;
@@ -323,7 +326,7 @@ class SVGGradient {
         double[] inverse = inverse(m);
         List<double[]> points = null;
         if (spread != SPREAD_PAD) {
-            points = corners(operations, SVGState.multiply(inverse, state.matrix));
+            points = corners(operations, reach, SVGState.multiply(inverse, state.matrix));
         }
         double[] coords;
         double t0 = 0.0;
@@ -442,7 +445,7 @@ class SVGGradient {
         padded.transform = transform;
         padded.spread = SPREAD_PAD;
         padded.stops = stops;
-        return padded.fill(state, operations, spent);
+        return padded.fill(state, operations, 0.0, spent);
     }
 
     // Returns the entries of the shading of the gradient, of the coordinates
@@ -627,25 +630,38 @@ class SVGGradient {
 
     // Returns the points of the operations, their control points too, moved
     // by the matrix: a hull of the shape, for how far a gradient goes.
-    static List<double[]> corners(List<PathOp> operations, double[] m) {
+    static List<double[]> corners(List<PathOp> operations, double reach, double[] m) {
         List<double[]> points = new ArrayList<double[]>(operations.size()*3);
         for (PathOp op : operations) {
             if (op.cmd == 'C') {
-                points.add(moved(m, op.x1, op.y1));
-                points.add(moved(m, op.x2, op.y2));
-                points.add(moved(m, op.x, op.y));
+                addCorners(points, reach, m, op.x1, op.y1);
+                addCorners(points, reach, m, op.x2, op.y2);
+                addCorners(points, reach, m, op.x, op.y);
             } else if (op.cmd == 'M' || op.cmd == 'L') {
-                points.add(moved(m, op.x, op.y));
+                addCorners(points, reach, m, op.x, op.y);
             }
         }
         return points;
     }
 
+    // Adds the point moved by the matrix, or the corners of the square that
+    // reaches as far around it.
+    private static void addCorners(List<double[]> points, double reach, double[] m, float x, float y) {
+        if (reach == 0.0) {
+            points.add(moved(m, (double) x, (double) y));
+            return;
+        }
+        points.add(moved(m, (double) x - reach, (double) y - reach));
+        points.add(moved(m, (double) x + reach, (double) y - reach));
+        points.add(moved(m, (double) x - reach, (double) y + reach));
+        points.add(moved(m, (double) x + reach, (double) y + reach));
+    }
+
     // Returns the point moved by the matrix.
-    private static double[] moved(double[] m, float x, float y) {
+    private static double[] moved(double[] m, double x, double y) {
         return new double[] {
-            m[0]*((double) x) + m[2]*((double) y) + m[4],
-            m[1]*((double) x) + m[3]*((double) y) + m[5]};
+            m[0]*x + m[2]*y + m[4],
+            m[1]*x + m[3]*y + m[5]};
     }
 
     // Returns the inverse of a matrix, or the identity for one that flattens.

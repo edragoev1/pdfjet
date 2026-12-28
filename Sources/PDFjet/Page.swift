@@ -98,12 +98,13 @@ public class Page {
     internal var pageObj: PDFobj?
     // On a page that was read: what the names of the resources of the PDF are
     // raised by, past the names it holds, and the resources drawn with
-    private var resourceBase = 0
+    final var resourceBase = 0
     private var readResources = [ReadResource]()
+    final var form: FormDrawing?    // The form being drawn, or nil
     internal var objNumber = 0
     internal var renderingMode = 0
     // Whether a text rendering mode other than 0 was written
-    private var renderingModeSet = false
+    final var renderingModeSet = false
     internal var width: Float = 0.0
     internal var height: Float = 0.0
     internal var rotateDegrees: Float = 0.0
@@ -150,10 +151,10 @@ public class Page {
     // not written yet, and after a CMYK color. The pen width and the font of the
     // text are kept the same way, and q and Q save and restore all of them, as
     // they save and restore the graphics state of the PDF.
-    private var brushColorWritten = false
-    private var penColorWritten = false
-    private var penWidthWritten = false
-    private var writtenFont: Font?          // The font of the last Tf, or nil
+    final var brushColorWritten = false
+    final var penColorWritten = false
+    final var penWidthWritten = false
+    final var writtenFont: Font?            // The font of the last Tf, or nil
     private var writtenFontSize: Float = 0.0
     // The size was written as it is, for SVG text, not rounded to two places
     private var writtenFontPrecise = false
@@ -289,20 +290,7 @@ public class Page {
         restoreGraphicsState()
         checkBalanced()
         for resource in readResources {
-            var value = resource.value
-            if let mask = resource.source as? ReadSoftMask {
-                value = addSoftMaskObjects(mask, &objects)
-            } else if let stamp = resource.source as? Stamp {
-                value = stamp.addToObjects(&objects)
-            } else if let group = resource.source as? OptionalContentGroup {
-                value = group.addToObjects(&objects)
-            } else if resource.number != 0 {
-                let written = PDFobj()
-                written.setNumber(objects.count + 1)
-                written.writtenNumber = resource.number
-                objects.append(written)
-                value = [String(written.getNumber()), "0", "R"]
-            }
+            let value = addReadResource(resource, &objects)
             pageObj!.addResourceEntry(resource.category, resource.name, value, &objects)
         }
         if !pageObj!.wrapContents(Array("q\n".utf8), Array("Q\n".utf8) + self.buf, &objects) {
@@ -337,6 +325,34 @@ public class Page {
         destinations.removeAll()
     }
 
+    // Returns the value of the resource in the dictionary of its category, and
+    // adds what it refers to to the objects.
+    final func addReadResource(_ resource: ReadResource, _ objects: inout [PDFobj]) -> [String] {
+        var number = resource.number
+        if let mask = resource.source as? ReadSoftMask {
+            return addSoftMaskObjects(mask, &objects)
+        } else if let stamp = resource.source as? Stamp {
+            return stamp.addToObjects(&objects)
+        } else if let group = resource.source as? OptionalContentGroup {
+            return group.addToObjects(&objects)
+        } else if let form = resource.source as? PageForm {
+            return form.addToObjects(self, &objects)
+        } else if let font = resource.source as? Font {
+            number = font.objNumber
+            if font.pdfIdentity == nil {
+                return [String(number), "0", "R"]   // A font of the objects
+            }
+        }
+        if number == 0 {
+            return resource.value
+        }
+        let written = PDFobj()
+        written.setNumber(objects.count + 1)
+        written.writtenNumber = number
+        objects.append(written)
+        return [String(written.getNumber()), "0", "R"]
+    }
+
     // Returns the name for a resource of the PDF on this page, and keeps it for
     // complete on a page that was read: the resources of the PDF do not reach
     // that page, whose own resources have to name it, and its own names stay as
@@ -349,7 +365,8 @@ public class Page {
     }
 
     // Returns the name, the prefix and the number, of what complete adds to
-    // the objects of this page that was read: a fade, a stamp or a group.
+    // the objects of this page that was read: a fade, a stamp, a group or a
+    // form.
     final func readResourceName(_ category: String, _ prefix: String, _ n: Int, _ source: AnyObject) -> String {
         return readResourceName(category, prefix, n, [], 0, source)
     }
@@ -368,18 +385,29 @@ public class Page {
     }
 
     // Returns the name of the resource, the prefix and the number, and keeps
-    // the resource under it on a page that was read.
+    // the resource under it on a page that was read, and in a form, which names
+    // its own.
     private func readResourceName(_ category: String, _ prefix: String, _ n: Int, _ value: [String],
             _ number: Int, _ source: AnyObject?) -> String {
-        if pageObj == nil {
-            return prefix + String(n)
-        }
-        let name = prefix + String(resourceBase + n)
-        if !readResources.contains(where: { $0.name == name }) {
-            readResources.append(
-                    ReadResource(category: category, name: name, value: value, number: number, source: source))
+        let name = prefix + String((pageObj != nil) ? resourceBase + n : n)
+        if form != nil || pageObj != nil {
+            keepResource(ReadResource(category: category, name: name, value: value, number: number, source: source))
         }
         return name
+    }
+
+    // Keeps the resource under its name, once, for the form being drawn, or
+    // else for the page that was read.
+    private func keepResource(_ resource: ReadResource) {
+        if let form = form {
+            if !form.resources.contains(where: { $0.name == resource.name }) {
+                form.resources.append(resource)
+            }
+        } else if pageObj != nil {
+            if !readResources.contains(where: { $0.name == resource.name }) {
+                readResources.append(resource)
+            }
+        }
     }
 
     /// Checks that every saveGraphicsState has its restoreGraphicsState and every
@@ -1686,6 +1714,15 @@ public class Page {
         if let state = mask.state, Page.inObjects(state, objects) {
             return [String(state.number), "0", "R"]
         }
+        if let form = mask.form {
+            let group = form.addToObjects(self, &objects)
+            let state = PDFobj()
+            state.number = objects.count + 1
+            state.dict = PageForm.maskEntries(group[0], mask.alpha)
+            objects.append(state)
+            mask.state = state
+            return [String(state.number), "0", "R"]
+        }
         var stream = Array(mask.content.utf8)
         let group = PDFobj()
         group.number = objects.count + 1
@@ -2720,6 +2757,10 @@ public class Page {
         writtenFontPrecise = precise
         if font.pdfIdentity == nil || font.pdfIdentity == pdf.identity {
             font.referenced = true      // Never a write to the font of another PDF
+        }
+        if form != nil {
+            keepResource(ReadResource(category: "/Font", name: "/" + (font.fontID ?? "F" + String(font.objNumber)),
+                    value: [], number: 0, source: font))
         }
         if font.fontID != nil {
             append("/")
@@ -4451,12 +4492,14 @@ public class Page {
     // A resource of the PDF that a page that was read draws with. It goes in the
     // category of the resources of the page, like /ExtGState, under the name:
     // the value, or a reference to the object of the PDF with the number.
-    private struct ReadResource {
+    struct ReadResource {
         let category: String
         let name: String
         let value: [String]
         let number: Int
-        let source: AnyObject?  // A fade, a stamp or a group, whose objects complete adds to the objects
+        // A fade, a stamp, a group or a form, whose objects complete adds to the
+        // objects, or the font a form draws text in
+        let source: AnyObject?
     }
 
     // The fade of a gradient of an SVG image drawn on pages that were read. Its
@@ -4469,12 +4512,27 @@ public class Page {
         let content: String
         let shading: String
         var state: PDFobj?  // The graphics state, once it is added to the objects
+        // The group of a mask of an SVG image, in place of the content and the
+        // shading, whose alpha is the mask or else its luminosity
+        let form: PageForm?
+        let alpha: Bool
 
         init(_ n: Int, _ bbox: String, _ content: String, _ shading: String) {
             self.n = n
             self.bbox = bbox
             self.content = content
             self.shading = shading
+            self.form = nil
+            self.alpha = false
+        }
+
+        init(_ n: Int, _ form: PageForm, _ alpha: Bool) {
+            self.n = n
+            self.bbox = ""
+            self.content = ""
+            self.shading = ""
+            self.form = form
+            self.alpha = alpha
         }
     }
 }   // End of Page.swift

@@ -1066,6 +1066,7 @@ public final class PDFobj {
         }
         obj.dict.append(">>")
         obj.number = objects.count + 1
+        font.objNumber = obj.number     // For a form of an SVG image that draws with it
         objects.append(obj)
 
         // The first /Resources of the page is the one, and the font is added

@@ -57,6 +57,9 @@ type PDF struct {
 	shadings              map[string]int // The shadings of the gradients of SVG images, by their entries
 	softMasks             map[string]int // The graphics states of the fades of SVG images, by their masks
 	readSoftMasks         map[string]*readSoftMask
+	forms                 map[string]*pageForm // The forms SVG images draw apart from their page, by what they draw
+	formNumbers           []int                // The numbers of their objects
+	patterns              map[string]int       // The gradients of strokes and texts, by their entries
 	stamps                []*Stamp
 	bundledFonts          map[string]*Font // The fonts PDFjet carries that the document draws in, by their files
 	metadataObjNumber     int
@@ -187,6 +190,8 @@ func NewPDF(w *bufio.Writer) *PDF {
 	pdf.shadings = make(map[string]int)
 	pdf.softMasks = make(map[string]int)
 	pdf.readSoftMasks = make(map[string]*readSoftMask)
+	pdf.forms = make(map[string]*pageForm)
+	pdf.patterns = make(map[string]int)
 	pdf.stamps = make([]*Stamp, 0)
 
 	pdf.appendString("%PDF-1.7\n")
@@ -294,6 +299,8 @@ func NewPDFReader() *PDF {
 	pdf.shadings = make(map[string]int)
 	pdf.softMasks = make(map[string]int)
 	pdf.readSoftMasks = make(map[string]*readSoftMask)
+	pdf.forms = make(map[string]*pageForm)
+	pdf.patterns = make(map[string]int)
 	pdf.stamps = make([]*Stamp, 0)
 	return pdf
 }
@@ -690,8 +697,8 @@ func (pdf *PDF) addResourcesObject() int {
 	pdf.newObj()
 	pdf.appendByteArray(token.BeginDictionary)
 	pdf.checkPDFA1Size(len(pdf.fonts)+len(pdf.importedFontNames), maxPDFA1DictEntries, "the /Font resources")
-	pdf.checkPDFA1Size(len(pdf.images)+len(pdf.stamps)+len(pdf.importedXObjectNames), maxPDFA1DictEntries,
-		"the /XObject resources")
+	pdf.checkPDFA1Size(len(pdf.images)+len(pdf.stamps)+len(pdf.formNumbers)+len(pdf.importedXObjectNames),
+		maxPDFA1DictEntries, "the /XObject resources")
 	pdf.checkPDFA1Size(len(pdf.states)+len(pdf.softMasks)+len(pdf.importedExtGStateNames), maxPDFA1DictEntries,
 		"the /ExtGState resources")
 	pdf.checkPDFA1Size(len(pdf.shadings), maxPDFA1DictEntries, "the /Shading resources")
@@ -716,7 +723,7 @@ func (pdf *PDF) addResourcesObject() int {
 		}
 		pdf.appendByteArray(token.EndDictionary)
 	}
-	if len(pdf.images) > 0 || len(pdf.stamps) > 0 || len(pdf.importedXObjects) > 0 {
+	if len(pdf.images) > 0 || len(pdf.stamps) > 0 || len(pdf.formNumbers) > 0 || len(pdf.importedXObjects) > 0 {
 		pdf.appendString("/XObject\n")
 		pdf.appendByteArray(token.BeginDictionary)
 		pdf.appendImportedEntries(pdf.importedXObjects)
@@ -732,6 +739,13 @@ func (pdf *PDF) addResourcesObject() int {
 			pdf.appendInteger(stamp.objNumber)
 			pdf.appendString(" ")
 			pdf.appendInteger(stamp.objNumber)
+			pdf.appendString(" 0 R\n")
+		}
+		for _, number := range pdf.formNumbers {
+			pdf.appendString("/Fm")
+			pdf.appendInteger(number)
+			pdf.appendString(" ")
+			pdf.appendInteger(number)
 			pdf.appendString(" 0 R\n")
 		}
 		pdf.appendByteArray(token.EndDictionary)

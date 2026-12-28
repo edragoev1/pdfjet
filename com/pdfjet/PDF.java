@@ -110,6 +110,11 @@ final public class PDF {
     Map<String, Integer> softMasks = new HashMap<String, Integer>();
     // The fades of SVG images drawn on pages that were read, by their masks
     Map<String, Page.ReadSoftMask> readSoftMasks = new HashMap<String, Page.ReadSoftMask>();
+    // The forms SVG images draw apart from their page, by what they draw
+    final Map<String, PageForm> forms = new HashMap<String, PageForm>();
+    final List<Integer> formNumbers = new ArrayList<Integer>();     // The numbers of their objects
+    // The gradients of strokes and texts, by their entries
+    final Map<String, Integer> patterns = new HashMap<String, Integer>();
     // The fonts PDFjet carries that the document draws in, by their files
     final Map<String, Font> bundledFonts = new HashMap<String, Font>();
     List<Stamp> stamps = new ArrayList<Stamp>();
@@ -786,8 +791,8 @@ final public class PDF {
         newObj();
         append(Token.BEGIN_DICTIONARY);
         checkPDFA1Size(fonts.size() + importedFontNames.size(), MAX_PDFA1_DICT_ENTRIES, "the /Font resources");
-        checkPDFA1Size(images.size() + stamps.size() + importedXObjectNames.size(), MAX_PDFA1_DICT_ENTRIES,
-                "the /XObject resources");
+        checkPDFA1Size(images.size() + stamps.size() + formNumbers.size() + importedXObjectNames.size(),
+                MAX_PDFA1_DICT_ENTRIES, "the /XObject resources");
         checkPDFA1Size(states.size() + softMasks.size() + importedExtGStateNames.size(), MAX_PDFA1_DICT_ENTRIES,
                 "the /ExtGState resources");
         checkPDFA1Size(shadings.size(), MAX_PDFA1_DICT_ENTRIES, "the /Shading resources");
@@ -811,7 +816,7 @@ final public class PDF {
             }
             append(Token.END_DICTIONARY);
         }
-        if (images.size() > 0 || stamps.size() > 0 || importedXObjects.size() > 0) {
+        if (images.size() > 0 || stamps.size() > 0 || formNumbers.size() > 0 || importedXObjects.size() > 0) {
             append("/XObject\n");
             append(Token.BEGIN_DICTIONARY);
             appendImportedEntries(importedXObjects);
@@ -827,6 +832,13 @@ final public class PDF {
                 append(stamp.objNumber);
                 append(' ');
                 append(stamp.objNumber);
+                append(" 0 R\n");
+            }
+            for (int number : formNumbers) {
+                append("/Fm");
+                append(number);
+                append(' ');
+                append(number);
                 append(" 0 R\n");
             }
             append(Token.END_DICTIONARY);

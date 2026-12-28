@@ -36,6 +36,12 @@ class SVGPath {
     List<SVGPath> parts = null;     // Of a clip path that clips with texts: one for each, with its text
     int glyphs = 0;                 // Of such a clip path: what is written for its texts, as operations
     SVGGradient.Fill gradient = null;   // The gradient the fill is, or null for its color
+    SVGGradient.Fill strokeGradient = null;     // The gradient the stroke is, or null for its color
+    // Of an element with a mask, which has no operations: what it draws, and
+    // what its mask does, whose alpha fades it, or else its luminosity
+    List<SVGPath> group = null;
+    List<SVGPath> mask = null;
+    boolean maskAlpha = false;
 
     // Returns true when it is in the children chosen of the switches it is in.
     boolean isChosen() {

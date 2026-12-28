@@ -38,6 +38,8 @@ public class SVGImage : Drawable {
     // style sheet, the states of the elements open, and whether the svg
     // element of the document is still to come.
     private(set) var ids = [[UInt8]: PDFjetXMLNode]()
+    private var document: PDFjetXMLNode?
+    private var parents: [ObjectIdentifier: PDFjetXMLNode]?     // The element each is in, once a mask is drawn
     private var clipShapes = [SVGPath]()
     private var reusing = Set<ObjectIdentifier>()
     private var drawing = Set<ObjectIdentifier>()   // The element being drawn and those it is in
@@ -51,6 +53,7 @@ public class SVGImage : Drawable {
     private var testOf = [ObjectIdentifier: Switch]()
     private var switches = [Switch]()
     private var shadingPieces = 0   // The pieces of the shadings of its gradients, MAX_IMAGE_PIECES at most
+    private var drawnPieces = 0     // The same, with those of its texts, as it is drawn
     private var rules = SVGStyleSheet()
     private var stack = [SVGState]()
     private var root = true
@@ -123,8 +126,8 @@ public class SVGImage : Drawable {
      * and <polygon> elements, in groups or not, with their transforms, and
      * the fill, stroke, stroke-width, stroke-dasharray, stroke-dashoffset,
      * fill-rule, stroke-linecap, stroke-linejoin, stroke-miterlimit, opacity,
-     * fill-opacity, stroke-opacity, visibility, paint-order, clip-path and
-     * markers they have or
+     * fill-opacity, stroke-opacity, visibility, paint-order, clip-path, mask
+     * and markers they have or
      * inherit, as attributes, in a style attribute or in rules for their
      * classes in a <style> element that comes before them. It draws the
      * elements a <use> element names, a <symbol> at the size of the <use>, a
@@ -139,12 +142,13 @@ public class SVGImage : Drawable {
      * for serif, Times and the like, Cascadia Mono for monospace, Courier and
      * the like, regular, semibold or bold, upright or italic, as the
      * font-family, font-weight and font-style of the text ask. A
-     * linearGradient or radialGradient fill is drawn as a gradient of the PDF,
-     * a shading, with its stops, gradientUnits, gradientTransform,
+     * linearGradient or radialGradient fill or stroke is drawn as a gradient of
+     * the PDF, a shading, with its stops, gradientUnits, gradientTransform,
      * spreadMethod and the attributes and stops it takes by href; stops of
      * different opacities fade it, through a soft mask (opaque in PDF/A-1,
-     * which has no transparency), and a gradient stroke or text is drawn in
-     * the mean color of its stops. The width, height,
+     * which has no transparency). Only the stroke of a text is drawn in the
+     * mean color of the stops, as viewers differ on a gradient there. The
+     * width, height,
      * viewBox and preserveAspectRatio of the <svg> element
      * give the size of the image, and what is drawn outside it is cut off, as
      * a browser does, and so is what a <symbol>, a <marker> or a nested <svg> draws
@@ -163,10 +167,14 @@ public class SVGImage : Drawable {
      * rule, so a clip-rule of evenodd is drawn only in a <clipPath> of one shape:
      * clip paths in a PDF only intersect and a path has one rule, so even-odd
      * shapes in one union would have to be cut where they cross, and a soft mask,
-     * which PDF/A-1 forbids, is not used for it. It
+     * which PDF/A-1 forbids, is not used for it. A <mask> fades what its
+     * element draws, as one group, by the luminosity or, with a mask-type of
+     * alpha, the alpha of what is in it, in its maskUnits and
+     * maskContentUnits; PDF/A-1 has no transparency, so there the element is
+     * drawn whole. Filters and blend modes are not drawn. It
      * throws for a file that nests what it draws more than
      * 48 deep, or that draws more than 4,000,000 path operations again, by use
-     * elements, markers and clip paths, or reads more than 20,000,000
+     * elements, markers, clip paths and masks, or reads more than 20,000,000
      * characters of attributes again for them.
      *
      * - Parameter stream: the input stream.
@@ -199,6 +207,7 @@ public class SVGImage : Drawable {
         } catch let error as PDFjetXMLError {
             throw PDFjetError(message: "parsing SVG: " + error.message)
         }
+        self.document = document
         // The first element of an id, in the order of the document, is the
         // one it names, as getElementById finds it: an element in a group
         // before another of its id, not the one less deep. A stack, not
@@ -217,6 +226,8 @@ public class SVGImage : Drawable {
         try draw(document, false)
         try processPaths(paths)
         ids = [:]
+        self.document = nil
+        parents = nil
         reusing = []
         drawing = []
         rules = SVGStyleSheet()
@@ -356,7 +367,7 @@ public class SVGImage : Drawable {
         }
         if attributeText > SVGImage.MAX_ATTRIBUTE_TEXT {
             throw PDFjetError(message: "The SVG reads more than \(SVGImage.MAX_ATTRIBUTE_TEXT)"
-                    + " characters of attributes again, with use elements, markers or clip paths.")
+                    + " characters of attributes again, with use elements, markers, clip paths or masks.")
         }
     }
 
@@ -366,7 +377,7 @@ public class SVGImage : Drawable {
         counted += count
         if counted > SVGImage.MAX_OPERATIONS {
             throw PDFjetError(message: "The SVG draws more than \(SVGImage.MAX_OPERATIONS)"
-                    + " path operations again, with use elements, markers or clip paths.")
+                    + " path operations again, with use elements, markers, clip paths or masks.")
         }
     }
 
@@ -393,6 +404,23 @@ public class SVGImage : Drawable {
     // of 45 nested elements stopped a debug build on a thread of 512 KB, the
     // size of the threads other than the main one on macOS (11 December 2026).
     private func draw(_ node: PDFjetXMLNode, _ used: Bool) throws {
+        let before = paths.count
+        if let masked = try drawElement(node, used), paths.count > before {
+            try mask(masked, before)
+        }
+    }
+
+    // The state of an element with a mask, kept out of the frames of draw.
+    private final class Masked {
+        let state: SVGState
+
+        init(_ state: SVGState) {
+            self.state = state
+        }
+    }
+
+    // Draws the element for draw, and returns its state when it has a mask.
+    private func drawElement(_ node: PDFjetXMLNode, _ used: Bool) throws -> Masked? {
         if stack.count > SVGImage.MAX_DEPTH {
             throw SVGImage.depthError()
         }
@@ -401,7 +429,7 @@ public class SVGImage : Drawable {
             drawing.remove(ObjectIdentifier(node))
         }
         let name = node.getLocalName()
-        let values = try enter(node, name, used)
+        let (values, masked) = try enter(node, name, used)
         defer {
             stack.removeLast()
         }
@@ -410,11 +438,11 @@ public class SVGImage : Drawable {
             if !stack[stack.count - 1].hidden {
                 try addText(node, stack[stack.count - 1], values)
             }
-            return
+            return masked
         }
         if name == "use" {
             try drawUse(node, values)
-            return
+            return masked
         }
         try drawShape(name, values)
 
@@ -428,12 +456,13 @@ public class SVGImage : Drawable {
         if name == "style" {
             rules.addElement(node)
         }
+        return masked
     }
 
     // Puts the state of the element, from its parent's and its attributes, on
-    // the stack, and returns its attributes.
+    // the stack, and returns its attributes, and the state when it has a mask.
     @inline(never)
-    private func enter(_ node: PDFjetXMLNode, _ name: String, _ used: Bool) throws -> [String: String] {
+    private func enter(_ node: PDFjetXMLNode, _ name: String, _ used: Bool) throws -> ([String: String], Masked?) {
         if !reusing.isEmpty {
             try countReused()
             try countAttributes(node)
@@ -445,6 +474,7 @@ public class SVGImage : Drawable {
             state.hidden = true
         }
         state.choices = withLanguage(node, state.choices)
+        let masked = (state.mask != nil) ? Masked(state) : nil
         if state.clipPath != nil && !state.hidden {
             try clip(&state)
         }
@@ -484,7 +514,7 @@ public class SVGImage : Drawable {
             }
         }
         stack.append(state)
-        return values
+        return (values, masked)
     }
 
     @inline(never)
@@ -616,7 +646,28 @@ public class SVGImage : Drawable {
         for choice in switches {
             choice.choose(primary)
         }
-        return paths.filter { $0.isChosen() }
+        return SVGImage.chosen(paths)
+    }
+
+    // Returns the paths that are chosen, and those of the elements with a mask
+    // and of their masks.
+    private static func chosen(_ paths: [SVGPath]) -> [SVGPath] {
+        var chosen = [SVGPath]()
+        chosen.reserveCapacity(paths.count)
+        for path in paths where path.isChosen() {
+            if let group = path.group, let mask = path.mask {
+                // A copy of the path, which has nothing else
+                let masked = SVGPath()
+                masked.choices = path.choices
+                masked.group = SVGImage.chosen(group)
+                masked.mask = SVGImage.chosen(mask)
+                masked.maskAlpha = path.maskAlpha
+                chosen.append(masked)
+            } else {
+                chosen.append(path)
+            }
+        }
+        return chosen
     }
 
     // Returns the state of an element whose parent has the given one: its
@@ -630,6 +681,8 @@ public class SVGImage : Drawable {
         state.parentFontWeight = parent.fontWeight
         state.ownOpacity = 1.0
         state.clipPath = nil
+        state.mask = nil
+        state.maskAlpha = false
         state.overflow = nil
         for name in order {
             try state.setProperty(name, attributes[name]!)
@@ -827,13 +880,28 @@ public class SVGImage : Drawable {
         // A fill of a gradient: its shading, or its one color, at the opacity of
         // its stops, in the space of the shape as it is before it is moved
         if let gradient = state.fillGradient, !state.fillCurrent, path.fill != Color.transparent {
-            if let f = gradient.fill(state, operations, &shadingPieces) {
+            if let f = gradient.fill(state, operations, 0.0, &shadingPieces) {
                 if f.solid {
                     path.fill = f.color
                 } else {
                     path.gradient = f
                 }
                 path.fillAlpha = Float(Double(path.fillAlpha) * f.alpha)
+            }
+        }
+        if let gradient = state.strokeGradient, !state.strokeCurrent, path.stroke != Color.transparent,
+                state.strokeWidth > 0.0 {
+            // Its miter joins reach as far as their limit, and square caps by
+            // their corner; a limit far above the usual ones counts as 10
+            let reach = Double(state.strokeWidth) / 2.0
+                    * SVGState.goMax(1.5, SVGState.goMin(Double(state.miterLimit), 10.0))
+            if let f = gradient.fill(state, operations, reach, &shadingPieces) {
+                if f.solid {
+                    path.stroke = f.color
+                } else {
+                    path.strokeGradient = f
+                }
+                path.strokeAlpha = Float(Double(path.strokeAlpha) * f.alpha)
             }
         }
         if path.fillAlpha == 0.0 {
@@ -967,6 +1035,180 @@ public class SVGImage : Drawable {
             return
         }
         addClip(&state, clip)
+    }
+
+    // Makes what an element drew, the paths since before, a group that its mask
+    // fades: what the mask element draws, in the user space of the element,
+    // inside its x, y, width and height, by its luminosity, or by its alpha for
+    // a mask-type of alpha. A mask that is not there, or that is being drawn, is
+    // left out; one that draws nothing hides the element. The mask is read again
+    // for each element it masks, and counted as an element drawn again is. The
+    // bounding box of an element with text is not known until its fonts are: a
+    // mask in objectBoundingBox units is then not cut to its x, y, width and
+    // height, and one whose content is in those units is left out.
+    @inline(never)
+    private func mask(_ masked: Masked, _ before: Int) throws {
+        guard let id = masked.state.mask, let node = ids[Array(id.utf8)], node.getLocalName() == "mask",
+              !reusing.contains(ObjectIdentifier(node)), !drawing.contains(ObjectIdentifier(node)) else {
+            return
+        }
+        let group = Array(paths[before...])
+        guard let maskAlpha = try enterMask(node, masked.state, group, before) else {
+            return
+        }
+        reusing.insert(ObjectIdentifier(node))
+        for child in node.getChildren() {
+            try draw(child, false)
+        }
+        reusing.remove(ObjectIdentifier(node))
+        stack.removeLast()
+        let mask = Array(paths[before...])
+        paths.removeSubrange(before...)
+        if mask.isEmpty {
+            return
+        }
+        clipShapes += group
+        clipShapes += mask
+        let path = SVGPath()
+        path.choices = masked.state.choices
+        path.group = group
+        path.mask = mask
+        path.maskAlpha = maskAlpha
+        paths.append(path)
+    }
+
+    // Takes the group out of the paths, puts the state that the children of the
+    // mask are drawn with on the stack, and returns whether its alpha is the
+    // mask. Returns nil when there is nothing more to draw: the mask is left
+    // out, or nothing is inside it. It is apart from mask, which draw calls
+    // within itself, for the size of its frame.
+    @inline(never)
+    private func enterMask(_ node: PDFjetXMLNode, _ state: SVGState, _ group: [SVGPath],
+            _ before: Int) throws -> Bool? {
+        var base = SVGState()
+        base.paints = state.paints
+        base.gradients = state.gradients
+        base.choices = state.choices
+        base.viewport = state.viewport
+        // The mask inherits from the elements it is in, not from the one it masks
+        let elements = withAncestors(node)
+        try countOperations(elements.count)
+        var attributes = [String: String]()
+        for element in elements {
+            try countAttributes(element)
+            var order = [String]()
+            attributes = SVGImage.attributes(element, &order)
+            base = try elementState(base, attributes, order)
+        }
+        let maskAlpha = base.maskAlpha
+        // A mask element is not displayed, and is itself neither moved, faded,
+        // clipped nor masked, as a browser has it
+        base.hidden = false
+        base.opacity = 1.0
+        base.matrix = state.matrix
+        let userSpace = SVGState.trimSpace(attributes["maskUnits"] ?? "") == "userSpaceOnUse"
+        let inBox = SVGState.trimSpace(attributes["maskContentUnits"] ?? "") == "objectBoundingBox"
+        var box: [Double]?      // The x, y, width and height of the bounding box
+        if !userSpace || inBox {
+            var operations = [PathOp]()
+            let known = SVGImage.addOperations(group, &operations)
+            try countOperations(known ? operations.count : 0)
+            if known {
+                box = SVGImage.boundingBox(operations, state.matrix)
+            }
+        }
+        if inBox && box == nil {
+            return nil
+        }
+        var x = 0.0
+        var y = 0.0
+        var w = 0.0
+        var h = 0.0
+        var known = box != nil
+        if userSpace {
+            let width = state.viewport[0]
+            let height = state.viewport[1]
+            x = SVGImage.viewportLength(attributes["x"] ?? "", width, -0.1*width)
+            y = SVGImage.viewportLength(attributes["y"] ?? "", height, -0.1*height)
+            w = SVGImage.viewportLength(attributes["width"] ?? "", width, 1.2*width)
+            h = SVGImage.viewportLength(attributes["height"] ?? "", height, 1.2*height)
+            known = width > 0.0 && height > 0.0 || w > 0.0 && h > 0.0
+        } else if let box = box {
+            x = box[0] + SVGGradient.fraction(attributes["x"] ?? "", -0.1)*box[2]
+            y = box[1] + SVGGradient.fraction(attributes["y"] ?? "", -0.1)*box[3]
+            w = SVGGradient.fraction(attributes["width"] ?? "", 1.2)*box[2]
+            h = SVGGradient.fraction(attributes["height"] ?? "", 1.2)*box[3]
+        }
+        paths.removeSubrange(before...)
+        if known {
+            if !(w > 0.0 && h > 0.0) {
+                return nil      // Nothing is inside the mask
+            }
+            try clipToViewport(&base, x, y, w, h)
+        }
+        if inBox, let box = box {
+            base.matrix = SVGState.multiply(base.matrix, [box[2], 0.0, 0.0, box[3], box[0], box[1]])
+            base.viewport = [1.0, 1.0]
+        }
+        stack.append(base)
+        return maskAlpha
+    }
+
+    // Returns the element after those it is in, from the svg element.
+    private func withAncestors(_ node: PDFjetXMLNode) -> [PDFjetXMLNode] {
+        if parents == nil {
+            var parents = [ObjectIdentifier: PDFjetXMLNode]()
+            var elements = [document!]
+            while let element = elements.popLast() {
+                for child in element.getChildren() {
+                    parents[ObjectIdentifier(child)] = element
+                    elements.append(child)
+                }
+            }
+            self.parents = parents
+        }
+        var elements = [PDFjetXMLNode]()
+        var next: PDFjetXMLNode? = node
+        while let element = next {
+            elements.append(element)
+            next = parents![ObjectIdentifier(element)]
+        }
+        elements.reverse()
+        return elements
+    }
+
+    // Takes the operations back to the user space of the matrix, and returns
+    // their bounding box there, its x, y, width and height, or nil for one of no
+    // width or height.
+    private static func boundingBox(_ operations: [PathOp], _ matrix: [Double]) -> [Double]? {
+        guard let inverse = SVGGradient.inverse(matrix) else {
+            return nil
+        }
+        SVGImage.transform(inverse, operations)
+        guard let (x0, y0, x1, y1) = SVGGradient.bounds(operations), x1 > x0, y1 > y0 else {
+            return nil
+        }
+        return [x0, y0, x1 - x0, y1 - y0]
+    }
+
+    // Adds copies of the operations of the paths, and of those in the elements
+    // with a mask among them, or returns false when there is a text, whose size
+    // is not known before its font is.
+    private static func addOperations(_ paths: [SVGPath], _ operations: inout [PathOp]) -> Bool {
+        for path in paths {
+            if path.text != nil {
+                return false
+            }
+            for op in path.operations {
+                let moved = PathOp(op.cmd)
+                moved.setCubicPoints(op.x1, op.y1, op.x2, op.y2, op.x, op.y)
+                operations.append(moved)
+            }
+            if let group = path.group, !addOperations(group, &operations) {
+                return false
+            }
+        }
+        return true
     }
 
     // Adds the clip path to those of the element.
@@ -1367,6 +1609,7 @@ public class SVGImage : Drawable {
     private func readText(_ node: PDFjetXMLNode, _ state: SVGState, _ attributes: [String: String]) throws -> SVGText {
         let text = SVGText()
         text.matrix = state.matrix
+        text.viewport = state.viewport
         var pending = [Double.nan, Double.nan, 0.0, 0.0]
         try addRuns(text, node, state, attributes, &pending, stack.count)
         if text.languages {
@@ -1423,6 +1666,7 @@ public class SVGImage : Drawable {
                 }
                 run.strokeWidth = state.strokeWidth
                 run.strokeFirst = state.strokeFirst
+                run.fillGradient = state.fillGradient
                 run.lineJoin = state.lineJoin
                 run.miterLimit = state.miterLimit
                 run.choices = state.choices
@@ -1584,7 +1828,7 @@ public class SVGImage : Drawable {
                         m[0]*ax, m[1]*ay, m[2]*ax, m[3]*ay,
                         (m[4] - Double(box[0]))*ax + ox, (m[5] - Double(box[1]))*ay + oy]
             }
-            if let gradient = path.gradient {
+            for gradient in path.gradients() {
                 var v = [Double(w / box[2]), 0.0, 0.0, Double(h / box[3]),
                         -Double(box[0] * (w / box[2])), -Double(box[1] * (h / box[3]))]
                 if uniform {
@@ -1653,7 +1897,7 @@ public class SVGImage : Drawable {
                 let f = Double(factor)
                 text.matrix = [m[0]*f, m[1]*f, m[2]*f, m[3]*f, m[4]*f, m[5]*f]
             }
-            if let gradient = path.gradient {
+            for gradient in path.gradients() {
                 let f = Double(factor)
                 gradient.matrix = SVGState.multiply([f, 0.0, 0.0, f, 0.0, 0.0], gradient.matrix)
             }
@@ -1815,16 +2059,7 @@ public class SVGImage : Drawable {
             page.saveGraphicsState()
             clip(path.clips, page)
             if dash {
-                page.append("[")
-                for (i, length) in path.dashArray!.enumerated() {
-                    if i > 0 {
-                        page.append(Token.space)
-                    }
-                    page.append(length)
-                }
-                page.append("] ")
-                page.append(SVGImage.dashPhase(path))
-                page.append(" d\n")
+                appendDash(path, page)
             }
             if alpha {
                 let gs = GraphicsState()
@@ -1858,7 +2093,26 @@ public class SVGImage : Drawable {
                 }
             }
 
-            if strokePass && stroke {
+            if strokePass && stroke, let gradient = path.strokeGradient {
+                paintGradient(gradient, page, true) {
+                    if dash {
+                        appendDash(path, page)
+                    }
+                    if lineCap {
+                        page.setLineCapStyle(path.lineCap)
+                    }
+                    if lineJoin {
+                        page.setLineJoinStyle(path.lineJoin)
+                    }
+                    if miter {
+                        page.append(path.miterLimit)
+                        page.append(" M\n")
+                    }
+                    page.setPenWidth(path.strokeWidth)
+                    appendOperations(path.operations, page, true)
+                    page.strokePath()
+                }
+            } else if strokePass && stroke {
                 page.setPenColor(path.stroke)
                 page.setPenWidth(path.strokeWidth)
                 // Z closes a subpath, and the path is stroked once, all of its
@@ -1873,11 +2127,105 @@ public class SVGImage : Drawable {
         }
     }
 
-    // Fills the path with its gradient: the shading painted inside the path as
-    // a clip, in the space of the gradient's coordinates, which the matrix
-    // takes to the image's and cm to the page's.
-    private func fillGradient(_ path: SVGPath, _ page: Page) {
-        let m = path.gradient!.matrix
+    // Sets the dashes of the stroke of the path.
+    private func appendDash(_ path: SVGPath, _ page: Page) {
+        page.append("[")
+        for (i, length) in path.dashArray!.enumerated() {
+            if i > 0 {
+                page.append(Token.space)
+            }
+            page.append(length)
+        }
+        page.append("] ")
+        page.append(SVGImage.dashPhase(path))
+        page.append(" d\n")
+    }
+
+    // Draws the paths, the texts and the elements with a mask, in turn.
+    private func drawPaths(_ paths: [SVGPath], _ page: Page) {
+        for path in paths {
+            if path.group != nil {
+                drawMasked(path, page)
+            } else if let text = path.text {
+                drawText(text, path.clips, page)
+            } else {
+                drawPath(path, page)
+            }
+        }
+    }
+
+    // Draws an element with a mask: what it draws is one transparency group, so
+    // that shapes in it that overlap fade as one, and what its mask draws is the
+    // group of the soft mask that fades it. PDF/A-1 has no transparency, so
+    // there the element is drawn whole.
+    private func drawMasked(_ path: SVGPath, _ page: Page) {
+        if page.pdf.isPDFA1() {
+            drawPaths(path.group!, page)
+            return
+        }
+        guard let box = formBox(page) else {
+            return
+        }
+        page.beginForm()
+        drawPaths(path.mask!, page)
+        let mask = page.endForm(box, "/DeviceRGB")
+        page.beginForm()
+        drawPaths(path.group!, page)
+        let group = page.endForm(box, "/DeviceRGB")
+        page.saveGraphicsState()
+        page.setFormMask(mask, path.maskAlpha)
+        page.drawForm(group)
+        page.restoreGraphicsState()
+    }
+
+    // Returns the bounding box of the forms of the image on the page: the image,
+    // outside which nothing is drawn, or, of an image of no known size, more than
+    // a page. Returns nil for one a PDF cannot hold.
+    private func formBox(_ page: Page) -> [Float]? {
+        if w <= 0.0 || h <= 0.0 {
+            return [-14400.0, -14400.0, 14400.0, 14400.0]
+        }
+        let top = Double(page.height) - Double(y)
+        let box = [
+            Float(Double(x).rounded(.down)),
+            Float((top - Double(h)).rounded(.down)),
+            Float((Double(x) + Double(w)).rounded(.up)),
+            Float(top.rounded(.up)),
+        ]
+        return box.allSatisfy { FastFloat.isWritable($0) } ? box : nil
+    }
+
+    // Draws a stroke, or the fill of a text, in the gradient: what paint draws,
+    // in a form whose color is a pattern of the shading. A fade is the same, in
+    // the opacities of the stops, as a soft mask, but in PDF/A-1, which has no
+    // transparency.
+    private func paintGradient(_ f: SVGGradientFill, _ page: Page, _ stroke: Bool, _ paint: () -> Void) {
+        guard let numbers = gradientMatrix(f, page) else {
+            page.pdf.fail(FastFloat.NOT_WRITABLE)
+            return
+        }
+        guard let box = formBox(page) else {
+            return
+        }
+        let matrix = String(decoding: numbers, as: UTF8.self)
+        func form(_ shading: String, _ group: String) -> PageForm {
+            page.beginForm()
+            page.setPattern(shading, matrix, stroke)
+            paint()
+            return page.endForm(box, group)
+        }
+        page.saveGraphicsState()
+        if f.mask != "" && !page.pdf.isPDFA1() {
+            page.setFormMask(form(f.mask, "/DeviceGray"), false)
+        }
+        page.drawForm(form(f.shading, ""))
+        page.restoreGraphicsState()
+    }
+
+    // Returns the matrix from the space of the gradient's coordinates to the
+    // page, its six numbers written, or nil for one that a PDF cannot hold.
+    private func gradientMatrix(_ f: SVGGradientFill, _ page: Page) -> [UInt8]? {
+        let m = f.matrix
         let values = [
             Float(m[0]), Float(-m[1]), Float(m[2]), Float(-m[3]),
             Float(m[4] + Double(x)), Float(Double(page.height) - Double(y) - m[5]),
@@ -1886,8 +2234,7 @@ public class SVGImage : Drawable {
         cm.reserveCapacity(96)
         for (i, v) in values.enumerated() {
             if !FastFloat.isWritable(v) {
-                page.pdf.fail(FastFloat.NOT_WRITABLE)
-                return
+                return nil
             }
             if i < 4 {
                 cm.append(contentsOf: FastFloat.toPreciseByteArray(v))
@@ -1897,6 +2244,17 @@ public class SVGImage : Drawable {
             if i < 5 {
                 cm.append(UInt8(ascii: " "))
             }
+        }
+        return cm
+    }
+
+    // Fills the path with its gradient: the shading painted inside the path as
+    // a clip, in the space of the gradient's coordinates, which the matrix
+    // takes to the image's and cm to the page's.
+    private func fillGradient(_ path: SVGPath, _ page: Page) {
+        guard var cm = gradientMatrix(path.gradient!, page) else {
+            page.pdf.fail(FastFloat.NOT_WRITABLE)
+            return
         }
         cm.append(contentsOf: " cm\n".utf8)
         page.saveGraphicsState()
@@ -2081,7 +2439,13 @@ public class SVGImage : Drawable {
             if !writable || !fill && !stroke {
                 continue
             }
-            let alpha = !page.pdf.isPDFA1() && (fill && run.fillAlpha < 1.0 || stroke && run.strokeAlpha < 1.0)
+            var fillColor = run.fill
+            var fillAlpha = run.fillAlpha
+            var fillGradient: SVGGradientFill?
+            if fill, let gradient = run.fillGradient {
+                (fillColor, fillAlpha, fillGradient) = text.gradient(gradient, fillColor, fillAlpha, &drawnPieces)
+            }
+            let alpha = !page.pdf.isPDFA1() && (fill && fillAlpha < 1.0 || stroke && run.strokeAlpha < 1.0)
             let lineJoin = stroke && run.lineJoin != JoinStyle.MITER
             let miter = stroke && run.lineJoin == JoinStyle.MITER && run.miterLimit != 4.0
             let state = alpha || lineJoin || miter || clips != nil
@@ -2090,7 +2454,7 @@ public class SVGImage : Drawable {
                 clip(clips, page)
                 if alpha {
                     let gs = GraphicsState()
-                    gs.setAlphaNonStroking(run.fillAlpha)
+                    gs.setAlphaNonStroking(fillAlpha)
                     gs.setAlphaStroking(run.strokeAlpha)
                     page.setGraphicsState(gs)
                 }
@@ -2108,8 +2472,12 @@ public class SVGImage : Drawable {
                     page.setPenColor(run.stroke)
                     page.setPenWidth(strokeWidth)
                     page.drawSVGText(run.font!, run.fontSize, str, tm, 1)
+                } else if !strokePass && fill, let gradient = fillGradient {
+                    paintGradient(gradient, page, false) {
+                        page.drawSVGText(run.font!, run.fontSize, str, tm, 0)
+                    }
                 } else if !strokePass && fill {
-                    page.setBrushColor(run.fill)
+                    page.setBrushColor(fillColor)
                     page.drawSVGText(run.font!, run.fontSize, str, tm, 0)
                 }
             }
@@ -2120,9 +2488,14 @@ public class SVGImage : Drawable {
     }
 
     // Returns true when a path or a run of a text is stroked with miter
-    // joins and the limit of SVG unless given.
-    private func strokesMiters(_ paths: [SVGPath]) -> Bool {
+    // joins and the limit of SVG unless given. What is in a form is drawn with
+    // that limit already, so that of an element with a mask is looked at in
+    // PDF/A-1 alone, where it is drawn on the page.
+    private func strokesMiters(_ paths: [SVGPath], _ page: Page) -> Bool {
         for path in paths {
+            if let group = path.group, page.pdf.isPDFA1(), strokesMiters(group, page) {
+                return true
+            }
             if let text = path.text {
                 if text.runs.contains(where: { $0.stroke != Color.transparent
                         && $0.lineJoin == JoinStyle.MITER && $0.miterLimit == 4.0 }) {
@@ -2144,6 +2517,9 @@ public class SVGImage : Drawable {
             return false
         }
         for path in paths {
+            if let group = path.group, overflows(group, page) {
+                return true
+            }
             if let text = path.text {
                 let m = text.matrix
                 for run in text.runs {
@@ -2223,7 +2599,7 @@ public class SVGImage : Drawable {
         }
         // The miter limit, set once: a stroked map has as many paths as a
         // PDF would hold, and the few with another limit set their own.
-        let miter = strokesMiters(paths)
+        let miter = strokesMiters(paths, page)
         if miter {
             page.saveGraphicsState()
             page.append(Float(4.0))
@@ -2234,13 +2610,8 @@ public class SVGImage : Drawable {
             page.saveGraphicsState()
             page.clipRect(x, y, w, h)
         }
-        for path in paths {
-            if let text = path.text {
-                drawText(text, path.clips, page)
-            } else {
-                drawPath(path, page)
-            }
-        }
+        drawnPieces = shadingPieces
+        drawPaths(paths, page)
         if clip {
             page.restoreGraphicsState()
         }

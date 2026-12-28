@@ -117,18 +117,16 @@ import Testing
         #expect(unknown == "")
     }
 
-    @Test func aGradientFillIsAShadingAndAGradientStrokeTheMeanColorOfItsStops() throws {
+    @Test func aGradientFillIsAShadingAndAGradientStrokeAForm() throws {
         let stops = "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" style=\"stop-color: blue\"/>"
         let content = try draw("<svg width=\"100\" height=\"50\"><defs><linearGradient id=\"g\">" + stops
                 + "</linearGradient><radialGradient id=\"h\" href=\"#g\"/></defs>"
                 + "<path d=\"M10 10 L90 40 L10 40 Z\" fill=\"url(#g)\"/>"
                 + "<path d=\"M10 10 L90 40\" fill=\"none\" stroke=\"url('#h')\"/></svg>")
         // The fill: the shading inside the triangle, its bounding box the space of
-        // the gradient. The stroke: 255/2 rounds half up; the second gradient takes
-        // the stops of the first.
+        // the gradient. The stroke: a form, whose pattern is the second gradient.
         let fill = "q\n10 782 m\n90 752 l\n10 752 l\nW\nn\n80 0 0 -30 10 782 cm\n/Sh1 sh\nQ\n"
-        #expect(content.hasPrefix(fill), "\(content)")
-        #expect(content.contains("0.5 0 0.5 RG\n"), "\(content)")
+        #expect(content.hasPrefix(fill + "q\n/Fm") && content.hasSuffix(" Do\nQ\n"), "\(content)")
     }
     // The numbers of path data are written as SVG 1.1 section 8.3.9 gives them:
     // a sign, digits, a point and an exponent, and a sign or a point starts the
@@ -852,6 +850,16 @@ import Testing
         return svg + "<path d=\"M0 0 L1 1\" stroke=\"red\" marker-end=\"url(#m0)\"/></svg>"
     }
 
+    // An SVG of masks, each on a shape in the one before it.
+    private func maskChain(_ links: Int) -> String {
+        var svg = "<svg width=\"10\" height=\"10\">"
+        for i in 0..<links {
+            svg += "<mask id=\"m\(i)\"><rect width=\"9\" height=\"9\" mask=\"url(#m\(i + 1))\"/></mask>"
+        }
+        svg += "<mask id=\"m\(links)\"><rect width=\"9\" height=\"9\"/></mask>"
+        return svg + "<rect width=\"9\" height=\"9\" mask=\"url(#m0)\"/></svg>"
+    }
+
     private func tspans(_ levels: Int) -> String {
         return nested("<g>", "</g>", "<text>a" + String(repeating: "<tspan>b", count: levels)
                 + String(repeating: "</tspan>", count: levels) + "</text>", 2)
@@ -862,9 +870,10 @@ import Testing
     @Test func theDepthOfWhatIsDrawnIsLimitedOnASmallStack() throws {
         let finished = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var failures = [String]()
-        let accepted = [useChain(22), markerChain(14), nested("<g>", "</g>", "<rect width=\"1\" height=\"1\"/>", 46),
+        let accepted = [useChain(22), markerChain(14), maskChain(45),
+                nested("<g>", "</g>", "<rect width=\"1\" height=\"1\"/>", 46),
                 tspans(43)]
-        let refused = [useChain(23), useChain(2000), markerChain(15), tspans(44),
+        let refused = [useChain(23), useChain(2000), markerChain(15), maskChain(46), tspans(44),
                 nested("<g>", "</g>", "<rect width=\"1\" height=\"1\"/>", 47), nested("<g>", "</g>", "", 250)]
         let thread = Thread {
             for svg in accepted {

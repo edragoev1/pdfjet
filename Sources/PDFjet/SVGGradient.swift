@@ -81,7 +81,10 @@ struct SVGGradient {
     ///
     /// spent is the number of pieces of the shadings of the image so far,
     /// which the fill adds its own to.
-    func fill(_ state: SVGState, _ operations: [PathOp], _ spent: inout Int) -> SVGGradientFill? {
+    ///
+    /// reach is how far from the shape is drawn, in its user space, for a
+    /// stroke: a reflected or repeated gradient goes as far.
+    func fill(_ state: SVGState, _ operations: [PathOp], _ reach: Double, _ spent: inout Int) -> SVGGradientFill? {
         let f = SVGGradientFill()
         f.alpha = stops[0].opacity
         var sum = 0.0
@@ -143,7 +146,7 @@ struct SVGGradient {
         let inverse = SVGGradient.inverse(m) ?? SVGState.identity
         var points: [[Double]]? = nil
         if spread != SVGGradient.SPREAD_PAD {
-            points = SVGGradient.corners(operations, SVGState.multiply(inverse, state.matrix))
+            points = SVGGradient.corners(operations, reach, SVGState.multiply(inverse, state.matrix))
         }
         var coords: [Double]
         var t0 = 0.0
@@ -236,7 +239,7 @@ struct SVGGradient {
     private func paddedFill(_ state: SVGState, _ operations: [PathOp], _ spent: inout Int) -> SVGGradientFill? {
         var padded = self
         padded.spread = SVGGradient.SPREAD_PAD
-        return padded.fill(state, operations, &spent)
+        return padded.fill(state, operations, 0.0, &spent)
     }
 
     // A piece of the function of a shading: from where to where, and its stops.
@@ -438,11 +441,21 @@ struct SVGGradient {
 
     // Returns the points of the operations, their control points too, moved
     // by the matrix: a hull of the shape, for how far a gradient goes.
-    private static func corners(_ operations: [PathOp], _ m: [Double]) -> [[Double]] {
+    private static func corners(_ operations: [PathOp], _ reach: Double, _ m: [Double]) -> [[Double]] {
         var points = [[Double]]()
         points.reserveCapacity(operations.count*3)
+        func point(_ x: Double, _ y: Double) {
+            points.append([m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]])
+        }
         func add(_ x: Float, _ y: Float) {
-            points.append([m[0]*Double(x) + m[2]*Double(y) + m[4], m[1]*Double(x) + m[3]*Double(y) + m[5]])
+            if reach == 0.0 {
+                point(Double(x), Double(y))
+                return
+            }
+            point(Double(x) - reach, Double(y) - reach)
+            point(Double(x) + reach, Double(y) - reach)
+            point(Double(x) - reach, Double(y) + reach)
+            point(Double(x) + reach, Double(y) + reach)
         }
         for op in operations {
             switch op.cmd {

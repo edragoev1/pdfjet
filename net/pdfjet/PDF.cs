@@ -29,6 +29,12 @@ public sealed class PDF {
     internal Dictionary<String, Int32> softMasks = new Dictionary<String, Int32>();
     // The fades of SVG images drawn on pages that were read, by their masks
     internal Dictionary<String, Page.ReadSoftMask> readSoftMasks = new Dictionary<String, Page.ReadSoftMask>();
+    // The forms SVG images draw apart from their page, by what they draw, and
+    // the numbers of their objects
+    internal readonly Dictionary<String, PageForm> forms = new Dictionary<String, PageForm>();
+    internal readonly List<int> formNumbers = new List<int>();
+    // The gradients of strokes and texts, by their entries
+    internal readonly Dictionary<String, Int32> patterns = new Dictionary<String, Int32>();
     // The fonts PDFjet carries that the document draws in, by their files
     internal readonly Dictionary<String, Font> bundledFonts = new Dictionary<String, Font>();
     internal List<Stamp> stamps = new List<Stamp>();
@@ -739,8 +745,8 @@ public sealed class PDF {
         NewObj();
         Append(Token.BeginDictionary);
         CheckPDFA1Size(fonts.Count + importedFontNames.Count, MAX_PDFA1_DICT_ENTRIES, "the /Font resources");
-        CheckPDFA1Size(images.Count + stamps.Count + importedXObjectNames.Count, MAX_PDFA1_DICT_ENTRIES,
-                "the /XObject resources");
+        CheckPDFA1Size(images.Count + stamps.Count + formNumbers.Count + importedXObjectNames.Count,
+                MAX_PDFA1_DICT_ENTRIES, "the /XObject resources");
         CheckPDFA1Size(states.Count + softMasks.Count + importedExtGStateNames.Count, MAX_PDFA1_DICT_ENTRIES,
                 "the /ExtGState resources");
         CheckPDFA1Size(shadings.Count, MAX_PDFA1_DICT_ENTRIES, "the /Shading resources");
@@ -765,7 +771,7 @@ public sealed class PDF {
             Append(Token.EndDictionary);
         }
 
-        if (images.Count > 0 || stamps.Count > 0 || importedXObjects.Count > 0) {
+        if (images.Count > 0 || stamps.Count > 0 || formNumbers.Count > 0 || importedXObjects.Count > 0) {
             Append("/XObject\n");
             Append(Token.BeginDictionary);
             AppendImportedEntries(importedXObjects);
@@ -781,6 +787,13 @@ public sealed class PDF {
                 Append(stamp.objNumber);
                 Append(' ');
                 Append(stamp.objNumber);
+                Append(" 0 R\n");
+            }
+            foreach (int number in formNumbers) {
+                Append("/Fm");
+                Append(number);
+                Append(' ');
+                Append(number);
                 Append(" 0 R\n");
             }
             Append(Token.EndDictionary);

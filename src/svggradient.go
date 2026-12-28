@@ -234,7 +234,11 @@ func svgFraction(value string, given float64) float64 {
 //
 // spent is the number of pieces of the shadings of the image so far, which
 // the fill adds its own to.
-func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, spent *int) (*svgGradientFill, bool) {
+//
+// reach is how far from the shape is drawn, in its user space, for a stroke: a
+// reflected or repeated gradient goes as far.
+func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, reach float64, spent *int) (
+	*svgGradientFill, bool) {
 	f := &svgGradientFill{alpha: g.stops[0].opacity}
 	sum := 0.0
 	same := true
@@ -298,7 +302,7 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, spent *int)
 	inverse, _ := svgInverse(m)
 	var points [][2]float64
 	if g.spread != svgSpreadPad {
-		points = svgCorners(operations, svgMultiply(inverse, state.matrix))
+		points = svgCorners(operations, reach, svgMultiply(inverse, state.matrix))
 	}
 	var coords []float64
 	t0, t1 := 0.0, 1.0
@@ -378,10 +382,11 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, spent *int)
 
 // paddedFill is fill for a gradient whose reflections or repeats would be too
 // many to draw: it is drawn padded instead.
-func (g *svgGradient) paddedFill(state *svgState, operations []*svgPathOp, spent *int) (*svgGradientFill, bool) {
+func (g *svgGradient) paddedFill(state *svgState, operations []*svgPathOp, spent *int) (
+	*svgGradientFill, bool) {
 	padded := *g
 	padded.spread = svgSpreadPad
-	return padded.fill(state, operations, spent)
+	return padded.fill(state, operations, 0.0, spent)
 }
 
 // shadingDictionary writes the entries of the shading of the gradient, of the
@@ -550,12 +555,22 @@ func svgCubicReach(p0, p1, p2, p3 float64) (float64, float64) {
 
 // svgCorners returns the points of the operations, their control points too,
 // moved by the matrix: a hull of the shape, for how far a gradient goes.
-func svgCorners(operations []*svgPathOp, m [6]float64) [][2]float64 {
+func svgCorners(operations []*svgPathOp, reach float64, m [6]float64) [][2]float64 {
 	points := make([][2]float64, 0, len(operations)*3)
-	add := func(x, y float32) {
+	point := func(x, y float64) {
 		points = append(points, [2]float64{
-			float64(m[0]*float64(x)) + float64(m[2]*float64(y)) + m[4],
-			float64(m[1]*float64(x)) + float64(m[3]*float64(y)) + m[5]})
+			float64(m[0]*x) + float64(m[2]*y) + m[4],
+			float64(m[1]*x) + float64(m[3]*y) + m[5]})
+	}
+	add := func(x, y float32) {
+		if reach == 0.0 {
+			point(float64(x), float64(y))
+			return
+		}
+		point(float64(x)-reach, float64(y)-reach)
+		point(float64(x)+reach, float64(y)-reach)
+		point(float64(x)-reach, float64(y)+reach)
+		point(float64(x)+reach, float64(y)+reach)
 	}
 	for _, op := range operations {
 		switch op.cmd {

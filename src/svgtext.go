@@ -27,8 +27,9 @@ type svgText struct {
 	// The transform from the user space of the text element to the space of
 	// the svg element, and after the svg element is drawn at its size, to the
 	// space of the image.
-	matrix [6]float64
-	runs   []*svgTextRun
+	matrix   [6]float64
+	viewport [2]float64 // Of the svg element it is in, in user units, for its gradients
+	runs     []*svgTextRun
 
 	// A tspan with a systemLanguage: an image is read before the language is
 	// known, so all the runs are kept as they were read, and the ones drawn
@@ -67,27 +68,28 @@ func (move *svgTextMove) applyTo(pending *[4]float64) {
 // svgTextRun holds the characters of a text or a tspan element between the
 // elements in it.
 type svgTextRun struct {
-	text        string
-	x, y        float64 // Where the run starts, if it says, or NaN: a new chunk
-	dx, dy      float64 // How far it moves from where the run before it ends
-	fontSize    float32
-	weight      int // The font-weight, 400 normal and 700 bold
-	italic      bool
-	family      int // bundledSans, bundledSerif or bundledMono
-	anchor      int // 0 start, 1 middle, 2 end
-	baseline    int // 0 alphabetic, 1 middle, 2 hanging
-	fill        int32
-	stroke      int32
-	fillAlpha   float32
-	strokeAlpha float32
-	strokeWidth float32 // In the user space of the text element
-	strokeFirst bool
-	miterLimit  float32
-	lineJoin    joinstyle.JoinStyle
-	invisible   bool          // It keeps its place in the text, and a clip path leaves it out
-	choices     []svgChoice   // Those of its element, and of the text
-	moves       []svgTextMove // Of the elements that start at the run
-	read        string        // The text as read, of a text with languages
+	text         string
+	x, y         float64 // Where the run starts, if it says, or NaN: a new chunk
+	dx, dy       float64 // How far it moves from where the run before it ends
+	fontSize     float32
+	weight       int // The font-weight, 400 normal and 700 bold
+	italic       bool
+	family       int // bundledSans, bundledSerif or bundledMono
+	anchor       int // 0 start, 1 middle, 2 end
+	baseline     int // 0 alphabetic, 1 middle, 2 hanging
+	fill         int32
+	stroke       int32
+	fillAlpha    float32
+	strokeAlpha  float32
+	strokeWidth  float32      // In the user space of the text element
+	fillGradient *svgGradient // The gradient the fill is, or nil; a stroke is drawn in its mean color
+	strokeFirst  bool
+	miterLimit   float32
+	lineJoin     joinstyle.JoinStyle
+	invisible    bool          // It keeps its place in the text, and a clip path leaves it out
+	choices      []svgChoice   // Those of its element, and of the text
+	moves        []svgTextMove // Of the elements that start at the run
+	read         string        // The text as read, of a text with languages
 
 	// Where the run is placed: its start, on its baseline, and its width.
 	px, py float32
@@ -256,4 +258,51 @@ func (run *svgTextRun) drawn() string {
 		return strings.ReplaceAll(run.text, "−", "-")
 	}
 	return run.text
+}
+
+// gradient returns how a run of the text is drawn in the gradient: the color
+// and the alpha, those given unless the gradient is one color, and the gradient
+// itself, or nil when it is one color or cannot be drawn. The bounding box of a
+// gradient in objectBoundingBox units is that of the whole text element, from
+// the ascent to the descent of its fonts, once its runs are placed. spent is as
+// in fill.
+func (text *svgText) gradient(g *svgGradient, color int32, alpha float32, spent *int) (
+	int32, float32, *svgGradientFill) {
+	first := true
+	var x0, y0, x1, y1 float32
+	for _, run := range text.runs {
+		if run.drawn() == "" || !(run.fontSize > 0.0) {
+			continue
+		}
+		top := run.py - run.font.GetAscent(run.fontSize)
+		bottom := run.py + run.font.GetDescent(run.fontSize)
+		if first || run.px < x0 {
+			x0 = run.px
+		}
+		if first || top < y0 {
+			y0 = top
+		}
+		if first || run.px+run.width > x1 {
+			x1 = run.px + run.width
+		}
+		if first || bottom > y1 {
+			y1 = bottom
+		}
+		first = false
+	}
+	b := new(svgBuilder)
+	b.moveTo(float64(x0), float64(y0))
+	b.lineTo(float64(x1), float64(y1))
+	state := newSVGState()
+	state.matrix = text.matrix
+	state.viewport = text.viewport
+	f, ok := g.fill(&state, b.operations, 0.0, spent)
+	if !ok {
+		return color, alpha, nil
+	}
+	alpha = float32(float64(alpha) * f.alpha)
+	if f.solid {
+		return f.color, alpha, nil
+	}
+	return color, alpha, f
 }

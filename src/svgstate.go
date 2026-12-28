@@ -69,15 +69,19 @@ type svgState struct {
 	markerMid        string
 	markerEnd        string
 	clipPath         string // The id of the clip path of the element itself, not inherited
+	mask             string // The id of its mask, not inherited
+	maskAlpha        bool   // mask-type="alpha", of a mask element, not inherited
 	// The overflow of the element, not inherited unless it says inherit; "" unless given
 	overflow string
 	clips    []*svgPath // The clip paths of the element and of its ancestors; never changed in place
 	// The children of the switches it is in, and its tests of systemLanguage; never changed in place
 	choices []svgChoice
 	paints  map[string]int32 // The colors of the gradients, by id, shared by every state
-	// The gradients, by id, shared by every state, and the one the fill is, or nil
-	gradients    map[string]*svgGradient
-	fillGradient *svgGradient
+	// The gradients, by id, shared by every state, and those the fill and the
+	// stroke are, or nil
+	gradients      map[string]*svgGradient
+	fillGradient   *svgGradient
+	strokeGradient *svgGradient
 }
 
 // svgMiterLimit is the stroke-miterlimit of SVG unless given; that of a PDF
@@ -280,18 +284,20 @@ func (state *svgState) setProperty(colorMap map[string]int32, name, value string
 		if !ok {
 			return nil
 		}
+		var gradient *svgGradient
+		if strings.HasPrefix(value, "url(") {
+			gradient = state.gradients[svgURLId(value)]
+		}
 		if name == "fill" {
 			state.fill = paint
 			state.fillAlpha = alpha
 			state.fillCurrent = current
-			state.fillGradient = nil
-			if strings.HasPrefix(value, "url(") {
-				state.fillGradient = state.gradients[svgURLId(value)]
-			}
+			state.fillGradient = gradient
 		} else {
 			state.stroke = paint
 			state.strokeAlpha = alpha
 			state.strokeCurrent = current
+			state.strokeGradient = gradient
 		}
 	case "color":
 		c, alpha, ok, err := parseSVGColor(colorMap, value)
@@ -431,6 +437,10 @@ func (state *svgState) setProperty(colorMap map[string]int32, name, value string
 		state.markerEnd = state.markerStart
 	case "clip-path":
 		state.clipPath = svgURLId(value)
+	case "mask":
+		state.mask = svgURLId(value)
+	case "mask-type":
+		state.maskAlpha = value == "alpha"
 	}
 	return nil
 }

@@ -62,14 +62,18 @@ class SVGState {
     String markerMid = null;
     String markerEnd = null;
     String clipPath = null;             // The id of the clip path of the element itself, not inherited
+    String mask = null;                 // The id of its mask, not inherited
+    boolean maskAlpha = false;          // mask-type="alpha", of a mask element, not inherited
     String overflow = null;             // The overflow of the element, not inherited unless it says inherit
     List<SVGPath> clips = null;         // The clip paths of the element and of its ancestors
     // The children of the switches it is in, and its tests of systemLanguage; never changed in place
     List<SVGImage.Choice> choices = null;
     Map<String, Integer> paints = null; // The colors of the gradients, by id, shared by every state
-    // The gradients, by id, shared by every state, and the one the fill is, or null
+    // The gradients, by id, shared by every state, and those the fill and the
+    // stroke are, or null
     Map<String, SVGGradient> gradients = null;
     SVGGradient fillGradient = null;
+    SVGGradient strokeGradient = null;
 
     /**
      * The state of the svg element before its attributes: an SVG fills black,
@@ -116,10 +120,13 @@ class SVGState {
         this.markerEnd = parent.markerEnd;
         this.clips = parent.clips;
         this.choices = parent.choices;
+        this.mask = parent.mask;            // For draw, which keeps a copy of a state with a mask
+        this.maskAlpha = parent.maskAlpha;
         this.overflow = parent.overflow;    // For a use element, as the parent of what it draws
         this.paints = parent.paints;
         this.gradients = parent.gradients;
         this.fillGradient = parent.fillGradient;
+        this.strokeGradient = parent.strokeGradient;
     }
 
     /**
@@ -439,6 +446,10 @@ class SVGState {
             this.markerEnd = this.markerStart;
         } else if (name.equals("clip-path")) {
             this.clipPath = urlId(value);
+        } else if (name.equals("mask")) {
+            this.mask = urlId(value);
+        } else if (name.equals("mask-type")) {
+            this.maskAlpha = value.equals("alpha");
         }
     }
 
@@ -616,8 +627,8 @@ class SVGState {
     }
 
     // Sets the fill or the stroke: none, currentColor, a color, or a url of a
-    // gradient, which PDFjet draws in the mean color of its stops, and a fill
-    // as the gradient itself where it can (fillGradient). A url of
+    // gradient, which PDFjet draws as the gradient itself where it can
+    // (fillGradient, strokeGradient), or else in the mean color of its stops. A url of
     // anything else, a pattern or an element that is not there, is the color
     // after it, which SVG draws when it cannot draw the url, or none, as a
     // browser draws it. A value it cannot read leaves the paint as it is
@@ -654,19 +665,21 @@ class SVGState {
             }
             paint = c;
         }
+        SVGGradient shading = null;
+        if (given.startsWith("url(")) {
+            String id = urlId(given);
+            shading = (id == null || gradients == null) ? null : gradients.get(id);
+        }
         if (name.equals("fill")) {
             this.fill = paint;
             this.fillAlpha = alpha[0];
             this.fillCurrent = current;
-            this.fillGradient = null;
-            if (given.startsWith("url(")) {
-                String id = urlId(given);
-                this.fillGradient = (id == null || gradients == null) ? null : gradients.get(id);
-            }
+            this.fillGradient = shading;
         } else {
             this.stroke = paint;
             this.strokeAlpha = alpha[0];
             this.strokeCurrent = current;
+            this.strokeGradient = shading;
         }
     }
 

@@ -67,6 +67,15 @@ func FuzzSVGImage(f *testing.F) {
 		`<rect x="5" y="5" width="20" height="10" fill="url(#a)"/>` +
 		`<g fill="url(#b)" transform="skewX(15)"><circle cx="30" cy="30" r="12"/>` +
 		`<path d="M0 40 C10 50 20 30 30 45 Z" fill-rule="evenodd"/></g></svg>`)
+	// Masks, of luminosity and of alpha, one in another, their units and their
+	// regions, and gradients on a stroke and on a text.
+	f.Add(`<svg width="100" height="100" viewBox="0 0 50 50"><linearGradient id="g"><stop stop-color="red"/>` +
+		`<stop offset="1" stop-color="blue" stop-opacity="0.2"/></linearGradient>` +
+		`<mask id="m" maskUnits="userSpaceOnUse" x="1" y="10%" width="40" height="40"><g mask="url(#n)">` +
+		`<rect width="50" height="50" fill="url(#g)"/></g></mask>` +
+		`<mask id="n" mask-type="alpha" maskContentUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".4"/></mask>` +
+		`<g mask="url(#m)" stroke="url(#g)" stroke-dasharray="3 1"><path d="M5 5 L40 9 L9 40 Z" mask="url(#n)"/>` +
+		`<text x="5" y="30" fill="url(#g)">Text</text></g></svg>`)
 	f.Fuzz(func(t *testing.T, svg string) {
 		fuzzRun(t, len(svg), func() {
 			fuzzDrawSVGDocument(t, svg, false)

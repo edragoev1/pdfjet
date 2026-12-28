@@ -28,6 +28,20 @@ class SVGPath {
     var parts: [SVGPath]? = nil             // Of a clip path that clips with texts: one for each, with its text
     var glyphs = 0                          // Of such a clip path: what is written for its texts, as operations
     var gradient: SVGGradientFill? = nil    // The gradient the fill is, or nil for its color
+    var strokeGradient: SVGGradientFill? = nil  // The gradient the stroke is, or nil for its color
+    // Of an element with a mask, which has no operations: what it draws, and
+    // what its mask does, whose alpha fades it, or else its luminosity
+    var group: [SVGPath]? = nil
+    var mask: [SVGPath]? = nil
+    var maskAlpha = false
+
+    // Returns the gradients of the fill and of the stroke, those it has.
+    func gradients() -> [SVGGradientFill] {
+        if gradient == nil && strokeGradient == nil {
+            return []
+        }
+        return [gradient, strokeGradient].compactMap { $0 }
+    }
 
     // Returns true when it is in the children chosen of the switches it is in.
     func isChosen() -> Bool {

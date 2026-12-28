@@ -108,7 +108,10 @@ internal class SVGGradient {
     //
     // spent is the number of pieces of the shadings of the image so far, which
     // the fill adds its own to.
-    internal SVGGradientFill Fill(SVGState state, List<PathOp> operations, ref int spent) {
+    //
+    // reach is how far from the shape is drawn, in its user space, for a
+    // stroke: a reflected or repeated gradient goes as far.
+    internal SVGGradientFill Fill(SVGState state, List<PathOp> operations, double reach, ref int spent) {
         SVGGradientFill f = new SVGGradientFill();
         f.alpha = stops[0].opacity;
         double sum = 0.0;
@@ -161,7 +164,7 @@ internal class SVGGradient {
         double[] inverse = Inverse(m);
         List<double[]> points = null;
         if (spread != SPREAD_PAD) {
-            points = Corners(operations, SVGState.Multiply(inverse, state.matrix));
+            points = Corners(operations, reach, SVGState.Multiply(inverse, state.matrix));
         }
         double[] coords;
         double t0 = 0.0;
@@ -278,7 +281,7 @@ internal class SVGGradient {
     private SVGGradientFill PaddedFill(SVGState state, List<PathOp> operations, ref int spent) {
         SVGGradient padded = (SVGGradient) MemberwiseClone();
         padded.spread = SPREAD_PAD;
-        return padded.Fill(state, operations, ref spent);
+        return padded.Fill(state, operations, 0.0, ref spent);
     }
 
     // A piece of the function of a shading: from where to where, and the
@@ -493,25 +496,37 @@ internal class SVGGradient {
 
     // Returns the points of the operations, their control points too, moved by
     // the matrix: a hull of the shape, for how far a gradient goes.
-    internal static List<double[]> Corners(List<PathOp> operations, double[] m) {
+    internal static List<double[]> Corners(List<PathOp> operations, double reach, double[] m) {
         List<double[]> points = new List<double[]>(operations.Count*3);
         foreach (PathOp op in operations) {
             if (op.cmd == 'C') {
-                points.Add(Moved(m, op.x1, op.y1));
-                points.Add(Moved(m, op.x2, op.y2));
-                points.Add(Moved(m, op.x, op.y));
+                AddCorners(points, reach, m, op.x1, op.y1);
+                AddCorners(points, reach, m, op.x2, op.y2);
+                AddCorners(points, reach, m, op.x, op.y);
             } else if (op.cmd == 'M' || op.cmd == 'L') {
-                points.Add(Moved(m, op.x, op.y));
+                AddCorners(points, reach, m, op.x, op.y);
             }
         }
         return points;
     }
 
+    // Adds the point moved by the matrix, or the corners as far as the reach from it.
+    private static void AddCorners(List<double[]> points, double reach, double[] m, float x, float y) {
+        if (reach == 0.0) {
+            points.Add(Moved(m, (double) x, (double) y));
+            return;
+        }
+        points.Add(Moved(m, (double) x - reach, (double) y - reach));
+        points.Add(Moved(m, (double) x + reach, (double) y - reach));
+        points.Add(Moved(m, (double) x - reach, (double) y + reach));
+        points.Add(Moved(m, (double) x + reach, (double) y + reach));
+    }
+
     // Returns the point moved by the matrix.
-    private static double[] Moved(double[] m, float x, float y) {
+    private static double[] Moved(double[] m, double x, double y) {
         return new double[] {
-            m[0]*(double) x + m[2]*(double) y + m[4],
-            m[1]*(double) x + m[3]*(double) y + m[5]};
+            m[0]*x + m[2]*y + m[4],
+            m[1]*x + m[3]*y + m[5]};
     }
 
     // Returns the inverse of a matrix, or the identity for one that flattens.

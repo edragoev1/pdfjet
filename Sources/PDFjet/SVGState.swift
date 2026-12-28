@@ -52,13 +52,17 @@ struct SVGState {
     var markerMid: String? = nil
     var markerEnd: String? = nil
     var clipPath: String? = nil             // The id of the clip path of the element itself, not inherited
+    var mask: String? = nil                 // The id of its mask, not inherited
+    var maskAlpha = false                   // mask-type="alpha", of a mask element, not inherited
     var overflow: String? = nil             // The overflow of the element, not inherited unless it says inherit
     var clips: [SVGPath]? = nil             // The clip paths of the element and of its ancestors
     var choices: [Choice]? = nil            // The children of the switches it is in, and its tests of systemLanguage
     var paints: [[UInt8]: Int32]? = nil     // The colors of the gradients, by the bytes of their ids
-    // The gradients, by the bytes of their ids, shared by every state, and the one the fill is, or nil
+    // The gradients, by the bytes of their ids, shared by every state, and those the fill and the
+    // stroke are, or nil
     var gradients: [[UInt8]: SVGGradient]? = nil
     var fillGradient: SVGGradient? = nil
+    var strokeGradient: SVGGradient? = nil
 
     // The matrices of transforms are [a b c d e f], which take x, y to
     // a*x + c*y + e, b*x + d*y + f, as SVG writes them.
@@ -109,18 +113,20 @@ struct SVGState {
             guard let (color, alpha, current) = paint else {
                 return
             }
+            var gradient: SVGGradient? = nil
+            if SVGState.hasPrefix(value, "url("), let id = SVGState.urlId(value) {
+                gradient = gradients?[Array(id.utf8)]
+            }
             if name == "fill" {
                 fill = color
                 fillAlpha = alpha
                 fillCurrent = current
-                fillGradient = nil
-                if SVGState.hasPrefix(value, "url("), let id = SVGState.urlId(value) {
-                    fillGradient = gradients?[Array(id.utf8)]
-                }
+                fillGradient = gradient
             } else {
                 stroke = color
                 strokeAlpha = alpha
                 strokeCurrent = current
+                strokeGradient = gradient
             }
         case "color":
             do {
@@ -250,6 +256,10 @@ struct SVGState {
             markerEnd = markerStart
         case "clip-path":
             clipPath = SVGState.urlId(value)
+        case "mask":
+            mask = SVGState.urlId(value)
+        case "mask-type":
+            maskAlpha = value == "alpha"
         default:
             break
         }

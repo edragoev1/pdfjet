@@ -57,6 +57,7 @@ type Page struct {
 	// raised by, past the names it holds, and the resources drawn with
 	resourceBase  int
 	readResources []readResource
+	form          *formDrawing // The form being drawn, or nil
 	// Whether a text rendering mode other than 0 was written
 	renderingModeSet bool
 	width            float32
@@ -246,6 +247,8 @@ type readResource struct {
 	mask  *readSoftMask
 	stamp *Stamp
 	group *OptionalContentGroup
+	form  *pageForm // A form of an SVG image
+	font  *Font     // A font a form draws text in
 }
 
 // inObjects returns true for an object that is among the objects.
@@ -263,6 +266,10 @@ type readSoftMask struct {
 	content string
 	shading string
 	state   *PDFobj // The graphics state, once it is added to the objects
+	// The group of a mask of an SVG image, in place of the content and the
+	// shading, whose alpha is the mask or else its luminosity
+	form  *pageForm
+	alpha bool
 }
 
 // NewPage constructs page object and adds it to the PDF document.
@@ -339,19 +346,7 @@ func (page *Page) Complete(objects *[]*PDFobj) {
 	page.RestoreGraphicsState()
 	page.checkBalanced()
 	for _, resource := range page.readResources {
-		value := resource.value
-		if resource.mask != nil {
-			value = page.addSoftMaskObjects(resource.mask, objects)
-		} else if resource.stamp != nil {
-			value = resource.stamp.addToObjects(objects)
-		} else if resource.group != nil {
-			value = resource.group.addToObjects(objects)
-		} else if resource.number != 0 {
-			written := newPDFobj().setNumber(len(*objects) + 1)
-			written.writtenNumber = resource.number
-			*objects = append(*objects, written)
-			value = []string{strconv.Itoa(written.number), "0", "R"}
-		}
+		value := page.addReadResource(resource, objects)
 		page.pageObj.addResourceEntry(resource.category, resource.name, value, objects)
 	}
 	if !page.pageObj.wrapContents([]byte("q\n"), append([]byte("Q\n"), page.getContent()...), objects) {
@@ -385,6 +380,33 @@ func (page *Page) Complete(objects *[]*PDFobj) {
 	page.destinations = nil
 }
 
+// addReadResource returns the value of the resource in the dictionary of its
+// category, and adds what it refers to to the objects.
+func (page *Page) addReadResource(resource readResource, objects *[]*PDFobj) []string {
+	number := resource.number
+	if resource.mask != nil {
+		return page.addSoftMaskObjects(resource.mask, objects)
+	} else if resource.stamp != nil {
+		return resource.stamp.addToObjects(objects)
+	} else if resource.group != nil {
+		return resource.group.addToObjects(objects)
+	} else if resource.form != nil {
+		return resource.form.addToObjects(page, objects)
+	} else if resource.font != nil {
+		number = resource.font.objNumber
+		if resource.font.pdf == nil {
+			return []string{strconv.Itoa(number), "0", "R"} // A font of the objects
+		}
+	}
+	if number == 0 {
+		return resource.value
+	}
+	written := newPDFobj().setNumber(len(*objects) + 1)
+	written.writtenNumber = number
+	*objects = append(*objects, written)
+	return []string{strconv.Itoa(written.number), "0", "R"}
+}
+
 // resourceName returns the name for a resource of the PDF on this page, and
 // keeps it for Complete on a page that was read: the resources of the PDF do
 // not reach that page, whose own resources have to name it, and its own names
@@ -396,20 +418,32 @@ func (page *Page) resourceName(category, prefix string, n int, value []string, n
 }
 
 // readResourceName returns the name of the resource, the prefix and the
-// number, and keeps the resource under it on a page that was read.
+// number, and keeps the resource under it on a page that was read, and in a
+// form, which names its own.
 func (page *Page) readResourceName(resource readResource, prefix string, n int) string {
-	if page.pageObj == nil {
-		return prefix + strconv.Itoa(n)
+	if page.pageObj != nil {
+		n += page.resourceBase
 	}
-	name := prefix + strconv.Itoa(page.resourceBase+n)
-	for _, kept := range page.readResources {
-		if kept.name == name {
-			return name
+	resource.name = prefix + strconv.Itoa(n)
+	page.keepResource(resource)
+	return resource.name
+}
+
+// keepResource keeps the resource under its name, once, for the form being
+// drawn, or else for the page that was read.
+func (page *Page) keepResource(resource readResource) {
+	resources := &page.readResources
+	if page.form != nil {
+		resources = &page.form.resources
+	} else if page.pageObj == nil {
+		return
+	}
+	for _, kept := range *resources {
+		if kept.name == resource.name {
+			return
 		}
 	}
-	resource.name = name
-	page.readResources = append(page.readResources, resource)
-	return name
+	*resources = append(*resources, resource)
 }
 
 // checkBalanced records a SaveGraphicsState without its RestoreGraphicsState,
@@ -1629,7 +1663,13 @@ func (page *Page) softMaskName(shading, content string, box [4]float32) string {
 // returns a reference to the graphics state.
 func (page *Page) addSoftMaskObjects(mask *readSoftMask, objects *[]*PDFobj) []string {
 	state := mask.state
-	if !inObjects(state, *objects) {
+	if !inObjects(state, *objects) && mask.form != nil {
+		mask.form.addToObjects(page, objects)
+		state = newPDFobj().setNumber(len(*objects) + 1)
+		state.dict = maskEntries(mask.form.object.number, mask.alpha)
+		*objects = append(*objects, state)
+		mask.state = state
+	} else if !inObjects(state, *objects) {
 		stream := []byte(mask.content)
 		filter := []string(nil)
 		if page.pdf.contentStreamsCompression {
@@ -2550,6 +2590,13 @@ func (page *Page) writeTextFont(font *Font, fontSize float32, precise bool) *Pag
 	page.writtenFontPrecise = precise
 	if font.pdf == nil || font.pdf == page.pdf {
 		font.referenced = true // Never a write to the font of another PDF
+	}
+	if page.form != nil {
+		name := font.fontID
+		if name == "" {
+			name = "F" + strconv.Itoa(font.objNumber)
+		}
+		page.keepResource(readResource{category: "/Font", name: "/" + name, font: font})
 	}
 	if font.fontID != "" {
 		page.appendByte('/')

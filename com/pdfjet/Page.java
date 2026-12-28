@@ -29,6 +29,7 @@ final public class Page {
     // raised by, past the names it holds, and the resources drawn with
     private int resourceBase;
     private final List<ReadResource> readResources = new ArrayList<ReadResource>();
+    private FormDrawing form = null;        // The form being drawn, or null
     /** The object number of this page. */
     protected int objNumber;
     /** The content stream of this page. */
@@ -342,20 +343,7 @@ final public class Page {
         restoreGraphicsState();
         checkBalanced();
         for (ReadResource resource : readResources) {
-            List<String> value = resource.value;
-            if (resource.source instanceof ReadSoftMask) {
-                value = addSoftMaskObjects((ReadSoftMask) resource.source, objects);
-            } else if (resource.source instanceof Stamp) {
-                value = ((Stamp) resource.source).addToObjects(objects);
-            } else if (resource.source instanceof OptionalContentGroup) {
-                value = ((OptionalContentGroup) resource.source).addToObjects(objects);
-            } else if (resource.number != 0) {
-                PDFobj written = new PDFobj();
-                written.number = objects.size() + 1;
-                written.writtenNumber = resource.number;
-                objects.add(written);
-                value = Arrays.asList(String.valueOf(written.number), "0", "R");
-            }
+            List<String> value = addReadResource(resource, objects);
             pageObj.addResourceEntry(resource.category, resource.name, value, objects);
         }
         byte[] content = getContent();
@@ -397,6 +385,40 @@ final public class Page {
         destinations.clear();
     }
 
+    // Returns the value of the resource in the dictionary of its category, and
+    // adds what it refers to to the objects.
+    List<String> addReadResource(ReadResource resource, List<PDFobj> objects) {
+        int number = resource.number;
+        if (resource.source instanceof ReadSoftMask) {
+            return addSoftMaskObjects((ReadSoftMask) resource.source, objects);
+        } else if (resource.source instanceof Stamp) {
+            return ((Stamp) resource.source).addToObjects(objects);
+        } else if (resource.source instanceof OptionalContentGroup) {
+            return ((OptionalContentGroup) resource.source).addToObjects(objects);
+        } else if (resource.source instanceof PageForm) {
+            return ((PageForm) resource.source).addToObjects(this, objects);
+        } else if (resource.source instanceof Font) {
+            Font font = (Font) resource.source;
+            number = font.objNumber;
+            if (font.pdf == null) {
+                return reference(number);   // A font of the objects
+            }
+        }
+        if (number == 0) {
+            return resource.value;
+        }
+        PDFobj written = new PDFobj();
+        written.number = objects.size() + 1;
+        written.writtenNumber = number;
+        objects.add(written);
+        return reference(written.number);
+    }
+
+    // Returns a reference to the object of the number.
+    static List<String> reference(int number) {
+        return Arrays.asList(String.valueOf(number), "0", "R");
+    }
+
     // Returns the name for a resource of the PDF on this page, and keeps it for
     // complete on a page that was read: the resources of the PDF do not reach
     // that page, whose own resources have to name it, and its own names stay as
@@ -408,7 +430,7 @@ final public class Page {
     }
 
     // Returns the name, the prefix and the number, of what complete adds to
-    // the objects of this page that was read: a fade, a stamp or a group.
+    // the objects of this page that was read: a fade, a stamp, a group or a form.
     String readResourceName(String category, String prefix, int n, Object source) {
         return readResourceName(category, prefix, n, null, 0, source);
     }
@@ -425,20 +447,33 @@ final public class Page {
     }
 
     // Returns the name of the resource, the prefix and the number, and keeps
-    // the resource under it on a page that was read.
+    // the resource under it on a page that was read, and in a form, which names
+    // its own.
     private String readResourceName(
             String category, String prefix, int n, List<String> value, int number, Object source) {
-        if (pageObj == null) {
-            return prefix + n;
+        if (pageObj != null) {
+            n += resourceBase;
         }
-        String name = prefix + (resourceBase + n);
-        for (ReadResource resource : readResources) {
-            if (resource.name.equals(name)) {
-                return name;
+        String name = prefix + n;
+        keepResource(new ReadResource(category, name, value, number, source));
+        return name;
+    }
+
+    // Keeps the resource under its name, once, for the form being drawn, or
+    // else for the page that was read.
+    private void keepResource(ReadResource resource) {
+        List<ReadResource> resources = readResources;
+        if (form != null) {
+            resources = form.resources;
+        } else if (pageObj == null) {
+            return;
+        }
+        for (ReadResource kept : resources) {
+            if (kept.name.equals(resource.name)) {
+                return;
             }
         }
-        readResources.add(new ReadResource(category, name, value, number, source));
-        return name;
+        resources.add(resource);
     }
 
     /**
@@ -2679,6 +2714,10 @@ final public class Page {
         if (font.pdf == null || font.pdf == pdf) {
             font.referenced = true;     // Never a write to the font of another PDF
         }
+        if (form != null) {
+            String name = (font.fontID != null) ? font.fontID : "F" + font.objNumber;
+            keepResource(new ReadResource("/Font", "/" + name, null, 0, font));
+        }
         if (font.fontID != null) {
             append('/');
             append(font.fontID);
@@ -2921,7 +2960,14 @@ final public class Page {
     // a reference to the graphics state.
     private List<String> addSoftMaskObjects(ReadSoftMask mask, List<PDFobj> objects) {
         PDFobj state = mask.state;
-        if (!inObjects(state, objects)) {
+        if (!inObjects(state, objects) && mask.form != null) {
+            mask.form.addToObjects(this, objects);
+            state = new PDFobj();
+            state.number = objects.size() + 1;
+            state.dict.addAll(PageForm.maskEntries(mask.form.object.number, mask.alpha));
+            objects.add(state);
+            mask.state = state;
+        } else if (!inObjects(state, objects)) {
             byte[] stream = Util.utf8(mask.content);
             PDFobj group = new PDFobj();
             group.number = objects.size() + 1;
@@ -2946,6 +2992,137 @@ final public class Page {
             mask.state = state;
         }
         return Arrays.asList(String.valueOf(state.number), "0", "R");
+    }
+
+    // A form being drawn, and what its page has meanwhile.
+    private static final class FormDrawing {
+        final FormDrawing outer;
+        final ByteArrayOutputStream buf;
+        final boolean renderingModeSet;
+        final List<ReadResource> resources = new ArrayList<ReadResource>();
+
+        FormDrawing(FormDrawing outer, ByteArrayOutputStream buf, boolean renderingModeSet) {
+            this.outer = outer;
+            this.buf = buf;
+            this.renderingModeSet = renderingModeSet;
+        }
+    }
+
+    // Draws what follows in a form, until endForm. The form sets all it draws
+    // with: the graphics state the group of a soft mask starts with is not one
+    // a reader can be relied on for.
+    void beginForm() {
+        form = new FormDrawing(form, buf, renderingModeSet);
+        buf = new ContentBuffer(1024);
+        renderingModeSet = true;
+        saveGraphicsState();
+        brushColorWritten = false;
+        penColorWritten = false;
+        penWidthWritten = false;
+        writtenFont = null;
+        append("[] 0 d\n0 J\n0 j\n4 M\n");
+    }
+
+    // Returns the form drawn since beginForm, one for each content however often
+    // it is drawn: its bounding box on the page, and the color space of its
+    // transparency group, or "" for none.
+    PageForm endForm(float[] box, String group) {
+        restoreGraphicsState();
+        StringBuilder bbox = new StringBuilder(64);
+        for (int i = 0; i < box.length; i++) {
+            if (i > 0) {
+                bbox.append(' ');
+            }
+            bbox.append(new String(FastFloat.toByteArray(box[i]), StandardCharsets.US_ASCII));
+        }
+        PageForm drawn = new PageForm(bbox.toString(), group, buf.toByteArray(), form.resources);
+        buf = form.buf;
+        renderingModeSet = form.renderingModeSet;
+        form = form.outer;
+        // The names of a page that was read are raised by a number of its own
+        int base = (pageObj != null) ? resourceBase : -1;
+        String key = base + "\n" + drawn.bbox + "\n" + group + "\n"
+                + new String(drawn.content, StandardCharsets.ISO_8859_1);
+        PageForm made = pdf.forms.get(key);
+        if (made != null) {
+            return made;
+        }
+        if (pageObj != null) {
+            drawn.n = ++pdf.readStamps;     // Named among the stamps
+        } else {
+            try {
+                drawn.write(pdf);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            pdf.formNumbers.add(drawn.n);
+        }
+        pdf.forms.put(key, drawn);
+        return drawn;
+    }
+
+    // Draws the form on the page, or in the form being drawn.
+    void drawForm(PageForm drawn) {
+        if (pageObj != null) {
+            append(readResourceName("/XObject", "/Fm", drawn.n, drawn));
+        } else {
+            append(resourceName("/XObject", "/Fm", drawn.n, null, drawn.n));
+        }
+        append(" Do\n");
+    }
+
+    // Fades what is drawn next by the form: by its luminosity, or by its alpha.
+    void setFormMask(PageForm drawn, boolean alpha) {
+        String key = String.join(" ", PageForm.maskEntries(drawn.n, alpha));
+        if (pageObj != null) {
+            ReadSoftMask mask = pdf.readSoftMasks.get(key);
+            if (mask == null) {
+                mask = new ReadSoftMask(pdf.readSoftMasks.size() + 1, drawn, alpha);
+                pdf.readSoftMasks.put(key, mask);
+            }
+            append(readResourceName("/ExtGState", "/SM", mask.n, mask));
+        } else {
+            Integer n = pdf.softMasks.get(key);
+            if (n == null) {
+                try {
+                    pdf.newObj();
+                    pdf.append(key);
+                    pdf.append("\n");
+                    pdf.endObj();
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                n = pdf.getObjNumber();
+                pdf.softMasks.put(key, n);
+            }
+            append(resourceName("/ExtGState", "/SM", n, null, n));
+        }
+        append(" gs\n");
+    }
+
+    // Sets the color of the fill, or of the stroke, in the form being drawn to
+    // the shading of the entries, by the matrix to the coordinates of the page,
+    // its six numbers written. A pattern is in the coordinates of the form it is
+    // a resource of, those of the page transformed or not, where a pattern on
+    // the page would not move with the page.
+    void setPattern(String shading, String matrix, boolean stroke) {
+        String entries = "/Type /Pattern /PatternType 2 /Matrix [ " + matrix + " ] /Shading << " + shading + " >>";
+        Integer n = pdf.patterns.get(entries);
+        if (n == null) {
+            n = pdf.patterns.size() + 1;
+            pdf.patterns.put(entries, n);
+        }
+        List<String> value = new ArrayList<String>(Arrays.asList(entries.split(" ")));
+        value.add(0, "<<");
+        value.add(">>");
+        String name = resourceName("/Pattern", "/P", n, value, 0);
+        if (stroke) {
+            append("/Pattern CS\n" + name + " SCN\n");
+            penColorWritten = false;
+        } else {
+            append("/Pattern cs\n" + name + " scn\n");
+            brushColorWritten = false;
+        }
     }
 
     /**
@@ -4608,15 +4785,16 @@ final public class Page {
         return sb.toString();
     }
 
-    // A resource of the PDF that a page that was read draws with. It goes in the
+    // A resource of the PDF that a page that was read, or a form, draws with. It goes in the
     // category of the resources of the page, like /ExtGState, under the name: the
     // value, or a reference to the object of the PDF with the number.
-    private static final class ReadResource {
+    static final class ReadResource {
         final String category;
         final String name;
         final List<String> value;
         final int number;
-        // A fade, a stamp or a group, whose objects complete adds to the objects
+        // A fade, a stamp, a group or a form of an SVG image, whose objects
+        // complete adds to the objects, or a font a form draws text in
         final Object source;
 
         ReadResource(String category, String name, List<String> value, int number, Object source) {
@@ -4637,6 +4815,10 @@ final public class Page {
         final String bbox;
         final String content;
         final String shading;
+        // The group of a mask of an SVG image, in place of the content and the
+        // shading, whose alpha is the mask or else its luminosity
+        final PageForm form;
+        final boolean alpha;
         PDFobj state; // The graphics state, once it is added to the objects
 
         ReadSoftMask(int n, String bbox, String content, String shading) {
@@ -4644,6 +4826,17 @@ final public class Page {
             this.bbox = bbox;
             this.content = content;
             this.shading = shading;
+            this.form = null;
+            this.alpha = false;
+        }
+
+        ReadSoftMask(int n, PageForm form, boolean alpha) {
+            this.n = n;
+            this.bbox = null;
+            this.content = null;
+            this.shading = null;
+            this.form = form;
+            this.alpha = alpha;
         }
     }
 }   // End of Page.java

@@ -20,6 +20,7 @@ class SVGText {
     // the svg element, and after the svg element is drawn at its size, to the
     // space of the image.
     double[] matrix;
+    double[] viewport;      // Of the svg element it is in, in user units, for its gradients
     List<Run> runs = new ArrayList<Run>();
 
     // A tspan with a systemLanguage: an image is read before the language is
@@ -77,6 +78,7 @@ class SVGText {
         float fillAlpha;
         float strokeAlpha;
         float strokeWidth;          // In the user space of the text element
+        SVGGradient fillGradient;   // The gradient the fill is, or null; a stroke is drawn in its mean color
         boolean strokeFirst;
         JoinStyle lineJoin;
         float miterLimit;
@@ -253,5 +255,68 @@ class SVGText {
     // chart are written with it.
     static String text(Run run) {
         return run.font.isCoreFont ? run.text.replace('−', '-') : run.text;
+    }
+
+    // How a run is drawn in a gradient: the color and the alpha, and the
+    // gradient, or null for the color.
+    static final class Paint {
+        final int color;
+        final float alpha;
+        final SVGGradient.Fill gradient;
+
+        Paint(int color, float alpha, SVGGradient.Fill gradient) {
+            this.color = color;
+            this.alpha = alpha;
+            this.gradient = gradient;
+        }
+    }
+
+    // Returns how a run of the text is drawn in the gradient: the color and the
+    // alpha, those given unless the gradient is one color, and the gradient
+    // itself, or null when it is one color or cannot be drawn. The bounding box
+    // of a gradient in objectBoundingBox units is that of the whole text
+    // element, from the ascent to the descent of its fonts, once its runs are
+    // placed. spent is as in SVGGradient.fill.
+    Paint gradient(SVGGradient g, int color, float alpha, int[] spent) {
+        boolean first = true;
+        float x0 = 0f;
+        float y0 = 0f;
+        float x1 = 0f;
+        float y1 = 0f;
+        for (Run run : runs) {
+            if (text(run).isEmpty() || !(run.fontSize > 0f)) {
+                continue;
+            }
+            float top = run.py - run.font.getAscent(run.fontSize);
+            float bottom = run.py + run.font.getDescent(run.fontSize);
+            if (first || run.px < x0) {
+                x0 = run.px;
+            }
+            if (first || top < y0) {
+                y0 = top;
+            }
+            if (first || run.px + run.width > x1) {
+                x1 = run.px + run.width;
+            }
+            if (first || bottom > y1) {
+                y1 = bottom;
+            }
+            first = false;
+        }
+        SVGImage.ShapeBuilder b = new SVGImage.ShapeBuilder();
+        b.moveTo((double) x0, (double) y0);
+        b.lineTo((double) x1, (double) y1);
+        SVGState state = new SVGState();
+        state.matrix = matrix;
+        state.viewport = viewport;
+        SVGGradient.Fill f = g.fill(state, b.operations, 0.0, spent);
+        if (f == null) {
+            return new Paint(color, alpha, null);
+        }
+        alpha = (float) (((double) alpha)*f.alpha);
+        if (f.solid) {
+            return new Paint(f.color, alpha, null);
+        }
+        return new Paint(color, alpha, f);
     }
 }   // End of SVGText.java

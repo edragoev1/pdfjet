@@ -20,6 +20,7 @@ internal class SVGText {
     // the svg element, and after the svg element is drawn at its size, to the
     // space of the image.
     internal double[] matrix;
+    internal double[] viewport;     // Of the svg element it is in, in user units, for its gradients
     internal List<Run> runs = new List<Run>();
 
     // A tspan with a systemLanguage: an image is read before the language is
@@ -77,6 +78,7 @@ internal class SVGText {
         internal float fillAlpha;
         internal float strokeAlpha;
         internal float strokeWidth;         // In the user space of the text element
+        internal SVGGradient fillGradient;  // The gradient the fill is, or null; a stroke is in its mean color
         internal bool strokeFirst;
         internal JoinStyle lineJoin;
         internal float miterLimit;
@@ -251,6 +253,55 @@ internal class SVGText {
     // chart are written with it.
     internal static String Text(Run run) {
         return run.font.isCoreFont ? run.text.Replace('−', '-') : run.text;
+    }
+
+    // Returns the gradient a run of the text is drawn in, or null when it is one
+    // color or cannot be drawn, and sets the color and the alpha to those it is
+    // drawn with: they stay as given unless the gradient is one color. The
+    // bounding box of a gradient in objectBoundingBox units is that of the
+    // whole text element, from the ascent to the descent of its fonts, once its
+    // runs are placed. spent is as in Fill.
+    internal SVGGradientFill Gradient(SVGGradient g, ref int color, ref float alpha, ref int spent) {
+        bool first = true;
+        float x0 = 0f;
+        float y0 = 0f;
+        float x1 = 0f;
+        float y1 = 0f;
+        foreach (Run run in runs) {
+            if (Text(run).Length == 0 || !(run.fontSize > 0f)) {
+                continue;
+            }
+            float top = (float) (run.py - run.font.GetAscent(run.fontSize));
+            float bottom = (float) (run.py + run.font.GetDescent(run.fontSize));
+            float right = (float) (run.px + run.width);
+            if (first || run.px < x0) {
+                x0 = run.px;
+            }
+            if (first || top < y0) {
+                y0 = top;
+            }
+            if (first || right > x1) {
+                x1 = right;
+            }
+            if (first || bottom > y1) {
+                y1 = bottom;
+            }
+            first = false;
+        }
+        List<PathOp> operations = new List<PathOp> {new PathOp('M', x0, y0), new PathOp('L', x1, y1)};
+        SVGState state = new SVGState();
+        state.matrix = matrix;
+        state.viewport = viewport;
+        SVGGradientFill f = g.Fill(state, operations, 0.0, ref spent);
+        if (f == null) {
+            return null;
+        }
+        alpha = (float) (((double) alpha) * f.alpha);
+        if (f.solid) {
+            color = f.color;
+            return null;
+        }
+        return f;
     }
 }   // End of SVGText.cs
 }   // End of PDFjet.NET namespace

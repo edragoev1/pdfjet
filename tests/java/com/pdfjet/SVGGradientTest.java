@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class SVGGradientTest {
     // Draws the SVG at 0, 0 on a Letter page and returns the page's content
     // and the PDF, uncompressed.
-    private static String[] gradientPDF(String svg, Compliance compliance) throws Exception {
+    static String[] gradientPDF(String svg, Compliance compliance) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos);
         pdf.setCompression(false);
@@ -37,12 +37,12 @@ class SVGGradientTest {
         return new String[] {content, TestSupport.latin1(bos.toByteArray())};
     }
 
-    private static SVGImage newSVG(String svg) throws Exception {
+    static SVGImage newSVG(String svg) throws Exception {
         return new SVGImage(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
     }
 
     // Returns how many times the part is in the text.
-    private static int count(String text, String part) {
+    static int count(String text, String part) {
         int n = 0;
         for (int i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + part.length())) {
             n++;
@@ -50,7 +50,7 @@ class SVGGradientTest {
         return n;
     }
 
-    private static final String STOPS =
+    static final String STOPS =
             "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/>";
 
     @Test
@@ -184,7 +184,7 @@ class SVGGradientTest {
                 "box " + box[0] + " " + box[1] + " " + box[2] + " " + box[3]);
     }
 
-    private static final String FADE = "<stop offset=\"0\" stop-color=\"#ff0000\"/>"
+    static final String FADE = "<stop offset=\"0\" stop-color=\"#ff0000\"/>"
             + "<stop offset=\"1\" stop-color=\"#0000ff\" stop-opacity=\"0\"/>";
 
     @Test
