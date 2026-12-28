@@ -529,7 +529,11 @@ final class SVGRecoloring {
         spend(grid*grid*grid*steps.count, 8)
         var samples = [UInt8]()
         samples.reserveCapacity(3*grid*grid*grid)
-        let levels = (0..<grid).map { Int32(($0*255 + (grid - 1)/2) / (grid - 1)) }
+        let last = grid - 1
+        let levels = (0..<grid).map { (i: Int) -> Int32 in
+            let level: Int = (i*255 + last/2) / last
+            return Int32(level)
+        }
         for blue in levels {        // The red varies the fastest
             for green in levels {
                 for red in levels {
