@@ -146,6 +146,11 @@ internal sealed class SVGPatternFill {
     internal int mean = 0;
     internal double meanAlpha = 0.0;
 
+    // Returns a copy, for other colors.
+    internal SVGPatternFill Copy() {
+        return (SVGPatternFill) MemberwiseClone();
+    }
+
     // Returns how much larger the content is in the image than in its user space.
     internal double Scale() {
         double[] m = matrix;

@@ -84,10 +84,61 @@ class SVGText {
         var curve: SVGTextCurve?
         var letters = [SVGLetter]()
 
+        // Returns a copy of the run, placed as it is.
+        func copy() -> Run {
+            let copy = Run()
+            copy.text = text
+            copy.x = x
+            copy.y = y
+            copy.dx = dx
+            copy.dy = dy
+            copy.fontSize = fontSize
+            copy.weight = weight
+            copy.italic = italic
+            copy.family = family
+            copy.anchor = anchor
+            copy.baseline = baseline
+            copy.fill = fill
+            copy.stroke = stroke
+            copy.fillAlpha = fillAlpha
+            copy.strokeAlpha = strokeAlpha
+            copy.strokeWidth = strokeWidth
+            copy.fillGradient = fillGradient
+            copy.strokeGradient = strokeGradient
+            copy.fillPattern = fillPattern
+            copy.strokeFirst = strokeFirst
+            copy.lineJoin = lineJoin
+            copy.miterLimit = miterLimit
+            copy.invisible = invisible
+            copy.choices = choices
+            copy.moves = moves
+            copy.read = read
+            copy.px = px
+            copy.py = py
+            copy.width = width
+            copy.font = font
+            copy.curve = curve
+            copy.letters = letters
+            return copy
+        }
+
         // Returns true when the run has glyphs for a clip path to clip with.
         func clips() -> Bool {
             return !text.isEmpty && fontSize > 0.0 && !invisible
         }
+    }
+
+    // Returns a copy of the text of other runs, those drawn and all of them.
+    func copy(_ runs: [Run], _ all: [Run]?) -> SVGText {
+        let copy = SVGText()
+        copy.matrix = matrix
+        copy.viewport = viewport
+        copy.runs = runs
+        copy.languages = languages
+        copy.all = all
+        copy.moves = moves
+        copy.curve = curve
+        return copy
     }
 
     // Returns true when the text has glyphs for a clip path to clip with.

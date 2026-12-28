@@ -57,6 +57,7 @@ type Image struct {
 	// /DecodeParms that undo the PNG filters of its rows, or 0.
 	decodeColors   int
 	palette        []byte // The colors of the /Indexed color space of a palette PNG, or nil
+	recolor        []byte // The function of the colors of a JPEG, or nil: see ImageData
 	language       string
 	altDescription string
 	actualText     string
@@ -156,6 +157,7 @@ func (image *Image) use(d *ImageData, add func(data, alpha []byte, imageType ima
 	image.decodeColors = d.decodeColors
 	image.palette = d.palette
 	image.invertedInks = d.invertedInks
+	image.recolor = d.recolor
 	add(d.data, d.alpha, d.imageType, d.colorSpace, d.bitsPerComponent)
 	image.setPhysicalSize(d.physicalWidth, d.physicalHeight)
 	image.setOrientation(d.orientation)
@@ -718,6 +720,20 @@ func (image *Image) addSoftMask(pdf *PDF, data []byte, colorSpace string, bitsPe
 	image.objNumber = pdf.getObjNumber()
 }
 
+// addRecolorFunction adds the function of the colors of a JPEG, and returns
+// the number of its object.
+func (image *Image) addRecolorFunction(pdf *PDF) int {
+	pdf.newObj()
+	pdf.appendString("<<\n/FunctionType 0\n/Domain [0 1 0 1 0 1]\n/Range [0 1 0 1 0 1]\n")
+	pdf.appendString("/Size [17 17 17]\n/BitsPerSample 8\n/Filter /FlateDecode\n")
+	buf := image.recolor
+	if pdf.encryption != nil {
+		buf = pdf.encryption.encrypt(buf)
+	}
+	pdf.appendStreamBody(buf)
+	return pdf.getObjNumber()
+}
+
 func (image *Image) addImageToPDF(
 	pdf *PDF,
 	data []byte,
@@ -730,6 +746,10 @@ func (image *Image) addImageToPDF(
 	}
 	if alpha != nil {
 		image.addSoftMask(pdf, alpha, device.Gray, 8)
+	}
+	function := 0
+	if image.recolor != nil {
+		function = image.addRecolorFunction(pdf)
 	}
 	pdf.newObj()
 	pdf.appendString("<<\n")
@@ -771,6 +791,12 @@ func (image *Image) addImageToPDF(
 		pdf.appendString(" <")
 		pdf.appendString(hex.EncodeToString(palette))
 		pdf.appendString(">]\n")
+	} else if function != 0 {
+		// Its three channels are colors of RGB and not inks, which PDF/A asks
+		// to be told
+		pdf.appendString("/ColorSpace [/DeviceN [/R /G /B] /DeviceRGB ")
+		pdf.appendInteger(function)
+		pdf.appendString(" 0 R <</Subtype /NChannel /Process <</ColorSpace /DeviceRGB /Components [/R /G /B]>>>>]\n")
 	} else {
 		pdf.appendString("/ColorSpace /")
 		pdf.appendString(colorSpace)
@@ -872,6 +898,16 @@ func (image *Image) addImageToObjects(
 	if alpha != nil {
 		image.addSoftMaskToObjects(objects, alpha, device.Gray, 8)
 	}
+	function := 0
+	if image.recolor != nil {
+		made := newPDFobj()
+		made.dict = strings.Fields("<< /FunctionType 0 /Domain [ 0 1 0 1 0 1 ] /Range [ 0 1 0 1 0 1 ] " +
+			"/Size [ 17 17 17 ] /BitsPerSample 8 /Filter /FlateDecode /Length " + strconv.Itoa(len(image.recolor)) + " >>")
+		made.setStream(image.recolor)
+		made.number = len(*objects) + 1
+		*objects = append(*objects, made)
+		function = made.number
+	}
 
 	obj := newPDFobj()
 	obj.dict = append(obj.dict, "<<")
@@ -908,6 +944,9 @@ func (image *Image) addImageToObjects(
 		obj.dict = append(obj.dict, "[", "/Indexed", "/DeviceRGB")
 		obj.dict = append(obj.dict, strconv.Itoa(len(image.palette)/3-1))
 		obj.dict = append(obj.dict, "<"+hex.EncodeToString(image.palette)+">", "]")
+	} else if function != 0 {
+		obj.dict = append(obj.dict, strings.Fields("[ /DeviceN [ /R /G /B ] /DeviceRGB "+strconv.Itoa(function)+
+			" 0 R << /Subtype /NChannel /Process << /ColorSpace /DeviceRGB /Components [ /R /G /B ] >> >> ]")...)
 	} else {
 		obj.dict = append(obj.dict, "/"+colorSpace)
 	}

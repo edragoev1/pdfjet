@@ -25,8 +25,8 @@ struct SVGStop {
 
 /// A gradient as its element and the gradients its href names give it: its
 /// geometry, in the attributes it names, its units, transform, spread and
-/// stops.
-struct SVGGradient {
+/// stops. A copy of it in other colors is made once, found by which one it is.
+final class SVGGradient {
     // The spreadMethod of a gradient: what is drawn past its ends.
     static let SPREAD_PAD = 0
     static let SPREAD_REFLECT = 1
@@ -53,6 +53,17 @@ struct SVGGradient {
     var transform = SVGState.identity
     var spread = SVGGradient.SPREAD_PAD
     var stops = [SVGStop]()
+
+    func copy() -> SVGGradient {
+        let copy = SVGGradient()
+        copy.radial = radial
+        copy.userSpace = userSpace
+        copy.geometry = geometry
+        copy.transform = transform
+        copy.spread = spread
+        copy.stops = stops
+        return copy
+    }
 
     /// Reads a number or a percentage, 50% as 0.5; empty or not a number is
     /// the given one.
@@ -227,6 +238,8 @@ struct SVGGradient {
             return nil
         }
         spent += Int(pieces)
+        f.spanCoords = coords
+        f.span = (t0, t1)
         f.shading = shadingDictionary(coords, t0, t1, false)
         if !same {
             f.mask = shadingDictionary(coords, t0, t1, true)
@@ -240,7 +253,7 @@ struct SVGGradient {
     // fill for a gradient whose reflections or repeats would be too many to
     // draw: it is drawn padded instead.
     private func paddedFill(_ state: SVGState, _ operations: [PathOp], _ spent: inout Int) -> SVGGradientFill? {
-        var padded = self
+        let padded = copy()
         padded.spread = SVGGradient.SPREAD_PAD
         return padded.fill(state, operations, 0.0, &spent)
     }
@@ -528,6 +541,24 @@ final class SVGGradientFill {
     // Of a shading: the gradient and its geometry, from its start to its end
     var gradient: SVGGradient?
     var coords = [Double]()
+    // The geometry and the values of the shading, with its copies
+    var spanCoords = [Double]()
+    var span = (0.0, 0.0)
+
+    func copy() -> SVGGradientFill {
+        let copy = SVGGradientFill()
+        copy.shading = shading
+        copy.mask = mask
+        copy.matrix = matrix
+        copy.solid = solid
+        copy.color = color
+        copy.alpha = alpha
+        copy.gradient = gradient
+        copy.coords = coords
+        copy.spanCoords = spanCoords
+        copy.span = span
+        return copy
+    }
 }
 
 extension SVGImage {
@@ -543,7 +574,7 @@ extension SVGImage {
             if !SVGImage.isGradient(node) {
                 continue
             }
-            var g = SVGGradient()
+            let g = SVGGradient()
             g.radial = node.getLocalName() == "radialGradient"
             let names = g.radial ? ["cx", "cy", "r", "fx", "fy", "fr"] : ["x1", "y1", "x2", "y2"]
             var units: String? = nil

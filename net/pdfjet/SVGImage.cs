@@ -72,11 +72,15 @@ namespace PDFjet.NET {
 /// fill and the stroke of one shape, each faded by itself. A textPath element
 /// places the letters of its text along the path its href names, or that of its
 /// path attribute, by its startOffset and its side, and those past the ends of
-/// the path are not drawn. A filter element draws shadows and blurs: its
-/// feGaussianBlur, feDropShadow, feOffset, feFlood, feComposite, feMerge,
-/// feMorphology, feBlend, and a feColorMatrix or a
-/// feComponentTransfer that makes a shape one color or fades it; so do the blur,
-/// drop-shadow and opacity of a filter property. What is blurred is a picture
+/// the path are not drawn. A filter element draws shadows, blurs and changes of
+/// color: its feGaussianBlur, feDropShadow, feOffset, feFlood, feComposite,
+/// feMerge, feMorphology, feBlend, feColorMatrix and feComponentTransfer; and so
+/// do all the functions of a filter property, such as drop-shadow, blur,
+/// grayscale and sepia. A change of color changes the colors of the shapes, the
+/// texts and the pictures, and none becomes a picture for it: a JPEG stays in
+/// the PDF as it is, drawn through a function, but for a CMYK one, whose colors
+/// do not change. An alpha made of the colors, as by luminanceToAlpha, is not
+/// drawn. What is blurred is a picture
 /// under the element or over it, of 72 to 360 pixels to the inch, and the
 /// element itself is drawn as it is without one. The steps of other kinds are
 /// left out, an element that would not be drawn without them is drawn as it is,
@@ -1734,7 +1738,7 @@ public partial class SVGImage : IDrawable {
         return radians * 57.29577951308232;
     }
 
-    private static double ToRadians(double degrees) {
+    internal static double ToRadians(double degrees) {
         return degrees * 0.017453292519943295;
     }
 
@@ -2299,7 +2303,7 @@ public partial class SVGImage : IDrawable {
 
     /// <summary>Scales this SVG image by the specified factor.</summary>
     public SVGImage ScaleBy(float factor) {
-        this.filtered = null;
+        ForgetFilters();
         List<SVGPath> all = new List<SVGPath>(paths);
         all.AddRange(clipShapes);
         double[] scaled = {(double) factor, 0.0, 0.0, (double) factor, 0.0, 0.0};
@@ -2377,7 +2381,7 @@ public partial class SVGImage : IDrawable {
     /// <param name="font">the font.</param>
     /// <returns>this SVGImage object.</returns>
     public SVGImage SetFont(Font font) {
-        this.filtered = null;
+        ForgetFilters();
         this.font = font;
         return this;
     }
@@ -2390,7 +2394,7 @@ public partial class SVGImage : IDrawable {
     /// <param name="font">the bold font.</param>
     /// <returns>this SVGImage object.</returns>
     public SVGImage SetBoldFont(Font font) {
-        this.filtered = null;
+        ForgetFilters();
         this.boldFont = font;
         return this;
     }
@@ -2401,7 +2405,7 @@ public partial class SVGImage : IDrawable {
     // asks for, where the regular and bold ones alone drew all of it upright
     // (code review, 23 November 2026).
     internal void SetMarkdownFonts(Font italic, Font boldItalic, Font mono) {
-        this.filtered = null;
+        ForgetFilters();
         this.italicFont = italic;
         this.boldItalicFont = boldItalic;
         this.monoFont = mono;
@@ -3166,8 +3170,12 @@ public partial class SVGImage : IDrawable {
         }
         page.AddBDC(StructElem.FIGURE, language, actualText, altDescription);
         List<SVGPath> paths = ChosenPaths(page.pdf.language);
+        if (switches.Count > 0) {   // What is chosen can be other than before
+            ForgetFilters();
+        }
         PlaceTexts(paths, page);
         PlaceTexts(clipShapes, page);
+        PlaceTexts(recoloredTexts, page);
         // A path that sets no dash, cap or join has the ones of SVG, not the
         // caller's, which dashed its lines. Written only when the page has others.
         bool reset = page.strokeDashPattern != "[] 0" || page.lineCapStyle != CapStyle.BUTT
@@ -3194,7 +3202,7 @@ public partial class SVGImage : IDrawable {
         drawnPieces = shadingPieces;
         drawnTiles = new Dictionary<SVGTile, PageForm>();
         filterWork = 0;
-        if (filtered == null || switches.Count > 0) {   // What is chosen can be other than before
+        if (filtered == null) {
             filtered = new Dictionary<SVGPath, List<SVGFilterPart>>();
             filterPictures = new Dictionary<String, ImageData>();
         }

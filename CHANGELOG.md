@@ -9,6 +9,21 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **SVG: the color effects of filters, in every port.** The grayscale, sepia,
+  saturate, hue-rotate, invert, brightness and contrast of a `filter` property,
+  and the feColorMatrix and feComponentTransfer of a `<filter>`, change the
+  colors of what they are on: shapes, texts, gradients, patterns and pictures,
+  and the shadows of the filters inside. Shapes stay shapes and texts stay
+  texts. A PNG or a BMP is written in its new colors, and a JPEG as it is in the
+  SVG, not compressed again, with a function that gives its colors. PDF/A-1 has
+  them too, but for a fade. Not drawn are an alpha made of the colors, as by
+  luminanceToAlpha, a table for the alpha, and the new colors of a CMYK JPEG;
+  and what is blended inside such an element changes color before it is blended.
+  Behavior change: these effects used to be left out, and what they are on was
+  drawn in its own colors. They count toward the limit on what the filters of an
+  image draw, which allows about 50 MB of JPEGs, or some 35 million pixels of
+  other pictures, in new colors.
+
 - **SVG: gradients on the outlines of text, in every port.** The stroke of a
   text is drawn in its gradient, a fading one too, on a path or not, and not
   in the mean color of the stops. The gradient is drawn in a soft mask of the

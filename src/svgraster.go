@@ -133,7 +133,11 @@ func (r *svgRaster) draw(plane *svgDrawnPlane, paths []*svgPath) {
 func (r *svgRaster) drawGroup(plane *svgDrawnPlane, path *svgPath) {
 	colored := len(plane.channels) > 1
 	group := r.newPlane(colored)
-	r.draw(group, path.group)
+	paths := path.group
+	if path.filter != nil {
+		paths = r.image.recoloring(path.filter.recolor).paths(paths)
+	}
+	r.draw(group, paths)
 	var mask *svgDrawnPlane
 	if path.mask != nil {
 		mask = r.newPlane(!path.maskAlpha)

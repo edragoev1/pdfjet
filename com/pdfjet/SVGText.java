@@ -15,7 +15,7 @@ import java.util.List;
  * with. The runs are placed when the text is drawn, as their widths are
  * those of the font it is drawn with.
  */
-class SVGText {
+class SVGText implements Cloneable {
     // The transform from the user space of the text element to the space of
     // the svg element, and after the svg element is drawn at its size, to the
     // space of the image.
@@ -30,6 +30,16 @@ class SVGText {
     List<Run> all = null;
     List<Move> moves = new ArrayList<Move>();   // Of the elements read since the last run
     SVGCurve.Text curve = null;     // The textPath being read, or null
+
+    // Returns a copy, of the same parts.
+    @Override
+    protected SVGText clone() {
+        try {
+            return (SVGText) super.clone();
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     // The x, y, dx and dy of an element of a text, NaN where it has none, in the
     // choices of the element: one that is not chosen does not move the first
@@ -62,7 +72,7 @@ class SVGText {
     }
 
     // The characters of a text or a tspan element between the elements in it.
-    static final class Run {
+    static final class Run implements Cloneable {
         String text;
         double x = Double.NaN;      // Where the run starts, if it says: a new chunk
         double y = Double.NaN;
@@ -100,6 +110,16 @@ class SVGText {
         // and off it, and the letters on it, once they are placed.
         SVGCurve.Text curve = null;
         List<SVGCurve.Letter> letters;
+
+        // Returns a copy, of the same parts.
+        @Override
+        protected Run clone() {
+            try {
+                return (Run) super.clone();
+            } catch (CloneNotSupportedException e) {
+                throw new IllegalStateException(e);
+            }
+        }
 
         // Places the letters of the run on its path, once the run is placed as if
         // the path were a line: each has the middle of its width on the path, and

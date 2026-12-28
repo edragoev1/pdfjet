@@ -22,11 +22,29 @@ final class SVGElementFilter {
     let filter: SVGFilter
     var matrix: [Double]
     let viewport: [Double]
+    let recolor: [SVGColorStep]     // What the filters it is in do to the colors it draws
 
-    init(_ filter: SVGFilter, _ matrix: [Double], _ viewport: [Double]) {
+    init(_ filter: SVGFilter, _ matrix: [Double], _ viewport: [Double], recolor: [SVGColorStep] = []) {
         self.filter = filter
         self.matrix = matrix
         self.viewport = viewport
+        self.recolor = recolor
+    }
+
+    // Returns the filter with what it draws changed by the steps too.
+    func recolored(_ steps: [SVGColorStep]) -> SVGElementFilter {
+        return SVGElementFilter(filter, matrix, viewport, recolor: recolor + steps)
+    }
+
+    // Returns the paths of the group, those of a filter in the colors that the
+    // filters it is in give them.
+    @inline(never)
+    static func recolored(_ path: SVGPath, _ image: SVGImage) -> [SVGPath] {
+        let group = path.group!
+        guard let filter = path.filter else {
+            return group
+        }
+        return image.recoloring(filter.recolor)?.paths(group) ?? group
     }
 }
 
@@ -34,6 +52,7 @@ final class SVGElementFilter {
 /// or a picture of what is blurred.
 struct SVGFilterPart {
     var graphic = false
+    var recolor: SVGRecoloring?     // Of the element, or nil for its own colors
     var color: Int32 = Color.black
     var alpha = 1.0
     var dx = 0.0
@@ -43,7 +62,12 @@ struct SVGFilterPart {
     var picture: SVGPicture?
     var blend = BlendMode.NORMAL    // How it is mixed with the parts under it
 
-    // Returns true for the element as it is.
+    // Returns the paths of the element in the colors of the part.
+    func paths(_ group: [SVGPath]) -> [SVGPath] {
+        return recolor?.paths(group) ?? group
+    }
+
+    // Returns true for the element as it is, or as it is in other colors.
     func isPlain() -> Bool {
         return graphic && dx == 0.0 && dy == 0.0 && alpha == 1.0 && cut == nil && region == nil
                 && blend == .NORMAL
@@ -202,6 +226,78 @@ struct SVGExtents {
     }
 }
 
+/// What is left to draw of an element with a filter, and the forms of the element,
+/// in its own colors and in others, that are drawn for it.
+final class SVGFilterDrawing {
+    let path: SVGPath
+    let box: [Float]?       // Of the forms, or nil when the element is drawn with none
+    private let parts: [SVGFilterPart]
+    private var next = 0
+    private var own = false     // The form in the colors of the element is drawn first
+    private var forms = [ObjectIdentifier?: PageForm]()     // By their recoloring, nil for none
+    private var open: ObjectIdentifier?     // The recoloring of the form being drawn
+
+    init(_ path: SVGPath, _ parts: [SVGFilterPart], _ box: [Float]?) {
+        self.path = path
+        self.parts = parts
+        self.box = box
+        if box != nil {
+            // The element is drawn in its own colors, or its shape is
+            own = parts.contains { $0.cut != nil || $0.picture == nil && (!$0.graphic || $0.recolor == nil) }
+        }
+    }
+
+    var isDone: Bool {
+        return next == parts.count
+    }
+
+    // Returns the paths of a form that is drawn before the next part, or nil for
+    // none.
+    @inline(never)
+    func nextForm() -> [SVGPath]? {
+        if own {
+            own = false
+            open = nil
+            return path.group!
+        }
+        let part = parts[next]
+        guard box != nil, part.graphic, let recolor = part.recolor, form(part) == nil else {
+            return nil
+        }
+        open = ObjectIdentifier(recolor)
+        return recolor.paths(path.group!)
+    }
+
+    @inline(never)
+    func endForm(_ page: Page) {
+        forms[open] = page.endForm(box!, SVGBlend.groupSpace(path.isolated))
+    }
+
+    // Returns the paths of the next part, and goes on to the one after it, when it
+    // is the element drawn with no form, or else nil.
+    @inline(never)
+    func nextAlone() -> [SVGPath]? {
+        if box != nil || !parts[next].isPlain() {
+            return nil
+        }
+        return takePart().paths(path.group!)
+    }
+
+    func takePart() -> SVGFilterPart {
+        next += 1
+        return parts[next - 1]
+    }
+
+    // Returns the form of the element in the colors of the part, or in its own for
+    // nil and for a part in one color.
+    func form(_ part: SVGFilterPart?) -> PageForm? {
+        guard let part = part, part.graphic, let recolor = part.recolor else {
+            return forms[nil]
+        }
+        return forms[ObjectIdentifier(recolor)]
+    }
+}
+
 extension SVGImage {
     // Makes what an element drew, the paths since before, a group that its filter
     // draws.
@@ -333,6 +429,9 @@ extension SVGImage {
             return true
         }
         for path in paths {
+            if let filter = path.filter, !filter.recolor.isEmpty {
+                return false
+            }
             if let group = path.group {
                 if !areOfOneColor(group, &found) {
                     return false
@@ -419,7 +518,11 @@ extension SVGImage {
         for layer in layers.reversed() {
             var part = SVGFilterPart()
             part.graphic = layer.graphic
-            part.color = layer.color
+            if layer.graphic {
+                part.recolor = recoloring(layer.recolor + element.recolor)
+            } else {
+                part.color = SVGColorStep.recolored(element.recolor, layer.color)
+            }
             part.blend = layer.blend
             var plane = layer.plane
             if plane.kind == .inside || plane.kind == .outside, let shape = plane.b!.sharp(opaque),
@@ -481,9 +584,10 @@ extension SVGImage {
         let w = (box.x1 - box.x0)*across
         let h = (box.y1 - box.y0)*down
         var colored = layer.graphic
+        let paths = part.paths(path.group!)
         if colored {
             var one = Color.transparent
-            if SVGImage.areOfOneColor(path.group!, &one) {
+            if SVGImage.areOfOneColor(paths, &one) {
                 part.color = one
                 colored = false
             }
@@ -506,7 +610,7 @@ extension SVGImage {
         let toPixels = SVGState.multiply([unit.x, 0.0, 0.0, unit.y, -box.x0*unit.x, -box.y0*unit.y], inverse)
         let raster = SVGRaster(self, width, height, toPixels, scale: 1.0 / pixel, unit: unit,
                 outerClips: path.clips?.count ?? 0, glyphs: SVGRaster.Glyphs())
-        guard let drawn = raster.drawnPlane(plane, path.group!, colored) else {
+        guard let drawn = raster.drawnPlane(plane, paths, colored) else {
             return false
         }
         if raster.unread {
@@ -533,50 +637,68 @@ extension SVGImage {
 
     // Returns what the filter of the path draws, found once however many pages have
     // the image, or nil once there is too much of it.
-    @inline(never)
     private func partsOf(_ path: SVGPath, _ page: Page) -> [SVGFilterPart]? {
+        if filterWork > SVGRaster.MAX_WORK {
+            return nil      // It failed: what is left is not worked through
+        }
         if let parts = filtered?[path] {
             return parts
         }
-        let parts = filterParts(path)
+        var parts = filterParts(path)
+        if filterWork <= SVGRaster.MAX_WORK {
+            parts = parts ?? [SVGFilterPart(graphic: true, recolor: recoloring(path.filter!.recolor))]
+            for part in parts! where part.graphic {
+                _ = part.paths(path.group!)     // Counted, and made once for all pages
+            }
+        }
         if filterWork > SVGRaster.MAX_WORK {
             page.pdf.fail("The shadows and the blurs of the SVG are too many to draw.")
             return nil
         }
-        let drawn = parts ?? [SVGFilterPart(graphic: true)]
-        filtered?[path] = drawn
-        return drawn
+        filtered?[path] = parts
+        return parts
     }
 
-    // Draws an element with a filter: its layers, from the bottom. PDF/A-1 has no
-    // transparency, so there only the element is drawn.
-    func drawFilter(_ path: SVGPath, _ page: Page) {
+    // Returns how the filter of the path is drawn, or nil for nothing. PDF/A-1 has
+    // no transparency, so there only the element is drawn.
+    @inline(never)
+    private func filterDrawing(_ path: SVGPath, _ page: Page) -> SVGFilterDrawing? {
         guard let parts = partsOf(path, page) else {
-            return
+            return nil
         }
         if page.pdf.isPDFA1() {
-            if parts.contains(where: { $0.graphic && $0.dx == 0.0 && $0.dy == 0.0 }) {
-                drawPaths(path.group!, page)
+            return parts.first { $0.graphic && $0.dx == 0.0 && $0.dy == 0.0 }.map {
+                SVGFilterDrawing(path, [SVGFilterPart(graphic: true, recolor: $0.recolor)], nil)
             }
+        }
+        if !SVGImage.needForm(parts, path.isolated) {
+            return SVGFilterDrawing(path, parts, nil)
+        }
+        guard let box = filterBox(parts, page) else {   // A shadow too far away to be written
+            return parts.first { $0.isPlain() }.map { SVGFilterDrawing(path, [$0], nil) }
+        }
+        return SVGFilterDrawing(path, parts, box)
+    }
+
+    // Draws an element with a filter: its layers, from the bottom. The element is
+    // drawn once, in a form for all parts, as each filter in it would double what is
+    // drawn otherwise, and once in each of its new colors. That is done here and not
+    // in a function of its own, for the stack that filters in filters need.
+    func drawFilter(_ path: SVGPath, _ page: Page) {
+        guard let drawing = filterDrawing(path, page) else {
             return
         }
-        // The element is drawn once, in a form for all parts, as each filter in it
-        // would double what is drawn otherwise
-        var form: PageForm?
-        var box = [Float]()
-        if SVGImage.needForm(parts, path.isolated) {
-            guard let wide = filterBox(parts, page) else {      // A shadow too far away to be written
-                if parts.contains(where: { $0.isPlain() }) {
-                    drawPaths(path.group!, page)
-                }
-                return
+        while !drawing.isDone {
+            if let paths = drawing.nextForm() {
+                page.beginForm()
+                drawPaths(paths, page)
+                drawing.endForm(page)
+            } else if let paths = drawing.nextAlone() {
+                drawPaths(paths, page)
+            } else {
+                drawNext(drawing, page)
             }
-            box = wide
-            page.beginForm()
-            drawPaths(path.group!, page)
-            form = page.endForm(box, SVGBlend.groupSpace(path.isolated))
         }
-        drawParts(path, parts, form, box, page)
     }
 
     // Returns true when the element is drawn as more than itself, once, or when what
@@ -611,33 +733,31 @@ extension SVGImage {
         return box.allSatisfy { FastFloat.isWritable($0) } ? box : nil
     }
 
-    // Draws the parts, the form that of the element, or nil when it is drawn as it
-    // is alone.
-    private func drawParts(_ path: SVGPath, _ parts: [SVGFilterPart], _ form: PageForm?, _ box: [Float],
-            _ page: Page) {
-        for part in parts {
-            if !part.isPlain() {
-                drawFilterPart(path, part, form, box, page)
-            } else if let form = form {
-                page.drawForm(form)
-            } else {
-                drawPaths(path.group!, page)
-            }
+    // Draws the next part, whose form is made.
+    @inline(never)
+    private func drawNext(_ drawing: SVGFilterDrawing, _ page: Page) {
+        let part = drawing.takePart()
+        let form = drawing.form(part)
+        if part.isPlain() {
+            page.drawForm(form!)
+        } else {
+            drawFilterPart(drawing.path, part, form, drawing.form(nil), drawing.box ?? [], page)
         }
     }
 
     // Draws a part of a filter that is not the element as it is. The group is the
-    // form of the element, and the box that of the form.
+    // form of the element, in the colors of the part, the shape the form that cuts
+    // it, and the box that of the forms.
     @inline(never)
-    private func drawFilterPart(_ path: SVGPath, _ part: SVGFilterPart, _ group: PageForm?, _ box: [Float],
-            _ page: Page) {
+    private func drawFilterPart(_ path: SVGPath, _ part: SVGFilterPart, _ group: PageForm?, _ shape: PageForm?,
+            _ box: [Float], _ page: Page) {
         if !clipsAreWritable(path.clips, page) || !areWritable(part.region ?? [], page) {
             return
         }
         if page.beginBlend(part.blend) {
             var normal = part
             normal.blend = .NORMAL
-            drawFilterPart(path, normal, group, box, page)
+            drawFilterPart(path, normal, group, shape, box, page)
             page.restoreGraphicsState()
             return
         }
@@ -645,9 +765,9 @@ extension SVGImage {
             var uncut = part
             uncut.cut = nil
             page.beginForm()
-            drawFilterPart(path, uncut, group, box, page)
+            drawFilterPart(path, uncut, group, shape, box, page)
             let form = page.endForm(box, "/DeviceRGB")
-            var shape = group!
+            var shape = shape!
             if cut == .outside {    // White, but for the shape in black, whose luminosity it is
                 page.beginForm()
                 page.setBrushColor(Color.white)

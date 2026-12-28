@@ -144,7 +144,11 @@ class SVGRaster {
     // blurs is left out.
     private void drawGroup(char[][] plane, SVGPath path) {
         char[][] group = newPlane(plane.length > 1);
-        draw(group, path.group);
+        List<SVGPath> paths = path.group;
+        if (path.filter != null) {
+            paths = SVGRecolor.paths(image.recoloring(path.filter.recolor), paths);
+        }
+        draw(group, paths);
         char[][] mask = null;
         if (path.mask != null) {
             mask = newPlane(!path.maskAlpha);
@@ -1508,7 +1512,7 @@ class SVGRaster {
     }
 
     // Returns the bytes compressed, as those of a PNG are.
-    private static byte[] deflated(byte[] data) {
+    static byte[] deflated(byte[] data) {
         Compressor.ImageWriter writer = new Compressor.ImageWriter();
         writer.write(data);
         return writer.toByteArray();

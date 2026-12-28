@@ -12,7 +12,7 @@ import java.util.List;
  * A path or a shape of an SVG file, as PDF path operations in the space of
  * the svg element, and what it is drawn with.
  */
-class SVGPath {
+class SVGPath implements Cloneable {
     /** The default constructor */
     SVGPath() {
     }
@@ -51,6 +51,16 @@ class SVGPath {
     boolean isolated = false;       // A group in which something is blended, with what is in the group alone
     // The filter of the element, or null, and the clip paths are those of the element
     SVGFilterDraw.ElementFilter filter = null;
+
+    // Returns a copy, of the same parts.
+    @Override
+    protected SVGPath clone() {
+        try {
+            return (SVGPath) super.clone();
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     // Moves the patterns and the picture of the path by the matrix.
     void transformPaints(double[] m) {

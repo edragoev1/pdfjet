@@ -91,6 +91,9 @@ type svgGradientFill struct {
 	// Of a shading: the gradient and its geometry, from its start to its end
 	gradient *svgGradient
 	coords   []float64
+	// The geometry and the values of the shading, with its copies
+	spanCoords []float64
+	span       [2]float64
 }
 
 // readGradients reads the gradients of the file, by their ids: each with the
@@ -378,6 +381,7 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, reach float
 		return nil, false
 	}
 	*spent += int(pieces)
+	f.spanCoords, f.span = coords, [2]float64{t0, t1}
 	f.shading = g.shadingDictionary(coords, t0, t1, false)
 	if !same {
 		f.mask = g.shadingDictionary(coords, t0, t1, true)

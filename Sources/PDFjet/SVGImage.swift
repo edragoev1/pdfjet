@@ -68,6 +68,10 @@ public class SVGImage : Drawable {
     var filtered: [SVGPath: [SVGFilterPart]]?
     var filterPictures = [SVGFilterPictureKey: SVGPictureData]()
     var filterWork: Int64 = 0
+    // The new colors that filters give what is drawn, and the texts in them, placed
+    // as the others are
+    var recolorings: SVGRecoloring?
+    var recoloredTexts = [SVGPath]()
     // The elements that those of the gradients and the patterns name by href, nil
     // for none, while the file is read
     var targetOf = [ObjectIdentifier: PDFjetXMLNode?]()
@@ -214,11 +218,15 @@ public class SVGImage : Drawable {
      * but for the fill and the stroke of one shape, each faded by itself.
      * A <textPath> places the letters of its text along the path its href
      * names, or that of its path attribute, by its startOffset and its side, and
-     * those past the ends of the path are not drawn. A <filter> draws shadows and
-     * blurs: its feGaussianBlur, feDropShadow, feOffset, feFlood, feComposite,
-     * feMerge, feMorphology, feBlend, and a feColorMatrix or
-     * a feComponentTransfer that makes a shape one color or fades it; so do the
-     * blur, drop-shadow and opacity of a filter property. What is blurred is a
+     * those past the ends of the path are not drawn. A <filter> draws shadows,
+     * blurs and changes of color: its feGaussianBlur, feDropShadow, feOffset,
+     * feFlood, feComposite, feMerge, feMorphology, feBlend, feColorMatrix and
+     * feComponentTransfer; and so do all the functions of a filter property, such
+     * as drop-shadow, blur, grayscale and sepia. A change of color changes the
+     * colors of the shapes, the texts and the pictures, and none becomes a picture
+     * for it: a JPEG stays in the PDF as it is, drawn through a function, but for a
+     * CMYK one, whose colors do not change. An alpha made of the colors, as by
+     * luminanceToAlpha, is not drawn. What is blurred is a
      * picture under the element or over it, of 72 to 360 pixels to the inch, and
      * the element itself is drawn as it is without one. The steps of other kinds
      * are left out, an element that would not be drawn without them is drawn as
@@ -1528,7 +1536,7 @@ public class SVGImage : Drawable {
     // The degrees of a radian, and the radians of a degree, as Java's
     // Math.toDegrees and Math.toRadians multiply by them.
     private static let degreesPerRadian = 57.29577951308232
-    private static let radiansPerDegree = 0.017453292519943295
+    static let radiansPerDegree = 0.017453292519943295
 
     // Returns the vertices of the path, where its markers are drawn, in its
     // user space: x, y and the angle of the path there, in degrees, which is
@@ -2069,10 +2077,17 @@ public class SVGImage : Drawable {
         return self
     }
 
+    // Has what the filters draw made again when it is drawn next.
+    private func forgetFilters() {
+        filtered = nil
+        recolorings = nil
+        recoloredTexts = []
+    }
+
     /// Scales this SVG image by the specified factor.
     @discardableResult
     public func scaleBy(_ factor: Float) -> SVGImage {
-        filtered = nil
+        forgetFilters()
         let scale = [Double(factor), 0.0, 0.0, Double(factor), 0.0, 0.0]
         for tile in tiles {
             tile.matrix = SVGState.multiply(scale, tile.matrix)
@@ -2151,7 +2166,7 @@ public class SVGImage : Drawable {
     ///
     @discardableResult
     public func setFont(_ font: Font) -> SVGImage {
-        filtered = nil
+        forgetFilters()
         self.font = font
         return self
     }
@@ -2166,7 +2181,7 @@ public class SVGImage : Drawable {
     ///
     @discardableResult
     public func setBoldFont(_ font: Font) -> SVGImage {
-        filtered = nil
+        forgetFilters()
         self.boldFont = font
         return self
     }
@@ -2177,7 +2192,7 @@ public class SVGImage : Drawable {
     // asks for, where the regular and bold ones alone drew all of it upright
     // (code review, 23 November 2026).
     func setMarkdownFonts(_ italic: Font, _ boldItalic: Font, _ mono: Font) {
-        filtered = nil
+        forgetFilters()
         self.italicFont = italic
         self.boldItalicFont = boldItalic
         self.monoFont = mono
@@ -2877,9 +2892,12 @@ public class SVGImage : Drawable {
         }
         page.addBDC(StructElem.FIGURE, language, actualText, altDescription)
         let paths = chosenPaths(page.pdf.language)
+        if !switches.isEmpty {      // What is chosen can be other than before
+            forgetFilters()
+        }
         // A font that is missing is refused, and nothing is drawn, as the
         // other ports throw; the figure is closed, empty
-        for path in paths + clipShapes {
+        for path in paths + clipShapes + recoloredTexts {
             if let text = path.text {
                 text.choose()
                 for run in text.runs {
@@ -2918,7 +2936,7 @@ public class SVGImage : Drawable {
         }
         drawnPieces = shadingPieces
         filterWork = 0
-        if filtered == nil || !switches.isEmpty {   // What is chosen can be other than before
+        if filtered == nil {
             filtered = [:]
             filterPictures = [:]
         }

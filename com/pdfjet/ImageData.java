@@ -44,6 +44,9 @@ public final class ImageData {
     final byte[] palette;
     // True for a CMYK JPEG that Adobe software wrote, with its inks inverted
     final boolean invertedInks;
+    // The samples, compressed, of the function that gives an RGB JPEG of an SVG
+    // other colors, 17 of each of its three, or null
+    final byte[] recolor;
 
     /**
      * Reads the image from the bytes of a PNG, JPEG or BMP file. The bytes are
@@ -101,6 +104,45 @@ public final class ImageData {
         this.decodeColors = 0;
         this.palette = palette;
         this.invertedInks = false;
+        this.recolor = null;
+    }
+
+    // The image of another, with another stream, alpha, color space or colors.
+    ImageData(ImageData from, byte[] data, byte[] alpha, String colorSpace, int bits, int[] colorKeyMask,
+            int decodeColors, byte[] palette, byte[] recolor) {
+        this.imageType = from.imageType;
+        this.pixelWidth = from.pixelWidth;
+        this.pixelHeight = from.pixelHeight;
+        this.physicalWidth = from.physicalWidth;
+        this.physicalHeight = from.physicalHeight;
+        this.orientation = from.orientation;
+        this.data = data;
+        this.alpha = alpha;
+        this.colorSpace = colorSpace;
+        this.bitsPerComponent = bits;
+        this.colorKeyMask = colorKeyMask;
+        this.decodeColors = decodeColors;
+        this.palette = palette;
+        this.invertedInks = from.invertedInks;
+        this.recolor = recolor;
+    }
+
+    // Returns the image with its samples as those of the palette.
+    ImageData withPalette(byte[] palette) {
+        return new ImageData(this, data, alpha, "DeviceRGB", bitsPerComponent, colorKeyMask, decodeColors, palette,
+                recolor);
+    }
+
+    // Returns the image of a JPEG with the function of its colors.
+    ImageData withFunction(byte[] recolor) {
+        return new ImageData(this, data, alpha, colorSpace, bitsPerComponent, colorKeyMask, decodeColors, palette,
+                recolor);
+    }
+
+    // Returns the image with other pixels, a byte each of the red, the green and
+    // the blue, compressed, and the alpha.
+    ImageData withPixels(byte[] pixels, byte[] alpha) {
+        return new ImageData(this, pixels, alpha, "DeviceRGB", 8, null, 0, palette, recolor);
     }
 
     // copy: whether a JPEG's bytes, which are its stream, are copied, as bytes
@@ -159,6 +201,7 @@ public final class ImageData {
         decodeColors = colors;
         palette = indexed;
         invertedInks = inverted;
+        recolor = null;
         orientation = turned;
         alpha = a;
         colorSpace = space;

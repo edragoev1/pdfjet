@@ -43,6 +43,43 @@ class SVGPath {
     var isolated = false                    // A group in which something is blended, with what is in the group alone
     var filter: SVGElementFilter? = nil     // The filter of the element, whose clip paths are those of the group
 
+    // Returns a copy of the path, of the same operations, clip paths and paints.
+    @inline(never)
+    func copy() -> SVGPath {
+        let copy = SVGPath()
+        copy.operations = operations
+        copy.fill = fill
+        copy.stroke = stroke
+        copy.strokeWidth = strokeWidth
+        copy.evenOdd = evenOdd
+        copy.lineCap = lineCap
+        copy.lineJoin = lineJoin
+        copy.miterLimit = miterLimit
+        copy.fillAlpha = fillAlpha
+        copy.strokeAlpha = strokeAlpha
+        copy.dashArray = dashArray
+        copy.dashOffset = dashOffset
+        copy.strokeFirst = strokeFirst
+        copy.clips = clips
+        copy.choices = choices
+        copy.text = text
+        copy.parts = parts
+        copy.glyphs = glyphs
+        copy.gradient = gradient
+        copy.strokeGradient = strokeGradient
+        copy.pattern = pattern
+        copy.strokePattern = strokePattern
+        copy.picture = picture
+        copy.group = group
+        copy.opacity = opacity
+        copy.mask = mask
+        copy.maskAlpha = maskAlpha
+        copy.blend = blend
+        copy.isolated = isolated
+        copy.filter = filter
+        return copy
+    }
+
     // Returns true for a group that has a filter in which something is blended.
     @inline(never)
     func filterBlends() -> Bool {

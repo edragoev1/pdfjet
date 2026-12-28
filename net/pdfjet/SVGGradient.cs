@@ -47,6 +47,15 @@ internal class SVGGradientFill {
     // Of a shading: the gradient and its geometry, from its start to its end
     internal SVGGradient gradient = null;
     internal double[] coords = null;
+    // The geometry and the values of the shading, with its copies
+    internal double[] spanCoords = null;
+    internal double spanStart = 0.0;
+    internal double spanEnd = 0.0;
+
+    // Returns a copy, for other colors.
+    internal SVGGradientFill Copy() {
+        return (SVGGradientFill) MemberwiseClone();
+    }
 }
 
 /// <summary>
@@ -82,6 +91,11 @@ internal class SVGGradient {
     internal double[] transform = SVGState.IDENTITY;
     internal int spread = SPREAD_PAD;
     internal List<SVGStop> stops = null;
+
+    // Returns a copy, for other colors, of the same stops until it has its own.
+    internal SVGGradient Copy() {
+        return (SVGGradient) MemberwiseClone();
+    }
 
     // Reads a number or a percentage, 50% as 0.5; empty or not a number is
     // the given one.
@@ -247,6 +261,9 @@ internal class SVGGradient {
             return null;
         }
         spent += (int) pieces;
+        f.spanCoords = coords;
+        f.spanStart = t0;
+        f.spanEnd = t1;
         f.shading = ShadingDictionary(coords, t0, t1, false);
         if (!same) {
             f.mask = ShadingDictionary(coords, t0, t1, true);

@@ -81,7 +81,7 @@ class SVGPattern {
     // What a shape is filled or stroked with by a pattern: the tile, where it is
     // in the user space of its content, its x, y, width and height, and the
     // matrix from that space to the image.
-    static final class Fill {
+    static final class Fill implements Cloneable {
         final SVGPattern pattern;
         final double[] cell;
         double[] matrix;
@@ -95,6 +95,16 @@ class SVGPattern {
             this.pattern = pattern;
             this.cell = cell;
             this.matrix = matrix;
+        }
+
+        // Returns a copy, of the same parts.
+        @Override
+        protected Fill clone() {
+            try {
+                return (Fill) super.clone();
+            } catch (CloneNotSupportedException e) {
+                throw new IllegalStateException(e);
+            }
         }
 
         // Returns how much larger the content is in the image than in its user

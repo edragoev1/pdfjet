@@ -45,6 +45,8 @@ public class Image : IDrawable {
     private int decodeColors;
     // The colors of the /Indexed color space of a palette PNG, or null.
     private byte[] palette;
+    // The function of the colors of a JPEG, or null: see ImageData.
+    private byte[] recolor;
     private String language = null;
     private String actualText = null;
     private String altDescription = null;
@@ -119,6 +121,7 @@ public class Image : IDrawable {
         decodeColors = d.decodeColors;
         palette = d.palette;
         invertedInks = d.invertedInks;
+        recolor = d.recolor;
         if (d.colorSpace != null) {
             add(d.data, d.alpha, d.imageType, d.colorSpace, d.bitsPerComponent);
         }
@@ -766,6 +769,16 @@ public class Image : IDrawable {
         objNumber = pdf.GetObjNumber();
     }
 
+    // Adds the function of the colors of a JPEG, and returns the number of its
+    // object.
+    private int AddRecolorFunction(PDF pdf) {
+        pdf.NewObj();
+        pdf.Append("<<\n/FunctionType 0\n/Domain [0 1 0 1 0 1]\n/Range [0 1 0 1 0 1]\n");
+        pdf.Append("/Size [17 17 17]\n/BitsPerSample 8\n/Filter /FlateDecode\n");
+        pdf.AppendStreamBody(pdf.Encrypted(recolor));
+        return pdf.GetObjNumber();
+    }
+
     private void AddImage(
             PDF pdf,
             byte[] data,
@@ -779,6 +792,7 @@ public class Image : IDrawable {
         if (alpha != null) {
             AddSoftMask(pdf, alpha, "DeviceGray", 8);
         }
+        int function = (recolor != null) ? AddRecolorFunction(pdf) : 0;
         pdf.NewObj();
         pdf.Append("<<\n");
         pdf.Append("/Type /XObject\n");
@@ -815,6 +829,12 @@ public class Image : IDrawable {
             pdf.Append(" <");
             pdf.Append(Util.ToHexString(colors));
             pdf.Append(">]\n");
+        } else if (function != 0) {
+            // Its three channels are colors of RGB and not inks, which PDF/A
+            // asks to be told
+            pdf.Append("/ColorSpace [/DeviceN [/R /G /B] /DeviceRGB ");
+            pdf.Append(function);
+            pdf.Append(" 0 R <</Subtype /NChannel /Process <</ColorSpace /DeviceRGB /Components [/R /G /B]>>>>]\n");
         } else {
             pdf.Append("/ColorSpace /");
             pdf.Append(colorSpace);
@@ -914,6 +934,17 @@ public class Image : IDrawable {
         if (alpha != null) {
             AddSoftMask(objects, alpha, "DeviceGray", 8);
         }
+        int function = 0;
+        if (recolor != null) {
+            PDFobj made = new PDFobj();
+            made.dict.AddRange(("<< /FunctionType 0 /Domain [ 0 1 0 1 0 1 ] /Range [ 0 1 0 1 0 1 ] "
+                    + "/Size [ 17 17 17 ] /BitsPerSample 8 /Filter /FlateDecode /Length "
+                    + recolor.Length.ToString(CultureInfo.InvariantCulture) + " >>").Split(' '));
+            made.SetStream(recolor);
+            made.number = objects.Count + 1;
+            objects.Add(made);
+            function = made.number;
+        }
         PDFobj obj = new PDFobj();
         obj.dict.Add("<<");
         obj.dict.Add("/Type");
@@ -952,6 +983,10 @@ public class Image : IDrawable {
             obj.dict.Add((palette.Length / 3 - 1).ToString(CultureInfo.InvariantCulture));
             obj.dict.Add("<" + Util.ToHexString(palette) + ">");
             obj.dict.Add("]");
+        } else if (function != 0) {
+            obj.dict.AddRange(("[ /DeviceN [ /R /G /B ] /DeviceRGB "
+                    + function.ToString(CultureInfo.InvariantCulture) + " 0 R << /Subtype /NChannel /Process "
+                    + "<< /ColorSpace /DeviceRGB /Components [ /R /G /B ] >> >> ]").Split(' '));
         } else {
             obj.dict.Add("/" + colorSpace);
         }

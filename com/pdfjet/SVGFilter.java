@@ -7,6 +7,7 @@
 package com.pdfjet;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,7 @@ class SVGFilter {
         BlendMode blend = null; // Of feBlend, or null for normal
         double[] k = {0.0, 0.0, 0.0, 0.0};
         double[] matrix = null; // Of feColorMatrix and feComponentTransfer, or null for one that is not drawn
+        SVGRecolor.Step recolor = null;     // What it does to the colors, or null for nothing
 
         Step(int... inputs) {
             this.inputs = inputs;
@@ -91,7 +93,7 @@ class SVGFilter {
     }
 
     // Returns the attribute of the element, or an empty value.
-    private static String raw(XMLNode node, String name) {
+    static String raw(XMLNode node, String name) {
         String value = node.getAttribute(name);
         return (value == null) ? "" : value;
     }
@@ -102,13 +104,13 @@ class SVGFilter {
     }
 
     // Returns the number of the attribute, or the given one.
-    private static double number(XMLNode node, String name, double given) {
+    static double number(XMLNode node, String name, double given) {
         double value = parse(attribute(node, name));
         return (Math.abs(value) <= 1e6) ? value : given;
     }
 
     // Returns the number, or NaN for one that it cannot read.
-    private static double parse(String text) {
+    static double parse(String text) {
         try {
             return SVGState.parseNumber(text, false);
         } catch (NumberFormatException e) {
@@ -191,9 +193,14 @@ class SVGFilter {
                 break;
             case "feColorMatrix":
                 step.matrix = colorMatrix(attribute(child, "type"), raw(child, "values"));
+                if (step.matrix != null) {
+                    step.recolor = SVGRecolor.Step.of(step.matrix, null, step.linear);
+                }
                 break;
             case "feComponentTransfer":
                 step.matrix = transferMatrix(child);
+                step.recolor = SVGRecolor.Step.of(step.matrix,
+                        SVGRecolor.transferTables(child, step.matrix, step.linear), step.linear);
                 break;
             default:
                 break;
@@ -279,13 +286,27 @@ class SVGFilter {
         return new double[] {x, y};
     }
 
-    // Returns the matrix of an feColorMatrix, or null for one of another type, or
-    // that it cannot read.
+    // Returns the matrix of an feColorMatrix, or null for one that makes an alpha
+    // of the colors, or that it cannot read.
     private static double[] colorMatrix(String kind, String values) {
-        if (!kind.isEmpty() && !kind.equals("matrix") || Util.utf8(values).length > 2000) {
+        if (Util.utf8(values).length > 2000) {
             return null;
         }
         double[] matrix = SVGState.parseNumbers(values);
+        if (kind.equals("saturate") || kind.equals("hueRotate")) {
+            boolean hue = kind.equals("hueRotate");
+            double value = hue ? 0.0 : 1.0;
+            if (!SVGState.trim(values).isEmpty()) {
+                if (matrix == null || matrix.length != 1 || !(Math.abs(matrix[0]) <= 1e6)) {
+                    return null;
+                }
+                value = matrix[0];
+            }
+            return hue ? SVGRecolor.hueRotation(value) : SVGRecolor.saturation(value, 0.213, 0.072);
+        }
+        if (!kind.isEmpty() && !kind.equals("matrix")) {
+            return null;
+        }
         if (matrix == null || matrix.length != 20) {
             return null;
         }
@@ -309,7 +330,8 @@ class SVGFilter {
     }
 
     // Returns what an feComponentTransfer does as the matrix of an feColorMatrix,
-    // its functions that are not straight lines left out.
+    // its functions that are not straight lines left out: those of the colors are
+    // in SVGRecolor.transferTables, and one of the alpha is not drawn.
     private static double[] transferMatrix(XMLNode node) {
         double[] matrix = fadeMatrix(1.0);
         for (XMLNode child : node.getChildren()) {
@@ -347,8 +369,8 @@ class SVGFilter {
         }
     }
 
-    // Returns the filter of the functions of a filter property: its drop-shadow,
-    // blur and opacity, the others left out, or null for none.
+    // Returns the filter of the functions of a filter property: one that it
+    // cannot read left out, or null for none.
     static SVGFilter functions(ColorMap colorMap, SVGState state) {
         SVGFilter filter = new SVGFilter();
         filter.unbounded = true;
@@ -394,7 +416,12 @@ class SVGFilter {
                 step.name = "feColorMatrix";
                 step.matrix = fadeMatrix((double) opacity);
             } else {
-                continue;
+                step.matrix = SVGRecolor.function(name, value);
+                if (step.matrix == null) {
+                    continue;
+                }
+                step.name = "feColorMatrix";
+                step.recolor = SVGRecolor.Step.of(step.matrix, null, false);
             }
             filter.steps.add(step);
         }
@@ -570,69 +597,67 @@ class SVGFilter {
     static final class Layer {
         final Plane plane;
         final boolean graphic;  // In the colors of the element
+        final List<SVGRecolor.Step> recolor;    // What is done to these
         final int color;
         final BlendMode blend;  // How it is mixed with the layers under it, or null
         final boolean unknown;  // In colors that are not known: it is not drawn, but its shape may be
 
         Layer(Plane plane, boolean graphic, int color, boolean unknown) {
-            this(plane, graphic, color, null, unknown);
+            this(plane, graphic, SVGRecolor.NONE, color, null, unknown);
         }
 
-        private Layer(Plane plane, boolean graphic, int color, BlendMode blend, boolean unknown) {
+        private Layer(Plane plane, boolean graphic, List<SVGRecolor.Step> recolor, int color, BlendMode blend,
+                boolean unknown) {
             this.plane = plane;
             this.graphic = graphic;
+            this.recolor = recolor;
             this.color = color;
             this.blend = blend;
             this.unknown = unknown;
         }
 
         Layer of(Plane plane) {
-            return new Layer(plane, graphic, color, blend, unknown);
+            return new Layer(plane, graphic, recolor, color, blend, unknown);
         }
 
         // Returns the layer mixed so with those under it, itself when it is
         // blended already.
         Layer blended(BlendMode mode) {
-            return (blend == null) ? new Layer(plane, graphic, color, mode, unknown) : this;
+            return (blend == null) ? new Layer(plane, graphic, recolor, color, mode, unknown) : this;
         }
 
         // Returns the layer with its color, and its alpha, by the matrix of an
-        // feColorMatrix. The colors of the element itself are not changed, but
-        // for a matrix that makes them all one.
-        Layer recolored(double[] m, boolean linear) {
-            boolean one = true;
+        // feColorMatrix. The colors of the element itself are changed as it is
+        // drawn, but for a matrix that makes them all one.
+        Layer recolored(Step step) {
+            double[] m = step.matrix;
+            boolean one = step.recolor == null || step.recolor.tables == null;
             for (int row = 0; row < 3; row++) {
                 one = one && m[5*row] == 0.0 && m[5*row + 1] == 0.0 && m[5*row + 2] == 0.0 && m[5*row + 3] == 0.0;
             }
-            if ((graphic || unknown) && !one) {
-                return of(plane.scaled(m[18], m[19]));
-            }
-            double[] from = {
-                channel(color >> 16 & 0xFF, linear), channel(color >> 8 & 0xFF, linear), channel(color & 0xFF, linear)};
-            // The alpha of the element is its own, whatever its colors
-            Plane scaled = (graphic || unknown)
-                    ? plane.scaled(m[18], m[19]) : plane.scaled(m[18], mix(m, 3, from) + m[19]);
-            int rgb = 0;
-            for (int row = 0; row < 3; row++) {
-                double value = Math.max(0.0, Math.min(1.0, mix(m, row, from) + m[5*row + 3] + m[5*row + 4]));
-                if (one) {
-                    value = Math.max(0.0, Math.min(1.0, m[5*row + 4]));
+            boolean own = graphic || unknown;
+            if (own && !one) {
+                List<SVGRecolor.Step> steps = recolor;
+                if (graphic && step.recolor != null) {
+                    steps = SVGRecolor.joined(recolor, Collections.singletonList(step.recolor));
                 }
-                int to = linear
-                        ? fromLinear((int) Math.floor(value*65535.0 + 0.5)) : (int) Math.floor(value*255.0 + 0.5);
-                rgb = rgb << 8 | to;
+                return new Layer(plane.scaled(m[18], m[19]), graphic, steps, color, blend, unknown);
+            }
+            double mix = 0.0;   // The alpha of the element is its own, whatever its colors
+            for (int i = 0; !own && i < 3; i++) {
+                mix += m[15 + i]*SVGRecolor.channel(color >> (16 - 8*i) & 0xFF, step.linear);
+            }
+            int rgb = color;
+            if (one) {
+                rgb = 0;
+                for (int row = 0; row < 3; row++) {
+                    rgb = rgb << 8 | SVGRecolor.channelOf(m[5*row + 4], step.linear);
+                }
+            } else if (step.recolor != null) {
+                rgb = step.recolor.recolored(color);
             }
             // Of one color, it is the same color as what is under it
-            return new Layer(scaled, false, rgb, one ? null : blend, false);
-        }
-
-        // Returns the channel from 0 to 1.
-        private static double channel(int value, boolean linear) {
-            return linear ? ((double) LINEARIZED[value])/65535.0 : ((double) value)/255.0;
-        }
-
-        private static double mix(double[] m, int row, double[] from) {
-            return m[5*row]*from[0] + m[5*row + 1]*from[1] + m[5*row + 2]*from[2];
+            return new Layer(plane.scaled(m[18], mix + m[19]), false, SVGRecolor.NONE, rgb, one ? null : blend, false);
         }
     }
 
@@ -754,7 +779,7 @@ class SVGFilter {
                             layer = layer.of(new Plane(Plane.OUT, layer.plane, above));
                         }
                     }
-                    result.add(layer.recolored(step.matrix, step.linear));
+                    result.add(layer.recolored(step));
                 }
                 break;
             case "feComposite":

@@ -27,22 +27,25 @@ public struct ImageData: Sendable {
     // The Exif orientation of a JPEG, 2 to 8, or 0
     let orientation: Int
     // The stream of the image object: a JPEG's bytes, or the pixels compressed
-    let data: [UInt8]
+    var data: [UInt8]
     // The alpha of a PNG or a BMP, compressed, or empty
-    let alpha: [UInt8]
+    var alpha: [UInt8]
     // The color space, or nil for a JPEG of no color space, which is not drawn
-    let colorSpace: String?
-    let bitsPerComponent: Int
+    var colorSpace: String?
+    var bitsPerComponent: Int
     // The /Mask of the transparent color of a grayscale or truecolor PNG, or
     // nil
-    let colorKeyMask: [Int]?
+    var colorKeyMask: [Int]?
     // The colors of a pixel of a PNG whose stream is its IDAT data, for the
     // /DecodeParms that undo the PNG filters of its rows, or 0
-    let decodeColors: Int
+    var decodeColors: Int
     // The colors of the /Indexed color space of a palette PNG, or nil
-    let palette: [UInt8]?
+    var palette: [UInt8]?
     // True for a CMYK JPEG that Adobe software wrote, with its inks inverted
     let invertedInks: Bool
+    // The samples, compressed, of the function that gives an RGB JPEG of an SVG
+    // other colors, SVGRecoloring.GRID of each of its three, or nil
+    var recolor: [UInt8]?
 
     ///
     /// Reads the image from the bytes of a PNG, JPEG or BMP file.

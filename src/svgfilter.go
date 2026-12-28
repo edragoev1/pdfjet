@@ -10,6 +10,7 @@ package pdfjet
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/edragoev1/pdfjet/v9/src/blendmode"
@@ -47,7 +48,8 @@ type svgFilterStep struct {
 	operator string
 	blend    blendmode.BlendMode // Of feBlend, or "" for normal
 	k        [4]float64
-	matrix   *[20]float64 // Of feColorMatrix and feComponentTransfer, or nil for one that is not drawn
+	matrix   *[20]float64  // Of feColorMatrix and feComponentTransfer, or nil for one that is not drawn
+	recolor  *svgColorStep // What it does to the colors, or nil for nothing
 }
 
 // The most steps of a filter, and the most layers, that are drawn: of a filter
@@ -216,8 +218,12 @@ func (r *svgReader) readFilter(node *xmlparser.XMLNode) (*svgFilter, error) {
 			}
 		case "feColorMatrix":
 			step.matrix = svgColorMatrix(attribute(child, "type"), svgAttribute(child, "values"))
+			if step.matrix != nil {
+				step.recolor = newSVGColorStep(step.matrix, nil, step.linear)
+			}
 		case "feComponentTransfer":
 			step.matrix = svgTransferMatrix(child)
+			step.recolor = newSVGColorStep(step.matrix, svgTransferTables(child, step.matrix, step.linear), step.linear)
 		}
 		filter.steps = append(filter.steps, step)
 		if result := attribute(child, "result"); result != "" {
@@ -284,13 +290,33 @@ func svgPairOf(value string, given float64) (x, y float64) {
 	return x, y
 }
 
-// svgColorMatrix returns the matrix of an feColorMatrix, or nil for one of
-// another type, or that it cannot read.
+// svgColorMatrix returns the matrix of an feColorMatrix, or nil for one that
+// makes an alpha of the colors, or that it cannot read.
 func svgColorMatrix(kind, values string) *[20]float64 {
-	if kind != "" && kind != "matrix" || len(values) > 2000 {
+	if len(values) > 2000 {
 		return nil
 	}
 	numbers, err := parseSVGNumbers(values)
+	switch kind {
+	case "", "matrix":
+	case "saturate", "hueRotate":
+		value := 1.0
+		if kind == "hueRotate" {
+			value = 0.0
+		}
+		if strings.TrimSpace(values) != "" {
+			if err != nil || len(numbers) != 1 || !(math.Abs(numbers[0]) <= 1e6) {
+				return nil
+			}
+			value = numbers[0]
+		}
+		if kind == "hueRotate" {
+			return svgHueRotation(value)
+		}
+		return svgSaturation(value, 0.213, 0.072)
+	default:
+		return nil
+	}
 	if err != nil || len(numbers) != 20 {
 		return nil
 	}
@@ -305,7 +331,8 @@ func svgColorMatrix(kind, values string) *[20]float64 {
 }
 
 // svgTransferMatrix returns what an feComponentTransfer does as the matrix of
-// an feColorMatrix, its functions that are not straight lines left out.
+// an feColorMatrix, its functions that are not straight lines left out: those
+// of the colors are in svgTransferTables, and one of the alpha is not drawn.
 func svgTransferMatrix(node *xmlparser.XMLNode) *[20]float64 {
 	matrix := &[20]float64{0: 1, 6: 1, 12: 1, 18: 1}
 	for _, child := range node.Children() {
@@ -337,7 +364,7 @@ func svgTransferMatrix(node *xmlparser.XMLNode) *[20]float64 {
 }
 
 // svgFilterFunctions returns the filter of the functions of a filter property:
-// its drop-shadow, blur and opacity, the others left out, or nil for none.
+// one that it cannot read left out, or nil for none.
 func svgFilterFunctions(colorMap map[string]int32, state *svgState) (*svgFilter, error) {
 	filter := &svgFilter{unbounded: true}
 	text := strings.ToLower(state.filter)
@@ -403,7 +430,11 @@ func svgFilterFunctions(colorMap map[string]int32, state *svgState) (*svgFilter,
 			step.name = "feColorMatrix"
 			step.matrix = &[20]float64{0: 1, 6: 1, 12: 1, 18: float64(opacity)}
 		default:
-			continue
+			if step.matrix = svgColorFunction(name, value); step.matrix == nil {
+				continue
+			}
+			step.name = "feColorMatrix"
+			step.recolor = newSVGColorStep(step.matrix, nil, false)
 		}
 		filter.steps = append(filter.steps, step)
 	}
@@ -464,7 +495,8 @@ const (
 // element, in its colors, or its shape in one color.
 type svgLayer struct {
 	plane   *svgPlane
-	graphic bool // In the colors of the element
+	graphic bool            // In the colors of the element
+	recolor []*svgColorStep // What is done to these, or nil
 	color   int32
 	blend   blendmode.BlendMode // How it is mixed with the layers under it, or ""
 	unknown bool                // In colors that are not known: it is not drawn, but its shape may be
@@ -564,7 +596,7 @@ func (filter *svgFilter) layers(width, height float64) ([]svgLayer, bool) {
 						layer.plane = &svgPlane{kind: svgPlaneOut, a: layer.plane, b: above}
 					}
 				}
-				result[k] = layer.recolored(step.matrix, step.linear)
+				result[k] = layer.recolored(step)
 			}
 		case "feComposite":
 			shape, shape2 := svgShapeOf(in), svgShapeOf(in2)
@@ -683,49 +715,42 @@ func (plane *svgPlane) ordered() *svgPlane {
 }
 
 // recolored returns the layer with its color, and its alpha, by the matrix of
-// an feColorMatrix. The colors of the element itself are not changed, but for a
-// matrix that makes them all one.
-func (layer svgLayer) recolored(m *[20]float64, linear bool) svgLayer {
-	one := true
+// an feColorMatrix. The colors of the element itself are changed as it is
+// drawn, but for a matrix that makes them all one.
+func (layer svgLayer) recolored(step *svgFilterStep) svgLayer {
+	m, linear := step.matrix, step.linear
+	one := step.recolor == nil || step.recolor.tables == nil
 	for row := 0; row < 3; row++ {
 		one = one && m[5*row] == 0.0 && m[5*row+1] == 0.0 && m[5*row+2] == 0.0 && m[5*row+3] == 0.0
 	}
 	if (layer.graphic || layer.unknown) && !one {
+		if layer.graphic && step.recolor != nil {
+			layer.recolor = slices.Concat(layer.recolor, []*svgColorStep{step.recolor})
+		}
 		layer.plane = layer.plane.scaled(m[18], m[19])
 		return layer
-	}
-	channel := func(value int) float64 { // 0 to 1
-		if linear {
-			return float64(svgLinearized[value]) / 65535.0
-		}
-		return float64(value) / 255.0
 	}
 	if one {
 		layer.blend = "" // The same color as what is under it
 	}
-	c := int(layer.color)
-	from := [3]float64{channel(c >> 16 & 0xFF), channel(c >> 8 & 0xFF), channel(c & 0xFF)}
-	mix := func(row int) float64 {
-		return float64(m[5*row]*from[0]) + float64(m[5*row+1]*from[1]) + float64(m[5*row+2]*from[2])
-	}
 	if layer.graphic || layer.unknown {
 		// The alpha is that of the element, whatever its colors
-		layer.graphic, layer.unknown = false, false
+		layer.graphic, layer.unknown, layer.recolor = false, false, nil
 		layer.plane = layer.plane.scaled(m[18], m[19])
 	} else {
-		layer.plane = layer.plane.scaled(m[18], mix(3)+m[19])
+		mix := 0.0
+		for i, shift := range [3]int{16, 8, 0} {
+			mix += float64(m[15+i] * svgChannel(int(layer.color>>shift&0xFF), linear))
+		}
+		layer.plane = layer.plane.scaled(m[18], mix+m[19])
 	}
-	layer.color = 0
-	for row := 0; row < 3; row++ {
-		value := math.Max(0.0, math.Min(1.0, mix(row)+m[5*row+3]+m[5*row+4]))
-		if one {
-			value = math.Max(0.0, math.Min(1.0, m[5*row+4]))
+	if one {
+		layer.color = 0
+		for row := 0; row < 3; row++ {
+			layer.color = layer.color<<8 | int32(svgChannelOf(m[5*row+4], linear))
 		}
-		to := int(math.Floor(float64(value*255.0) + 0.5))
-		if linear {
-			to = svgFromLinear(int(math.Floor(float64(value*65535.0) + 0.5)))
-		}
-		layer.color = layer.color<<8 | int32(to)
+	} else if step.recolor != nil {
+		layer.color = step.recolor.of(layer.color)
 	}
 	return layer
 }

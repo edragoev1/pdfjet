@@ -56,6 +56,8 @@ type SVGImage struct {
 	drawnTiles     map[*svgTile]*pageForm       // Those drawn since DrawOn
 	filtered       map[*svgPath][]svgFilterPart // What the filters draw, once it is drawn
 	filterPictures map[string]*ImageData        // The pictures of them
+	recolorings    *svgRecoloring               // The new colors that filters give what is drawn
+	recoloredTexts []*svgPath                   // The texts in them, placed as the others are
 	filterWork     int64                        // What svgMaxFilterWork limits
 	inTile         bool                         // A tile is being drawn, which can be outside the image
 }
@@ -211,11 +213,15 @@ var svgTemplates = map[string]bool{
 // of one shape, each faded by itself. A
 // <textPath> places the letters of its text along the path its href names, or
 // that of its path attribute, by its startOffset and its side, and those past
-// the ends of the path are not drawn. A <filter> draws shadows and blurs: its
-// feGaussianBlur, feDropShadow, feOffset, feFlood, feComposite, feMerge,
-// feMorphology, feBlend, and a feColorMatrix or a
-// feComponentTransfer that makes a shape one color or fades it; so do the blur,
-// drop-shadow and opacity of a filter property. What is blurred is a picture
+// the ends of the path are not drawn. A <filter> draws shadows, blurs and
+// changes of color: its feGaussianBlur, feDropShadow, feOffset, feFlood,
+// feComposite, feMerge, feMorphology, feBlend, feColorMatrix and
+// feComponentTransfer; and so do all the functions of a filter property, such
+// as drop-shadow, blur, grayscale and sepia. A change of color changes the
+// colors of the shapes, the texts and the pictures, and none becomes a picture
+// for it: a JPEG stays in the PDF as it is, drawn through a function, but for a
+// CMYK one, whose colors do not change. An alpha made of the colors, as by
+// luminanceToAlpha, is not drawn. What is blurred is a picture
 // under the element or over it, of 72 to 360 pixels to the inch, and the
 // element itself is drawn as it is without one. The steps of other kinds are
 // left out, an element that would not be drawn without them is drawn as it is,
@@ -2282,9 +2288,16 @@ func alignOffset(align string, space float32) float32 {
 	return float32(space / 2.0)
 }
 
+// forgetFilters has what the filters draw made again when it is drawn next.
+func (image *SVGImage) forgetFilters() {
+	image.filtered = nil
+	image.recolorings = nil
+	image.recoloredTexts = nil
+}
+
 // ScaleBy scales this svgParser image by the specified factor.
 func (image *SVGImage) ScaleBy(factor float32) *SVGImage {
-	image.filtered = nil
+	image.forgetFilters()
 	all := append(append(make([]*svgPath, 0, len(image.paths)+len(image.clipShapes)), image.paths...),
 		image.clipShapes...)
 	for _, tile := range image.tiles {
@@ -2367,7 +2380,7 @@ func (image *SVGImage) SetLanguage(language string) *SVGImage {
 // PDFjet carries: for the text of a language they do not have, such as
 // Chinese, or for a font of one's own.
 func (image *SVGImage) SetFont(font *Font) *SVGImage {
-	image.filtered = nil
+	image.forgetFilters()
 	image.font = font
 	return image
 }
@@ -2376,7 +2389,7 @@ func (image *SVGImage) SetFont(font *Font) *SVGImage {
 // is bold or 600 or more, when a font is set with SetFont; unless set, that
 // font draws the bold text too.
 func (image *SVGImage) SetBoldFont(font *Font) *SVGImage {
-	image.filtered = nil
+	image.forgetFilters()
 	image.boldFont = font
 	return image
 }
@@ -2387,7 +2400,7 @@ func (image *SVGImage) SetBoldFont(font *Font) *SVGImage {
 // asks for, italic italic and monospace in the code font, where the regular
 // and bold ones alone drew all of it upright (code review, 23 November 2026).
 func (image *SVGImage) setMarkdownFonts(italic, boldItalic, mono *Font) {
-	image.filtered = nil
+	image.forgetFilters()
 	image.italicFont = italic
 	image.boldItalicFont = boldItalic
 	image.monoFont = mono
@@ -3093,7 +3106,10 @@ func (image *SVGImage) DrawOn(page *Page) [2]float32 {
 	}
 	page.AddBDC(structelem.Figure, image.language, image.actualText, image.altDescription)
 	paths := image.chosenPaths(page.pdf.language)
-	for _, drawn := range [][]*svgPath{paths, image.clipShapes} {
+	if len(image.switches) > 0 { // What is chosen can be other than before
+		image.forgetFilters()
+	}
+	for _, drawn := range [][]*svgPath{paths, image.clipShapes, image.recoloredTexts} {
 		for _, path := range drawn {
 			if path.text != nil {
 				// A font PDFjet carries would not reach the resources of a page
@@ -3139,7 +3155,7 @@ func (image *SVGImage) DrawOn(page *Page) [2]float32 {
 	image.drawnPieces = image.shadingPieces
 	image.drawnTiles = make(map[*svgTile]*pageForm)
 	image.filterWork = 0
-	if image.filtered == nil || len(image.switches) > 0 { // What is chosen can be other than before
+	if image.filtered == nil {
 		image.filtered = make(map[*svgPath][]svgFilterPart)
 		image.filterPictures = make(map[string]*ImageData)
 	}

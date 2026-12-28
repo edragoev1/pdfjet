@@ -50,6 +50,9 @@ type ImageData struct {
 	palette []byte
 	// True for a CMYK JPEG that Adobe software wrote, with its inks inverted
 	invertedInks bool
+	// The samples, compressed, of the function that gives an RGB JPEG of an SVG
+	// other colors, svgRecolorGrid of each of its three, or nil
+	recolor []byte
 }
 
 // NewImageDataFromBytes reads the image from the bytes of a PNG, JPEG or BMP

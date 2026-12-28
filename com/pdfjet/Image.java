@@ -54,6 +54,7 @@ final public class Image implements Drawable {
     private int decodeColors;
     // The colors of the /Indexed color space of a palette PNG, or null.
     private byte[] palette;
+    private byte[] recolor;     // The function of the colors of a JPEG, or null: see ImageData
 
     private String language = null;
     private String actualText = null;
@@ -144,6 +145,7 @@ final public class Image implements Drawable {
         decodeColors = d.decodeColors;
         palette = d.palette;
         invertedInks = d.invertedInks;
+        recolor = d.recolor;
         if (d.colorSpace != null) {
             add(pdf, objects, d.data, d.alpha, d.imageType, d.colorSpace, d.bitsPerComponent);
         }
@@ -804,6 +806,20 @@ final public class Image implements Drawable {
         objNumber = pdf.getObjNumber();
     }
 
+    // Adds the function of the colors of a JPEG, and returns the number of its
+    // object.
+    private int addRecolorFunction(PDF pdf) throws Exception {
+        pdf.newObj();
+        pdf.append("<<\n/FunctionType 0\n/Domain [0 1 0 1 0 1]\n/Range [0 1 0 1 0 1]\n");
+        pdf.append("/Size [17 17 17]\n/BitsPerSample 8\n/Filter /FlateDecode\n");
+        byte[] buf = recolor;
+        if (pdf.encryption != null) {
+            buf = AES256.encrypt(recolor, pdf.encryption.getKey());
+        }
+        pdf.appendStreamBody(buf);
+        return pdf.getObjNumber();
+    }
+
     private void addImage(
             PDF pdf,
             byte[] data,
@@ -815,6 +831,7 @@ final public class Image implements Drawable {
         if (alpha != null) {
             addSoftMask(pdf, alpha, "DeviceGray", 8);
         }
+        int function = (recolor != null) ? addRecolorFunction(pdf) : 0;
         pdf.newObj();
         pdf.append("<<\n");
         pdf.append("/Type /XObject\n");
@@ -852,6 +869,10 @@ final public class Image implements Drawable {
             pdf.append(" <");
             pdf.append(Util.toHexString(colors));
             pdf.append(">]\n");
+        } else if (function != 0) {
+            pdf.append("/ColorSpace [/DeviceN [/R /G /B] /DeviceRGB ");
+            pdf.append(function);
+            pdf.append(" 0 R <</Subtype /NChannel /Process <</ColorSpace /DeviceRGB /Components [/R /G /B]>>>>]\n");
         } else {
             pdf.append("/ColorSpace /");
             pdf.append(colorSpace);
@@ -939,6 +960,13 @@ final public class Image implements Drawable {
         objNumber = obj.number;
     }
 
+    // Adds the words, with a space between them, to the dictionary of the object.
+    private static void addWords(PDFobj obj, String words) {
+        for (String word : words.split(" ")) {
+            obj.dict.add(word);
+        }
+    }
+
     private void addImageToObjects(
             List<PDFobj> objects,
             byte[] data,
@@ -948,6 +976,16 @@ final public class Image implements Drawable {
             int bitsPerComponent) {
         if (alpha != null) {
             addSoftMask(objects, alpha, "DeviceGray", 8);
+        }
+        int function = 0;
+        if (recolor != null) {
+            PDFobj made = new PDFobj();
+            addWords(made, "<< /FunctionType 0 /Domain [ 0 1 0 1 0 1 ] /Range [ 0 1 0 1 0 1 ] "
+                    + "/Size [ 17 17 17 ] /BitsPerSample 8 /Filter /FlateDecode /Length " + recolor.length + " >>");
+            made.setStream(recolor);
+            made.number = objects.size() + 1;
+            objects.add(made);
+            function = made.number;
         }
         PDFobj obj = new PDFobj();
         obj.dict.add("<<");
@@ -987,6 +1025,9 @@ final public class Image implements Drawable {
             obj.dict.add(String.valueOf(palette.length / 3 - 1));
             obj.dict.add("<" + Util.toHexString(palette) + ">");
             obj.dict.add("]");
+        } else if (function != 0) {
+            addWords(obj, "[ /DeviceN [ /R /G /B ] /DeviceRGB " + function
+                    + " 0 R << /Subtype /NChannel /Process << /ColorSpace /DeviceRGB /Components [ /R /G /B ] >> >> ]");
         } else {
             obj.dict.add("/" + colorSpace);
         }

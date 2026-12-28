@@ -80,27 +80,30 @@ import java.util.Set;
  * group too, but for the fill and the stroke of one shape, each faded by itself.
  * A textPath places the letters of its text along the path its href names, or
  * that of its path attribute, by its startOffset and its side, and those past the
- * ends of the path are not drawn. A filter draws shadows and blurs: its
- * feGaussianBlur, feDropShadow, feOffset, feFlood, feComposite, feMerge,
- * feMorphology, feBlend, and a feColorMatrix or a
- * feComponentTransfer that makes a shape one color or fades it; so do the blur,
- * drop-shadow and opacity of a filter property. What is blurred is a picture
- * under the element or over it, of 72 to 360 pixels to the inch, and the element
- * itself is drawn as it is without one. The steps of other kinds are left out, an
- * element that would not be drawn without them is drawn as it is, and so is a
- * picture blurred in its own colors. PDF/A-1 has no transparency, so there only
- * the element is drawn. An image with more shadows and blurs than can be drawn in
- * some seconds has coarser ones, and then the PDF is not completed. The
- * mix-blend-mode of an element mixes it with what is under it in the image, not
- * with what is on the page under the image, and up to the element it is in that
- * has an opacity, a clip-path, a mask, a filter, a blend mode or the isolation
- * isolate, as in a browser; plus-lighter, and the blend mode of a tspan, are not
- * drawn, what a filter blurs in its own colors is blurred without blend modes,
- * and PDF/A-1 has none. It throws for a file that nests what it draws more than
- * 48 deep, or that draws more than 4,000,000 path operations again, by use
- * elements, markers, clip paths and masks, or reads more than 20,000,000
- * characters of attributes again for them, or whose PNG and BMP pictures have
- * more than 50,000,000 pixels.
+ * ends of the path are not drawn. A filter draws shadows, blurs and changes of
+ * color: its feGaussianBlur, feDropShadow, feOffset, feFlood, feComposite,
+ * feMerge, feMorphology, feBlend, feColorMatrix and feComponentTransfer; and so
+ * do all the functions of a filter property, such as drop-shadow, blur,
+ * grayscale and sepia. A change of color changes the colors of the shapes, the
+ * texts and the pictures, and none becomes a picture for it: a JPEG stays in the
+ * PDF as it is, drawn through a function, but for a CMYK one, whose colors do
+ * not change. An alpha made of the colors, as by luminanceToAlpha, is not drawn.
+ * What is blurred is a picture under the element or over it, of 72 to 360 pixels
+ * to the inch, and the element itself is drawn as it is without one. The steps
+ * of other kinds are left out, an element that would not be drawn without them
+ * is drawn as it is, and so is a picture blurred in its own colors. PDF/A-1 has
+ * no transparency, so there only the element is drawn. An image with more
+ * shadows and blurs than can be drawn in some seconds has coarser ones, and then
+ * the PDF is not completed. The mix-blend-mode of an element mixes it with what
+ * is under it in the image, not with what is on the page under the image, and up
+ * to the element it is in that has an opacity, a clip-path, a mask, a filter, a
+ * blend mode or the isolation isolate, as in a browser; plus-lighter, and the
+ * blend mode of a tspan, are not drawn, what a filter blurs in its own colors is
+ * blurred without blend modes, and PDF/A-1 has none. It throws for a file that
+ * nests what it draws more than 48 deep, or that draws more than 4,000,000 path
+ * operations again, by use elements, markers, clip paths and masks, or reads
+ * more than 20,000,000 characters of attributes again for them, or whose PNG and
+ * BMP pictures have more than 50,000,000 pixels.
  */
 public class SVGImage implements Drawable {
     float x = 0f;
@@ -170,6 +173,10 @@ public class SVGImage implements Drawable {
     Map<SVGPath, List<SVGFilterDraw.Part>> filtered = null;
     Map<String, ImageData> filterPictures;
     long filterWork = 0;
+    // The new colors that filters give what is drawn, and the texts in them,
+    // placed as the others are
+    SVGRecolor recolorings = null;
+    List<SVGPath> recoloredTexts = new ArrayList<SVGPath>();
     // The elements drawn again, by use elements and as markers, at most: a
     // use of a group of uses, and so on, draws ten to the power of the
     // number of groups, as an XML of entities in entities does.
@@ -2528,6 +2535,34 @@ public class SVGImage implements Drawable {
         return this;
     }
 
+    // Has what the filters draw made again when it is drawn next.
+    private void forgetFilters() {
+        filtered = null;
+        recolorings = null;
+        recoloredTexts = new ArrayList<SVGPath>();
+    }
+
+    // Returns the recoloring of the steps, the same for the same ones, or null for
+    // none.
+    SVGRecolor recoloring(List<SVGRecolor.Step> steps) {
+        if (steps.isEmpty()) {
+            return null;
+        }
+        if (recolorings == null) {
+            recolorings = new SVGRecolor(this, SVGRecolor.NONE);
+        }
+        SVGRecolor made = recolorings;      // Of no steps, and from there a step at a time
+        for (int i = 0; i < steps.size(); i++) {
+            SVGRecolor next = made.next.get(steps.get(i));
+            if (next == null) {
+                next = new SVGRecolor(this, new ArrayList<SVGRecolor.Step>(steps.subList(0, i + 1)));
+                made.next.put(steps.get(i), next);
+            }
+            made = next;
+        }
+        return made;
+    }
+
     /**
      * Scales the SVG image.
      *
@@ -2535,7 +2570,7 @@ public class SVGImage implements Drawable {
      * @return this SVGImage object.
      */
     public SVGImage scaleBy(float factor) {
-        filtered = null;
+        forgetFilters();
         double f = (double) factor;
         double[] scaled = {f, 0, 0, f, 0, 0};
         for (SVGPattern.Tile tile : tiles) {
@@ -2640,7 +2675,7 @@ public class SVGImage implements Drawable {
      * @return this SVGImage object.
      */
     public SVGImage setFont(Font font) {
-        this.filtered = null;
+        forgetFilters();
         this.font = font;
         return this;
     }
@@ -2654,7 +2689,7 @@ public class SVGImage implements Drawable {
      * @return this SVGImage object.
      */
     public SVGImage setBoldFont(Font font) {
-        this.filtered = null;
+        forgetFilters();
         this.boldFont = font;
         return this;
     }
@@ -2665,7 +2700,7 @@ public class SVGImage implements Drawable {
     // asks for, where the regular and bold ones alone drew all of it upright
     // (code review, 23 November 2026).
     void setMarkdownFonts(Font italic, Font boldItalic, Font mono) {
-        this.filtered = null;
+        forgetFilters();
         this.italicFont = italic;
         this.boldItalicFont = boldItalic;
         this.monoFont = mono;
@@ -3544,8 +3579,12 @@ public class SVGImage implements Drawable {
         }
         page.addBDC(StructElem.FIGURE, language, actualText, altDescription);
         List<SVGPath> paths = chosenPaths(page.pdf.language);
+        if (!switches.isEmpty()) {      // What is chosen can be other than before
+            forgetFilters();
+        }
         placeTexts(paths, page);
         placeTexts(clipShapes, page);
+        placeTexts(recoloredTexts, page);
         // A path that sets no dash, cap or join has the ones of SVG, not the
         // caller's, which dashed its lines. Written only when the page has others.
         boolean reset = !page.strokeDashPattern.equals("[] 0") || page.lineCapStyle != CapStyle.BUTT
@@ -3572,7 +3611,7 @@ public class SVGImage implements Drawable {
         drawnPieces[0] = shadingPieces[0];
         drawnTiles = new HashMap<SVGPattern.Tile, PageForm>();
         filterWork = 0;
-        if (filtered == null || !switches.isEmpty()) {      // What is chosen can be other than before
+        if (filtered == null) {
             filtered = new IdentityHashMap<SVGPath, List<SVGFilterDraw.Part>>();
             filterPictures = new HashMap<String, ImageData>();
         }

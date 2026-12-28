@@ -27,7 +27,7 @@ import java.util.Map;
  * geometry, in the attributes it names, its units, transform, spread and
  * stops.
  */
-class SVGGradient {
+class SVGGradient implements Cloneable {
     // The spreadMethod of a gradient: what is drawn past its ends.
     static final int SPREAD_PAD = 0;
     static final int SPREAD_REFLECT = 1;
@@ -60,6 +60,16 @@ class SVGGradient {
     SVGGradient() {
     }
 
+    // Returns a copy, of the same parts.
+    @Override
+    protected SVGGradient clone() {
+        try {
+            return (SVGGradient) super.clone();
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /**
      * A stop of a gradient: where it is, from 0 to 1, its color and its
      * opacity, its stop-opacity times the alpha of its stop-color.
@@ -85,7 +95,7 @@ class SVGGradient {
      * the opacities of the stops of a shading differ, mask is the shading of
      * them, in gray, that fades the fill as a soft mask, and alpha 1.
      */
-    static class Fill {
+    static class Fill implements Cloneable {
         String shading = null;
         String mask = null;
         double[] matrix = SVGState.IDENTITY;
@@ -95,6 +105,19 @@ class SVGGradient {
         // Of a shading: the gradient and its geometry, from its start to its end
         SVGGradient gradient = null;
         double[] coords = null;
+        // The geometry and the values of the shading, with its copies
+        double[] spanCoords = null;
+        double[] span = null;
+
+        // Returns a copy, of the same parts.
+        @Override
+        protected Fill clone() {
+            try {
+                return (Fill) super.clone();
+            } catch (CloneNotSupportedException e) {
+                throw new IllegalStateException(e);
+            }
+        }
     }
 
     // A piece of the function of a shading: from where to where its stops run.
@@ -407,6 +430,8 @@ class SVGGradient {
             return null;
         }
         spent[0] += (int) pieces;
+        f.spanCoords = coords;
+        f.span = new double[] {t0, t1};
         f.shading = shadingDictionary(coords, t0, t1, false);
         if (!same) {
             f.mask = shadingDictionary(coords, t0, t1, true);

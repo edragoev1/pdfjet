@@ -183,7 +183,7 @@ final class SVGRaster {
     // blurs is left out.
     private func drawGroup(_ plane: SVGDrawnPlane, _ path: SVGPath) {
         let group = newPlane(plane.channels.count > 1)
-        draw(group, path.group!)
+        draw(group, SVGElementFilter.recolored(path, image))
         var mask: SVGDrawnPlane?
         if let paths = path.mask {
             mask = newPlane(!path.maskAlpha)
@@ -1534,7 +1534,7 @@ final class SVGRaster {
     }
 
     // Returns the bytes compressed, as those of a PNG are.
-    private static func deflated(_ data: [UInt8]) -> [UInt8] {
+    static func deflated(_ data: [UInt8]) -> [UInt8] {
         var deflated = [UInt8]()
         FlateEncode(&deflated, data)
         return deflated

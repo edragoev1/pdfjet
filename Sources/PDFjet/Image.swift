@@ -44,6 +44,8 @@ public class Image : Drawable {
     private var decodeColors = 0
     // The colors of the /Indexed color space of a palette PNG, or nil.
     private var palette: [UInt8]?
+    // The function of the colors of a JPEG, or nil: see ImageData.
+    private var recolor: [UInt8]?
 
     private var language: String?
     private var altDescription: String?
@@ -116,6 +118,7 @@ public class Image : Drawable {
         decodeColors = d.decodeColors
         palette = d.palette
         invertedInks = d.invertedInks
+        recolor = d.recolor
     }
 
     ///
@@ -734,6 +737,16 @@ public class Image : Drawable {
         objNumber = pdf.getObjNumber()
     }
 
+    // Adds the function of the colors of a JPEG, and returns the number of its
+    // object.
+    private func addRecolorFunction(_ pdf: PDF, _ samples: [UInt8]) -> Int {
+        pdf.newObj()
+        pdf.append("<<\n/FunctionType 0\n/Domain [0 1 0 1 0 1]\n/Range [0 1 0 1 0 1]\n")
+        pdf.append("/Size [17 17 17]\n/BitsPerSample 8\n/Filter /FlateDecode\n")
+        pdf.appendStreamBody(pdf.encrypted(samples))
+        return pdf.getObjNumber()
+    }
+
     private func addImage(
             _ pdf: PDF,
             _ data: [UInt8],
@@ -747,6 +760,7 @@ public class Image : Drawable {
         if alpha.count > 0 {
             addSoftMask(pdf, alpha, "DeviceGray", 8)
         }
+        let function = recolor.map { addRecolorFunction(pdf, $0) }
 
         pdf.newObj()
         pdf.append(Token.beginDictionary)
@@ -776,6 +790,13 @@ public class Image : Drawable {
             pdf.append(" <")
             pdf.append(pdf.toHex(pdf.encrypted(palette)))
             pdf.append(">]\n")
+        } else if let function = function {
+            // Its three channels are colors of RGB and not inks, which PDF/A asks
+            // to be told
+            pdf.append("/ColorSpace [/DeviceN [/R /G /B] /DeviceRGB ")
+            pdf.append(function)
+            pdf.append(" 0 R <</Subtype /NChannel /Process ")
+            pdf.append("<</ColorSpace /DeviceRGB /Components [/R /G /B]>>>>]\n")
         } else {
             pdf.append("/ColorSpace /")
             pdf.append(colorSpace)
@@ -866,6 +887,18 @@ public class Image : Drawable {
         objNumber = obj.number
     }
 
+    // The same in the objects of a PDF that was read.
+    private func addRecolorFunction(_ objects: inout [PDFobj], _ samples: [UInt8]) -> Int {
+        let obj = PDFobj()
+        obj.dict = ("<< /FunctionType 0 /Domain [ 0 1 0 1 0 1 ] /Range [ 0 1 0 1 0 1 ] /Size [ 17 17 17 ] "
+                + "/BitsPerSample 8 /Filter /FlateDecode /Length \(samples.count) >>").components(separatedBy: " ")
+        var stream = samples
+        obj.setStream(&stream)
+        obj.number = objects.count + 1
+        objects.append(obj)
+        return obj.number
+    }
+
     func addImageToObjects(
             _ objects: inout [PDFobj],
             _ data: inout [UInt8],
@@ -876,6 +909,7 @@ public class Image : Drawable {
         if !alpha.isEmpty {
             addSoftMask2(&objects, &alpha, "DeviceGray", 8)
         }
+        let function = recolor.map { addRecolorFunction(&objects, $0) }
 
         let obj = PDFobj()
         obj.dict.append("<<")
@@ -912,6 +946,9 @@ public class Image : Drawable {
             obj.dict.append(String(palette.count/3 - 1))
             obj.dict.append("<" + palette.map { String(format: "%02x", $0) }.joined() + ">")
             obj.dict.append("]")
+        } else if let function = function {
+            obj.dict += ("[ /DeviceN [ /R /G /B ] /DeviceRGB \(function) 0 R << /Subtype /NChannel /Process "
+                    + "<< /ColorSpace /DeviceRGB /Components [ /R /G /B ] >> >> ]").components(separatedBy: " ")
         } else {
             obj.dict.append("/" + colorSpace)
         }

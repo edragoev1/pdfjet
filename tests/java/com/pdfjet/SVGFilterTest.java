@@ -212,7 +212,7 @@ class SVGFilterTest {
         for (String filter : new String[] {
                 "", "<filter id='f'/>", "<filter id='f'><feTurbulence/></filter>",
                 "<filter id='f'><feTurbulence/><feDisplacementMap in='SourceGraphic' in2='t'/></filter>",
-                "<filter id='f'><feColorMatrix type='saturate' values='0'/></filter>",
+                "<filter id='f'><feColorMatrix type='luminanceToAlpha' values='0'/></filter>",
                 "<filter id='f'><feOffset/><feGaussianBlur stdDeviation='0'/></filter>",
                 "<filter id='f' width='0'><feGaussianBlur stdDeviation='3'/></filter>",
                 "<filter id='f'>" + repeat("<feGaussianBlur stdDeviation='3'/>", 65) + "</filter>"}) {

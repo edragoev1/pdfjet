@@ -153,7 +153,11 @@ internal sealed class SVGRaster {
     // filter blurs is left out.
     private void DrawGroup(ushort[][] plane, SVGPath path) {
         ushort[][] group = NewPlane(plane.Length > 1);
-        Draw(group, path.group);
+        List<SVGPath> paths = path.group;
+        if (path.filter != null) {
+            paths = SVGRecoloring.Paths(image.Recoloring(path.filter.recolor), paths);
+        }
+        Draw(group, paths);
         ushort[][] mask = null;
         if (path.mask != null) {
             mask = NewPlane(!path.maskAlpha);
@@ -1487,7 +1491,7 @@ internal sealed class SVGRaster {
     }
 
     // Returns the bytes compressed, as those of a PNG are.
-    private static byte[] Deflated(byte[] data) {
+    internal static byte[] Deflated(byte[] data) {
         using (Compressor.ImageWriter writer = new Compressor.ImageWriter()) {
             writer.Write(data);
             return writer.ToArray();

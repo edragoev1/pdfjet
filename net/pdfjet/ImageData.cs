@@ -28,22 +28,25 @@ public sealed class ImageData {
     // The Exif orientation of a JPEG, 2 to 8, or 0
     internal readonly int orientation;
     // The stream of the image object: a JPEG's bytes, or the pixels compressed
-    internal readonly byte[] data;
+    internal byte[] data;
     // The alpha of a PNG or a BMP, compressed, or null
-    internal readonly byte[] alpha;
+    internal byte[] alpha;
     // The color space, or null for a JPEG of no color space, which is not drawn
-    internal readonly String colorSpace;
-    internal readonly int bitsPerComponent;
+    internal String colorSpace;
+    internal int bitsPerComponent;
     // The /Mask of the transparent color of a grayscale or truecolor PNG, or
     // null
-    internal readonly int[] colorKeyMask;
+    internal int[] colorKeyMask;
     // The colors of a pixel of a PNG whose stream is its IDAT data, for the
     // /DecodeParms that undo the PNG filters of its rows, or 0
-    internal readonly int decodeColors;
+    internal int decodeColors;
     // The colors of the /Indexed color space of a palette PNG, or null
-    internal readonly byte[] palette;
+    internal byte[] palette;
     // True for a CMYK JPEG that Adobe software wrote, with its inks inverted
     internal readonly bool invertedInks;
+    // The samples, compressed, of the function that gives an RGB JPEG of an SVG
+    // other colors, SVGRecoloring.GRID of each of its three, or null
+    internal byte[] recolor = null;
 
     /// <summary>
     /// Reads the image from the bytes of a PNG, JPEG or BMP file. The bytes
@@ -65,6 +68,12 @@ public sealed class ImageData {
     /// </summary>
     /// <param name="filePath">the path of the image file.</param>
     public ImageData(String filePath) : this(File.ReadAllBytes(filePath), false) {
+    }
+
+    // Returns a copy, for a filter of an SVG to give other colors before it is
+    // drawn: nothing of an image data is set after that.
+    internal ImageData Copy() {
+        return (ImageData) MemberwiseClone();
     }
 
     // A picture made of alpha, compressed, for the filters of an SVG: of the one

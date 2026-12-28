@@ -17,11 +17,19 @@ internal sealed class SVGElementFilter {
     internal readonly SVGFilter filter;
     internal double[] matrix;
     internal readonly double[] viewport;
+    internal SVGColorStep[] recolor = null; // What the filters it is in do to the colors it draws, or null
 
     internal SVGElementFilter(SVGFilter filter, double[] matrix, double[] viewport) {
         this.filter = filter;
         this.matrix = matrix;
         this.viewport = viewport;
+    }
+
+    // Returns the filter with the steps done to all it draws, after those of it.
+    internal SVGElementFilter Recolored(SVGColorStep[] steps) {
+        SVGElementFilter element = new SVGElementFilter(filter, matrix, viewport);
+        element.recolor = SVGColorStep.Join(recolor, steps);
+        return element;
     }
 }
 
@@ -31,6 +39,7 @@ internal sealed class SVGElementFilter {
 /// </summary>
 internal sealed class SVGFilterPart {
     internal bool graphic = false;
+    internal SVGRecoloring recolor = null;  // Of the element, or null for its own colors
     internal int color = 0;
     internal double alpha = 1.0;
     internal double dx = 0.0;
@@ -396,7 +405,9 @@ public partial class SVGImage {
     private static bool AreOneColor(List<SVGPath> paths, ref int found) {
         foreach (SVGPath path in paths) {
             bool ok = true;
-            if (path.group != null) {
+            if (path.filter != null && path.filter.recolor != null) {
+                ok = false;
+            } else if (path.group != null) {
                 ok = AreOneColor(path.group, ref found);
             } else if (path.text != null) {
                 foreach (SVGText.Run run in path.text.runs) {
@@ -476,7 +487,12 @@ public partial class SVGImage {
             SVGLayer layer = layers[i];
             SVGFilterPart part = new SVGFilterPart();
             part.graphic = layer.graphic;
-            part.color = layer.color;
+            if (layer.graphic) {
+                part.recolor = Recoloring(SVGColorStep.Join(layer.recolor, element.recolor));
+                part.color = layer.color;
+            } else {
+                part.color = SVGColorStep.Recolored(element.recolor, layer.color);
+            }
             part.blend = layer.blend;
             SVGPlane plane = layer.plane;
             double dx;
@@ -549,9 +565,10 @@ public partial class SVGImage {
         double w = (box.x1 - box.x0)*across;
         double h = (box.y1 - box.y0)*down;
         bool colored = layer.graphic;
+        List<SVGPath> group = SVGRecoloring.Paths(part.recolor, path.group);
         if (colored) {
             int one = Color.transparent;
-            if (AreOneColor(path.group, ref one)) {
+            if (AreOneColor(group, ref one)) {
                 part.color = one;
                 colored = false;
             }
@@ -574,7 +591,7 @@ public partial class SVGImage {
                         SVGGradient.Inverse(m)), 1.0/pixel);
         raster.unit = unit;
         raster.outerClips = (path.clips == null) ? 0 : path.clips.Count;
-        ushort[][] drawn = raster.DrawnPlane(plane, path.group, colored);
+        ushort[][] drawn = raster.DrawnPlane(plane, group, colored);
         if (raster.spent) {
             spent = true;
             return false;
@@ -606,28 +623,43 @@ public partial class SVGImage {
         return true;
     }
 
+    private const String TOO_MANY_FILTERS = "The shadows and the blurs of the SVG are too many to draw.";
+
     // Draws an element with a filter: its layers, from the bottom. What is
     // blurred is drawn once however many pages have the image. PDF/A-1 has no
     // transparency, so there only the element is drawn.
     private void DrawFilter(SVGPath path, Page page) {
+        if (filterWork > SVGRaster.MAX_WORK) {
+            return;     // It failed: what is left is not worked through
+        }
         List<SVGFilterPart> parts;
         if (!filtered.TryGetValue(path, out parts)) {
             parts = FilterParts(path);
             if (filterWork > SVGRaster.MAX_WORK) {
-                page.pdf.Fail(new ArgumentException("The shadows and the blurs of the SVG are too many to draw."));
+                page.pdf.Fail(new ArgumentException(TOO_MANY_FILTERS));
                 return;
             }
             if (parts == null) {
                 SVGFilterPart whole = new SVGFilterPart();
                 whole.graphic = true;
+                whole.recolor = Recoloring(path.filter.recolor);
                 parts = new List<SVGFilterPart> {whole};
+            }
+            foreach (SVGFilterPart part in parts) {
+                if (part.graphic) {
+                    SVGRecoloring.Paths(part.recolor, path.group);  // Counted, and made once for all pages
+                }
+            }
+            if (filterWork > SVGRaster.MAX_WORK) {
+                page.pdf.Fail(new ArgumentException(TOO_MANY_FILTERS));
+                return;
             }
             filtered[path] = parts;
         }
         if (page.pdf.IsPDFA1()) {
             foreach (SVGFilterPart part in parts) {
                 if (part.graphic && part.dx == 0.0 && part.dy == 0.0) {
-                    DrawPaths(path.group, page);
+                    DrawPaths(SVGRecoloring.Paths(part.recolor, path.group), page);
                     return;
                 }
             }
@@ -636,24 +668,26 @@ public partial class SVGImage {
         int uses = 0;
         double dx = 0.0;
         double dy = 0.0;
-        bool plain = false;     // One of them is the element as it is
+        SVGFilterPart plain = null;     // The first that is the element as it is
+        bool own = false;       // The element is drawn in its own colors, or its shape is
         foreach (SVGFilterPart part in parts) {
             if (part.picture == null) {
                 uses++;
+                own = own || !part.graphic || part.recolor == null;
             }
             if (part.cut != 0) {
                 uses++;
+                own = true;
             }
             dx = Math.Max(dx, Math.Abs(part.dx));
             dy = Math.Max(dy, Math.Abs(part.dy));
-            plain = plain || part.IsPlain();
+            if (plain == null && part.IsPlain()) {
+                plain = part;
+            }
         }
-        if (uses == 1 && plain && !path.isolated) {
+        if (uses == 1 && plain != null && !path.isolated) {
             uses = 0;   // Drawn as it is, with no form
         }
-        // The element is drawn once, in a form for all parts, as each filter in
-        // it would double what is drawn otherwise
-        PageForm form = null;
         float[] box = FormBox(page);
         if (uses > 0) {
             // As far as what is moved into the image is outside it
@@ -668,29 +702,47 @@ public partial class SVGImage {
                 }
             }
             if (!ok) {  // A shadow too far away to be written
-                if (plain) {
-                    DrawPaths(path.group, page);
+                if (plain != null) {
+                    DrawPaths(SVGRecoloring.Paths(plain.recolor, path.group), page);
                 }
                 return;
             }
-            page.BeginForm();
-            DrawPaths(path.group, page);
-            form = page.EndForm(box, SVGBlend.GroupSpace(path.isolated));
         }
+        // The element is drawn once, in a form for all parts, as each filter in
+        // it would double what is drawn otherwise, and once in each of its new
+        // colors
+        PageForm shape = (uses > 0 && own) ? FormOf(path, null, box, page) : null;
+        Dictionary<SVGRecoloring, PageForm> forms = new Dictionary<SVGRecoloring, PageForm>();
         foreach (SVGFilterPart part in parts) {
-            if (!part.IsPlain()) {
-                DrawFilterPart(path, part, form, box, page);
-            } else if (form != null) {
+            if (uses == 0 && part.IsPlain()) {
+                DrawPaths(SVGRecoloring.Paths(part.recolor, path.group), page);
+                continue;
+            }
+            PageForm form = shape;
+            if (part.graphic && part.recolor != null && !forms.TryGetValue(part.recolor, out form)) {
+                form = FormOf(path, part.recolor, box, page);
+                forms[part.recolor] = form;
+            }
+            if (part.IsPlain()) {
                 page.DrawForm(form);
             } else {
-                DrawPaths(path.group, page);
+                DrawFilterPart(path, part, form, shape, box, page);
             }
         }
     }
 
+    // Returns the form of the element in the colors.
+    private PageForm FormOf(SVGPath path, SVGRecoloring recolor, float[] box, Page page) {
+        page.BeginForm();
+        DrawPaths(SVGRecoloring.Paths(recolor, path.group), page);
+        return page.EndForm(box, SVGBlend.GroupSpace(path.isolated));
+    }
+
     // Draws a part of a filter that is not the element as it is. The group is
-    // the form of the element, and the box that of the form.
-    private void DrawFilterPart(SVGPath path, SVGFilterPart part, PageForm group, float[] box, Page page) {
+    // the form of the element, in the colors of the part, the shape the form
+    // that cuts it, and the box that of the forms.
+    private void DrawFilterPart(SVGPath path, SVGFilterPart part, PageForm group, PageForm shape, float[] box,
+            Page page) {
         if (!ClipsAreWritable(path.clips, page)
                 || (part.region != null && !AreWritable(part.region, page))) {
             return;
@@ -698,15 +750,14 @@ public partial class SVGImage {
         if (part.blend != null) {
             page.SaveGraphicsState();
             page.SetGraphicsState(new GraphicsState().SetBlendMode(part.blend));
-            DrawFilterPart(path, part.Unblended(), group, box, page);
+            DrawFilterPart(path, part.Unblended(), group, shape, box, page);
             page.RestoreGraphicsState();
             return;
         }
         if (part.cut != 0) {
             page.BeginForm();
-            DrawFilterPart(path, part.Uncut(), group, box, page);
+            DrawFilterPart(path, part.Uncut(), group, shape, box, page);
             PageForm uncut = page.EndForm(box, "/DeviceRGB");
-            PageForm shape = group;
             bool inside = part.cut == SVGPlane.IN;
             if (!inside) {  // White, but for the shape in black, whose luminosity it is
                 page.BeginForm();

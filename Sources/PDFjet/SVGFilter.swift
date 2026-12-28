@@ -40,6 +40,7 @@ final class SVGFilter {
         var blend = BlendMode.NORMAL    // Of feBlend
         var k = [0.0, 0.0, 0.0, 0.0]
         var matrix: [Double]?   // Of feColorMatrix and feComponentTransfer, or nil for one that is not drawn
+        var recolor: SVGColorStep?  // What it does to the colors, or nil for nothing
 
         init(inputs: [Int]) {
             self.inputs = inputs
@@ -110,13 +111,30 @@ final class SVGFilter {
         return (x >= 0.0 && y >= 0.0) ? (x, y) : (0.0, 0.0)
     }
 
-    // Returns the matrix of an feColorMatrix, or nil for one of another type, or
-    // that it cannot read.
+    // Returns the matrix of an feColorMatrix, or nil for one that makes an alpha of
+    // the colors, or that it cannot read.
     static func colorMatrix(_ kind: String, _ values: String) -> [Double]? {
-        if !kind.isEmpty && kind != "matrix" || values.utf8.count > 2000 {
+        if values.utf8.count > 2000 {
             return nil
         }
-        guard let matrix = SVGState.parseNumbers(values), matrix.count == 20,
+        let numbers = SVGState.parseNumbers(values)
+        switch kind {
+        case "", "matrix":
+            break
+        case "saturate", "hueRotate":
+            var value = (kind == "hueRotate") ? 0.0 : 1.0
+            if !SVGState.trimSpace(values).isEmpty {
+                guard let numbers = numbers, numbers.count == 1, abs(numbers[0]) <= 1e6 else {
+                    return nil
+                }
+                value = numbers[0]
+            }
+            return (kind == "hueRotate") ? SVGColorStep.hueRotation(value)
+                    : SVGColorStep.saturation(value, 0.213, 0.072)
+        default:
+            return nil
+        }
+        guard let matrix = numbers, matrix.count == 20,
               matrix.allSatisfy({ abs($0) <= 1e6 }) else {
             return nil
         }
@@ -129,7 +147,8 @@ final class SVGFilter {
     }
 
     // Returns what an feComponentTransfer does as the matrix of an feColorMatrix,
-    // its functions that are not straight lines left out.
+    // its functions that are not straight lines left out: those of the colors are
+    // in SVGColorStep.transferTables, and one of the alpha is not drawn.
     static func transferMatrix(_ node: PDFjetXMLNode) -> [Double] {
         var matrix = alphaMatrix(1.0)
         for child in node.getChildren() {
@@ -159,8 +178,8 @@ final class SVGFilter {
         return matrix
     }
 
-    // Returns the filter of the functions of a filter property: its drop-shadow,
-    // blur and opacity, the others left out, or nil for none.
+    // Returns the filter of the functions of a filter property: one that it cannot
+    // read left out, or nil for none.
     static func functions(_ state: SVGState) throws -> SVGFilter? {
         let filter = SVGFilter()
         filter.unbounded = true
@@ -234,7 +253,12 @@ final class SVGFilter {
             step.name = "feColorMatrix"
             step.matrix = alphaMatrix(Double(opacity))
         default:
-            return nil
+            guard let matrix = SVGColorStep.function(name, value) else {
+                return nil
+            }
+            step.name = "feColorMatrix"
+            step.matrix = matrix
+            step.recolor = SVGColorStep(matrix, nil, false)
         }
         return step
     }
@@ -397,6 +421,7 @@ final class SVGPlane: Hashable {
 struct SVGLayer {
     var plane: SVGPlane
     var graphic = false             // In the colors of the element
+    var recolor = [SVGColorStep]()  // What is done to these
     var color: Int32 = Color.black
     var blend = BlendMode.NORMAL    // How it is mixed with the layers under it
     var unknown = false             // In colors that are not known: it is not drawn, but its shape may be
@@ -427,52 +452,43 @@ struct SVGLayer {
     }
 
     // Returns the layer with its color, and its alpha, by the matrix of an
-    // feColorMatrix. The colors of the element itself are not changed, but for a
-    // matrix that makes them all one.
-    func recolored(_ m: [Double], _ linear: Bool) -> SVGLayer {
+    // feColorMatrix. The colors of the element itself are changed as it is drawn,
+    // but for a matrix that makes them all one.
+    func recolored(_ m: [Double], _ linear: Bool, _ recolor: SVGColorStep?) -> SVGLayer {
         var layer = self
-        var one = true
+        var one = recolor?.tables == nil
         for row in 0..<3 {
             one = one && m[5*row] == 0.0 && m[5*row + 1] == 0.0 && m[5*row + 2] == 0.0 && m[5*row + 3] == 0.0
         }
         if (graphic || unknown) && !one {
+            if graphic, let recolor = recolor {
+                layer.recolor.append(recolor)
+            }
             layer.plane = plane.scaled(m[18], m[19])
             return layer
         }
-        func channel(_ value: Int32) -> Double {    // 0 to 1
-            if linear {
-                return Double(SVGFilter.linearized[Int(value)]) / 65535.0
-            }
-            return Double(value) / 255.0
-        }
-        let red = channel(color >> 16 & 0xFF)
-        let green = channel(color >> 8 & 0xFF)
-        let blue = channel(color & 0xFF)
         if one {
             layer.blend = .NORMAL   // The same color as what is under it
-        }
-        func mix(_ row: Int) -> Double {
-            return m[5*row]*red + m[5*row + 1]*green + m[5*row + 2]*blue
         }
         if graphic || unknown {
             // The alpha is that of the element, whatever its colors
             layer.graphic = false
             layer.unknown = false
+            layer.recolor = []
             layer.plane = plane.scaled(m[18], m[19])
         } else {
-            layer.plane = plane.scaled(m[18], mix(3) + m[19])
+            let red = SVGColorStep.channel(Int(color >> 16 & 0xFF), linear)
+            let green = SVGColorStep.channel(Int(color >> 8 & 0xFF), linear)
+            let blue = SVGColorStep.channel(Int(color & 0xFF), linear)
+            layer.plane = plane.scaled(m[18], m[15]*red + m[16]*green + m[17]*blue + m[19])
         }
-        layer.color = 0
-        for row in 0..<3 {
-            var value = one ? m[5*row + 4] : mix(row) + m[5*row + 3] + m[5*row + 4]
-            value = SVGState.goMax(0.0, SVGState.goMin(1.0, value))
-            var to = Int32((value*255.0 + 0.5).rounded(.down))
-            if linear {
-                to = SVGFilter.linearized.withUnsafeBufferPointer {
-                    Int32(SVGFilter.fromLinear(UInt32((value*65535.0 + 0.5).rounded(.down)), $0.baseAddress!))
-                }
+        if one {
+            layer.color = 0
+            for row in 0..<3 {
+                layer.color = layer.color << 8 | Int32(SVGColorStep.channel(of: m[5*row + 4], linear))
             }
-            layer.color = layer.color << 8 | to
+        } else if let recolor = recolor {
+            layer.color = recolor.of(layer.color)
         }
         return layer
     }
@@ -547,7 +563,7 @@ extension SVGFilter {
                     if matrix[18] > 0.0 && matrix[18] < 1.0, let above = SVGLayer.shape(below[(k + 1)...]) {
                         layer.plane = SVGPlane(.outside, layer.plane, above)
                     }
-                    return layer.recolored(matrix, step.linear)
+                    return layer.recolored(matrix, step.linear, step.recolor)
                 }
             case "feComposite":
                 result = composite(step, below, of(step.inputs[1]), flood)
@@ -662,6 +678,7 @@ extension SVGImage {
             }
             var step = try SVGFilter.readStep(child, properties, filter.steps.count - 1, named)
             step.linear = linear != "sRGB"
+            step.readRecolor(child)
             filter.blends = filter.blends || step.blend != .NORMAL
             filter.steps.append(step)
             let result = SVGFilter.attribute(child, "result")
@@ -686,6 +703,18 @@ extension SVGImage {
             }
         }
         return properties
+    }
+}
+
+extension SVGFilter.Step {
+    // Reads what an feColorMatrix or an feComponentTransfer does to the colors, once
+    // its matrix and whether it is in linear RGB are known.
+    fileprivate mutating func readRecolor(_ node: PDFjetXMLNode) {
+        guard let matrix = matrix else {
+            return
+        }
+        let tables = (name == "feComponentTransfer") ? SVGColorStep.transferTables(node, matrix, linear) : nil
+        recolor = SVGColorStep(matrix, tables, linear)
     }
 }
 

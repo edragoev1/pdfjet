@@ -38,12 +38,14 @@ type svgElementFilter struct {
 	filter   *svgFilter
 	matrix   [6]float64
 	viewport [2]float64
+	recolor  []*svgColorStep // What the filters it is in do to the colors it draws, or nil
 }
 
 // svgFilterPart is what a layer of a filter draws: the element, or its shape in
 // one color, moved, or a picture of what is blurred.
 type svgFilterPart struct {
 	graphic bool
+	recolor *svgRecoloring // Of the element, or nil for its own colors
 	color   int32
 	alpha   float64
 	dx, dy  float64
@@ -129,7 +131,7 @@ func (r *svgReader) addFilter(state *svgState, before int) error {
 	path.choices = state.choices
 	path.clips = state.clips
 	path.isolated = r.blended
-	path.filter = &svgElementFilter{filter, state.matrix, state.viewport}
+	path.filter = &svgElementFilter{filter: filter, matrix: state.matrix, viewport: state.viewport}
 	if err := r.countOperations(len(filter.steps) + svgClipOperations(state.clips)); err != nil {
 		return err
 	}
@@ -246,6 +248,8 @@ func svgOneColor(paths []*svgPath, found int32) (int32, bool) {
 	for _, path := range paths {
 		ok := true
 		switch {
+		case path.filter != nil && path.filter.recolor != nil:
+			ok = false
 		case path.group != nil:
 			found, ok = svgOneColor(path.group, found)
 		case path.text != nil:
@@ -397,6 +401,11 @@ func (image *SVGImage) filterParts(path *svgPath) ([]svgFilterPart, bool) {
 	for i := len(layers) - 1; i >= 0; i-- {
 		layer := layers[i]
 		part := svgFilterPart{graphic: layer.graphic, color: layer.color, alpha: 1.0, blend: layer.blend}
+		if layer.graphic {
+			part.recolor = image.recoloring(slices.Concat(layer.recolor, element.recolor))
+		} else {
+			part.color = svgRecolored(element.recolor, layer.color)
+		}
 		plane := layer.plane
 		if plane.kind == svgPlaneIn || plane.kind == svgPlaneOut {
 			if dx, dy, alpha, ok := plane.b.sharp(opaque); ok && dx == 0.0 && dy == 0.0 && alpha == 1.0 {
@@ -464,8 +473,9 @@ func (image *SVGImage) blurLayer(path *svgPath, layer svgLayer, plane *svgPlane,
 	pixel = math.Max(svgMinFilterPixel, math.Min(svgMaxFilterPixel, pixel))
 	w, h := float64((box[2]-box[0])*across), float64((box[3]-box[1])*down)
 	colored := layer.graphic
+	paths := part.recolor.paths(path.group)
 	if colored {
-		if one, same := svgOneColor(path.group, color.Transparent); same {
+		if one, same := svgOneColor(paths, color.Transparent); same {
 			part.color = one
 			colored = false
 		}
@@ -490,7 +500,7 @@ func (image *SVGImage) blurLayer(path *svgPath, layer svgLayer, plane *svgPlane,
 		drawn: make(map[svgPlaneKey]*svgDrawnPlane),
 		matrix: svgMultiply([6]float64{unit[0], 0, 0, unit[1], float64(-box[0] * unit[0]), float64(-box[1] * unit[1])},
 			inverse)}
-	drawn := raster.drawnPlane(plane, path.group, colored)
+	drawn := raster.drawnPlane(plane, paths, colored)
 	if raster.spent {
 		return false, true
 	}
@@ -518,27 +528,41 @@ func (image *SVGImage) blurLayer(path *svgPath, layer svgLayer, plane *svgPlane,
 	return true, false
 }
 
+const svgTooManyFilters = "The shadows and the blurs of the SVG are too many to draw."
+
 // drawFilter draws an element with a filter: its layers, from the bottom. What
 // is blurred is drawn once however many pages have the image. PDF/A-1 has no
 // transparency, so there only the element is drawn.
 func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
+	if image.filterWork > svgMaxFilterWork {
+		return // It failed: what is left is not worked through
+	}
 	parts, made := image.filtered[path]
 	if !made {
 		drawn, ok := image.filterParts(path)
 		if image.filterWork > svgMaxFilterWork {
-			page.pdf.fail("The shadows and the blurs of the SVG are too many to draw.")
+			page.pdf.fail(svgTooManyFilters)
 			return
 		}
 		if !ok {
-			drawn = []svgFilterPart{{graphic: true, alpha: 1.0}}
+			drawn = []svgFilterPart{{graphic: true, alpha: 1.0, recolor: image.recoloring(path.filter.recolor)}}
 		}
 		parts = drawn
+		for i := range parts {
+			if parts[i].graphic {
+				parts[i].recolor.paths(path.group) // Counted, and made once for all pages
+			}
+		}
+		if image.filterWork > svgMaxFilterWork {
+			page.pdf.fail(svgTooManyFilters)
+			return
+		}
 		image.filtered[path] = parts
 	}
 	if page.pdf.isPDFA1() {
 		for _, part := range parts {
 			if part.graphic && part.dx == 0.0 && part.dy == 0.0 {
-				image.drawPaths(path.group, page)
+				image.drawPaths(part.recolor.paths(path.group), page)
 				return
 			}
 		}
@@ -549,14 +573,17 @@ func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 			part.blend == ""
 	}
 	uses := 0
+	own := false // The element is drawn in its own colors, or its shape is
 	dx, dy := 0.0, 0.0
 	for i := range parts {
 		part := &parts[i]
 		if part.picture == nil {
 			uses++
+			own = own || !part.graphic || part.recolor == nil
 		}
 		if part.cut != 0 {
 			uses++
+			own = true
 		}
 		dx, dy = math.Max(dx, math.Abs(part.dx)), math.Max(dy, math.Abs(part.dy))
 	}
@@ -568,8 +595,16 @@ func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 		}
 	}
 	// The element is drawn once, in a form for all parts, as each filter in it
-	// would double what is drawn otherwise
-	var form *pageForm
+	// would double what is drawn otherwise, and once in each of its new colors
+	forms := make(map[*svgRecoloring]*pageForm)
+	formOf := func(recolor *svgRecoloring, box [4]float32) *pageForm {
+		if forms[recolor] == nil {
+			page.beginForm()
+			image.drawPaths(recolor.paths(path.group), page)
+			forms[recolor] = page.endForm(box, svgGroupSpace(path.isolated))
+		}
+		return forms[recolor]
+	}
 	box, ok := image.formBox(page)
 	if uses > 0 {
 		// As far as what is moved into the image is outside it
@@ -583,32 +618,37 @@ func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 		if !ok { // A shadow too far away to be written
 			for i := range parts {
 				if plain(&parts[i]) {
-					image.drawPaths(path.group, page)
+					image.drawPaths(parts[i].recolor.paths(path.group), page)
 					return
 				}
 			}
 			return
 		}
-		page.beginForm()
-		image.drawPaths(path.group, page)
-		form = page.endForm(box, svgGroupSpace(path.isolated))
+		if own {
+			formOf(nil, box)
+		}
 	}
 	for i := range parts {
 		part := &parts[i]
 		switch {
 		case !plain(part):
-			image.drawFilterPart(path, part, form, box, page)
-		case form != nil:
-			page.drawForm(form)
+			group := forms[nil]
+			if part.graphic && part.recolor != nil {
+				group = formOf(part.recolor, box)
+			}
+			image.drawFilterPart(path, part, group, forms[nil], box, page)
+		case uses > 0:
+			page.drawForm(formOf(part.recolor, box))
 		default:
-			image.drawPaths(path.group, page)
+			image.drawPaths(part.recolor.paths(path.group), page)
 		}
 	}
 }
 
 // drawFilterPart draws a part of a filter that is not the element as it is. The
-// group is the form of the element, and the box that of the form.
-func (image *SVGImage) drawFilterPart(path *svgPath, part *svgFilterPart, group *pageForm, box [4]float32,
+// group is the form of the element, in the colors of the part, the shape the
+// form that cuts it, and the box that of the forms.
+func (image *SVGImage) drawFilterPart(path *svgPath, part *svgFilterPart, group, shape *pageForm, box [4]float32,
 	page *Page) {
 	if !image.clipsAreWritable(path.clips, page) || !image.areWritable(part.region, page) {
 		return
@@ -618,7 +658,7 @@ func (image *SVGImage) drawFilterPart(path *svgPath, part *svgFilterPart, group 
 		normal.blend = ""
 		page.SaveGraphicsState()
 		page.SetGraphicsState(NewGraphicsState().SetBlendMode(part.blend))
-		image.drawFilterPart(path, &normal, group, box, page)
+		image.drawFilterPart(path, &normal, group, shape, box, page)
 		page.RestoreGraphicsState()
 		return
 	}
@@ -626,9 +666,8 @@ func (image *SVGImage) drawFilterPart(path *svgPath, part *svgFilterPart, group 
 		uncut := *part
 		uncut.cut = 0
 		page.beginForm()
-		image.drawFilterPart(path, &uncut, group, box, page)
+		image.drawFilterPart(path, &uncut, group, shape, box, page)
 		form := page.endForm(box, "/DeviceRGB")
-		shape := group
 		inside := part.cut == svgPlaneIn
 		if !inside { // White, but for the shape in black, whose luminosity it is
 			page.beginForm()

@@ -32,6 +32,11 @@ internal class SVGText {
 
     internal SVGTextCurve curve = null;     // The textPath being read, or null
 
+    // Returns a copy, for other colors, of the same runs until it has its own.
+    internal SVGText Copy() {
+        return (SVGText) MemberwiseClone();
+    }
+
     // The x, y, dx and dy of an element of a text, NaN where it has none, in the
     // choices of the element: one that is not chosen does not move the first
     // character after it, whose place stays with the elements around it.
@@ -101,6 +106,11 @@ internal class SVGText {
         // it and off it, and the letters on it, once they are placed
         internal SVGTextCurve curve = null;
         internal List<SVGLetter> letters = null;
+
+        // Returns a copy, for other colors, which is placed by itself.
+        internal Run Copy() {
+            return (Run) MemberwiseClone();
+        }
 
         // Places the letters of the run on its path, once the run is placed as
         // if the path were a line: each has the middle of its width on the

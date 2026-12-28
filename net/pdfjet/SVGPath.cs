@@ -79,7 +79,7 @@ internal class SVGPath {
         return AreChosen(choices);
     }
 
-    /// <summary>Returns a copy of this path, for other paths of a mask to be chosen in.</summary>
+    /// <summary>Returns a copy of this path, for other paths of a mask to be chosen in, or for other colors.</summary>
     internal SVGPath Copy() {
         return (SVGPath) MemberwiseClone();
     }

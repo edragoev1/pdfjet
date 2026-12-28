@@ -115,13 +115,27 @@ internal sealed class SVGFilter {
         }
     }
 
-    // Returns the matrix of an feColorMatrix, or null for one of another type,
-    // or that it cannot read.
+    // Returns the matrix of an feColorMatrix, or null for one that makes an
+    // alpha of the colors, or that it cannot read.
     internal static double[] ColorMatrix(String kind, String values) {
-        if ((kind.Length > 0 && !kind.Equals("matrix")) || values.Length > 2000) {
+        if (values.Length > 2000) {
             return null;
         }
         List<double> numbers = SVGState.ParseNumbers(values);
+        bool hue = kind.Equals("hueRotate");
+        if (hue || kind.Equals("saturate")) {
+            double value = hue ? 0.0 : 1.0;
+            if (SVGState.Trim(values).Length > 0) {
+                if (numbers == null || numbers.Count != 1 || !(Math.Abs(numbers[0]) <= 1e6)) {
+                    return null;
+                }
+                value = numbers[0];
+            }
+            return hue ? SVGColorStep.HueRotation(value) : SVGColorStep.Saturation(value, 0.213, 0.072);
+        }
+        if (kind.Length > 0 && !kind.Equals("matrix")) {
+            return null;
+        }
         if (numbers == null || numbers.Count != 20) {
             return null;
         }
@@ -281,7 +295,7 @@ internal sealed class SVGFilter {
                                 layer.plane = new SVGPlane(SVGPlane.OUT, layer.plane, above);
                             }
                         }
-                        result.Add(layer.Recolored(step.matrix, step.linear));
+                        result.Add(layer.Recolored(step));
                     }
                     break;
                 case "feComposite":
@@ -409,6 +423,7 @@ internal sealed class SVGFilterStep {
     internal double[] k = new double[4];
     // Of feColorMatrix and feComponentTransfer, or null for one that is not drawn
     internal double[] matrix = null;
+    internal SVGColorStep recolor = null;   // What it does to the colors, or null for nothing
 
     internal SVGFilterStep(int input) {
         inputs.Add(input);
@@ -526,6 +541,7 @@ internal sealed class SVGPlane {
 internal struct SVGLayer {
     internal SVGPlane plane;
     internal bool graphic;      // In the colors of the element
+    internal SVGColorStep[] recolor;    // What is done to these, or null
     internal int color;
     internal BlendMode? blend;  // How it is mixed with the layers under it, or null
     internal bool unknown;      // In colors that are not known: it is not drawn, but its shape may be
@@ -533,60 +549,52 @@ internal struct SVGLayer {
     internal SVGLayer(SVGPlane plane, int color) {
         this.plane = plane;
         this.graphic = false;
+        this.recolor = null;
         this.color = color;
         this.blend = null;
         this.unknown = false;
     }
 
-    // The channel, from 0 to 1.
-    private static double Channel(int value, bool linear) {
-        if (linear) {
-            return (double) SVGFilter.LINEARIZED[value] / 65535.0;
-        }
-        return (double) value / 255.0;
-    }
-
-    private static double Mix(double[] m, int row, double[] from) {
-        return m[5*row]*from[0] + m[5*row + 1]*from[1] + m[5*row + 2]*from[2];
-    }
-
     // Returns the layer with its color, and its alpha, by the matrix of an
-    // feColorMatrix. The colors of the element itself are not changed, but for
-    // a matrix that makes them all one.
-    internal SVGLayer Recolored(double[] m, bool linear) {
+    // feColorMatrix. The colors of the element itself are changed as it is
+    // drawn, but for a matrix that makes them all one.
+    internal SVGLayer Recolored(SVGFilterStep step) {
         SVGLayer layer = this;
-        bool one = true;
+        double[] m = step.matrix;
+        bool one = step.recolor == null || step.recolor.tables == null;
         for (int row = 0; row < 3; row++) {
             one = one && m[5*row] == 0.0 && m[5*row + 1] == 0.0 && m[5*row + 2] == 0.0 && m[5*row + 3] == 0.0;
         }
         if ((layer.graphic || layer.unknown) && !one) {
+            if (layer.graphic && step.recolor != null) {
+                layer.recolor = SVGColorStep.Join(layer.recolor, new SVGColorStep[] {step.recolor});
+            }
             layer.plane = layer.plane.Scaled(m[18], m[19]);
             return layer;
         }
         if (one) {
             layer.blend = null;     // The same color as what is under it
         }
-        int c = layer.color;
-        double[] from = {Channel((c >> 16) & 0xFF, linear), Channel((c >> 8) & 0xFF, linear),
-            Channel(c & 0xFF, linear)};
         if (layer.graphic || layer.unknown) {
             // The alpha is that of the element, whatever its colors
             layer.graphic = false;
             layer.unknown = false;
+            layer.recolor = null;
             layer.plane = layer.plane.Scaled(m[18], m[19]);
         } else {
-            layer.plane = layer.plane.Scaled(m[18], Mix(m, 3, from) + m[19]);
-        }
-        layer.color = 0;
-        for (int row = 0; row < 3; row++) {
-            double value = Math.Max(0.0, Math.Min(1.0, Mix(m, row, from) + m[5*row + 3] + m[5*row + 4]));
-            if (one) {
-                value = Math.Max(0.0, Math.Min(1.0, m[5*row + 4]));
+            double mix = 0.0;
+            for (int i = 0; i < 3; i++) {
+                mix += m[15 + i]*SVGColorStep.Channel((layer.color >> (16 - 8*i)) & 0xFF, step.linear);
             }
-            int to = linear
-                    ? SVGFilter.FromLinear((int) Math.Floor(value*65535.0 + 0.5))
-                    : (int) Math.Floor(value*255.0 + 0.5);
-            layer.color = (layer.color << 8) | to;
+            layer.plane = layer.plane.Scaled(m[18], mix + m[19]);
+        }
+        if (one) {
+            layer.color = 0;
+            for (int row = 0; row < 3; row++) {
+                layer.color = (layer.color << 8) | SVGColorStep.ChannelOf(m[5*row + 4], step.linear);
+            }
+        } else if (step.recolor != null) {
+            layer.color = step.recolor.Of(layer.color);
         }
         return layer;
     }
@@ -725,9 +733,14 @@ public partial class SVGImage {
                     break;
                 case "feColorMatrix":
                     step.matrix = SVGFilter.ColorMatrix(FilterAttribute(child, "type"), Attribute(child, "values"));
+                    if (step.matrix != null) {
+                        step.recolor = SVGColorStep.Of(step.matrix, null, step.linear);
+                    }
                     break;
                 case "feComponentTransfer":
                     step.matrix = TransferMatrix(child);
+                    step.recolor = SVGColorStep.Of(step.matrix, TransferTables(child, step.matrix, step.linear),
+                            step.linear);
                     break;
             }
             filter.steps.Add(step);
@@ -784,7 +797,8 @@ public partial class SVGImage {
     }
 
     // Returns what an feComponentTransfer does as the matrix of an
-    // feColorMatrix, its functions that are not straight lines left out.
+    // feColorMatrix, its functions that are not straight lines left out: those
+    // of the colors are in TransferTables, and one of the alpha is not drawn.
     private static double[] TransferMatrix(XMLNode node) {
         double[] matrix = SVGFilter.FadeMatrix(1.0);
         foreach (XMLNode child in node.GetChildren()) {
@@ -822,8 +836,8 @@ public partial class SVGImage {
         return matrix;
     }
 
-    // Returns the filter of the functions of a filter property: its
-    // drop-shadow, blur and opacity, the others left out, or null for none.
+    // Returns the filter of the functions of a filter property: one that it
+    // cannot read left out, or null for none.
     private static SVGFilter FilterFunctions(SVGState state) {
         SVGFilter filter = new SVGFilter();
         filter.unbounded = true;
@@ -849,9 +863,6 @@ public partial class SVGImage {
                 break;
             }
             at = end;
-            if (!name.Equals("blur") && !name.Equals("drop-shadow") && !name.Equals("opacity")) {
-                continue;
-            }
             String value = SVGState.Trim(Short(text.Substring(open + 1, end - open - 2)));
             SVGFilterStep step = new SVGFilterStep(filter.steps.Count - 1);
             if (name.Equals("blur")) {
@@ -887,13 +898,20 @@ public partial class SVGImage {
                 if (paint.Count == 1 && !paint[0].Equals("currentcolor")) {
                     step.color = FloodColor(state.paints, paint[0], "", out step.alpha);
                 }
-            } else {
+            } else if (name.Equals("opacity")) {
                 float opacity;
                 if (!SVGState.ParseOpacity(value, out opacity)) {
                     continue;
                 }
                 step.name = "feColorMatrix";
                 step.matrix = SVGFilter.FadeMatrix((double) opacity);
+            } else {
+                step.matrix = SVGColorStep.ColorFunction(name, value);
+                if (step.matrix == null) {
+                    continue;
+                }
+                step.name = "feColorMatrix";
+                step.recolor = SVGColorStep.Of(step.matrix, null, false);
             }
             filter.steps.Add(step);
         }
