@@ -3,7 +3,8 @@
 //! marker again for each vertex it is drawn at, a clip path's elements and
 //! numbers again for each element it clips, a mask again for each element it
 //! masks, whose numbers are read again for its bounding box, a form and the
-//! stops of its gradient for a stroke or a text of a gradient, two forms for
+//! stops of its gradient for a stroke or a text of a gradient, and two forms
+//! more for the stroke of a text, two forms for
 //! a fill or a stroke of a pattern and what is in its tile for each size it
 //! is read at, the pixels and the bytes of a picture, a form for a group with
 //! an opacity or a filter, two for an element with a blend mode, the steps of
@@ -63,6 +64,9 @@ const LETTER_COST: i64 = 2;
 /// The comparisons of the parts of selectors with elements, and the
 /// declarations applied to them, that cost 1
 const STYLE_WORK: i64 = 10;
+/// The forms of a stroke of a text in a gradient beside that of the gradient:
+/// its shape, which masks it, and the group of the gradient
+const TEXT_STROKE_COST: i64 = 40;
 /// How often the rules for a stop are found: for the mean color of its
 /// gradient, for the gradient and as an element
 const STOP_READS: i64 = 3;
@@ -536,6 +540,10 @@ impl<'a> Cost<'a> {
                 // Its runs: at most one more than the elements in it
                 let runs = 1 + n.children.len() as i64;
                 cost += runs * self.gradient_cost(inherited[FILL]);
+                let stroke = self.gradient_cost(inherited[STROKE]);
+                if stroke > 0 {
+                    cost += runs * (stroke + TEXT_STROKE_COST);
+                }
                 cost += self.pattern_cost(inherited[FILL], runs, within.space, depth + 1);
                 let each = within.filters + if within.on_path { LETTER_COST } else { 0 };
                 if each > 0 {

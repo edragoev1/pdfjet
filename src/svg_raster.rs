@@ -14,8 +14,9 @@ use crate::svg_filter_draw::Bounds;
 use crate::svg_gradient::{GradientFill, SPREAD_PAD, SPREAD_REFLECT, finite_inverse, max, min};
 use crate::svg_image::{
     Builder, Clip, IDENTITY, Matrix, NONE, SvgPath, SvgText, TextRun, dash_phase, multiply, run_clips, runes_of,
+    stroke_reach,
 };
-use crate::svg_path_data::PathOp;
+use crate::svg_path_data::{PathOp, new_path_op};
 use crate::svg_pattern::PatternFill;
 use crate::svg_picture::Picture;
 use crate::svg_text_path::{Letter, clusters, cubic_at, distance};
@@ -489,7 +490,7 @@ impl<'a> Raster<'a> {
                     }
                     let (mut color, mut alpha, mut gradient) = (run.fill, run.fill_alpha, None);
                     if let Some(of) = &run.fill_gradient {
-                        (color, alpha, gradient) = text.gradient(self.fonts, of, color, alpha, &mut 0);
+                        (color, alpha, gradient) = text.gradient(self.fonts, of, color, alpha, 0.0, &mut 0);
                     }
                     let paint = self.paint_of(color, alpha, gradient.as_ref(), run.fill_pattern.as_ref());
                     self.fill_glyphs(plane, text, run, None, clips, &paint);
@@ -502,7 +503,12 @@ impl<'a> Raster<'a> {
                         dashes: Vec::new(),
                         phase: 0.0,
                     };
-                    let paint = Paint::solid(run.stroke, run.stroke_alpha);
+                    let (mut color, mut alpha, mut gradient) = (run.stroke, run.stroke_alpha, None);
+                    if let Some(of) = &run.stroke_gradient {
+                        let reach = stroke_reach(run.stroke_width, run.miter_limit);
+                        (color, alpha, gradient) = text.gradient(self.fonts, of, color, alpha, reach, &mut 0);
+                    }
+                    let paint = self.paint_of(color, alpha, gradient.as_ref(), None);
                     self.fill_glyphs(plane, text, run, Some(&pen), clips, &paint);
                 }
             }
@@ -564,9 +570,24 @@ impl<'a> Raster<'a> {
         }
     }
 
-    /// The outline of the glyph, in the units of its font
+    /// The outline of the glyph, in the units of its font, its contours closed:
+    /// they are written to be filled, which closes them, and a stroke has their
+    /// last line only when they are closed here
     fn glyph(&mut self, font: FontId, outline: &GlyphOutline, gid: usize) -> Rc<Vec<PathOp>> {
-        self.glyphs.entry((font, gid)).or_insert_with(|| Rc::new(outline.outline(gid).unwrap_or_default())).clone()
+        let closed = || {
+            let mut operations = Vec::new();
+            for op in outline.outline(gid).unwrap_or_default() {
+                if op.cmd == 'M' && !operations.is_empty() {
+                    operations.push(new_path_op('Z', 0.0, 0.0));
+                }
+                operations.push(op);
+            }
+            if !operations.is_empty() {
+                operations.push(new_path_op('Z', 0.0, 0.0));
+            }
+            Rc::new(operations)
+        };
+        self.glyphs.entry((font, gid)).or_insert_with(closed).clone()
     }
 
     /// The subpaths of the operations as points, the matrix taking them to the

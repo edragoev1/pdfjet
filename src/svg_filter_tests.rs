@@ -435,6 +435,27 @@ fn a_filter_of_many_lines_in_no_order_and_of_many_clips() {
 }
 
 #[test]
+fn the_blurred_stroke_of_a_text_is_closed() {
+    // The left side of the E, which closes its contour, is as dark as its other
+    // upright
+    let parts = filter_parts(
+        r##"<filter id="f" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="1"/></filter><text x="50" y="200" font-size="200" font-family="IBM Plex Sans" fill="none" stroke="#f00" stroke-width="6" filter="url(#f)">BDEH</text>"##,
+    );
+    assert_eq!(parts.len(), 1);
+    // Across the middle of the lower half of each letter there are the edges of
+    // its contours, in pairs
+    let (mut edges, mut inside) = (0, false);
+    for i in 0..1120 {
+        let x = 40.0 + 0.5 * f64::from(i);
+        if (alpha_at(picture(&parts[0]), x, 165.0).0 > 100) != inside {
+            inside = !inside;
+            edges += 1;
+        }
+    }
+    assert_eq!(edges, 2 * (4 + 4 + 2 + 4));
+}
+
+#[test]
 fn what_a_switch_and_a_font_change_is_drawn_again() {
     let image = image_of(&format!(
         r#"{SHADOW}<g filter="url(#f)"><switch><rect systemLanguage="fr" x="50" y="50" width="20" height="40"/><rect x="50" y="50" width="60" height="40"/></switch></g>"#

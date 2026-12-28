@@ -279,7 +279,10 @@ fn are_opaque(paths: &[Clip]) -> bool {
             text.borrow().runs.iter().all(|run| {
                 (run.fill == NONE || run.fill_alpha >= 1.0 && run.fill_pattern.is_none())
                     && (run.stroke == NONE || run.stroke_alpha >= 1.0)
-                    && run.fill_gradient.as_ref().is_none_or(|gradient| gradient.is_opaque())
+                    && [&run.fill_gradient, &run.stroke_gradient]
+                        .into_iter()
+                        .flatten()
+                        .all(|gradient| gradient.is_opaque())
             })
         } else if let Some(picture) = &path.picture {
             let image = &picture.data.image;
@@ -312,7 +315,7 @@ fn is_one_color(paths: &[Clip], found: &mut i64) -> bool {
         } else if let Some(text) = &path.text {
             text.borrow().runs.iter().all(|run| {
                 same(run.fill, run.fill_gradient.is_none() && run.fill_pattern.is_none(), found)
-                    && same(run.stroke, true, found)
+                    && same(run.stroke, run.stroke_gradient.is_none(), found)
             })
         } else if path.picture.is_some() {
             false
@@ -761,7 +764,7 @@ fn draw_filter_part(
 }
 
 /// Fills the box, in the coordinates of the page
-fn append_box(p: &mut PageRef, bx: [f64; 4]) {
+pub(crate) fn append_box(p: &mut PageRef, bx: [f64; 4]) {
     for value in [bx[0], bx[1], f(bx[2] - bx[0]), f(bx[3] - bx[1])] {
         p.float(value);
         p.s(" ");

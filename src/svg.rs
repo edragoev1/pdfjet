@@ -11,10 +11,11 @@ use crate::page::{BUTT, MITER_JOIN, PageRef};
 use crate::page_form::matrix_of;
 use crate::pdf::{PageId, Pdf};
 use crate::svg_blend::group_space;
-use crate::svg_filter_draw::{ElementFilter, Filtering, draw_filter};
+use crate::svg_filter_draw::{ElementFilter, Filtering, append_box, draw_filter};
 use crate::svg_gradient::{GradientFill, bounds, inverse};
 use crate::svg_image::{
-    Clip, Group, NONE, SVG_MITER_LIMIT, SvgImage, SvgPath, SvgText, dash_phase, decode_svg, multiply, run_clips,
+    BLACK, Clip, Group, NONE, SVG_MITER_LIMIT, SvgImage, SvgPath, SvgText, dash_phase, decode_svg, multiply, run_clips,
+    stroke_reach,
 };
 use crate::svg_path_data::PathOp;
 use crate::svg_pattern::{PatternFill, Tile};
@@ -313,6 +314,35 @@ fn paint_gradient(
     p.restore_graphics_state();
 }
 
+/// strokeText: the stroke of a text in the gradient: the gradient all over, in a
+/// soft mask whose shape is the stroke, which paint draws. A stroke whose color
+/// is a pattern, as that of a path, is drawn in black, or not at all, by some
+/// viewers when it is that of a text.
+fn stroke_text(
+    p: &mut PageRef,
+    image: &SvgImage,
+    gradient: &GradientFill,
+    alpha: f64,
+    drawn: &Drawn,
+    paint: impl Fn(&mut PageRef),
+) {
+    let Some(bx) = form_box(p, image, drawn) else { return };
+    p.begin_form();
+    p.set_pen_color(BLACK);
+    paint(p);
+    let mask = p.end_form(bx, "/DeviceRGB");
+    p.begin_form();
+    paint_gradient(p, image, gradient, false, drawn, |p| append_box(p, bx));
+    let painted = p.end_form(bx, "/DeviceRGB");
+    p.save_graphics_state();
+    p.set_form_mask(mask, true);
+    if alpha < 1.0 {
+        p.set_alphas(alpha, alpha);
+    }
+    p.draw_form(painted);
+    p.restore_graphics_state();
+}
+
 /// paintPattern: a fill or a stroke in the pattern: what paint draws, in a form
 /// whose color is a tiling pattern. What a tile draws is a form too, drawn once
 /// however many shapes have the pattern, each with a tiling of its own.
@@ -603,8 +633,15 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], 
             continue;
         }
         let (fill_color, fill_alpha, fill_gradient) = match &run.fill_gradient {
-            Some(g) if fill => text.gradient(p.fonts, g, run.fill, run.fill_alpha, &mut drawn.spent),
+            Some(g) if fill => text.gradient(p.fonts, g, run.fill, run.fill_alpha, 0.0, &mut drawn.spent),
             _ => (run.fill, run.fill_alpha, None),
+        };
+        let (stroke_color, stroke_alpha, stroke_gradient) = match &run.stroke_gradient {
+            Some(g) if stroke => {
+                let reach = stroke_reach(run.stroke_width, run.miter_limit);
+                text.gradient(p.fonts, g, run.stroke, run.stroke_alpha, reach, &mut drawn.spent)
+            }
+            _ => (run.stroke, run.stroke_alpha, None),
         };
         let mut fill_pattern = None;
         if fill && let Some(pattern) = &run.fill_pattern {
@@ -614,7 +651,7 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], 
                 continue;
             }
         }
-        let alpha = (fill && fill_alpha < 1.0) || (stroke && run.stroke_alpha < 1.0);
+        let alpha = (fill && fill_alpha < 1.0) || (stroke && stroke_alpha < 1.0);
         let line_join = stroke && run.line_join != MITER_JOIN;
         let miter = stroke && run.line_join == MITER_JOIN && run.miter_limit != SVG_MITER_LIMIT;
         let state = alpha || line_join || miter || !clips.is_empty();
@@ -622,7 +659,7 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], 
             p.save_graphics_state();
             clip_to(p, image, clips);
             if alpha {
-                p.set_alphas(run.stroke_alpha, fill_alpha);
+                p.set_alphas(stroke_alpha, fill_alpha);
             }
             if line_join {
                 p.set_line_join_style(run.line_join);
@@ -635,8 +672,27 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], 
         let font = run.font.expect("a font for the text");
         for pass in 0..2 {
             let stroke_pass = (pass == 0) == run.stroke_first;
-            if stroke_pass && stroke {
-                p.set_pen_color(run.stroke);
+            if stroke_pass
+                && stroke
+                && let Some(gradient) = &stroke_gradient
+            {
+                if !fill {
+                    // Found and read, though not drawn as text
+                    p.draw_svg_pieces(font, run.font_size, &pieces, 3);
+                }
+                stroke_text(p, image, gradient, stroke_alpha, drawn, |p| {
+                    if line_join {
+                        p.set_line_join_style(run.line_join);
+                    }
+                    if miter {
+                        p.float(run.miter_limit);
+                        p.s(" M\n");
+                    }
+                    p.set_pen_width(stroke_width);
+                    p.draw_svg_pieces(font, run.font_size, &pieces, 1);
+                });
+            } else if stroke_pass && stroke {
+                p.set_pen_color(stroke_color);
                 p.set_pen_width(stroke_width);
                 p.draw_svg_pieces(font, run.font_size, &pieces, 1);
             } else if !stroke_pass

@@ -21,7 +21,7 @@ use std::f64::consts::PI;
 use std::rc::Rc;
 
 pub const NONE: i64 = -1;
-const BLACK: i64 = 0;
+pub(crate) const BLACK: i64 = 0;
 const CAP_NAMES: [&str; 3] = ["butt", "round", "square"];
 const MITER: i64 = 0;
 pub const SVG_MITER_LIMIT: f64 = 4.0;
@@ -1656,8 +1656,10 @@ pub struct TextRun {
     pub stroke_alpha: f64,
     /// In the user space of the text element
     pub stroke_width: f64,
-    /// The gradient the fill is, or None; a stroke is drawn in its mean color
+    /// The gradient the fill is, or None
     pub fill_gradient: Option<Rc<Gradient>>,
+    /// The gradient the stroke is, or None
+    pub stroke_gradient: Option<Rc<Gradient>>,
     /// The same of a pattern, without where its tiles are
     pub(crate) fill_pattern: Option<PatternFill>,
     pub stroke_first: bool,
@@ -1678,6 +1680,13 @@ pub struct TextRun {
     /// and off it, and the letters on it, once they are placed
     pub(crate) curve: Option<Rc<TextCurve>>,
     pub(crate) letters: Vec<Letter>,
+}
+
+/// svgStrokeReach: how far a stroke is outside its path: its miter joins reach as
+/// far as their limit, and square caps by their corner; a limit far above the
+/// usual ones counts as 10
+pub(crate) fn stroke_reach(width: f64, miter_limit: f64) -> f64 {
+    width / 2.0 * miter_limit.clamp(1.5, 10.0)
 }
 
 fn are_chosen(choices: &[Choice]) -> bool {
@@ -1884,19 +1893,22 @@ impl SvgText {
     /// itself, or None when it is one color or cannot be drawn. The bounding
     /// box of a gradient in objectBoundingBox units is that of the whole text
     /// element, from the ascent to the descent of its fonts, once its runs are
-    /// placed. spent is as in Gradient::fill.
+    /// placed. reach and spent are as in Gradient::stroke.
     pub(crate) fn gradient(
         &self,
         fonts: &[Font],
         gradient: &Gradient,
         color: i64,
         alpha: f64,
+        reach: f64,
         spent: &mut i64,
     ) -> (i64, f64, Option<GradientFill>) {
         let mut state = new_state();
         state.matrix = self.matrix;
         state.viewport = self.viewport;
-        let Some(fill) = gradient.fill(&state, &self.bounds(fonts), spent) else { return (color, alpha, None) };
+        let Some(fill) = gradient.stroke(&state, &self.bounds(fonts), reach, spent) else {
+            return (color, alpha, None);
+        };
         let alpha = f(alpha * fill.alpha);
         if fill.solid {
             return (fill.color, alpha, None);
@@ -2420,9 +2432,7 @@ impl<'a> Reader<'a> {
             && path.stroke != NONE
             && state.stroke_width > 0.0
         {
-            // Its miter joins reach as far as their limit, and square caps by
-            // their corner; a limit far above the usual ones counts as 10
-            let reach = state.stroke_width / 2.0 * state.miter_limit.clamp(1.5, 10.0);
+            let reach = stroke_reach(state.stroke_width, state.miter_limit);
             if let Some(stroke) = gradient.stroke(state, &operations, reach, &mut self.shading_pieces) {
                 path.stroke_alpha = f(path.stroke_alpha * stroke.alpha);
                 if stroke.solid {
@@ -2844,6 +2854,7 @@ impl<'a> Reader<'a> {
                         stroke_alpha: drawn_stroke_alpha(state),
                         stroke_width: state.stroke_width,
                         fill_gradient: state.fill_gradient.clone(),
+                        stroke_gradient: state.stroke_gradient.clone(),
                         fill_pattern: None,
                         stroke_first: state.stroke_first,
                         line_join: state.line_join,
@@ -2864,6 +2875,7 @@ impl<'a> Reader<'a> {
                     }
                     if state.stroke_current {
                         run.stroke = state.color;
+                        run.stroke_gradient = None;
                     }
                     if let Some(pattern) = &state.fill_pattern
                         && !state.invisible
@@ -3466,10 +3478,9 @@ impl Copier {
 
 /// An SVG read into its paths. A linearGradient or radialGradient fill or
 /// stroke is drawn as a gradient of the PDF, a shading, whose stops of
-/// different opacities fade it through a soft mask; only the stroke of a text
-/// is drawn in the mean color of the stops, as viewers differ on a gradient
-/// there. A <mask> fades what its element draws, as one group, by the
-/// luminosity or, with a mask-type of alpha, the alpha of what is in it, in its
+/// different opacities fade it through a soft mask; the stroke of a text
+/// is drawn as a gradient in a soft mask. A <mask> fades what its element
+/// draws, as one group, by the luminosity or, with a mask-type of alpha, the alpha of what is in it, in its
 /// maskUnits and maskContentUnits. A <pattern> fills or strokes as a tiling
 /// pattern of the PDF, with its units, transform, viewBox and what it takes by
 /// href; the stroke of a text is drawn in the color after its url, or not at

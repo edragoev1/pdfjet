@@ -218,11 +218,47 @@ fn a_text_of_a_gradient_is_text_in_a_form() {
     assert_eq!(forms.len(), 1);
     assert!(forms[0].contains("/Pattern cs\n/P1 scn\n") && forms[0].contains("BT\n"), "forms {forms:?}");
     assert!(!content.contains("BT\n") && pdf.contains("/Resources << /Font << /F"), "content {content:?}");
-    // Its stroke is the mean color of the stops, as some viewers draw a
-    // pattern there in black
-    let (content, _) =
-        mask_pdf(&format!(r#"{gradient}<text x="10" y="50" font-size="20" fill="none" stroke="url(#g)">Text</text>"#));
-    assert!(content.contains("0.5 0 0.5 RG\n"), "content {content:?}");
+}
+
+#[test]
+fn a_gradient_on_the_stroke_of_a_text_is_drawn_in_its_shape() {
+    let gradient = format!(r#"<linearGradient id="g">{STOPS}</linearGradient>"#);
+    for (attributes, invisible, faded) in [
+        (r#"fill="none""#, true, false), // Invisible, so that it is found and read
+        (r#"fill="red""#, false, false), // Its fill is read
+        (r#"fill="red" paint-order="stroke""#, false, false), // The stroke first
+        (r#"fill="none" stroke-opacity="0.5""#, true, true), // Faded as one
+    ] {
+        let (content, pdf) = mask_pdf(&format!(
+            r#"{gradient}<text x="10" y="50" font-size="20" stroke="url(#g)" stroke-width="2" {attributes}>Text</text>"#
+        ));
+        let forms = forms_of(&pdf);
+        // The shape, the gradient, which is a form of its own, and the group of it
+        assert_eq!(forms.len(), 3, "{attributes}: forms {forms:?}");
+        assert!(forms[0].contains("0 0 0 RG\n2 w\nBT\n") && forms[0].contains("\n1 Tr\n"), "{attributes}: {forms:?}");
+        assert!(forms[1].contains("/Pattern cs\n/P1 scn\n0 692 100 100 re\nf\n"), "{attributes}: forms {forms:?}");
+        assert!(!forms.concat().contains("/Pattern CS"), "{attributes}: forms {forms:?}");
+        assert!(!content.contains(" RG\n") && pdf.contains("/S /Alpha"), "{attributes}: content {content:?}");
+        assert_eq!(content.matches("BT\n").count(), 1, "{attributes}: content {content:?}");
+        assert_eq!(content.contains("3 Tr\n"), invisible, "{attributes}: content {content:?}");
+        assert_eq!(content.contains("/GS1 gs\n"), faded, "{attributes}: content {content:?}");
+        let first = content.find("/SM").unwrap() < content.find("BT\n").unwrap();
+        assert_eq!(first, attributes.contains("paint-order"), "{attributes}: order {content:?}");
+    }
+    // A gradient of one color is that color
+    let (content, pdf) = mask_pdf(
+        r##"<linearGradient id="g"><stop stop-color="#0f0"/></linearGradient><text x="10" y="50" font-size="20" fill="none" stroke="url(#g)">Text</text>"##,
+    );
+    assert!(content.contains("0 1 0 RG\n") && forms_of(&pdf).is_empty(), "content {content:?}");
+}
+
+#[test]
+fn a_fading_gradient_on_the_stroke_of_a_text_has_a_mask_of_its_own() {
+    let (_, pdf) = mask_pdf(&format!(
+        r#"<linearGradient id="g">{FADE}</linearGradient><text x="10" y="50" font-size="20" fill="none" stroke="url(#g)">Text</text>"#
+    ));
+    assert_eq!(forms_of(&pdf).len(), 4);
+    assert_eq!((pdf.matches("/S /Alpha").count(), pdf.matches("/S /Luminosity").count()), (1, 1));
 }
 
 // Go's test of a page that was read, of the forms of a page the engine made
@@ -289,6 +325,8 @@ fn a_mask_costs_what_it_draws_for_each_element_it_masks() {
     let rect = cost(&gradient(r#"<g><rect fill="url(#g)"/></g>"#));
     assert_eq!(cost(&gradient(r#"<g stroke="url(#g)"><rect/></g>"#)), rect + 22);
     assert_eq!(cost(&gradient(r#"<g fill="url(#g)"><text>a</text></g>"#)), rect + 22);
+    // Two forms more for the stroke of a text: its shape, and the group
+    assert_eq!(cost(&gradient(r#"<g stroke="url(#g)"><text>a</text></g>"#)), rect + 62);
 }
 
 #[test]
