@@ -320,7 +320,7 @@ func TestSVGFiltersAreLimited(t *testing.T) {
 	} {
 		start := time.Now()
 		testFilterParts(t, svg)
-		if took := time.Since(start); took > 10*time.Second {
+		if took := time.Since(start); took > fuzzRaceTime*10*time.Second {
 			t.Errorf("%s took %v", name, took)
 		}
 	}
@@ -436,7 +436,7 @@ func TestSVGFilterOfManyLinesInNoOrder(t *testing.T) {
 		if err := pdf.Complete(); (err != nil) != (name == "clips" || name == "dashes") { // Too many to draw
 			t.Errorf("%s: %v", name, err)
 		}
-		if took := time.Since(start); took > 6*time.Second {
+		if took := time.Since(start); took > fuzzRaceTime*6*time.Second {
 			t.Errorf("%s took %v", name, took)
 		}
 	}

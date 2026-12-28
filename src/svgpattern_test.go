@@ -167,7 +167,7 @@ func TestSVGPatternsInPatternsAreDrawnOnce(t *testing.T) {
 	}
 	start := time.Now()
 	_, pdf := testMaskPDF(t, svg.String()+`<rect width="50" height="50" fill="url(#p0)"/>`, compliance.PDF_1_7)
-	if len(testTilings(pdf)) != 10 || time.Since(start) > 2*time.Second {
+	if len(testTilings(pdf)) != 10 || time.Since(start) > fuzzRaceTime*2*time.Second {
 		t.Errorf("%d tilings in %v", len(testTilings(pdf)), time.Since(start))
 	}
 }
@@ -340,7 +340,7 @@ func TestSVGPatternsGradientsAndUsesReadWhatTheyShareOnce(t *testing.T) {
 		if _, err := NewSVGImage(strings.NewReader("<svg>" + numbered.String() + "</svg>")); err != nil {
 			t.Fatal(err)
 		}
-		if time.Since(start) > 2*time.Second {
+		if time.Since(start) > fuzzRaceTime*2*time.Second {
 			t.Errorf("%q took %v", svg[:20], time.Since(start))
 		}
 	}

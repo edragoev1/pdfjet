@@ -128,7 +128,7 @@ func TestSVGStyleLongValuesAreReadInLittleTime(t *testing.T) {
 		!strings.Contains(err.Error(), "applies more than 5000000 declarations") {
 		t.Errorf("%v", err)
 	}
-	if time.Since(start) > 10*time.Second {
+	if time.Since(start) > fuzzRaceTime*10*time.Second {
 		t.Errorf("it took %v", time.Since(start))
 	}
 }
@@ -141,7 +141,7 @@ func TestSVGStyleTheComparisonsAreLimited(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "compared with its elements more than 50000000 times") {
 		t.Errorf("%v", err)
 	}
-	if time.Since(start) > 10*time.Second {
+	if time.Since(start) > fuzzRaceTime*10*time.Second {
 		t.Errorf("it took %v", time.Since(start))
 	}
 }
@@ -233,7 +233,7 @@ func TestSVGStyleASelectorIsReadUpToThePartThatIsForNoElement(t *testing.T) {
 	if _, err := NewSVGImage(strings.NewReader(svg)); err != nil {
 		t.Fatal(err)
 	}
-	if time.Since(start) > 2*time.Second {
+	if time.Since(start) > fuzzRaceTime*2*time.Second {
 		t.Errorf("it took %v", time.Since(start))
 	}
 }

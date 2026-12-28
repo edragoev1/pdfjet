@@ -146,7 +146,7 @@ func TestSVGTextPathsReadAPathOnce(t *testing.T) {
 	start := time.Now()
 	testLetters(t, path+strings.Repeat(`<text font-size="3"><textPath href="#p" startOffset="50%">ab</textPath></text>`,
 		20000))
-	if took := time.Since(start); took > 2*time.Second {
+	if took := time.Since(start); took > fuzzRaceTime*2*time.Second {
 		t.Errorf("took %v", took)
 	}
 }
