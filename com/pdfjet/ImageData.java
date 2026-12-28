@@ -84,6 +84,25 @@ public final class ImageData {
         }
     }
 
+    // The image of pixels compressed, a byte each of the red, the green and the
+    // blue, or one bit each of a palette, and of their alpha, compressed.
+    ImageData(int width, int height, byte[] data, byte[] alpha, byte[] palette, int bits) {
+        this.imageType = ImageType.PNG;
+        this.pixelWidth = width;
+        this.pixelHeight = height;
+        this.physicalWidth = 0f;
+        this.physicalHeight = 0f;
+        this.orientation = 0;
+        this.data = data;
+        this.alpha = alpha;
+        this.colorSpace = "DeviceRGB";
+        this.bitsPerComponent = bits;
+        this.colorKeyMask = null;
+        this.decodeColors = 0;
+        this.palette = palette;
+        this.invertedInks = false;
+    }
+
     // copy: whether a JPEG's bytes, which are its stream, are copied, as bytes
     // the caller keeps can change; bytes read here, or written into a PDF at
     // once, are taken as they are.

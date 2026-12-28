@@ -113,6 +113,7 @@ final class SVGPatternFill {
     var tile: SVGTile?
     let cell: [Double]
     var matrix: [Double]
+    var mean: (color: Int32, alpha: Double)?    // Of what a tile draws, once a filter needs it
 
     init(_ pattern: SVGPattern, _ cell: [Double], _ matrix: [Double]) {
         self.pattern = pattern

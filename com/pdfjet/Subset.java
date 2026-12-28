@@ -47,6 +47,15 @@ class Subset {
         // map: "fi" of the glyph of the fi ligature
         Map<Integer, String> ligatureTexts;
 
+        // Returns the outlines of the glyphs, read the first time.
+        GlyphOutline outlines() {
+            if (outline == null) {
+                outline = new GlyphOutline(font, cff);
+                glyphStamps = new HashMap<Integer, Stamp>();
+            }
+            return outline;
+        }
+
         // Records the text as the one drawn with the ligature's glyph, unless
         // one was, and returns true if the glyph is copied as another text:
         // one drawn with it first, or a character, as U+FB01 of the glyph of

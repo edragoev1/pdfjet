@@ -181,6 +181,7 @@ struct SVGGradient {
                 }
                 t1 = SVGState.goMax(1.0, ((far + fr) / (grows - moved)).rounded(.up))
             }
+            f.coords = [fx, fy, fr, cx, cy, r]
             func circle(_ t: Double) -> [Double] {
                 return [fx + t*(cx - fx), fy + t*(cy - fy), fr + t*(r - fr)]
             }
@@ -209,6 +210,7 @@ struct SVGGradient {
                 t0 = SVGState.goMin(0.0, lo.rounded(.down))
                 t1 = SVGState.goMax(1.0, hi.rounded(.up))
             }
+            f.coords = [x1, y1, x2, y2]
             coords = [x1 + t0*dx, y1 + t0*dy, x1 + t1*dx, y1 + t1*dy]
         }
         var pieces = (t1 - t0)*Double(stops.count + 1)
@@ -231,6 +233,7 @@ struct SVGGradient {
             f.alpha = 1.0
         }
         f.matrix = m
+        f.gradient = self
         return f
     }
 
@@ -522,6 +525,9 @@ final class SVGGradientFill {
     var solid = false
     var color: Int32 = Color.black
     var alpha = 1.0
+    // Of a shading: the gradient and its geometry, from its start to its end
+    var gradient: SVGGradient?
+    var coords = [Double]()
 }
 
 extension SVGImage {

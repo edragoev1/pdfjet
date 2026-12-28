@@ -24,6 +24,7 @@ class SVGText {
     var languages = false
     var all: [Run]?
     var moves = [Move]()    // Of the elements read since the last run
+    var curve: SVGTextCurve?    // The textPath being read, or nil
 
     // The x, y, dx and dy of an element of a text, NaN where it has none, in the
     // choices of the element: one that is not chosen does not move the first
@@ -76,6 +77,11 @@ class SVGText {
         var py: Float = 0.0
         var width: Float = 0.0
         var font: Font?
+
+        // Of the characters in a textPath: its path, where px and py are along it
+        // and off it, and the letters on it, once they are placed
+        var curve: SVGTextCurve?
+        var letters = [SVGLetter]()
 
         // Returns true when the run has glyphs for a clip path to clip with.
         func clips() -> Bool {
@@ -161,22 +167,46 @@ class SVGText {
     // Places the runs, in the user space of the text element, in the fonts
     // they are given: each where it says or after the run before it, and each
     // chunk, the runs from one that says where it starts to the next, moved
-    // by its width as its text-anchor asks.
+    // by its width as its text-anchor asks. A textPath is a chunk too, whose x is
+    // along its path, whose dy is off it, and whose y is none; the text after it
+    // goes on from the end of the path.
     func place() {
         var x = 0.0
         var y = 0.0
         var chunk = 0       // The first run of the chunk
+        var drawn = false   // A run before has characters
+        var down = 0.0      // How far dy moved the text before the first of them
+        var curve: SVGTextCurve?
         for (i, run) in runs.enumerated() {
-            if i == 0 || !run.x.isNaN || !run.y.isNaN {
+            if i == 0 || !run.x.isNaN || !run.y.isNaN && run.curve == nil || run.curve !== curve {
                 anchor(chunk, i)
                 chunk = i
             }
+            if run.curve !== curve {
+                if let next = run.curve {
+                    y = down
+                    if drawn {
+                        x = 0.0
+                        y = 0.0
+                    }
+                    x += next.start
+                } else {
+                    x = curve!.curve.endX
+                    y = curve!.curve.endY
+                }
+                curve = run.curve
+            }
             if !run.x.isNaN {
                 x = run.x
+                if let curve = curve {
+                    x += curve.start
+                }
             }
-            if !run.y.isNaN {
+            if !run.y.isNaN && curve == nil {
                 y = run.y
             }
+            down += run.dy
+            drawn = drawn || !run.text.isEmpty
             x += run.dx
             y += run.dy
             run.width = run.font!.stringWidth(run.fontSize, SVGText.text(run))
@@ -190,6 +220,11 @@ class SVGText {
             x += Double(run.width)
         }
         anchor(chunk, runs.count)
+        for run in runs {
+            if let curve = run.curve {
+                run.placeOnCurve(curve)
+            }
+        }
     }
 
     // Moves the runs of a chunk by its width as the text-anchor of its first
@@ -267,21 +302,21 @@ class SVGText {
             if SVGText.text(run).isEmpty || !(run.fontSize > 0.0) {
                 continue
             }
-            let top = run.py - run.font!.getAscent(run.fontSize)
-            let bottom = run.py + run.font!.getDescent(run.fontSize)
-            if first || run.px < x0 {
-                x0 = run.px
+            for (x, y) in run.corners(run.font!.getAscent(run.fontSize), run.font!.getDescent(run.fontSize)) {
+                if first || x < x0 {
+                    x0 = x
+                }
+                if first || y < y0 {
+                    y0 = y
+                }
+                if first || x > x1 {
+                    x1 = x
+                }
+                if first || y > y1 {
+                    y1 = y
+                }
+                first = false
             }
-            if first || top < y0 {
-                y0 = top
-            }
-            if first || run.px + run.width > x1 {
-                x1 = run.px + run.width
-            }
-            if first || bottom > y1 {
-                y1 = bottom
-            }
-            first = false
         }
         return [PathOp("M", x0, y0), PathOp("L", x1, y1)]
     }

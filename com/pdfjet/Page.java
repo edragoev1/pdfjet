@@ -925,9 +925,9 @@ final public class Page {
         }
     }
 
-    // Draws the string of an SVG image with the text matrix, in the brush
+    // Draws the strings of an SVG image with their text matrices, in the brush
     // color, or stroked in the pen color and width for the rendering mode 1.
-    void drawSVGText(Font font, float fontSize, String str, float[] tm, int mode) {
+    void drawSVGText(Font font, float fontSize, List<SVGText.Piece> pieces, int mode) {
         append("BT\n");
         writeTextFont(font, fontSize, true);
         if (mode != 0 || renderingModeSet) {
@@ -935,7 +935,9 @@ final public class Page {
             append(mode);
             append(" Tr\n");
         }
-        showSVGText(font, str, tm);
+        for (SVGText.Piece piece : pieces) {
+            showSVGText(font, piece.text, piece.matrix);
+        }
         append("ET\n");
     }
 
@@ -964,11 +966,13 @@ final public class Page {
         append("7 Tr\n");
     }
 
-    // Adds the string of an SVG image to the text object begun by
+    // Adds the strings of an SVG image to the text object begun by
     // beginSVGClipText.
-    void addSVGClipText(Font font, float fontSize, String str, float[] tm) {
+    void addSVGClipText(Font font, float fontSize, List<SVGText.Piece> pieces) {
         writeTextFont(font, fontSize, true);
-        showSVGText(font, str, tm);
+        for (SVGText.Piece piece : pieces) {
+            showSVGText(font, piece.text, piece.matrix);
+        }
     }
 
     // Ends that text object.
@@ -3058,7 +3062,7 @@ final public class Page {
     }
 
     // Appends the numbers from the first given, a space between them.
-    private static void appendNumbers(StringBuilder buf, float[] numbers, int first) {
+    static void appendNumbers(StringBuilder buf, float[] numbers, int first) {
         for (int i = first; i < numbers.length; i++) {
             if (i > first) {
                 buf.append(' ');
@@ -3888,14 +3892,11 @@ final public class Page {
             return false;
         }
         Subset.Program program = font.program;
-        if (program.outline == null) {
-            try {
-                program.outline = new GlyphOutline(program.font, program.cff);
-            } catch (IllegalArgumentException e) {
-                pdf.fail(e);
-                return false;
-            }
-            program.glyphStamps = new HashMap<Integer, Stamp>();
+        try {
+            program.outlines();
+        } catch (IllegalArgumentException e) {
+            pdf.fail(e);
+            return false;
         }
         for (int gid : glyphs) {
             if (gid < 0 || gid >= program.outline.count()) {

@@ -77,6 +77,17 @@ class Subset {
         // composed and decomposed forms of a letter for the same text.
         var ligatureTexts = [Int: String]()
 
+        // Returns the outlines of the glyphs, read the first time.
+        func outlines() throws -> GlyphOutline {
+            if let outline = outline {
+                return outline
+            }
+            let outline = try GlyphOutline(font, cff)
+            self.outline = outline
+            glyphStamps = [:]
+            return outline
+        }
+
         // Records the text as the one drawn with the ligature's glyph, unless
         // one was, and returns true if the glyph is copied as another text:
         // one drawn with it first, or a character, as U+FB01 of the glyph of

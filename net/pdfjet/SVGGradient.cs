@@ -44,6 +44,9 @@ internal class SVGGradientFill {
     internal bool solid = false;
     internal int color = 0;
     internal double alpha = 1.0;
+    // Of a shading: the gradient and its geometry, from its start to its end
+    internal SVGGradient gradient = null;
+    internal double[] coords = null;
 }
 
 /// <summary>
@@ -199,6 +202,7 @@ internal class SVGGradient {
                 }
                 t1 = Math.Max(1.0, Math.Ceiling((far + fr)/(grows - moved)));
             }
+            f.coords = new double[] {fx, fy, fr, cx, cy, r};
             coords = new double[] {
                 fx + t0*(cx - fx), fy + t0*(cy - fy), fr + t0*(r - fr),
                 fx + t1*(cx - fx), fy + t1*(cy - fy), fr + t1*(r - fr)};
@@ -226,6 +230,7 @@ internal class SVGGradient {
                 t0 = Math.Min(0.0, Math.Floor(lo));
                 t1 = Math.Max(1.0, Math.Ceiling(hi));
             }
+            f.coords = new double[] {x1, y1, x2, y2};
             coords = new double[] {x1 + t0*dx, y1 + t0*dy, x1 + t1*dx, y1 + t1*dy};
         }
         double pieces = (t1 - t0)*(double) (stops.Count + 1);
@@ -248,6 +253,7 @@ internal class SVGGradient {
             f.alpha = 1.0;
         }
         f.matrix = m;
+        f.gradient = this;
         return f;
     }
 

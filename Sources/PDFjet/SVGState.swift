@@ -53,6 +53,7 @@ struct SVGState {
     var markerEnd: String? = nil
     var clipPath: String? = nil             // The id of the clip path of the element itself, not inherited
     var mask: String? = nil                 // The id of its mask, not inherited
+    var filter: String? = nil               // Its filter, as written, not inherited
     var maskAlpha = false                   // mask-type="alpha", of a mask element, not inherited
     var overflow: String? = nil             // The overflow of the element, not inherited unless it says inherit
     var clips: [SVGPath]? = nil             // The clip paths of the element and of its ancestors
@@ -266,6 +267,8 @@ struct SVGState {
             clipPath = SVGState.urlId(value)
         case "mask":
             mask = SVGState.urlId(value)
+        case "filter":
+            filter = (value == "none" || value.isEmpty) ? nil : value
         case "mask-type":
             maskAlpha = value == "alpha"
         default:
@@ -580,7 +583,7 @@ struct SVGState {
     }
 
     // Reads an opacity, a number or a percentage, and returns it between 0 and 1.
-    private static func parseOpacity(_ value: String) -> Float? {
+    static func parseOpacity(_ value: String) -> Float? {
         var value = value
         var scale = 1.0
         if hasSuffix(value, "%") {

@@ -45,6 +45,7 @@ type svgPath struct {
 	opacity   float32
 	mask      []*svgPath
 	maskAlpha bool
+	filter    *svgElementFilter // The filter of the element, or nil, and the clip paths are those of the element
 }
 
 // isChosen reports whether it is in the children chosen of the switches it is in.
@@ -68,6 +69,9 @@ func (path *svgPath) transformPaints(m [6]float64) {
 		if pattern != nil {
 			pattern.matrix = svgMultiply(m, pattern.matrix)
 		}
+	}
+	if path.filter != nil {
+		path.filter.matrix = svgMultiply(m, path.filter.matrix)
 	}
 	if path.picture != nil {
 		path.picture.matrix = svgMultiply(m, path.picture.matrix)

@@ -86,6 +86,16 @@ func FuzzSVGImage(f *testing.F) {
 		`patternUnits="userSpaceOnUse" patternContentUnits="objectBoundingBox"/><rect width="40" height="40" ` +
 		`fill="url(#p)" stroke="url(#q)"/><text y="20" fill="url(#p)">a</text><image width="9" height="50%" ` +
 		`preserveAspectRatio="xMidYMax slice" href="data:;base64,` + testPictureData + `"/></svg>`)
+	// Filters, of steps and of functions, and texts on a path.
+	f.Add(`<svg width="50" height="50" color="red"><filter id="f" x="-1" width="3" height="200%"><feDropShadow ` +
+		`dx="2" stdDeviation="2 1" flood-color="red" flood-opacity=".5"/><feMorphology in="SourceAlpha" radius="1" ` +
+		`operator="dilate"/><feGaussianBlur stdDeviation="1" result="b"/><feComposite in2="SourceAlpha" ` +
+		`operator="arithmetic" k2="-1" k3="1"/><feColorMatrix values="0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 9 -.1"/>` +
+		`<feMerge><feMergeNode in="b"/><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>` +
+		`<g filter="url(#f)"><circle r="9" cx="20" cy="20" stroke="blue" stroke-dasharray="3 1"/><text y="40" ` +
+		`style="filter:blur(1px) drop-shadow(1px 1px)">a</text></g><path id="p" d="M5 5 Q20 40 45 5" fill="none"/>` +
+		`<text font-size="9"><textPath href="#p" startOffset="10%" side="right">ab<tspan dy="2">c</tspan></textPath>d` +
+		`</text></svg>`)
 	f.Fuzz(func(t *testing.T, svg string) {
 		fuzzRun(t, len(svg), func() {
 			fuzzDrawSVGDocument(t, svg, false)

@@ -69,6 +69,7 @@ type svgState struct {
 	markerEnd        string
 	clipPath         string // The id of the clip path of the element itself, not inherited
 	mask             string // The id of its mask, not inherited
+	filter           string // Its filter, as written, not inherited; "" for none
 	maskAlpha        bool   // mask-type="alpha", of a mask element, not inherited
 	// The overflow of the element, not inherited unless it says inherit; "" unless given
 	overflow string
@@ -324,6 +325,11 @@ func (state *svgState) setProperty(colorMap map[string]int32, name, value string
 		state.clipPath = svgURLId(value)
 	case "mask":
 		state.mask = svgURLId(value)
+	case "filter":
+		state.filter = value
+		if value == "none" {
+			state.filter = ""
+		}
 	case "mask-type":
 		state.maskAlpha = value == "alpha"
 	}

@@ -66,6 +66,8 @@ internal class SVGPath {
     internal List<SVGPath> mask = null;
     /// <summary>True when the alpha of the mask fades it, or else its luminosity.</summary>
     internal bool maskAlpha = false;
+    /// <summary>The filter of the element, whose clip paths are then those of the path, or null.</summary>
+    internal SVGElementFilter filter = null;
 
     /// <summary>True when it is in the children chosen of the switches it is in.</summary>
     internal bool IsChosen() {
@@ -77,13 +79,16 @@ internal class SVGPath {
         return (SVGPath) MemberwiseClone();
     }
 
-    /// <summary>Moves the patterns and the picture of the path by the matrix.</summary>
+    /// <summary>Moves the patterns, the filter and the picture of the path by the matrix.</summary>
     internal void TransformPaints(double[] m) {
         if (pattern != null) {
             pattern.matrix = SVGState.Multiply(m, pattern.matrix);
         }
         if (strokePattern != null) {
             strokePattern.matrix = SVGState.Multiply(m, strokePattern.matrix);
+        }
+        if (filter != null) {
+            filter.matrix = SVGState.Multiply(m, filter.matrix);
         }
         if (picture != null) {
             picture.matrix = SVGState.Multiply(m, picture.matrix);

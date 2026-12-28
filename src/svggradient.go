@@ -88,6 +88,9 @@ type svgGradientFill struct {
 	solid   bool
 	color   int32
 	alpha   float64
+	// Of a shading: the gradient and its geometry, from its start to its end
+	gradient *svgGradient
+	coords   []float64
 }
 
 // readGradients reads the gradients of the file, by their ids: each with the
@@ -334,6 +337,7 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, reach float
 			}
 			t1 = math.Max(1.0, math.Ceil((far+fr)/(grows-moved)))
 		}
+		f.coords = []float64{fx, fy, fr, cx, cy, r}
 		circle := func(t float64) []float64 {
 			return []float64{fx + float64(t*(cx-fx)), fy + float64(t*(cy-fy)), fr + float64(t*(r-fr))}
 		}
@@ -357,6 +361,7 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, reach float
 			}
 			t0, t1 = math.Min(0.0, math.Floor(lo)), math.Max(1.0, math.Ceil(hi))
 		}
+		f.coords = []float64{x1, y1, x2, y2}
 		coords = []float64{x1 + float64(t0*dx), y1 + float64(t0*dy), x1 + float64(t1*dx), y1 + float64(t1*dy)}
 	}
 	pieces := float64((t1 - t0) * float64(len(g.stops)+1))
@@ -379,6 +384,7 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, reach float
 		f.alpha = 1.0
 	}
 	f.matrix = m
+	f.gradient = g
 	return f, true
 }
 

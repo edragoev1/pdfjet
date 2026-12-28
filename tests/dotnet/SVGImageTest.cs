@@ -5,6 +5,7 @@
  * Licensed under the MIT License. See LICENSE file in the project root.
  */
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Xunit;
@@ -2001,9 +2002,10 @@ public class SVGImageTest {
         Page page = new Page(pdf, Letter.PORTRAIT);
         Font font = TestSupport.Helvetica(pdf);
         page.SetTextFont(font, 0.125f);
-        float[] tm = {1f, 0f, 0f, 1f, 0f, 0f};
-        page.DrawSVGText(font, 0.125f, "a", tm, 0);
-        page.DrawSVGText(font, 0.125f, "a", tm, 0);
+        List<SVGTextPiece> pieces = new List<SVGTextPiece> {
+            new SVGTextPiece("a", new float[] {1f, 0f, 0f, 1f, 0f, 0f})};
+        page.DrawSVGText(font, 0.125f, pieces, 0);
+        page.DrawSVGText(font, 0.125f, pieces, 0);
         String content = Encoding.Latin1.GetString(page.GetContent());
         Assert.Equal(2, content.Split(" Tf\n").Length - 1);
         Assert.Contains(" 0.125 Tf\n", content);

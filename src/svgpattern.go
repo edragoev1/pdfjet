@@ -55,6 +55,10 @@ type svgPatternFill struct {
 	tile    *svgTile
 	cell    [4]float64
 	matrix  [6]float64
+	// The mean color of what a tile draws, and its alpha, once a filter needs it
+	averaged  bool
+	mean      int32
+	meanAlpha float64
 }
 
 // svgMinTile is the least width and height of a tile that is drawn, in points:

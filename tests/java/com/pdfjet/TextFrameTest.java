@@ -13,6 +13,7 @@ import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1234,7 +1235,8 @@ class TextFrameTest {
     void svgTextKeepsTheScaleOfItsMatrix() throws Exception {
         PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
-        page.drawSVGText(TestSupport.helvetica(pdf), 10f, "a", new float[] {0.075f, 0f, 0f, 0.004f, 1.5f, 2f}, 0);
+        page.drawSVGText(TestSupport.helvetica(pdf), 10f, Collections.singletonList(
+                new SVGText.Piece("a", new float[] {0.075f, 0f, 0f, 0.004f, 1.5f, 2f})), 0);
         String content = page.buf.toString("ISO-8859-1");
         assertTrue(content.contains("0.075 0 0 0.004 1.5 2 Tm"), content);
     }
@@ -1244,7 +1246,8 @@ class TextFrameTest {
     void svgTextKeepsItsFontSize() throws Exception {
         PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
-        page.drawSVGText(TestSupport.helvetica(pdf), 0.125f, "a", new float[] {1f, 0f, 0f, 1f, 0f, 0f}, 0);
+        page.drawSVGText(TestSupport.helvetica(pdf), 0.125f, Collections.singletonList(
+                new SVGText.Piece("a", new float[] {1f, 0f, 0f, 1f, 0f, 0f})), 0);
         String content = page.buf.toString("ISO-8859-1");
         assertTrue(content.contains(" 0.125 Tf"), content);
     }

@@ -108,6 +108,25 @@ public struct ImageData: Sendable {
         alpha = a
     }
 
+    // An image of pixels in DeviceRGB, or of a palette, compressed, and of their
+    // alpha, compressed too.
+    init(_ width: Int, _ height: Int, bits: Int, data: [UInt8], alpha: [UInt8], palette: [UInt8]?) {
+        imageType = ImageType.PNG
+        pixelWidth = width
+        pixelHeight = height
+        physicalWidth = 0.0
+        physicalHeight = 0.0
+        orientation = 0
+        self.data = data
+        self.alpha = alpha
+        colorSpace = "DeviceRGB"
+        bitsPerComponent = bits
+        colorKeyMask = nil
+        decodeColors = 0
+        self.palette = palette
+        invertedInks = false
+    }
+
     ///
     /// Reads the image from a stream of a PNG, JPEG or BMP file.
     ///

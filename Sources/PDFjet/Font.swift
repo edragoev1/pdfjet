@@ -936,7 +936,7 @@ public class Font {
     // ZWJ or byte order mark, which are not drawn, that of a space for a
     // control character and that of the glyph missingGlyph gives for a
     // character the font does not have.
-    private func advanceWidthOf(_ codePoint: Int) -> Int {
+    func advanceWidthOf(_ codePoint: Int) -> Int {
         if Font.isJoinerOrRLM(UInt32(codePoint)) || codePoint == 0xFEFF || Font.isIgnorable(codePoint) {
             return 0
         }

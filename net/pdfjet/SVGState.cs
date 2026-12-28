@@ -59,6 +59,7 @@ internal class SVGState {
     internal String markerEnd = null;
     internal String clipPath = null;            // The id of the clip path of the element itself, not inherited
     internal String mask = null;                // The id of its mask, not inherited
+    internal String filter = null;              // Its filter, as written, not inherited; null for none
     internal bool maskAlpha = false;            // mask-type="alpha", of a mask element, not inherited
     internal String overflow = null;            // The overflow of the element, not inherited unless it says inherit
     internal List<SVGPath> clips = null;        // The clip paths of the element and of its ancestors
@@ -318,6 +319,9 @@ internal class SVGState {
             case "mask":
                 mask = UrlId(value);
                 break;
+            case "filter":
+                filter = (value.Length == 0 || value.Equals("none")) ? null : value;
+                break;
             case "mask-type":
                 maskAlpha = value.Equals("alpha");
                 break;
@@ -490,6 +494,13 @@ internal class SVGState {
     // strings.ToLower do: İ is i, its simple lower case, which .NET's
     // invariant culture leaves as it is.
     internal static String ToLower(String text) {
+        int same = 0;   // The characters that are in lower case already
+        while (same < text.Length && text[same] < 0x80 && !(text[same] >= 'A' && text[same] <= 'Z')) {
+            same++;
+        }
+        if (same == text.Length) {
+            return text;
+        }
         StringBuilder buf = new StringBuilder(text.Length);
         for (int i = 0; i < text.Length; i++) {
             char ch = text[i];
@@ -715,7 +726,7 @@ internal class SVGState {
     }
 
     // Reads an opacity, a number or a percentage, and returns it between 0 and 1.
-    private static bool ParseOpacity(String value, out float alpha) {
+    internal static bool ParseOpacity(String value, out float alpha) {
         alpha = 0f;
         double scale = 1.0;
         if (value.EndsWith("%", StringComparison.Ordinal)) {

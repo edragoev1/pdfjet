@@ -894,6 +894,9 @@ import Testing
         let accepted = [useChain(22), markerChain(14), maskChain(45), patternChain(22),
                 patternTexts(14, 0), patternTexts(10, 1), patternTexts(1, 20),
                 nested("<g>", "</g>", "<rect width=\"1\" height=\"1\"/>", 46),
+                nested("<g>", "</g>", "<text><textPath path=\"M0 0C1 1 2 2 9 9\">a</textPath></text>", 44),
+                nested("<g filter=\"blur(1px)\">", "</g>",
+                        "<rect width=\"1\" height=\"1\" filter=\"drop-shadow(1px 1px)\"/>", 46),
                 tspans(43)]
         let refused = [useChain(23), useChain(2000), markerChain(15), maskChain(46), patternChain(23),
                 patternTexts(15, 0), patternTexts(1, 21), patternTexts(9, 40), tspans(44),

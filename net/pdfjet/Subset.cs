@@ -43,6 +43,16 @@ class Subset {
         // outline, as the space.
         internal GlyphOutline outline;
         internal System.Collections.Generic.Dictionary<int, Stamp> glyphStamps;
+
+        // Returns the outlines of the glyphs, read the first time.
+        internal GlyphOutline Outlines() {
+            if (outline == null) {
+                outline = new GlyphOutline(font, cff);
+                glyphStamps = new System.Collections.Generic.Dictionary<int, Stamp>();
+            }
+            return outline;
+        }
+
         // The text first drawn with each ligature's glyph, for the ToUnicode
         // map: "fi" of the glyph of the fi ligature
         internal Dictionary<int, String> ligatureTexts;

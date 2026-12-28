@@ -30,6 +30,8 @@ internal class SVGText {
     internal List<Run> all = null;
     internal List<Move> moves = new List<Move>();   // Of the elements read since the last run
 
+    internal SVGTextCurve curve = null;     // The textPath being read, or null
+
     // The x, y, dx and dy of an element of a text, NaN where it has none, in the
     // choices of the element: one that is not chosen does not move the first
     // character after it, whose place stays with the elements around it.
@@ -93,6 +95,93 @@ internal class SVGText {
         internal float py;
         internal float width;
         internal Font font;
+
+        // Of the characters in a textPath: its path, where px and py are along
+        // it and off it, and the letters on it, once they are placed
+        internal SVGTextCurve curve = null;
+        internal List<SVGLetter> letters = null;
+
+        // Places the letters of the run on its path, once the run is placed as
+        // if the path were a line: each has the middle of its width on the
+        // path, and is turned the way the path goes there. One whose middle is
+        // before the start of the path or past its end is not drawn.
+        internal void PlaceOnCurve() {
+            letters = new List<SVGLetter>();
+            List<String> clusters = Clusters(Text(this));
+            double along = (double) px;
+            for (int i = 0; i < clusters.Count; i++) {
+                String cluster = clusters[i];
+                float clusterWidth = font.StringWidth(fontSize, cluster);
+                float advance = Advance(clusters, i);
+                double half = (double) clusterWidth/2.0;
+                double cx;
+                double cy;
+                double cos;
+                double sin;
+                bool ok = curve.curve.At(along + half, out cx, out cy, out cos, out sin);
+                along += (double) advance;
+                if (!ok || cluster.Equals(" ")) {
+                    continue;
+                }
+                double down = (double) py;
+                SVGLetter letter = new SVGLetter();
+                letter.text = cluster;
+                letter.cos = cos;
+                letter.sin = sin;
+                letter.width = clusterWidth;
+                letter.x = cx - cos*half - sin*down;
+                letter.y = cy - sin*half + cos*down;
+                letters.Add(letter);
+            }
+        }
+
+        // Returns how far the next of the characters is from one of them, the
+        // kerning between them in it.
+        internal float Advance(List<String> clusters, int i) {
+            if (i + 1 == clusters.Count) {
+                return font.StringWidth(fontSize, clusters[i]);
+            }
+            return (float) (font.StringWidth(fontSize, clusters[i] + clusters[i + 1])
+                    - font.StringWidth(fontSize, clusters[i + 1]));
+        }
+
+        // Returns the characters of the string, each with the marks, the
+        // joiners and what else is not drawn after it.
+        internal static List<String> Clusters(String text) {
+            List<String> clusters = new List<String>(text.Length);
+            int start = 0;
+            for (int i = 0; i < text.Length; i += Util.CharCount(text, i)) {
+                int c = Util.CodePointAt(text, i);
+                if (i > start && !Page.IsMark(c) && !Font.IsJoinerOrRLM(c) && !Font.IsIgnorable(c)) {
+                    clusters.Add(text.Substring(start, i - start));
+                    start = i;
+                }
+            }
+            if (start < text.Length) {
+                clusters.Add(text.Substring(start));
+            }
+            return clusters;
+        }
+
+        // Returns the corners of the run, from above its baseline to below it,
+        // or those of each of its letters on a path, in the user space of the
+        // text.
+        internal List<float[]> Corners(float above, float below) {
+            if (curve == null) {
+                return new List<float[]> {
+                    new float[] {px, (float) (py - above)}, new float[] {(float) (px + width), (float) (py - above)},
+                    new float[] {px, (float) (py + below)}, new float[] {(float) (px + width), (float) (py + below)}};
+            }
+            List<float[]> corners = new List<float[]>(4*letters.Count);
+            foreach (SVGLetter letter in letters) {
+                double[] m = letter.Matrix();
+                corners.Add(SVGImage.Transform(m, 0f, -above));
+                corners.Add(SVGImage.Transform(m, letter.width, -above));
+                corners.Add(SVGImage.Transform(m, 0f, below));
+                corners.Add(SVGImage.Transform(m, letter.width, below));
+            }
+            return corners;
+        }
 
         // Returns true when the run has glyphs for a clip path to clip with.
         internal bool Clips() {
@@ -190,23 +279,48 @@ internal class SVGText {
     // Places the runs, in the user space of the text element, in the fonts
     // they are given: each where it says or after the run before it, and each
     // chunk, the runs from one that says where it starts to the next, moved
-    // by its width as its text-anchor asks.
+    // by its width as its text-anchor asks. A textPath is a chunk too, whose x
+    // is along its path, whose dy is off it, and whose y is none; the text
+    // after it goes on from the end of the path.
     internal void Place() {
         double x = 0.0;
         double y = 0.0;
         int chunk = 0;      // The first run of the chunk
+        bool drawn = false; // A run before has characters
+        double down = 0.0;  // How far dy moved the text before the first of them
+        SVGTextCurve curve = null;
         for (int i = 0; i < runs.Count; i++) {
             Run run = runs[i];
-            if (i == 0 || !double.IsNaN(run.x) || !double.IsNaN(run.y)) {
+            if (i == 0 || !double.IsNaN(run.x) || (!double.IsNaN(run.y) && run.curve == null)
+                    || run.curve != curve) {
                 Anchor(chunk, i);
                 chunk = i;
             }
+            if (run.curve != curve) {
+                if (run.curve == null) {
+                    x = curve.curve.endX;
+                    y = curve.curve.endY;
+                } else {
+                    y = down;
+                    if (drawn) {
+                        x = 0.0;
+                        y = 0.0;
+                    }
+                    x += run.curve.start;
+                }
+                curve = run.curve;
+            }
             if (!double.IsNaN(run.x)) {
                 x = run.x;
+                if (curve != null) {
+                    x += curve.start;
+                }
             }
-            if (!double.IsNaN(run.y)) {
+            if (!double.IsNaN(run.y) && curve == null) {
                 y = run.y;
             }
+            down += run.dy;
+            drawn = drawn || run.text.Length > 0;
             x += run.dx;
             y += run.dy;
             run.width = run.font.StringWidth(run.fontSize, Text(run));
@@ -220,6 +334,11 @@ internal class SVGText {
             x += run.width;
         }
         Anchor(chunk, runs.Count);
+        foreach (Run run in runs) {
+            if (run.curve != null) {
+                run.PlaceOnCurve();
+            }
+        }
     }
 
     // Moves the runs of a chunk by its width as the text-anchor of its first
@@ -300,22 +419,22 @@ internal class SVGText {
             if (Text(run).Length == 0 || !(run.fontSize > 0f)) {
                 continue;
             }
-            float top = (float) (run.py - run.font.GetAscent(run.fontSize));
-            float bottom = (float) (run.py + run.font.GetDescent(run.fontSize));
-            float right = (float) (run.px + run.width);
-            if (first || run.px < x0) {
-                x0 = run.px;
+            foreach (float[] corner in run.Corners(run.font.GetAscent(run.fontSize),
+                    run.font.GetDescent(run.fontSize))) {
+                if (first || corner[0] < x0) {
+                    x0 = corner[0];
+                }
+                if (first || corner[1] < y0) {
+                    y0 = corner[1];
+                }
+                if (first || corner[0] > x1) {
+                    x1 = corner[0];
+                }
+                if (first || corner[1] > y1) {
+                    y1 = corner[1];
+                }
+                first = false;
             }
-            if (first || top < y0) {
-                y0 = top;
-            }
-            if (first || right > x1) {
-                x1 = right;
-            }
-            if (first || bottom > y1) {
-                y1 = bottom;
-            }
-            first = false;
         }
         return new List<PathOp> {new PathOp('M', x0, y0), new PathOp('L', x1, y1)};
     }

@@ -37,6 +37,8 @@ type svgText struct {
 	languages bool
 	all       []*svgTextRun
 	moves     []svgTextMove // Of the elements read since the last run
+
+	curve *svgTextCurve // The textPath being read, or nil
 }
 
 // svgTextMove is the x, y, dx and dy of an element of a text, NaN where it has
@@ -96,6 +98,11 @@ type svgTextRun struct {
 	px, py float32
 	width  float32
 	font   *Font
+
+	// Of the characters in a textPath: its path, where px and py are along it
+	// and off it, and the letters on it, once they are placed
+	curve   *svgTextCurve
+	letters []svgLetter
 }
 
 // clips reports whether the run has glyphs for a clip path to clip with.
@@ -191,22 +198,44 @@ func (text *svgText) collapseSpaces() {
 // place places the runs, in the user space of the text element, in the fonts
 // they are given: each where it says or after the run before it, and each
 // chunk, the runs from one that says where it starts to the next, moved by
-// its width as its text-anchor asks.
+// its width as its text-anchor asks. A textPath is a chunk too, whose x is along
+// its path, whose dy is off it, and whose y is none; the text after it goes on
+// from the end of the path.
 func (text *svgText) place() {
 	x := 0.0
 	y := 0.0
-	chunk := 0 // The first run of the chunk
+	chunk := 0     // The first run of the chunk
+	drawn := false // A run before has characters
+	down := 0.0    // How far dy moved the text before the first of them
+	var curve *svgTextCurve
 	for i, run := range text.runs {
-		if i == 0 || !math.IsNaN(run.x) || !math.IsNaN(run.y) {
+		if i == 0 || !math.IsNaN(run.x) || !math.IsNaN(run.y) && run.curve == nil || run.curve != curve {
 			text.anchor(chunk, i)
 			chunk = i
 		}
+		if run.curve != curve {
+			if run.curve == nil {
+				x, y = curve.curve.endX, curve.curve.endY
+			} else {
+				y = down
+				if drawn {
+					x, y = 0.0, 0.0
+				}
+				x += run.curve.start
+			}
+			curve = run.curve
+		}
 		if !math.IsNaN(run.x) {
 			x = run.x
+			if curve != nil {
+				x += curve.start
+			}
 		}
-		if !math.IsNaN(run.y) {
+		if !math.IsNaN(run.y) && curve == nil {
 			y = run.y
 		}
+		down += run.dy
+		drawn = drawn || run.text != ""
 		x += run.dx
 		y += run.dy
 		run.width = run.font.StringWidth(run.fontSize, run.drawn())
@@ -220,6 +249,11 @@ func (text *svgText) place() {
 		x += float64(run.width)
 	}
 	text.anchor(chunk, len(text.runs))
+	for _, run := range text.runs {
+		if run.curve != nil {
+			run.placeOnCurve()
+		}
+	}
 }
 
 // anchor moves the runs of a chunk by its width as the text-anchor of its
@@ -302,21 +336,21 @@ func (text *svgText) bounds() []*svgPathOp {
 		if run.drawn() == "" || !(run.fontSize > 0.0) {
 			continue
 		}
-		top := run.py - run.font.GetAscent(run.fontSize)
-		bottom := run.py + run.font.GetDescent(run.fontSize)
-		if first || run.px < x0 {
-			x0 = run.px
+		for _, corner := range run.corners(run.font.GetAscent(run.fontSize), run.font.GetDescent(run.fontSize)) {
+			if first || corner[0] < x0 {
+				x0 = corner[0]
+			}
+			if first || corner[1] < y0 {
+				y0 = corner[1]
+			}
+			if first || corner[0] > x1 {
+				x1 = corner[0]
+			}
+			if first || corner[1] > y1 {
+				y1 = corner[1]
+			}
+			first = false
 		}
-		if first || top < y0 {
-			y0 = top
-		}
-		if first || run.px+run.width > x1 {
-			x1 = run.px + run.width
-		}
-		if first || bottom > y1 {
-			y1 = bottom
-		}
-		first = false
 	}
 	b := new(svgBuilder)
 	b.moveTo(float64(x0), float64(y0))

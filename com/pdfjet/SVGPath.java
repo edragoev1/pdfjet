@@ -47,6 +47,8 @@ class SVGPath {
     float opacity = 1f;
     List<SVGPath> mask = null;
     boolean maskAlpha = false;
+    // The filter of the element, or null, and the clip paths are those of the element
+    SVGFilterDraw.ElementFilter filter = null;
 
     // Moves the patterns and the picture of the path by the matrix.
     void transformPaints(double[] m) {
@@ -55,6 +57,9 @@ class SVGPath {
         }
         if (strokePattern != null) {
             strokePattern.matrix = SVGState.multiply(m, strokePattern.matrix);
+        }
+        if (filter != null) {
+            filter.matrix = SVGState.multiply(m, filter.matrix);
         }
         if (picture != null) {
             picture.matrix = SVGState.multiply(m, picture.matrix);

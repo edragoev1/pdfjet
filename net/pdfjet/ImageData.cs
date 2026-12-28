@@ -67,6 +67,19 @@ public sealed class ImageData {
     public ImageData(String filePath) : this(File.ReadAllBytes(filePath), false) {
     }
 
+    // A picture made of alpha, compressed, for the filters of an SVG: of the one
+    // color of the palette, or, with none, of the pixels of data.
+    internal ImageData(int pixelWidth, int pixelHeight, byte[] data, byte[] alpha, byte[] palette) {
+        this.imageType = ImageType.PNG;
+        this.pixelWidth = pixelWidth;
+        this.pixelHeight = pixelHeight;
+        this.colorSpace = "DeviceRGB";
+        this.bitsPerComponent = (palette != null) ? 1 : 8;
+        this.data = data;
+        this.alpha = alpha;
+        this.palette = palette;
+    }
+
     // copy: whether a JPEG's bytes, which are its stream, are copied, as bytes
     // the caller keeps can change; bytes read here, or written into a PDF at
     // once, are taken as they are.

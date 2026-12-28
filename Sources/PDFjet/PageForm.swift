@@ -181,7 +181,7 @@ extension Page {
     }
 
     // Appends the numbers, a space between them.
-    private static func appendNumbers(_ numbers: ArraySlice<Float>, _ buf: inout [UInt8]) {
+    static func appendNumbers(_ numbers: ArraySlice<Float>, _ buf: inout [UInt8]) {
         for (i, v) in numbers.enumerated() {
             if i > 0 {
                 buf.append(UInt8(ascii: " "))

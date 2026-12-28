@@ -1152,7 +1152,7 @@ import Testing
     @Test func svgTextKeepsItsFontSize() {
         let pdf = TestSupport.newPDF()
         let page = Page(pdf, Letter.PORTRAIT)
-        page.drawSVGText(TestSupport.helvetica(pdf), 0.125, "a", [1, 0, 0, 1, 0, 0], 0)
+        page.drawSVGText(TestSupport.helvetica(pdf), 0.125, [SVGTextPiece(text: "a", matrix: [1, 0, 0, 1, 0, 0])], 0)
         #expect(TestSupport.latin1(page.buf).contains(" 0.125 Tf"))
     }
 

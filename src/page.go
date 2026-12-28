@@ -679,7 +679,7 @@ func (page *Page) drawString(
 
 // drawSVGText draws the string of an SVG image with the text matrix, in the
 // brush color, or stroked in the pen color and width for the rendering mode 1.
-func (page *Page) drawSVGText(font *Font, fontSize float32, str string, tm [6]float32, mode int) {
+func (page *Page) drawSVGText(font *Font, fontSize float32, pieces []svgTextPiece, mode int) {
 	page.appendString("BT\n")
 	page.setPreciseTextFont(font, fontSize)
 	if mode != 0 || page.renderingModeSet {
@@ -687,7 +687,9 @@ func (page *Page) drawSVGText(font *Font, fontSize float32, str string, tm [6]fl
 		page.appendInteger(mode)
 		page.appendString(" Tr\n")
 	}
-	page.showSVGText(font, str, tm)
+	for _, piece := range pieces {
+		page.showSVGText(font, piece.text, piece.matrix)
+	}
 	page.appendString("ET\n")
 }
 
@@ -718,9 +720,11 @@ func (page *Page) beginSVGClipText() {
 
 // addSVGClipText adds the string of an SVG image to the text object begun by
 // beginSVGClipText.
-func (page *Page) addSVGClipText(font *Font, fontSize float32, str string, tm [6]float32) {
+func (page *Page) addSVGClipText(font *Font, fontSize float32, pieces []svgTextPiece) {
 	page.setPreciseTextFont(font, fontSize)
-	page.showSVGText(font, str, tm)
+	for _, piece := range pieces {
+		page.showSVGText(font, piece.text, piece.matrix)
+	}
 }
 
 // The hooks that a build with the texttrace tag sets, in texttrace.go, to
@@ -3131,14 +3135,9 @@ func (page *Page) glyphsDrawable(font *Font, glyphs []int, positions []float32) 
 		return false
 	}
 	program := font.program
-	if program.outline == nil {
-		outline, err := newGlyphOutline(program.font, program.cff)
-		if err != nil {
-			pdf.fail(err.Error())
-			return false
-		}
-		program.outline = outline
-		program.glyphStamps = make(map[int]*Stamp)
+	if _, err := program.outlines(); err != nil {
+		pdf.fail(err.Error())
+		return false
 	}
 	for _, gid := range glyphs {
 		if gid < 0 || gid >= program.outline.count() {

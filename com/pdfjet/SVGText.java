@@ -29,6 +29,7 @@ class SVGText {
     boolean languages = false;
     List<Run> all = null;
     List<Move> moves = new ArrayList<Move>();   // Of the elements read since the last run
+    SVGCurve.Text curve = null;     // The textPath being read, or null
 
     // The x, y, dx and dy of an element of a text, NaN where it has none, in the
     // choices of the element: one that is not chosen does not move the first
@@ -94,9 +95,83 @@ class SVGText {
         float width;
         Font font;
 
+        // Of the characters in a textPath: its path, where px and py are along it
+        // and off it, and the letters on it, once they are placed.
+        SVGCurve.Text curve = null;
+        List<SVGCurve.Letter> letters;
+
+        // Places the letters of the run on its path, once the run is placed as if
+        // the path were a line: each has the middle of its width on the path, and
+        // is turned the way the path goes there. One whose middle is before the
+        // start of the path or past its end is not drawn.
+        private void placeOnCurve() {
+            letters = new ArrayList<SVGCurve.Letter>();
+            List<String> clusters = SVGCurve.clusters(text(this));
+            double along = (double) px;
+            for (int i = 0; i < clusters.size(); i++) {
+                String cluster = clusters.get(i);
+                float width = font.stringWidth(fontSize, cluster);
+                float advance = advance(clusters, i);
+                double half = ((double) width)/2.0;
+                double[] at = curve.curve.at(along + half);
+                along += (double) advance;
+                if (at == null || cluster.equals(" ")) {
+                    continue;
+                }
+                double cos = at[2];
+                double sin = at[3];
+                double down = (double) py;
+                letters.add(new SVGCurve.Letter(cluster,
+                        at[0] - cos*half - sin*down, at[1] - sin*half + cos*down, cos, sin, width));
+            }
+        }
+
+        // Returns how far the next of the characters is from one of them, the
+        // kerning between them in it.
+        float advance(List<String> clusters, int i) {
+            String cluster = clusters.get(i);
+            if (i + 1 == clusters.size()) {
+                return font.stringWidth(fontSize, cluster);
+            }
+            String next = clusters.get(i + 1);
+            return font.stringWidth(fontSize, cluster + next) - font.stringWidth(fontSize, next);
+        }
+
+        // Returns the corners of the run, from above its baseline to below it, or
+        // those of each of its letters on a path, in the user space of the text.
+        List<float[]> corners(float above, float below) {
+            List<float[]> corners = new ArrayList<float[]>();
+            if (curve == null) {
+                corners.add(new float[] {px, py - above});
+                corners.add(new float[] {px + width, py - above});
+                corners.add(new float[] {px, py + below});
+                corners.add(new float[] {px + width, py + below});
+                return corners;
+            }
+            for (SVGCurve.Letter letter : letters) {
+                double[] m = {letter.cos, letter.sin, -letter.sin, letter.cos, letter.x, letter.y};
+                corners.add(SVGImage.transform(m, 0f, -above));
+                corners.add(SVGImage.transform(m, letter.width, -above));
+                corners.add(SVGImage.transform(m, 0f, below));
+                corners.add(SVGImage.transform(m, letter.width, below));
+            }
+            return corners;
+        }
+
         // Returns true when the run has glyphs for a clip path to clip with.
         boolean clips() {
             return !text.isEmpty() && fontSize > 0f && !invisible;
+        }
+    }
+
+    // A string of a text and the text matrix it is drawn with.
+    static final class Piece {
+        final String text;
+        final float[] matrix;
+
+        Piece(String text, float[] matrix) {
+            this.text = text;
+            this.matrix = matrix;
         }
     }
 
@@ -191,23 +266,47 @@ class SVGText {
     // Places the runs, in the user space of the text element, in the fonts
     // they are given: each where it says or after the run before it, and each
     // chunk, the runs from one that says where it starts to the next, moved
-    // by its width as its text-anchor asks.
+    // by its width as its text-anchor asks. A textPath is a chunk too, whose x is
+    // along its path, whose dy is off it, and whose y is none; the text after it
+    // goes on from the end of the path.
     void place() {
         double x = 0.0;
         double y = 0.0;
-        int chunk = 0;      // The first run of the chunk
+        int chunk = 0;              // The first run of the chunk
+        boolean drawn = false;      // A run before has characters
+        double down = 0.0;          // How far dy moved the text before the first of them
+        SVGCurve.Text curve = null;
         for (int i = 0; i < runs.size(); i++) {
             Run run = runs.get(i);
-            if (i == 0 || !Double.isNaN(run.x) || !Double.isNaN(run.y)) {
+            if (i == 0 || !Double.isNaN(run.x) || !Double.isNaN(run.y) && run.curve == null || run.curve != curve) {
                 anchor(chunk, i);
                 chunk = i;
             }
+            if (run.curve != curve) {
+                if (run.curve == null) {
+                    x = curve.curve.endX;
+                    y = curve.curve.endY;
+                } else {
+                    y = down;
+                    if (drawn) {
+                        x = 0.0;
+                        y = 0.0;
+                    }
+                    x += run.curve.start;
+                }
+                curve = run.curve;
+            }
             if (!Double.isNaN(run.x)) {
                 x = run.x;
+                if (curve != null) {
+                    x += curve.start;
+                }
             }
-            if (!Double.isNaN(run.y)) {
+            if (!Double.isNaN(run.y) && curve == null) {
                 y = run.y;
             }
+            down += run.dy;
+            drawn = drawn || !run.text.isEmpty();
             x += run.dx;
             y += run.dy;
             run.width = run.font.stringWidth(run.fontSize, text(run));
@@ -221,6 +320,11 @@ class SVGText {
             x += run.width;
         }
         anchor(chunk, runs.size());
+        for (Run run : runs) {
+            if (run.curve != null) {
+                run.placeOnCurve();
+            }
+        }
     }
 
     // Moves the runs of a chunk by its width as the text-anchor of its first
@@ -315,21 +419,21 @@ class SVGText {
             if (text(run).isEmpty() || !(run.fontSize > 0f)) {
                 continue;
             }
-            float top = run.py - run.font.getAscent(run.fontSize);
-            float bottom = run.py + run.font.getDescent(run.fontSize);
-            if (first || run.px < x0) {
-                x0 = run.px;
+            for (float[] corner : run.corners(run.font.getAscent(run.fontSize), run.font.getDescent(run.fontSize))) {
+                if (first || corner[0] < x0) {
+                    x0 = corner[0];
+                }
+                if (first || corner[1] < y0) {
+                    y0 = corner[1];
+                }
+                if (first || corner[0] > x1) {
+                    x1 = corner[0];
+                }
+                if (first || corner[1] > y1) {
+                    y1 = corner[1];
+                }
+                first = false;
             }
-            if (first || top < y0) {
-                y0 = top;
-            }
-            if (first || run.px + run.width > x1) {
-                x1 = run.px + run.width;
-            }
-            if (first || bottom > y1) {
-                y1 = bottom;
-            }
-            first = false;
         }
         SVGImage.ShapeBuilder b = new SVGImage.ShapeBuilder();
         b.moveTo((double) x0, (double) y0);

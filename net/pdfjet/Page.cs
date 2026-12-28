@@ -867,9 +867,9 @@ public class Page {
         Append("ET\n");
     }
 
-    // Draws the string of an SVG image with the text matrix, in the brush
+    // Draws the strings of an SVG image, each with its text matrix, in the brush
     // color, or stroked in the pen color and width for the rendering mode 1.
-    internal void DrawSVGText(Font font, float fontSize, String str, float[] tm, int mode) {
+    internal void DrawSVGText(Font font, float fontSize, List<SVGTextPiece> pieces, int mode) {
         Append("BT\n");
         WriteTextFont(font, fontSize, true);
         if (mode != 0 || renderingModeSet) {
@@ -877,7 +877,9 @@ public class Page {
             Append(mode);
             Append(" Tr\n");
         }
-        ShowSVGText(font, str, tm);
+        foreach (SVGTextPiece piece in pieces) {
+            ShowSVGText(font, piece.text, piece.matrix);
+        }
         Append("ET\n");
     }
 
@@ -914,11 +916,13 @@ public class Page {
         Append("7 Tr\n");
     }
 
-    // Adds the string of an SVG image to the text object begun by
+    // Adds the strings of an SVG image to the text object begun by
     // BeginSVGClipText.
-    internal void AddSVGClipText(Font font, float fontSize, String str, float[] tm) {
+    internal void AddSVGClipText(Font font, float fontSize, List<SVGTextPiece> pieces) {
         WriteTextFont(font, fontSize, true);
-        ShowSVGText(font, str, tm);
+        foreach (SVGTextPiece piece in pieces) {
+            ShowSVGText(font, piece.text, piece.matrix);
+        }
     }
 
     // Ends that text object.
@@ -3029,7 +3033,7 @@ public class Page {
 
     // Returns the numbers, a space between them, the first of them, as many as
     // precise, in more decimals.
-    private static String NumbersOf(float[] numbers, int precise) {
+    internal static String NumbersOf(float[] numbers, int precise) {
         StringBuilder buffer = new StringBuilder(96);
         for (int i = 0; i < numbers.Length; i++) {
             if (i > 0) {
@@ -3767,14 +3771,11 @@ public class Page {
             return false;
         }
         Subset.Program program = font.program;
-        if (program.outline == null) {
-            try {
-                program.outline = new GlyphOutline(program.font, program.cff);
-            } catch (ArgumentException e) {
-                pdf.Fail(e);
-                return false;
-            }
-            program.glyphStamps = new Dictionary<int, Stamp>();
+        try {
+            program.Outlines();
+        } catch (ArgumentException e) {
+            pdf.Fail(e);
+            return false;
         }
         foreach (int gid in glyphs) {
             if (gid < 0 || gid >= program.outline.Count()) {

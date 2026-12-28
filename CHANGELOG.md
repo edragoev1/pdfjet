@@ -9,6 +9,20 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **SVG: shadows, blurs, and text along a curve, in every port.** A `<filter>`
+  draws the shadows and the blurs that design programs write, by one
+  `feDropShadow` or by its steps, inner shadows and glows among them, and so do
+  the `drop-shadow()` and `blur()` of a `filter` property. A PDF has no blur, so
+  what is blurred is a small picture, once in the PDF for all shadows that are
+  the same; the shape itself, and a shadow with no blur, stay sharp. A
+  `<textPath>` places each letter of its text along a path, by its
+  `startOffset`, `text-anchor` and `side`, as text that is searched and copied
+  as before.
+  Behavior change: a filter used to be left out, and the text of a `<textPath>`
+  was not drawn. An element whose filter only blurs it is now drawn blurred. In
+  PDF/A-1, which has no transparency, the element is drawn without its shadow,
+  and one that is only blurred is not drawn.
+
 - **SVG: patterns, and the pictures inside a file, in every port.** A
   `<pattern>` fills or strokes a shape, or fills a text, as a tiling pattern of
   the PDF, which stays sharp and is written once however many shapes have it:

@@ -20,7 +20,7 @@ public class SVGPatternTest {
             + "<rect width=\"4\" height=\"4\" fill=\"red\"/></pattern>";
 
     // A PNG of 2 by 1 pixels.
-    private const string PICTURE_DATA = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4"
+    internal const string PICTURE_DATA = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4"
             + "z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC";
 
     private static SVGImage Parse(string svg) {

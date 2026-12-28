@@ -141,6 +141,10 @@ internal sealed class SVGPatternFill {
     internal SVGTile tile = null;
     internal double[] cell;
     internal double[] matrix;
+    // The mean color of what a tile draws, and its alpha, once a filter needs it
+    internal bool averaged = false;
+    internal int mean = 0;
+    internal double meanAlpha = 0.0;
 
     // Returns how much larger the content is in the image than in its user space.
     internal double Scale() {

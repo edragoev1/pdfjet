@@ -731,7 +731,7 @@ public class Page {
 
     // Draws the string of an SVG image with the text matrix, in the brush
     // color, or stroked in the pen color and width for the rendering mode 1.
-    final func drawSVGText(_ font: Font, _ fontSize: Float, _ text: String, _ tm: [Float], _ mode: Int) {
+    final func drawSVGText(_ font: Font, _ fontSize: Float, _ pieces: [SVGTextPiece], _ mode: Int) {
         append(Token.beginText)
         writeTextFont(font, fontSize, true)
         if mode != 0 || self.renderingModeSet {
@@ -739,7 +739,9 @@ public class Page {
             append(mode)
             append(" Tr\n")
         }
-        showSVGText(font, text, tm)
+        for piece in pieces {
+            showSVGText(font, piece.text, piece.matrix)
+        }
         append(Token.endText)
     }
 
@@ -778,9 +780,11 @@ public class Page {
 
     // Adds the string of an SVG image to the text object begun by
     // beginSVGClipText.
-    final func addSVGClipText(_ font: Font, _ fontSize: Float, _ text: String, _ tm: [Float]) {
+    final func addSVGClipText(_ font: Font, _ fontSize: Float, _ pieces: [SVGTextPiece]) {
         writeTextFont(font, fontSize, true)
-        showSVGText(font, text, tm)
+        for piece in pieces {
+            showSVGText(font, piece.text, piece.matrix)
+        }
     }
 
     // Ends that text object.
@@ -3446,16 +3450,13 @@ public class Page {
             pdf.fail("drawGlyphs needs a font size of more than 0 and at most 10,000 points.")
             return false
         }
-        if program.outline == nil {
-            do {
-                program.outline = try GlyphOutline(program.font, program.cff)
-            } catch {
-                pdf.fail((error as? PDFjetError)?.message ?? "\(error)")
-                return false
-            }
-            program.glyphStamps = [:]
+        let outline: GlyphOutline
+        do {
+            outline = try program.outlines()
+        } catch {
+            pdf.fail((error as? PDFjetError)?.message ?? "\(error)")
+            return false
         }
-        let outline = program.outline!
         for gid in glyphs {
             if gid < 0 || gid >= outline.count() {
                 pdf.fail("The font has no glyph number \(gid).")

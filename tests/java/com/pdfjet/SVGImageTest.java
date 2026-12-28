@@ -6,7 +6,9 @@
  */
 package com.pdfjet;
 
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -1990,10 +1992,11 @@ class SVGImageTest {
         PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
         Font font = TestSupport.helvetica(pdf);
-        float[] tm = new float[] {1f, 0f, 0f, 1f, 0f, 0f};
+        List<SVGText.Piece> pieces = Collections.singletonList(
+                new SVGText.Piece("a", new float[] {1f, 0f, 0f, 1f, 0f, 0f}));
         page.setTextFont(font, 0.125f);
-        page.drawSVGText(font, 0.125f, "a", tm, 0);
-        page.drawSVGText(font, 0.125f, "a", tm, 0);
+        page.drawSVGText(font, 0.125f, pieces, 0);
+        page.drawSVGText(font, 0.125f, pieces, 0);
         String content = page.buf.toString("ISO-8859-1");
         assertEquals(2, content.split(" Tf\n", -1).length - 1, content);
         assertTrue(content.contains(" 0.125 Tf\n"), content);

@@ -42,7 +42,7 @@ class SVGPatternTest {
         return tilings;
     }
 
-    private static String repeat(String text, int times) {
+    static String repeat(String text, int times) {
         StringBuilder buf = new StringBuilder();
         for (int i = 0; i < times; i++) {
             buf.append(text);
@@ -183,7 +183,7 @@ class SVGPatternTest {
     }
 
     // A PNG of 2 by 1 pixels, and one of 1 by 1 with transparency.
-    private static final String PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4"
+    static final String PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4"
             + "z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC";
     private static final String TRANSPARENT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4"
             + "z8DQAAAEgQGALFXOsAAAAABJRU5ErkJggg==";

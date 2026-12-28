@@ -47,6 +47,19 @@ type fontProgram struct {
 	ligatureTexts map[int]string
 }
 
+// outlines returns the outlines of the glyphs, read the first time.
+func (program *fontProgram) outlines() (*glyphOutline, error) {
+	if program.outline == nil {
+		outline, err := newGlyphOutline(program.font, program.cff)
+		if err != nil {
+			return nil, err
+		}
+		program.outline = outline
+		program.glyphStamps = make(map[int]*Stamp)
+	}
+	return program.outline, nil
+}
+
 // useLigature records the text as the one drawn with the ligature's glyph,
 // unless one was, and returns true if the glyph is copied as another text:
 // one drawn with it first, or a character, as U+FB01 of the glyph of fi,

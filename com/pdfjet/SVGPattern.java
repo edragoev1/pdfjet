@@ -86,6 +86,10 @@ class SVGPattern {
         final double[] cell;
         double[] matrix;
         Tile tile = null;
+        // The mean color of what a tile draws, and its alpha, once a filter needs it
+        boolean averaged = false;
+        int mean = 0;
+        double meanAlpha = 0.0;
 
         Fill(SVGPattern pattern, double[] cell, double[] matrix) {
             this.pattern = pattern;

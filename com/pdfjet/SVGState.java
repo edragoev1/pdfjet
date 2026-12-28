@@ -60,6 +60,7 @@ class SVGState {
     String markerEnd = null;
     String clipPath = null;             // The id of the clip path of the element itself, not inherited
     String mask = null;                 // The id of its mask, not inherited
+    String filter = null;               // Its filter, as written, not inherited, or null
     boolean maskAlpha = false;          // mask-type="alpha", of a mask element, not inherited
     String overflow = null;             // The overflow of the element, not inherited unless it says inherit
     List<SVGPath> clips = null;         // The clip paths of the element and of its ancestors
@@ -121,7 +122,8 @@ class SVGState {
         this.markerEnd = parent.markerEnd;
         this.clips = parent.clips;
         this.choices = parent.choices;
-        this.mask = parent.mask;            // For draw, which keeps a copy of a state with a mask
+        this.mask = parent.mask;            // For draw, which keeps a copy of a state with a mask or a filter
+        this.filter = parent.filter;
         this.maskAlpha = parent.maskAlpha;
         this.overflow = parent.overflow;    // For a use element, as the parent of what it draws
         this.paints = parent.paints;
@@ -318,6 +320,8 @@ class SVGState {
             this.clipPath = urlId(value);
         } else if (name.equals("mask")) {
             this.mask = urlId(value);
+        } else if (name.equals("filter")) {
+            this.filter = value.equals("none") || value.isEmpty() ? null : value;
         } else if (name.equals("mask-type")) {
             this.maskAlpha = value.equals("alpha");
         }

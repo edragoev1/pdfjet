@@ -1005,7 +1005,7 @@ final public class Font {
     // ZWJ or byte order mark, which are not drawn, that of a space for a
     // control character and that of the glyph missingGlyph gives for a
     // character the font does not have.
-    private int advanceWidthOf(int cp) {
+    int advanceWidthOf(int cp) {
         if (isJoinerOrRLM(cp) || cp == 0xFEFF || isIgnorable(cp)) {
             return 0;
         }

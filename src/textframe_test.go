@@ -1361,7 +1361,7 @@ func TestSVGTextKeepsTheScaleOfItsMatrix(t *testing.T) {
 func TestSVGTextKeepsItsFontSize(t *testing.T) {
 	pdf := testNewPDF()
 	page := NewPage(pdf, testLetterPortrait())
-	page.drawSVGText(testHelvetica(pdf), 0.125, "a", [6]float32{1, 0, 0, 1, 0, 0}, 0)
+	page.drawSVGText(testHelvetica(pdf), 0.125, []svgTextPiece{{"a", [6]float32{1, 0, 0, 1, 0, 0}}}, 0)
 	if !strings.Contains(string(page.buf), " 0.125 Tf") {
 		t.Errorf("the page has %q", page.buf)
 	}

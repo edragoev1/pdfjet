@@ -39,6 +39,7 @@ class SVGPath {
     var opacity: Float = 1.0
     var mask: [SVGPath]? = nil
     var maskAlpha = false
+    var filter: SVGElementFilter? = nil     // The filter of the element, whose clip paths are those of the group
 
     // Returns the gradients of the fill and of the stroke, those it has.
     func gradients() -> [SVGGradientFill] {
@@ -56,6 +57,9 @@ class SVGPath {
         if let pattern = strokePattern {
             pattern.matrix = SVGState.multiply(m, pattern.matrix)
         }
+        if let filter = filter {
+            filter.matrix = SVGState.multiply(m, filter.matrix)
+        }
         if let picture = picture {
             picture.matrix = SVGState.multiply(m, picture.matrix)
         }
@@ -69,5 +73,16 @@ class SVGPath {
     // Returns true when each of the choices is the child chosen.
     static func areChosen(_ choices: [Choice]?) -> Bool {
         return choices?.allSatisfy { $0.isChosen() } ?? true
+    }
+}
+
+// A path is itself the key of what is kept for it.
+extension SVGPath: Hashable {
+    static func == (a: SVGPath, b: SVGPath) -> Bool {
+        return a === b
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(ObjectIdentifier(self))
     }
 }

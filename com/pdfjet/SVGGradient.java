@@ -92,6 +92,9 @@ class SVGGradient {
         boolean solid = false;
         int color = 0;
         double alpha = 1.0;
+        // Of a shading: the gradient and its geometry, from its start to its end
+        SVGGradient gradient = null;
+        double[] coords = null;
     }
 
     // A piece of the function of a shading: from where to where its stops run.
@@ -359,6 +362,7 @@ class SVGGradient {
                 }
                 t1 = Math.max(1.0, Math.ceil((far + fr)/(grows - moved)));
             }
+            f.coords = new double[] {fx, fy, fr, cx, cy, r};
             coords = new double[] {
                 fx + t0*(cx - fx), fy + t0*(cy - fy), fr + t0*(r - fr),
                 fx + t1*(cx - fx), fy + t1*(cy - fy), fr + t1*(r - fr)};
@@ -386,6 +390,7 @@ class SVGGradient {
                 t0 = Math.min(0.0, Math.floor(lo));
                 t1 = Math.max(1.0, Math.ceil(hi));
             }
+            f.coords = new double[] {x1, y1, x2, y2};
             coords = new double[] {x1 + t0*dx, y1 + t0*dy, x1 + t1*dx, y1 + t1*dy};
         }
         double pieces = (t1 - t0)*((double) (stops.size() + 1));
@@ -408,6 +413,7 @@ class SVGGradient {
             f.alpha = 1.0;
         }
         f.matrix = m;
+        f.gradient = this;
         return f;
     }
 
@@ -558,24 +564,44 @@ class SVGGradient {
     // y1: of its points and of the farthest reach of its curves, not of their
     // control points; or null for none.
     static double[] bounds(List<PathOp> operations) {
+        return bounds(operations, SVGState.IDENTITY);
+    }
+
+    // Returns the same of the shape taken by the matrix, its points in floats as
+    // those of a path are.
+    static double[] bounds(List<PathOp> operations, double[] m) {
+        boolean moved = !SVGState.isIdentity(m);
         double[] box = {
             Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY,
             Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
         double px = 0.0;
         double py = 0.0;
         for (PathOp op : operations) {
+            float toX = op.x;
+            float toY = op.y;
+            if (moved) {
+                float[] to = SVGImage.transform(m, toX, toY);
+                toX = to[0];
+                toY = to[1];
+            }
             if (op.cmd == 'M' || op.cmd == 'L') {
-                add(box, (double) op.x, (double) op.y);
+                add(box, (double) toX, (double) toY);
             } else if (op.cmd == 'C') {
-                double[] x = cubicReach(px, (double) op.x1, (double) op.x2, (double) op.x);
-                double[] y = cubicReach(py, (double) op.y1, (double) op.y2, (double) op.y);
+                float[] p1 = {op.x1, op.y1};
+                float[] p2 = {op.x2, op.y2};
+                if (moved) {
+                    p1 = SVGImage.transform(m, op.x1, op.y1);
+                    p2 = SVGImage.transform(m, op.x2, op.y2);
+                }
+                double[] x = cubicReach(px, (double) p1[0], (double) p2[0], (double) toX);
+                double[] y = cubicReach(py, (double) p1[1], (double) p2[1], (double) toY);
                 add(box, x[0], y[0]);
                 add(box, x[1], y[1]);
             } else {
                 continue;
             }
-            px = (double) op.x;
-            py = (double) op.y;
+            px = (double) toX;
+            py = (double) toY;
         }
         return (box[0] <= box[2] && box[1] <= box[3]) ? box : null;
     }
