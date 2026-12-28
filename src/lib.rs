@@ -90,6 +90,9 @@ pub mod svg_path_data;
 mod svg_pattern;
 mod svg_picture;
 mod svg_raster;
+mod svg_recolor;
+#[cfg(test)]
+mod svg_recolor_tests;
 mod svg_style;
 mod svg_text_path;
 pub mod table;

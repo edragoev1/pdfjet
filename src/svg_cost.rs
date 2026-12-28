@@ -9,6 +9,9 @@
 //! is read at, the pixels and the bytes of a picture, a form for a group with
 //! an opacity or a filter, two for an element with a blend mode, the steps of
 //! the filter and its blurs, and what is in it again, as it is drawn as pixels,
+//! all that is in an element once for each of the colors its filter draws it in,
+//! and what is copied in new colors again, with the parts of its gradients, its
+//! tiles and its pictures, a JPEG as the function that recolors it,
 //! a matrix for each letter of a text on a path, and what the rules of the style sheet for an element take to
 //! find and to apply; an SVG that cannot be read costs nothing here, and is
 //! refused where it is drawn, but one past the limits of the style sheet is
@@ -16,12 +19,14 @@
 
 use crate::strings::trim_space;
 use crate::svg_blend::blend_mode;
+use crate::svg_filter::{is_color_function, read_filter};
 use crate::svg_image::{
     MAX_SVG_PROPERTY, attribute, determinant, is_gradient, parse_svg_declarations, parse_svg_opacity, parse_svg_paint,
     parse_svg_transform, svg_href, svg_href_value, svg_url_id,
 };
 use crate::svg_pattern::{Pattern, Shared};
 use crate::svg_picture::{data_of, pixels_of};
+use crate::svg_recolor::{STOPS_BETWEEN, ids_of};
 use crate::svg_style::StyleSheet;
 use crate::xml_parser::{NodeId, XmlDoc, decode_xml, parse_xml_skipping_doctype};
 use std::cell::RefCell;
@@ -59,6 +64,8 @@ const GROUP_COST: i64 = 20;
 const BLEND_COST: i64 = 40;
 /// A step of a filter that blurs: a picture, of up to 2,000,000 pixels
 const BLUR_COST: i64 = 100;
+/// The colors of the function that recolors a JPEG, counted as pixels
+const JPEG_COLORS: i64 = 17 * 17 * 17;
 /// The matrix of a letter on a path
 const LETTER_COST: i64 = 2;
 /// The comparisons of the parts of selectors with elements, and the
@@ -103,6 +110,8 @@ pub fn svg_cost(bytes: &[u8], room: i64) -> i64 {
         pictures: HashSet::new(),
         pictured: HashSet::new(),
         filters: RefCell::default(),
+        functions: RefCell::default(),
+        colorings: HashMap::new(),
         spaces: 0,
         drawing: HashSet::new(),
         reusing: HashSet::new(),
@@ -123,8 +132,17 @@ struct Declared {
     blends: bool,
     /// What its filter costs, 0 for none
     filter: i64,
+    recolor: Recolor,
     scale: Option<f64>,
     styling: i64,
+}
+
+/// How a filter changes the colors of the element: in how many colors it is
+/// drawn, its own too, and a number of the filter, or 0 for none that does
+#[derive(Clone, Copy, Default)]
+struct Recolor {
+    draws: i64,
+    number: u64,
 }
 
 type Inherited = [Option<NodeId>; INHERITED];
@@ -139,6 +157,8 @@ struct Within {
     masks: i64,
     /// The elements with a filter, each of which draws it as pixels
     filters: i64,
+    /// A number of the filters it is in that change colors, all together, or 0
+    colors: u64,
     /// In a textPath
     on_path: bool,
     space: Space,
@@ -177,11 +197,16 @@ struct Cost<'a> {
     /// and how many spaces there are
     patterns: HashMap<NodeId, Option<Rc<Pattern>>>,
     shared: Shared,
-    tiles: HashSet<(NodeId, Space)>,
-    pictures: HashSet<&'a str>,
-    pictured: HashSet<NodeId>,
-    /// The steps of the filters asked for, and those that blur
-    filters: RefCell<HashMap<NodeId, (i64, i64)>>,
+    tiles: HashSet<(NodeId, Space, u64)>,
+    pictures: HashSet<(&'a str, u64)>,
+    pictured: HashSet<(NodeId, u64)>,
+    /// The steps of the filters asked for, those that blur, and what they do to
+    /// the colors
+    filters: RefCell<HashMap<NodeId, (i64, i64, Recolor)>>,
+    /// The numbers of the filter properties that change colors, by their values,
+    /// and of the filters in others, by the number of these and their own
+    functions: RefCell<HashMap<String, u64>>,
+    colorings: HashMap<(u64, u64), u64>,
     spaces: u64,
     drawing: HashSet<NodeId>,
     reusing: HashSet<NodeId>,
@@ -293,7 +318,7 @@ impl<'a> Cost<'a> {
             return;
         }
         if name == "filter" {
-            d.filter = self.filter_cost(value);
+            (d.filter, d.recolor) = self.filter_cost(value);
             return;
         }
         let slots: &[usize] = match name {
@@ -336,29 +361,49 @@ impl<'a> Cost<'a> {
     }
 
     /// What the filter of the value costs an element: a form, its steps, and
-    /// its blurs
-    fn filter_cost(&self, value: &str) -> i64 {
-        let (steps, blurs);
+    /// its blurs; and how it changes its colors
+    fn filter_cost(&self, value: &str) -> (i64, Recolor) {
+        let (steps, blurs, mut recolor);
         let id = svg_url_id(value);
         if id.is_empty() {
             let lower = value.to_ascii_lowercase();
             let count = |name: &str| lower.matches(name).count() as i64;
             (steps, blurs) = (count("("), count("blur") + count("drop-shadow"));
+            recolor = Recolor::default();
+            if lower.split('(').any(|before| is_color_function(before.rsplit(')').next().unwrap_or(""))) {
+                let mut functions = self.functions.borrow_mut();
+                let next = functions.len() as u64 + 1;
+                // One after the other, so in one color. The number is even, as those
+                // of the filter elements are odd.
+                recolor = Recolor { draws: 1, number: 2 * *functions.entry(lower).or_insert(next) };
+            }
         } else {
-            let Some(&node) = self.ids.get(id.as_str()) else { return 0 };
+            let Some(&node) = self.ids.get(id.as_str()) else { return Default::default() };
             let filter = &self.doc.nodes[node];
             if filter.local_name() != "filter" {
-                return 0;
+                return Default::default();
             }
             // Counted once however many elements have it
-            (steps, blurs) = *self.filters.borrow_mut().entry(node).or_insert_with(|| {
+            (steps, blurs, recolor) = *self.filters.borrow_mut().entry(node).or_insert_with(|| {
                 let names = filter.children.iter().map(|&child| self.doc.nodes[child].local_name());
                 let names: Vec<&str> = names.filter(|name| name.starts_with("fe")).collect();
                 let is_blur = |name: &&&str| matches!(**name, "feGaussianBlur" | "feDropShadow");
-                (names.len() as i64, names.iter().filter(is_blur).count() as i64)
+                (names.len() as i64, names.iter().filter(is_blur).count() as i64, self.recolor_of(node))
             });
         }
-        if steps == 0 { 0 } else { GROUP_COST + steps + blurs * BLUR_COST }
+        if steps == 0 { Default::default() } else { (GROUP_COST + steps + blurs * BLUR_COST, recolor) }
+    }
+
+    /// How the filter element changes colors: its layers as they are drawn, but
+    /// for their floods, whose colors are of no matter here
+    fn recolor_of(&self, node: NodeId) -> Recolor {
+        let filter = read_filter(self.doc, node, &Default::default(), |_, _| Ok(HashMap::new()));
+        let layers = filter.ok().flatten().and_then(|filter| filter.layers(1.0, 1.0)).unwrap_or_default();
+        let colors: HashSet<Vec<u64>> = layers.iter().map(|layer| ids_of(&layer.recolor)).collect();
+        if colors.iter().all(Vec::is_empty) {
+            return Recolor::default();
+        }
+        Recolor { draws: colors.len() as i64, number: 2 * node as u64 + 1 }
     }
 
     /// What a clip path costs each element it is read for and each shape it
@@ -408,7 +453,7 @@ impl<'a> Cost<'a> {
     /// What the fills or the strokes of a pattern cost, the times: their forms,
     /// and what is in the tile, once for the shapes in the same space, or for
     /// each when its scale is that of the shape
-    fn pattern_cost(&mut self, paint: Option<NodeId>, times: i64, space: Space, depth: usize) -> i64 {
+    fn pattern_cost(&mut self, paint: Option<NodeId>, times: i64, within: &Within, depth: usize) -> i64 {
         let Some(node) = paint.filter(|&n| self.doc.nodes[n].local_name() == "pattern") else { return 0 };
         let pattern = match self.patterns.get(&node) {
             Some(pattern) => pattern.clone(),
@@ -425,33 +470,42 @@ impl<'a> Cost<'a> {
             return 0;
         }
         let forms = times * TILING_COST;
-        let tiles = if pattern.is_scaled_by_shape() { times } else { self.tiles.insert((content, space)) as i64 };
+        let tiles = if pattern.is_scaled_by_shape() {
+            times
+        } else {
+            self.tiles.insert((content, within.space, within.colors)) as i64
+        };
         if tiles == 0 || forms > self.room {
             return forms;
         }
         self.reusing.insert(content);
-        let cost = self.apart_cost(content, 0, depth);
+        let cost = self.apart_cost(content, 0, within.colors, depth);
         self.reusing.remove(&content);
         forms + tiles * cost
     }
 
-    /// What the picture of the element costs the first time: its pixels, read
-    /// and compressed again, and its bytes
-    fn picture_cost(&mut self, node: NodeId) -> i64 {
-        if !self.pictured.insert(node) {
+    /// What the picture of the element costs the first time it is in the colors:
+    /// its pixels, read and compressed again, or the function that recolors a
+    /// JPEG, and its bytes
+    fn picture_cost(&mut self, node: NodeId, colors: u64) -> i64 {
+        if !self.pictured.insert((node, colors)) {
             return 0;
         }
         let href = svg_href_value(&self.doc.nodes[node].attributes);
-        if !self.pictures.insert(href) {
+        if !self.pictures.insert((href, colors)) {
             return 0;
         }
         let Some(buf) = data_of(href) else { return 0 };
-        pixels_of(&buf).map_or(0, |pixels| pixels / PIXELS + buf.len() as i64 / PICTURE_BYTES)
+        let Some(mut pixels) = pixels_of(&buf) else { return 0 };
+        if pixels == 0 && colors != 0 {
+            pixels = JPEG_COLORS;
+        }
+        pixels / PIXELS + buf.len() as i64 / PICTURE_BYTES
     }
 
-    /// The cost of what a mask or a pattern draws, in a clip path of the cost,
-    /// and of what the elements it is in give it
-    fn apart_cost(&mut self, node: NodeId, clip: i64, depth: usize) -> i64 {
+    /// The cost of what a mask or a pattern draws, in a clip path of the cost and
+    /// in the colors, and of what the elements it is in give it
+    fn apart_cost(&mut self, node: NodeId, clip: i64, colors: u64, depth: usize) -> i64 {
         let mut elements = self.rules.with_ancestors(node);
         elements.pop(); // The element itself
         let mut inherited = Inherited::default();
@@ -462,7 +516,7 @@ impl<'a> Cost<'a> {
             cost += d.styling;
         }
         self.spaces += 1;
-        let within = Within { clip, space: Space::new(self.spaces), ..Within::default() };
+        let within = Within { clip, colors, space: Space::new(self.spaces), ..Within::default() };
         cost + self.of(node, within, &inherited, true, depth)
     }
 
@@ -502,6 +556,7 @@ impl<'a> Cost<'a> {
             within.masks += 1;
         }
         within.on_path |= name == "textPath";
+        let mut draws = 1;
         if !hidden {
             if !apart {
                 if let Some(Some(clip_path)) = d.slots[CLIP] {
@@ -512,6 +567,11 @@ impl<'a> Cost<'a> {
                 if d.filter > 0 && !matches!(name, "tspan" | "textPath") {
                     cost += d.filter;
                     within.filters += 1;
+                    if d.recolor.number != 0 {
+                        draws = d.recolor.draws;
+                        let next = self.colorings.len() as u64 + 1;
+                        within.colors = *self.colorings.entry((within.colors, d.recolor.number)).or_insert(next);
+                    }
                 }
                 if d.blends && !matches!(name, "marker" | "tspan" | "textPath") {
                     cost += BLEND_COST;
@@ -524,17 +584,25 @@ impl<'a> Cost<'a> {
                     cost += GROUP_COST;
                 }
             }
+            // Drawn as pixels in each filter, and copied in new colors
+            let again = within.filters + i64::from(within.colors != 0);
+            if within.colors != 0 && (SHAPES.contains(&name) || TEXTS.contains(&name)) {
+                for slot in [FILL, STROKE] {
+                    // The parts of its gradient between the stops
+                    cost += self.gradient_cost(inherited[slot]) * STOPS_BETWEEN as i64;
+                }
+            }
             if SHAPES.contains(&name) {
                 cost += within.clip + self.gradient_cost(inherited[STROKE]);
-                cost += (within.masks + within.filters) * (1 + own.0 + own.1);
+                cost += (within.masks + again) * (1 + own.0 + own.1);
                 for slot in [FILL, STROKE] {
-                    cost += self.pattern_cost(inherited[slot], 1, within.space, depth + 1);
+                    cost += self.pattern_cost(inherited[slot], 1, &within, depth + 1);
                 }
             }
             if name == "image" {
                 // Itself, and sliced to its size
                 cost += within.clip + PICTURE_POINTS + REGION_COST + within.masks * (1 + PICTURE_POINTS);
-                cost += self.picture_cost(node);
+                cost += self.picture_cost(node, within.colors);
             }
             if TEXTS.contains(&name) {
                 // Its runs: at most one more than the elements in it
@@ -544,8 +612,8 @@ impl<'a> Cost<'a> {
                 if stroke > 0 {
                     cost += runs * (stroke + TEXT_STROKE_COST);
                 }
-                cost += self.pattern_cost(inherited[FILL], runs, within.space, depth + 1);
-                let each = within.filters + if within.on_path { LETTER_COST } else { 0 };
+                cost += self.pattern_cost(inherited[FILL], runs, &within, depth + 1);
+                let each = again + if within.on_path { LETTER_COST } else { 0 };
                 if each > 0 {
                     cost += each * n.text.chars().count() as i64;
                 }
@@ -587,6 +655,8 @@ impl<'a> Cost<'a> {
             cost += self.of(child, within, &inherited, false, depth + 1);
         }
         self.drawing.remove(&node);
+        // In each of the colors of its filter
+        cost = cost.min(self.room + 1) * draws;
         if masked
             && let Some(Some(mask)) = d.slots[MASK]
             && cost <= self.room
@@ -594,7 +664,7 @@ impl<'a> Cost<'a> {
             && !self.drawing.contains(&mask)
         {
             self.reusing.insert(mask);
-            cost += self.apart_cost(mask, REGION_COST, depth + 1);
+            cost += self.apart_cost(mask, REGION_COST, 0, depth + 1);
             self.reusing.remove(&mask);
         }
         cost.min(self.room + 1)

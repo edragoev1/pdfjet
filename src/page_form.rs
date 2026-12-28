@@ -162,7 +162,7 @@ impl PageRef<'_> {
         let n = match self.core.pictures.get(&picture.id) {
             Some(&n) => n,
             None => {
-                let n = Image::new(self.core, &picture.image).obj_number;
+                let n = Image::in_colors(self.core, &picture.image, &picture.colors).obj_number;
                 self.core.pictures.insert(picture.id, n);
                 n
             }

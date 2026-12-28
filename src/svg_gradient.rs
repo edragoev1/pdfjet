@@ -61,6 +61,7 @@ pub(crate) struct Stop {
 /// A gradient as its element and the gradients its href names give it: its
 /// geometry, in the attributes it names, its units, transform, spread and
 /// stops
+#[derive(Clone)]
 pub struct Gradient {
     radial: bool,
     /// gradientUnits="userSpaceOnUse"
@@ -80,6 +81,9 @@ pub(crate) struct Ramp {
     pub(crate) spread: u8,
     pub(crate) coords: Vec<f64>,
     pub(crate) stops: Rc<[Stop]>,
+    /// The coordinates and the values of the shading, with its copies
+    pub(crate) span_coords: Vec<f64>,
+    pub(crate) span: [f64; 2],
 }
 
 /// What a shape is filled with by a gradient: the shading, as the entries of
@@ -289,6 +293,15 @@ impl Gradient {
         self.stops.iter().all(|stop| stop.opacity >= 1.0)
     }
 
+    pub(crate) fn stops(&self) -> &Rc<[Stop]> {
+        &self.stops
+    }
+
+    /// The gradient of other stops
+    pub(crate) fn with_stops(&self, stops: Rc<[Stop]>) -> Gradient {
+        Gradient { stops, ..self.clone() }
+    }
+
     /// How the shape of the operations, in the user space of the state, is
     /// filled with the gradient, or None when it is not drawn with it: a
     /// shape of no width or height for a gradient of objectBoundingBox, or a
@@ -455,121 +468,119 @@ impl Gradient {
             return None;
         }
         *spent += pieces as i64;
-        fill.shading = self.shading_dictionary(spread, &coords, t0, t1, false).into();
+        fill.shading = shading_dictionary(&self.stops, spread, &coords, t0, t1, false).into();
         if !same {
-            fill.mask = Some(self.shading_dictionary(spread, &coords, t0, t1, true).into());
+            fill.mask = Some(shading_dictionary(&self.stops, spread, &coords, t0, t1, true).into());
             fill.alpha = 1.0;
         }
         fill.matrix = m;
-        let stops = self.stops.clone();
-        fill.ramp = Some(Ramp { radial: self.radial, spread: self.spread, coords: own, stops });
+        // One that is padded for its many copies is a gradient of its own, whose
+        // stops are recolored for it alone
+        let stops = if spread == self.spread { self.stops.clone() } else { self.stops[..].into() };
+        fill.ramp = Some(Ramp { radial: self.radial, spread, coords: own, stops, span_coords: coords, span: [t0, t1] });
         Some(fill)
     }
+}
 
-    /// The entries of the shading of the gradient, of the coordinates and the
-    /// values t0 to t1 of its function: the stops from 0 to 1, and, past
-    /// them, their copies for a gradient that reflects or repeats, each copy
-    /// a value of t long. Its tokens are separated by spaces.
-    fn shading_dictionary(&self, spread: u8, coords: &[f64], t0: f64, t1: f64, opacity: bool) -> String {
-        struct Piece {
-            from: f64,
-            s0: Stop,
-            s1: Stop,
-        }
-        let (Some(&first), Some(&last)) = (self.stops.first(), self.stops.last()) else { return String::new() };
-        // The stops, from 0 to 1, the first color before the first stop and
-        // the last one after the last
-        let mut stops = Vec::with_capacity(self.stops.len() + 2);
-        if first.offset > 0.0 {
-            stops.push(Stop { offset: 0.0, ..first });
-        }
-        stops.extend_from_slice(&self.stops);
-        if last.offset < 1.0 {
-            stops.push(Stop { offset: 1.0, ..last });
-        }
-        let mut pieces: Vec<Piece> = Vec::new();
-        let mut k = t0;
-        while k < t1 {
-            let reflected = spread == SPREAD_REFLECT && (k.abs() as i64) % 2 == 1;
-            for pair in stops.windows(2) {
-                let (a, b) = (pair[0], pair[1]);
-                if b.offset <= a.offset {
-                    continue; // A hard edge: the next piece starts in the next color
-                }
-                if reflected {
-                    pieces.push(Piece { from: k + 1.0 - b.offset, s0: b, s1: a });
-                } else {
-                    pieces.push(Piece { from: k + a.offset, s0: a, s1: b });
-                }
-            }
-            k += 1.0;
-        }
-        if spread == SPREAD_REFLECT {
-            // The pieces of a reflected copy run backwards: in order of where
-            // they start
-            let mut i = 0;
-            while i < pieces.len() {
-                let mut j = i + 1;
-                while j < pieces.len() && pieces[j].from < pieces[j - 1].from {
-                    j += 1;
-                }
-                pieces[i..j].reverse();
-                i = j;
-            }
-        }
-        let mut buf = String::with_capacity(256 + pieces.len() * 96);
-        let number = |buf: &mut String, v: f64| {
-            append_precise(buf, f(v));
-            buf.push(' ');
-        };
-        // The stop's color, or, for the shading of the opacities, its
-        // opacity, in gray
-        let value = |buf: &mut String, stop: &Stop| {
-            buf.push_str("[ ");
-            if opacity {
-                number(buf, stop.opacity);
-            } else {
-                let c = stop.color;
-                number(buf, ((c >> 16) & 0xff) as f64 / 255.0);
-                number(buf, ((c >> 8) & 0xff) as f64 / 255.0);
-                number(buf, (c & 0xff) as f64 / 255.0);
-            }
-            buf.push_str("] ");
-        };
-        buf.push_str(if coords.len() == 4 { "/ShadingType 2" } else { "/ShadingType 3" });
-        buf.push_str(if opacity {
-            " /ColorSpace /DeviceGray /Coords [ "
-        } else {
-            " /ColorSpace /DeviceRGB /Coords [ "
-        });
-        for &v in coords {
-            number(&mut buf, v);
-        }
-        buf.push_str("] /Domain [ ");
-        number(&mut buf, t0);
-        number(&mut buf, t1);
-        buf.push_str("] /Function << /FunctionType 3 /Domain [ ");
-        number(&mut buf, t0);
-        number(&mut buf, t1);
-        buf.push_str("] /Functions [ ");
-        for p in &pieces {
-            buf.push_str("<< /FunctionType 2 /Domain [ 0 1 ] /C0 ");
-            value(&mut buf, &p.s0);
-            buf.push_str("/C1 ");
-            value(&mut buf, &p.s1);
-            buf.push_str("/N 1 >> ");
-        }
-        buf.push_str("] /Bounds [ ");
-        for p in pieces.iter().skip(1) {
-            number(&mut buf, p.from);
-        }
-        buf.push_str("] /Encode [ ");
-        for _ in &pieces {
-            buf.push_str("0 1 ");
-        }
-        buf.push_str("] >> /Extend [ true true ]");
-        buf
+/// The entries of the shading of the stops of a gradient, of the coordinates and the
+/// values t0 to t1 of its function: the stops from 0 to 1, and, past
+/// them, their copies for a gradient that reflects or repeats, each copy
+/// a value of t long. Its tokens are separated by spaces.
+pub(crate) fn shading_dictionary(of: &[Stop], spread: u8, coords: &[f64], t0: f64, t1: f64, opacity: bool) -> String {
+    struct Piece {
+        from: f64,
+        s0: Stop,
+        s1: Stop,
     }
+    let (Some(&first), Some(&last)) = (of.first(), of.last()) else { return String::new() };
+    // The stops, from 0 to 1, the first color before the first stop and
+    // the last one after the last
+    let mut stops = Vec::with_capacity(of.len() + 2);
+    if first.offset > 0.0 {
+        stops.push(Stop { offset: 0.0, ..first });
+    }
+    stops.extend_from_slice(of);
+    if last.offset < 1.0 {
+        stops.push(Stop { offset: 1.0, ..last });
+    }
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut k = t0;
+    while k < t1 {
+        let reflected = spread == SPREAD_REFLECT && (k.abs() as i64) % 2 == 1;
+        for pair in stops.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if b.offset <= a.offset {
+                continue; // A hard edge: the next piece starts in the next color
+            }
+            if reflected {
+                pieces.push(Piece { from: k + 1.0 - b.offset, s0: b, s1: a });
+            } else {
+                pieces.push(Piece { from: k + a.offset, s0: a, s1: b });
+            }
+        }
+        k += 1.0;
+    }
+    if spread == SPREAD_REFLECT {
+        // The pieces of a reflected copy run backwards: in order of where
+        // they start
+        let mut i = 0;
+        while i < pieces.len() {
+            let mut j = i + 1;
+            while j < pieces.len() && pieces[j].from < pieces[j - 1].from {
+                j += 1;
+            }
+            pieces[i..j].reverse();
+            i = j;
+        }
+    }
+    let mut buf = String::with_capacity(256 + pieces.len() * 96);
+    let number = |buf: &mut String, v: f64| {
+        append_precise(buf, f(v));
+        buf.push(' ');
+    };
+    // The stop's color, or, for the shading of the opacities, its
+    // opacity, in gray
+    let value = |buf: &mut String, stop: &Stop| {
+        buf.push_str("[ ");
+        if opacity {
+            number(buf, stop.opacity);
+        } else {
+            let c = stop.color;
+            number(buf, ((c >> 16) & 0xff) as f64 / 255.0);
+            number(buf, ((c >> 8) & 0xff) as f64 / 255.0);
+            number(buf, (c & 0xff) as f64 / 255.0);
+        }
+        buf.push_str("] ");
+    };
+    buf.push_str(if coords.len() == 4 { "/ShadingType 2" } else { "/ShadingType 3" });
+    buf.push_str(if opacity { " /ColorSpace /DeviceGray /Coords [ " } else { " /ColorSpace /DeviceRGB /Coords [ " });
+    for &v in coords {
+        number(&mut buf, v);
+    }
+    buf.push_str("] /Domain [ ");
+    number(&mut buf, t0);
+    number(&mut buf, t1);
+    buf.push_str("] /Function << /FunctionType 3 /Domain [ ");
+    number(&mut buf, t0);
+    number(&mut buf, t1);
+    buf.push_str("] /Functions [ ");
+    for p in &pieces {
+        buf.push_str("<< /FunctionType 2 /Domain [ 0 1 ] /C0 ");
+        value(&mut buf, &p.s0);
+        buf.push_str("/C1 ");
+        value(&mut buf, &p.s1);
+        buf.push_str("/N 1 >> ");
+    }
+    buf.push_str("] /Bounds [ ");
+    for p in pieces.iter().skip(1) {
+        number(&mut buf, p.from);
+    }
+    buf.push_str("] /Encode [ ");
+    for _ in &pieces {
+        buf.push_str("0 1 ");
+    }
+    buf.push_str("] >> /Extend [ true true ]");
+    buf
 }
 
 /// The bounding box of the shape of the operations, x0, y0, x1 and y1: of its

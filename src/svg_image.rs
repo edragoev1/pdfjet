@@ -11,6 +11,7 @@ use crate::svg_gradient::{Gradient, GradientFill, bounds, fraction, gradients_of
 use crate::svg_path_data::{PathOp, after_exponent, is_svg_space, new_path_op, parse_go_float};
 use crate::svg_pattern::{Pattern, PatternFill, Tile, TileKey, read_patterns, scale_of, short, tile_scale};
 use crate::svg_picture::{MAX_SVG_PIXELS, Picture, PictureData, data_of, given_length, picture_of, pixels_of};
+use crate::svg_recolor::RecoloredPictures;
 use crate::svg_style::StyleSheet;
 use crate::svg_text_path::{Curve, Letter, TextCurve, pieces_are_writable};
 use crate::trig;
@@ -1715,6 +1716,17 @@ impl SvgText {
 
     pub fn clips(&self) -> bool {
         self.runs.iter().any(run_clips)
+    }
+
+    /// The text, once it is placed, with what is made of each of its runs. Those
+    /// of the other languages are made too, as Go counts them, but not kept.
+    pub(crate) fn with_runs(&self, mut made: impl FnMut(&TextRun) -> TextRun) -> SvgText {
+        let runs = self.runs.iter().map(&mut made).collect();
+        for run in self.all.iter().flatten().filter(|run| !are_chosen(&run.choices)) {
+            made(run);
+        }
+        let (matrix, viewport) = (self.matrix, self.viewport);
+        SvgText { matrix, viewport, runs, moves: None, languages: self.languages, all: None, curve: None }
     }
 
     fn operations(&self) -> i64 {
@@ -3497,10 +3509,13 @@ impl Copier {
 /// of more than 4096 bytes. A <textPath> places the letters of
 /// its text along the path its href names, or that of its path attribute, by its
 /// startOffset and its side, and those past the ends of the path are not drawn.
-/// A <filter> draws shadows and blurs: its feGaussianBlur, feDropShadow,
-/// feOffset, feFlood, feComposite, feMerge, feMorphology, feBlend, and a
-/// feColorMatrix or a feComponentTransfer that makes a shape one color or fades
-/// it; so do the blur, drop-shadow and opacity of a filter property. What is
+/// A <filter> draws shadows, blurs and changes of color: its feGaussianBlur,
+/// feDropShadow, feOffset, feFlood, feComposite, feMerge, feMorphology, feBlend,
+/// feColorMatrix and feComponentTransfer; and so do all the functions of a filter
+/// property, such as drop-shadow, blur, grayscale and sepia. A change of color
+/// changes the colors of the shapes, the texts and the pictures, and none becomes
+/// a picture for it: a JPEG stays in the PDF as it is, drawn through a function.
+/// An alpha made of the colors, as by luminanceToAlpha, is not drawn. What is
 /// blurred is a picture under the element or over it, of 72 to 360 pixels to the
 /// inch, and the element itself is drawn as it is without one.
 /// The steps of other kinds are left out, an element that would not be drawn
@@ -3528,6 +3543,8 @@ pub struct SvgImage {
     filtered: bool,
     /// The copies of an image with filters, by their scale
     scaled: Rc<RefCell<HashMap<u64, SvgImage>>>,
+    /// Its pictures in the new colors of its filters, which its copies share
+    pub(crate) recolored: RecoloredPictures,
 }
 
 /// The scales an image with filters is kept at: past them, what is blurred is
@@ -3614,6 +3631,7 @@ impl SvgImage {
             shading_pieces: r.shading_pieces,
             filtered: r.filtered,
             scaled: Rc::default(),
+            recolored: Rc::default(),
             tiles: r.tiles.into_values().collect(),
         };
         image.process_paths(&size)?;
@@ -3745,6 +3763,7 @@ impl SvgImage {
             shading_pieces: self.shading_pieces,
             filtered: self.filtered,
             scaled: Rc::default(),
+            recolored: self.recolored.clone(),
             tiles: self.tiles.iter().map(|t| c.tile(t)).collect(),
         }
     }

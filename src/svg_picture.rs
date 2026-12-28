@@ -26,7 +26,19 @@ pub struct Picture {
 /// A picture read, and a number of its own, by which a PDF knows that it has it
 pub struct PictureData {
     pub(crate) id: u64,
-    pub(crate) image: ImageData,
+    pub(crate) image: Rc<ImageData>,
+    pub(crate) colors: Colors,
+}
+
+/// The colors a picture is drawn in: its own, or, of a filter that changes them,
+/// others, for the same samples, which are not copied
+pub(crate) enum Colors {
+    Own,
+    /// Of a picture of a palette or in gray: the color of each of its values
+    Palette(Vec<u8>),
+    /// Of a JPEG: the samples, compressed, of the function that gives it others,
+    /// 17 of each of its three
+    Function(Vec<u8>),
 }
 
 /// The picture of the bytes, or None for one that is not drawn: what is not a
@@ -46,8 +58,17 @@ impl std::fmt::Debug for Picture {
 
 impl PictureData {
     pub(crate) fn new(image: ImageData) -> Rc<PictureData> {
+        PictureData::made(Rc::new(image), Colors::Own)
+    }
+
+    fn made(image: Rc<ImageData>, colors: Colors) -> Rc<PictureData> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        Rc::new(PictureData { id: NEXT.fetch_add(1, Ordering::Relaxed), image })
+        Rc::new(PictureData { id: NEXT.fetch_add(1, Ordering::Relaxed), image, colors })
+    }
+
+    /// The picture in the colors
+    pub(crate) fn in_colors(&self, colors: Colors) -> Rc<PictureData> {
+        PictureData::made(self.image.clone(), colors)
     }
 }
 

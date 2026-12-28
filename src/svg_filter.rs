@@ -11,6 +11,9 @@ use crate::svg_image::{
 };
 use crate::svg_path_data::parse_go_float;
 use crate::svg_pattern::short;
+use crate::svg_recolor::{
+    ColorMatrix, ColorStep, Steps, channel, channel_of, color_function, hue_rotation, saturation, transfer_tables,
+};
 use crate::xml_parser::{NodeId, XmlDoc, XmlNode};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -61,7 +64,9 @@ pub(crate) struct Step {
     k: [f64; 4],
     /// Of feColorMatrix and feComponentTransfer, or None for one that is not
     /// drawn
-    matrix: Option<[f64; 20]>,
+    matrix: Option<ColorMatrix>,
+    /// What it does to the colors, or None for nothing
+    recolor: Option<Rc<ColorStep>>,
 }
 
 impl Step {
@@ -78,6 +83,7 @@ impl Step {
             blend: "",
             k: [0.0; 4],
             matrix: None,
+            recolor: None,
         }
     }
 }
@@ -198,8 +204,14 @@ pub(crate) fn read_filter(
             "feColorMatrix" => {
                 let values = attribute(&child.attributes, "values").unwrap_or("");
                 step.matrix = color_matrix(&value(child, "type"), values);
+                step.recolor = step.matrix.and_then(|matrix| ColorStep::new(&matrix, None, step.linear));
             }
-            "feComponentTransfer" => step.matrix = Some(transfer_matrix(doc, child)),
+            "feComponentTransfer" => {
+                let matrix = transfer_matrix(doc, child);
+                let tables = transfer_tables(doc, child, &matrix, step.linear);
+                step.recolor = ColorStep::new(&matrix, tables, step.linear);
+                step.matrix = Some(matrix);
+            }
             _ => {}
         }
         filter.steps.push(step);
@@ -237,26 +249,39 @@ fn pair_of(value: &str, given: f64) -> (f64, f64) {
     if x >= 0.0 && y >= 0.0 { (x, y) } else { (0.0, 0.0) }
 }
 
-/// The matrix of an feColorMatrix, or None for one of another type, or that
-/// cannot be read
-fn color_matrix(kind: &str, values: &str) -> Option<[f64; 20]> {
-    if !kind.is_empty() && kind != "matrix" || values.len() > 2000 {
+/// The matrix of an feColorMatrix, or None for one that makes an alpha of the
+/// colors, or that cannot be read
+fn color_matrix(kind: &str, values: &str) -> Option<ColorMatrix> {
+    if values.len() > 2000 {
         return None;
     }
-    let matrix: [f64; 20] = parse_svg_numbers(values)?.try_into().ok()?;
+    let one = |given: f64| {
+        if trim_space(values).is_empty() {
+            return Some(given);
+        }
+        parse_svg_numbers(values).filter(|v| v.len() == 1 && v[0].abs() <= 1e6).map(|v| v[0])
+    };
+    match kind {
+        "" | "matrix" => {}
+        "saturate" => return one(1.0).map(|s| saturation(s, 0.213, 0.072)),
+        "hueRotate" => return one(0.0).map(hue_rotation),
+        _ => return None,
+    }
+    let matrix: ColorMatrix = parse_svg_numbers(values)?.try_into().ok()?;
     matrix.iter().all(|v| v.abs() <= 1e6).then_some(matrix)
 }
 
 /// The matrix that keeps each channel, but the alpha times the one given
-fn fading_matrix(alpha: f64) -> [f64; 20] {
+fn fading_matrix(alpha: f64) -> ColorMatrix {
     let mut matrix = [0.0; 20];
     (matrix[0], matrix[6], matrix[12], matrix[18]) = (1.0, 1.0, 1.0, alpha);
     matrix
 }
 
 /// What an feComponentTransfer does as the matrix of an feColorMatrix, its
-/// functions that are not straight lines left out
-fn transfer_matrix(doc: &XmlDoc, node: &XmlNode) -> [f64; 20] {
+/// functions that are not straight lines left out: those of the colors are in
+/// transfer_tables, and one of the alpha is not drawn
+fn transfer_matrix(doc: &XmlDoc, node: &XmlNode) -> ColorMatrix {
     let mut matrix = fading_matrix(1.0);
     for child in node.children.iter().map(|&id| &doc.nodes[id]) {
         let row = match child.local_name() {
@@ -288,8 +313,8 @@ fn transfer_matrix(doc: &XmlDoc, node: &XmlNode) -> [f64; 20] {
     matrix
 }
 
-/// The filter of the functions of a filter property: its drop-shadow, blur and
-/// opacity, the others left out, or None for none
+/// The filter of the functions of a filter property: one that cannot be read
+/// left out, or None for none
 pub(crate) fn filter_functions(state: &State) -> Result<Option<Filter>, String> {
     let mut filter = Filter { unbounded: true, ..Filter::default() };
     let lower = lower_each(&state.filter);
@@ -352,11 +377,21 @@ pub(crate) fn filter_functions(state: &State) -> Result<Option<Filter>, String> 
                 step.name = "feColorMatrix".into();
                 step.matrix = Some(fading_matrix(opacity));
             }
-            _ => continue,
+            _ => {
+                let Some(matrix) = color_function(name, value) else { continue };
+                step.name = "feColorMatrix".into();
+                step.recolor = ColorStep::new(&matrix, None, false);
+                step.matrix = Some(matrix);
+            }
         }
         filter.steps.push(step);
     }
     Ok((!filter.steps.is_empty()).then_some(filter))
+}
+
+/// Whether the function of a filter property, by its name, changes colors
+pub(crate) fn is_color_function(name: &str) -> bool {
+    color_function(trim_space(name), "").is_some()
 }
 
 /// The parts of a drop-shadow: those between the spaces that are not in the
@@ -417,6 +452,8 @@ pub(crate) struct Layer {
     pub(crate) plane: Rc<Plane>,
     /// In the colors of the element
     pub(crate) graphic: bool,
+    /// What is done to these, one after the other
+    pub(crate) recolor: Steps,
     pub(crate) color: i64,
     /// How it is mixed with the layers under it, or ""
     pub(crate) blend: BlendMode,
@@ -429,7 +466,7 @@ fn plane_of(kind: Kind, a: Option<&Rc<Plane>>, b: Option<&Rc<Plane>>, k: [f64; 4
 }
 
 fn layer_of(plane: Rc<Plane>, color: i64) -> Layer {
-    Layer { plane, graphic: false, color, blend: "", unknown: false }
+    Layer { plane, graphic: false, recolor: Vec::new(), color, blend: "", unknown: false }
 }
 
 fn each(layers: &[Layer], change: impl Fn(&Rc<Plane>) -> Rc<Plane>) -> Vec<Layer> {
@@ -463,7 +500,7 @@ impl Filter {
         for step in &self.steps {
             let of = |input: Option<&Input>| match input {
                 Some(Input::Graphic) => {
-                    vec![Layer { plane: source.clone(), graphic: true, color: 0, blend: "", unknown: false }]
+                    vec![Layer { graphic: true, ..layer_of(source.clone(), 0) }]
                 }
                 Some(Input::Alpha) => vec![layer_of(source.clone(), 0)],
                 Some(&Input::Step(step)) => results[step].clone(),
@@ -521,7 +558,7 @@ impl Filter {
                             if fades && let Some(above) = shape_of(&input[k + 1..]) {
                                 layer.plane = plane_of(Kind::Out, Some(&layer.plane), Some(&above), [0.0; 4]);
                             }
-                            layer.recolored(matrix, step.linear)
+                            layer.recolored(matrix, step.recolor.as_ref(), step.linear)
                         };
                         input.iter().enumerate().map(recolored).collect()
                     }
@@ -545,7 +582,7 @@ impl Filter {
                             } else {
                                 plane_of(Kind::Arithmetic, Some(&a), Some(&b), step.k)
                             };
-                            vec![Layer { plane, graphic: false, color: 0, blend: "", unknown: true }]
+                            vec![Layer { unknown: true, ..layer_of(plane, 0) }]
                         }
                         _ => over(&input2, &input),
                     }
@@ -629,39 +666,36 @@ fn ordered(plane: &Rc<Plane>) -> Rc<Plane> {
 
 impl Layer {
     /// The layer with its color, and its alpha, by the matrix of an
-    /// feColorMatrix. The colors of the element itself are not changed, but for
-    /// a matrix that makes them all one.
-    fn recolored(mut self, m: &[f64; 20], linear: bool) -> Layer {
-        let one = (0..3).all(|row| m[5 * row..5 * row + 4].iter().all(|&v| v == 0.0));
+    /// feColorMatrix, and by what that does to the colors. Those of the element
+    /// itself are changed as it is drawn, but for a matrix that makes them all
+    /// one.
+    fn recolored(mut self, m: &ColorMatrix, step: Option<&Rc<ColorStep>>, linear: bool) -> Layer {
+        let one = !step.is_some_and(|step| step.has_tables())
+            && (0..3).all(|row| m[5 * row..5 * row + 4].iter().all(|&v| v == 0.0));
         let source = self.graphic || self.unknown;
         if source && !one {
+            if self.graphic {
+                self.recolor.extend(step.cloned());
+            }
             self.plane = scaled(&self.plane, m[18], m[19]);
             return self;
         }
         if one {
             self.blend = ""; // The same color as what is under it
         }
-        let channel = |shift: u32| {
-            // 0 to 1
-            let value = (self.color >> shift & 0xFF) as usize;
-            if linear { f64::from(LINEARIZED[value]) / 65535.0 } else { value as f64 / 255.0 }
-        };
-        let from = [channel(16), channel(8), channel(0)];
-        let mix = |row: usize| m[5 * row] * from[0] + m[5 * row + 1] * from[1] + m[5 * row + 2] * from[2];
-        // Of the element, the alpha is its own, whatever its colors
-        let more = if source { m[19] } else { mix(3) + m[19] };
-        self.plane = scaled(&self.plane, m[18], more);
-        (self.graphic, self.unknown) = (false, false);
-        self.color = 0;
-        for row in 0..3 {
-            let value = if one { m[5 * row + 4] } else { mix(row) + m[5 * row + 3] + m[5 * row + 4] };
-            let value = value.clamp(0.0, 1.0);
-            let to = if linear {
-                from_linear((value * 65535.0 + 0.5).floor() as u32)
-            } else {
-                (value * 255.0 + 0.5).floor() as u32
-            };
-            self.color = self.color << 8 | i64::from(to);
+        if source {
+            // The alpha is that of the element, whatever its colors
+            (self.graphic, self.unknown) = (false, false);
+            self.recolor.clear();
+            self.plane = scaled(&self.plane, m[18], m[19]);
+        } else {
+            let of = |i: usize, shift: u32| m[15 + i] * channel(self.color >> shift & 0xFF, linear);
+            self.plane = scaled(&self.plane, m[18], of(0, 16) + of(1, 8) + of(2, 0) + m[19]);
+        }
+        if one {
+            self.color = [4, 9, 14].iter().fold(0, |c, &k| c << 8 | i64::from(channel_of(m[k], linear)));
+        } else if let Some(step) = step {
+            self.color = step.of(self.color);
         }
         self
     }

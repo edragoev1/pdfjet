@@ -232,7 +232,7 @@ fn a_filter_that_is_not_drawn_leaves_the_element_as_it_is() {
         r#"<filter id="f"/>"#,
         r#"<filter id="f"><feTurbulence/></filter>"#,
         r#"<filter id="f"><feTurbulence/><feDisplacementMap in="SourceGraphic" in2="t"/></filter>"#,
-        r#"<filter id="f"><feColorMatrix type="saturate" values="0"/></filter>"#,
+        r#"<filter id="f"><feColorMatrix type="luminanceToAlpha" values="0"/></filter>"#,
         r#"<filter id="f"><feOffset/><feGaussianBlur stdDeviation="0"/></filter>"#,
         r#"<filter id="f" width="0"><feGaussianBlur stdDeviation="3"/></filter>"#,
         &many,

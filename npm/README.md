@@ -570,6 +570,12 @@ The shadows and blurs of an SVG, a `<filter>` or the `drop-shadow()` and
 for all that are the same; the shapes stay sharp. The text of a `<textPath>`
 follows its path, and stays text.
 
+The changes of color of an SVG, the `grayscale()`, `sepia()`, `saturate()`,
+`invert()`, `brightness()`, `contrast()` and `hue-rotate()` of a `filter`
+property and the `<feColorMatrix>` and `<feComponentTransfer>` of a `<filter>`,
+change the colors of its shapes, texts and pictures: the shapes stay shapes, the
+text stays text, and a JPEG stays in the PDF as it is.
+
 The blend modes of an SVG, the `mix-blend-mode` of a style and the `mode` of an
 `<feBlend>`, mix an element with what is under it in the image, not with what
 is on the page under the image. `plus-lighter` is not drawn.

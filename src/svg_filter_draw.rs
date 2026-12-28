@@ -17,6 +17,7 @@ use crate::svg_image::{
 use crate::svg_path_data::{PathOp, new_path_op};
 use crate::svg_picture::{Picture, PictureData};
 use crate::svg_raster::{MAX_FILTER_WORK, Raster};
+use crate::svg_recolor::{Recolorings, Steps, ids_of, recolored};
 use crate::svg_text_path::distance;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -40,12 +41,15 @@ pub(crate) struct ElementFilter {
     filter: Rc<Filter>,
     matrix: Matrix,
     viewport: [f64; 2],
+    /// What the filters it is in do to the colors it draws
+    pub(crate) recolor: Steps,
     parts: Parts,
 }
 
-/// What the filter draws, once it is drawn, for the fonts it was drawn with.
-/// Copies of an image share it, until one of them is scaled.
-type Parts = Rc<RefCell<Option<(Rc<FilterKey>, Rc<Vec<FilterPart>>)>>>;
+/// What the filter draws, once it is drawn, for the fonts it was drawn with, by
+/// what the filters it is in do to its colors. Copies of an image, and of its
+/// element in new colors, share it, until one of them is scaled.
+type Parts = Rc<RefCell<HashMap<Vec<u64>, (Rc<FilterKey>, Rc<Vec<FilterPart>>)>>>;
 
 /// What a filter draws depends on, but for the size of the image: the fonts of
 /// its text, and, of an image with a switch, which one drawing it is
@@ -67,12 +71,13 @@ impl PartialEq for FilterKey {
     }
 }
 
-/// What an image has drawn of its filters: the key, the work of them, and the
-/// pictures, one for all that are the same
+/// What an image has drawn of its filters: the key, the work of them, the
+/// pictures, one for all that are the same, and what they gave other colors
 pub(crate) struct Filtering {
     key: Rc<FilterKey>,
     pub(crate) work: i64,
     pictures: HashMap<Vec<u8>, Rc<PictureData>>,
+    recolorings: Recolorings,
 }
 
 /// What a layer of a filter draws: the element, or its shape in one color,
@@ -81,6 +86,8 @@ pub(crate) struct Filtering {
 #[cfg_attr(test, derive(Debug))]
 pub(crate) struct FilterPart {
     pub(crate) graphic: bool,
+    /// What is done to the colors of the element, one after the other
+    pub(crate) recolor: Steps,
     pub(crate) color: i64,
     pub(crate) alpha: f64,
     pub(crate) dx: f64,
@@ -104,7 +111,7 @@ enum Blurred {
 
 impl ElementFilter {
     pub(crate) fn new(filter: Rc<Filter>, matrix: Matrix, viewport: [f64; 2]) -> ElementFilter {
-        ElementFilter { filter, matrix, viewport, parts: Parts::default() }
+        ElementFilter { filter, matrix, viewport, recolor: Vec::new(), parts: Parts::default() }
     }
 
     /// Whether a step of it blends its layers
@@ -115,7 +122,7 @@ impl ElementFilter {
     /// What it drew
     #[cfg(test)]
     pub(crate) fn drawn_parts(&self) -> Vec<FilterPart> {
-        self.parts.borrow().iter().flat_map(|(_, parts)| parts.to_vec()).collect()
+        self.parts.borrow().values().flat_map(|(_, parts)| parts.to_vec()).collect()
     }
 
     /// Moves the user space of the element by the matrix
@@ -134,7 +141,7 @@ impl Filtering {
         let used = if image.has_filters() { used } else { &[] };
         let drawing = image.has_switches().then(|| NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
         let key = Rc::new(FilterKey { fonts: used.iter().map(fonts_of).collect(), drawing });
-        Filtering { key, work, pictures: HashMap::new() }
+        Filtering { key, work, pictures: HashMap::new(), recolorings: Recolorings::new(image.recolored.clone()) }
     }
 }
 
@@ -310,7 +317,9 @@ fn is_one_color(paths: &[Clip], found: &mut i64) -> bool {
         true
     };
     paths.iter().map(|path| path.borrow()).filter(|path| path.is_chosen()).all(|path| {
-        if let Some(group) = &path.group {
+        if path.filter.as_ref().is_some_and(|filter| !filter.recolor.is_empty()) {
+            false
+        } else if let Some(group) = &path.group {
             is_one_color(&group.paths, found)
         } else if let Some(text) = &path.text {
             text.borrow().runs.iter().all(|run| {
@@ -448,17 +457,12 @@ fn filter_parts(
     let mut covered = false; // By the element itself, drawn after the layer
     let mut parts = Vec::with_capacity(layers.len());
     for layer in layers.iter().rev() {
-        let mut part = FilterPart {
-            graphic: layer.graphic,
-            color: layer.color,
-            alpha: 1.0,
-            dx: 0.0,
-            dy: 0.0,
-            cut: None,
-            region: None,
-            picture: None,
-            blend: layer.blend,
-        };
+        let mut part = FilterPart { graphic: layer.graphic, blend: layer.blend, ..FilterPart::plain() };
+        if layer.graphic {
+            part.recolor = [&layer.recolor[..], &element.recolor].concat();
+        } else {
+            part.color = recolored(&element.recolor, layer.color);
+        }
         let mut plane = &layer.plane;
         if let (Kind::In | Kind::Out, Some(a), Some(b)) = (plane.kind, &plane.a, &plane.b)
             && sharp(b, opaque) == Some((0.0, 0.0, 1.0))
@@ -544,9 +548,10 @@ fn blur_layer(
     pixel = max(MIN_PIXEL, min(MAX_PIXEL, pixel));
     let (w, h) = ((bx[2] - bx[0]) * across, (bx[3] - bx[1]) * down);
     let mut colored = layer.graphic;
+    let paths = filtering.recolorings.paths(&part.recolor, &group.paths, &mut filtering.work);
     if colored {
         let mut one = NONE;
-        if is_one_color(&group.paths, &mut one) {
+        if is_one_color(&paths, &mut one) {
             part.color = one;
             colored = false;
         }
@@ -570,8 +575,10 @@ fn blur_layer(
     raster.unit = unit;
     raster.outer_clips = path.clips.len();
     raster.work = filtering.work;
-    let drawn = raster.drawn_plane(plane, &group.paths, colored);
+    raster.recolorings = std::mem::take(&mut filtering.recolorings);
+    let drawn = raster.drawn_plane(plane, &paths, colored);
     filtering.work = raster.work;
+    filtering.recolorings = std::mem::take(&mut raster.recolorings);
     if raster.spent {
         return Blurred::Spent;
     }
@@ -601,6 +608,7 @@ impl FilterPart {
     fn plain() -> FilterPart {
         FilterPart {
             graphic: true,
+            recolor: Vec::new(),
             color: 0,
             alpha: 1.0,
             dx: 0.0,
@@ -623,73 +631,113 @@ impl FilterPart {
     }
 }
 
+const TOO_MANY_FILTERS: &str = "The shadows and the blurs of the SVG are too many to draw.";
+
 /// drawFilter: an element with a filter, its layers from the bottom. What is
 /// blurred is drawn once however many pages have the image.
 pub(crate) fn draw_filter(p: &mut PageRef, image: &SvgImage, path: &SvgPath, drawn: &mut Drawn) {
     let (Some(element), Some(group)) = (&path.filter, &path.group) else { return };
     let filtering = &mut drawn.filtering;
-    let kept = element.parts.borrow().as_ref().filter(|(key, _)| *key == filtering.key).map(|(_, parts)| parts.clone());
-    let parts = match kept {
-        Some(parts) => parts,
-        None => {
-            let parts = filter_parts(p.fonts, image, path, drawn.in_tile, filtering);
-            if filtering.work > MAX_FILTER_WORK {
-                p.core.fail("The shadows and the blurs of the SVG are too many to draw.");
-                return;
-            }
-            let parts = Rc::new(parts.unwrap_or_else(|| vec![FilterPart::plain()]));
-            *element.parts.borrow_mut() = Some((filtering.key.clone(), parts.clone()));
-            parts
-        }
-    };
+    if filtering.work > MAX_FILTER_WORK {
+        return; // It failed: what is left is not worked through
+    }
+    let steps = ids_of(&element.recolor);
+    let kept = element.parts.borrow().get(&steps).filter(|(key, _)| *key == filtering.key).map(|(_, p)| p.clone());
+    let made = kept.is_none();
+    let parts = kept.unwrap_or_else(|| {
+        let parts = filter_parts(p.fonts, image, path, drawn.in_tile, filtering);
+        let plain = || vec![FilterPart { recolor: element.recolor.clone(), ..FilterPart::plain() }];
+        Rc::new(parts.unwrap_or_else(plain))
+    });
+    for part in parts.iter().filter(|part| part.graphic) {
+        // Counted, and made once for this drawing
+        filtering.recolorings.paths(&part.recolor, &group.paths, &mut filtering.work);
+    }
+    if filtering.work > MAX_FILTER_WORK {
+        p.core.fail(TOO_MANY_FILTERS);
+        return;
+    }
+    if made {
+        element.parts.borrow_mut().insert(steps, (filtering.key.clone(), parts.clone()));
+    }
     let (mut uses, mut dx, mut dy) = (0, 0.0, 0.0);
+    let mut own = false; // The element is drawn in its own colors, or its shape is
     for part in parts.iter() {
         uses += usize::from(part.picture.is_none()) + usize::from(part.cut.is_some());
+        own |= part.cut.is_some() || part.picture.is_none() && part.recolor.is_empty();
         (dx, dy) = (max(dx, part.dx.abs()), max(dy, part.dy.abs()));
     }
-    let plain = parts.iter().any(FilterPart::is_plain);
-    if uses == 1 && plain && !path.isolated {
+    let plain = parts.iter().find(|part| part.is_plain());
+    if uses == 1 && plain.is_some() && !path.isolated {
         uses = 0; // Drawn as it is, with no form
     }
+    let draw = |p: &mut PageRef, drawn: &mut Drawn, recolor: &Steps| {
+        let filtering = &mut drawn.filtering;
+        let paths = filtering.recolorings.paths(recolor, &group.paths, &mut filtering.work);
+        draw_paths(p, image, &paths, drawn);
+    };
     // The element is drawn once, in a form for all parts, as each filter in it
-    // would double what is drawn otherwise
+    // would double what is drawn otherwise, and once in each of its new colors
+    let mut forms: HashMap<Vec<u64>, i64> = HashMap::new();
+    let mut form_of = |p: &mut PageRef, drawn: &mut Drawn, recolor: &Steps, bx: [f64; 4]| {
+        let key = ids_of(recolor);
+        if let Some(&form) = forms.get(&key) {
+            return form;
+        }
+        p.begin_form();
+        draw(p, drawn, recolor);
+        let form = p.end_form(bx, group_space(path.isolated));
+        forms.insert(key, form);
+        form
+    };
     let mut bx = form_box(p, image, drawn);
-    let mut form = None;
+    let mut shape = None; // The form of the element in its own colors
     if uses > 0 {
         // As far as what is moved into the image is outside it
         let (right, up) = (f(dx.ceil()), f(dy.ceil()));
         bx = bx.map(|b| [f(b[0] - right), f(b[1] - up), f(b[2] + right), f(b[3] + up)]);
-        let Some(own) = bx.filter(|b| b.iter().all(|&v| is_writable(v))) else {
-            if plain {
-                draw_paths(p, image, &group.paths, drawn); // A shadow too far away to be written
+        let Some(whole) = bx.filter(|b| b.iter().all(|&v| is_writable(v))) else {
+            if let Some(part) = plain {
+                draw(p, drawn, &part.recolor); // A shadow too far away to be written
             }
             return;
         };
-        p.begin_form();
-        draw_paths(p, image, &group.paths, drawn);
-        form = Some(p.end_form(own, group_space(path.isolated)));
+        if own {
+            shape = Some(form_of(p, drawn, &Vec::new(), whole));
+        }
     }
     for part in parts.iter() {
+        let Some(bx) = bx.filter(|_| uses > 0) else {
+            if part.is_plain() {
+                draw(p, drawn, &part.recolor);
+            } else {
+                draw_filter_part(p, image, path, part, Forms { group: None, shape: None, bx });
+            }
+            continue;
+        };
+        let of_part = part.graphic && !part.recolor.is_empty();
+        let group = if of_part { Some(form_of(p, drawn, &part.recolor, bx)) } else { shape };
         if !part.is_plain() {
-            draw_filter_part(p, image, path, part, form, bx);
-        } else if let Some(form) = form {
+            draw_filter_part(p, image, path, part, Forms { group, shape, bx: Some(bx) });
+        } else if let Some(form) = group {
             p.draw_form(form);
-        } else {
-            draw_paths(p, image, &group.paths, drawn);
         }
     }
 }
 
-/// drawFilterPart: a part of a filter that is not the element as it is. The
-/// group is the form of the element, and the box that of the form.
-fn draw_filter_part(
-    p: &mut PageRef,
-    image: &SvgImage,
-    path: &SvgPath,
-    part: &FilterPart,
+/// The forms a part of a filter is drawn with, and the box of these
+#[derive(Clone, Copy)]
+struct Forms {
+    /// The element, in the colors of the part
     group: Option<i64>,
+    /// What cuts the part: the element in its own colors
+    shape: Option<i64>,
     bx: Option<[f64; 4]>,
-) {
+}
+
+/// drawFilterPart: a part of a filter that is not the element as it is
+fn draw_filter_part(p: &mut PageRef, image: &SvgImage, path: &SvgPath, part: &FilterPart, forms: Forms) {
+    let Forms { group, shape, bx } = forms;
     let height = p.height();
     if !image.clips_are_writable(&path.clips, height)
         || !image.are_writable(part.region.as_deref().unwrap_or(&[]), height)
@@ -700,14 +748,14 @@ fn draw_filter_part(
         let normal = FilterPart { blend: "", ..part.clone() };
         p.save_graphics_state();
         p.set_blend_mode(part.blend);
-        draw_filter_part(p, image, path, &normal, group, bx);
+        draw_filter_part(p, image, path, &normal, forms);
         p.restore_graphics_state();
         return;
     }
-    if let (Some(cut), Some(shape), Some(bx)) = (part.cut, group, bx) {
+    if let (Some(cut), Some(shape), Some(bx)) = (part.cut, shape, bx) {
         let uncut = FilterPart { cut: None, ..part.clone() };
         p.begin_form();
-        draw_filter_part(p, image, path, &uncut, group, Some(bx));
+        draw_filter_part(p, image, path, &uncut, forms);
         let form = p.end_form(bx, "/DeviceRGB");
         let inside = cut == Kind::In;
         let mut shape = shape;

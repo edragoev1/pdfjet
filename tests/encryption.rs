@@ -9,6 +9,8 @@ use std::sync::Arc;
 use pdfjet::encryption::user_access::{COPY_CONTENTS, PRINT};
 use pdfjet::pdf::{Compliance, Pdf, PdfOptions, joined};
 use pdfjet::pdf_reader::{read_pdf, read_pdf_with_password};
+use pdfjet::svg::draw_svg_on;
+use pdfjet::svg_image::SvgImage;
 use pdfjet::text_line::TextLine;
 
 fn encrypted(user: &str, owner: &str) -> Vec<u8> {
@@ -48,6 +50,19 @@ fn opens_with_either_password_and_not_without() {
     }
     assert_eq!(read_pdf(&pdf).err().as_deref(), Some("The PDF needs a password."));
     assert_eq!(read_pdf_with_password(&pdf, "wrong").err().as_deref(), Some("The password of the PDF is not correct."));
+}
+
+#[test]
+fn the_function_that_recolors_a_jpeg_is_encrypted() {
+    let image = SvgImage::new(include_str!("testdata/images/sepia.svg")).unwrap();
+    let mut pdf = Pdf::new(PdfOptions { compliance: Compliance::PdfUa1, ..PdfOptions::default() });
+    pdf.set_encryption("a", "a", 0).unwrap();
+    pdf.set_title("Sepia");
+    let id = pdf.new_page(300.0, 300.0).unwrap();
+    draw_svg_on(&mut pdf.page(id), &image, "Sepia", "en", None, None).unwrap();
+    let objects = read_pdf_with_password(&joined(pdf.complete().unwrap()), "a").unwrap();
+    let function = objects.iter().find(|o| o.get_value("/FunctionType") == b"0").unwrap();
+    assert_eq!(function.get_data().unwrap().len(), 3 * 17 * 17 * 17);
 }
 
 #[test]

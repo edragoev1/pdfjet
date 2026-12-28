@@ -19,6 +19,7 @@ use crate::svg_image::{
 use crate::svg_path_data::{PathOp, new_path_op};
 use crate::svg_pattern::PatternFill;
 use crate::svg_picture::Picture;
+use crate::svg_recolor::Recolorings;
 use crate::svg_text_path::{Letter, clusters, cubic_at, distance};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -61,6 +62,8 @@ pub(crate) struct Raster<'a> {
     pub(crate) outer_clips: usize,
     /// What has been done for the filters of the image
     pub(crate) work: i64,
+    /// What the filters of the image recolored
+    pub(crate) recolorings: Recolorings,
     clips: HashMap<*const RefCell<SvgPath>, Rc<Vec<u16>>>,
     glyphs: Glyphs,
     drawn: HashMap<(*const Plane, bool), Rc<Pixels>>,
@@ -241,6 +244,7 @@ impl<'a> Raster<'a> {
             unit: [0.0; 2],
             outer_clips: 0,
             work: 0,
+            recolorings: Recolorings::default(),
             clips: HashMap::new(),
             glyphs: HashMap::new(),
             drawn: HashMap::new(),
@@ -295,7 +299,9 @@ impl<'a> Raster<'a> {
     fn draw_group(&mut self, plane: &mut Pixels, path: &SvgPath) {
         let Some(of) = &path.group else { return };
         let mut group = self.new_pixels(plane.channels.len() > 1);
-        self.draw(&mut group, &of.paths);
+        let steps = path.filter.as_ref().map_or(&[][..], |filter| &filter.recolor);
+        let paths = self.recolorings.paths(steps, &of.paths, &mut self.work);
+        self.draw(&mut group, &paths);
         let mut mask = None;
         if let Some(paths) = &of.mask {
             let mut pixels = self.new_pixels(!of.mask_alpha);
@@ -398,10 +404,12 @@ impl<'a> Raster<'a> {
         let mut part = Raster::new(self.fonts, MEAN_SIZE, MEAN_SIZE, matrix, (matrix[0] * matrix[3]).sqrt());
         part.work = self.work;
         part.glyphs = std::mem::take(&mut self.glyphs);
+        part.recolorings = std::mem::take(&mut self.recolorings);
         let mut plane = part.new_pixels(true);
         part.draw(&mut plane, &fill.tile.paths);
         self.work = part.work;
         self.glyphs = part.glyphs;
+        self.recolorings = part.recolorings;
         self.spent |= part.spent;
         self.unread |= part.unread;
         if part.spent {
@@ -1202,7 +1210,7 @@ impl<'a> Raster<'a> {
 }
 
 /// The bytes compressed, as those of a PNG are
-fn deflated(data: &[u8], level: u32) -> Vec<u8> {
+pub(crate) fn deflated(data: &[u8], level: u32) -> Vec<u8> {
     let mut deflater = Deflater::new(level);
     deflater.push(data);
     deflater.finish()

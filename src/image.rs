@@ -8,6 +8,7 @@ use crate::bytes::{crc32, exif_orientation, paeth, uint32};
 use crate::font::f;
 use crate::page::PageRef;
 use crate::pdf::Core;
+use crate::svg_picture::Colors;
 
 pub(crate) const MAX_DECODED_LENGTH: usize = 256 << 20;
 /// The largest image data of an interlaced PNG: 64 MiB. The whole image is
@@ -105,17 +106,22 @@ pub(crate) const ORIENTATION_MATRICES: [&str; 9] = [
 
 impl Image {
     pub fn new(core: &mut Core, data: &ImageData) -> Image {
-        Image::made(core, data, None)
+        Image::in_colors(core, data, &Colors::Own)
+    }
+
+    /// The image of the data in the colors
+    pub(crate) fn in_colors(core: &mut Core, data: &ImageData, colors: &Colors) -> Image {
+        Image::made(core, data, None, colors)
     }
 
     /// The image of the data, given: its samples, or its JPEG, moved into
     /// the PDF, not copied again (the same bytes as new)
     pub fn from(core: &mut Core, mut data: ImageData) -> Image {
         let stream = std::mem::take(&mut data.stream);
-        Image::made(core, &data, Some(stream))
+        Image::made(core, &data, Some(stream), &Colors::Own)
     }
 
-    fn made(core: &mut Core, data: &ImageData, stream: Option<Vec<u8>>) -> Image {
+    fn made(core: &mut Core, data: &ImageData, stream: Option<Vec<u8>>, colors: &Colors) -> Image {
         let mut img = Image {
             obj_number: 0,
             x: 0.0,
@@ -125,7 +131,7 @@ impl Image {
             orientation: 0,
             alt_description: String::new(),
         };
-        img.add_image_to_pdf(core, data, stream);
+        img.add_image_to_pdf(core, data, stream, colors);
         if data.physical_width > 0.0 && data.physical_height > 0.0 {
             img.w = data.physical_width;
             img.h = data.physical_height;
@@ -186,7 +192,7 @@ impl Image {
         p.add_emc();
     }
 
-    fn add_image_to_pdf(&mut self, c: &mut Core, d: &ImageData, stream: Option<Vec<u8>>) {
+    fn add_image_to_pdf(&mut self, c: &mut Core, d: &ImageData, stream: Option<Vec<u8>>, colors: &Colors) {
         if d.color_space == "DeviceCMYK" {
             c.fail(CMYK_REFUSED);
             return;
@@ -199,6 +205,18 @@ impl Image {
             ));
             append_stream(c, alpha);
             self.obj_number = c.obj_number();
+        }
+        let (mut palette, mut function) = (d.palette.as_ref(), 0);
+        match colors {
+            Colors::Own => {}
+            Colors::Palette(colors) => palette = Some(colors),
+            Colors::Function(samples) => {
+                c.new_obj();
+                c.s("<<\n/FunctionType 0\n/Domain [0 1 0 1 0 1]\n/Range [0 1 0 1 0 1]\n");
+                c.s("/Size [17 17 17]\n/BitsPerSample 8\n/Filter /FlateDecode\n/Length ");
+                append_stream(c, samples);
+                function = c.obj_number();
+            }
         }
         c.new_obj();
         c.s("<<\n/Type /XObject\n/Subtype /Image\n");
@@ -214,10 +232,15 @@ impl Image {
             }
         }
         c.s(&format!("/Width {}\n/Height {}\n", d.pixel_width, d.pixel_height));
-        if let Some(palette) = &d.palette {
+        if let Some(palette) = palette {
             // A string, encrypted when the PDF is
             let hex = c.hex_string(palette);
             c.s(&format!("/ColorSpace [/Indexed /DeviceRGB {} {hex}]\n", palette.len() / 3 - 1));
+        } else if function != 0 {
+            // Its three channels are colors of RGB and not inks, which PDF/A
+            // asks to be told
+            c.s(&format!("/ColorSpace [/DeviceN [/R /G /B] /DeviceRGB {function} 0 R "));
+            c.s("<</Subtype /NChannel /Process <</ColorSpace /DeviceRGB /Components [/R /G /B]>>>>]\n");
         } else {
             c.s(&format!("/ColorSpace /{}\n", d.color_space));
         }
