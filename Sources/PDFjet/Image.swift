@@ -128,8 +128,11 @@ public class Image : Drawable {
         try self.init(&objects, try Content.getFromStream(stream))
     }
 
-    private init(_ objects: inout [PDFobj], _ bytes: [UInt8]) throws {
-        let d = try ImageData(bytes)
+    private convenience init(_ objects: inout [PDFobj], _ bytes: [UInt8]) throws {
+        self.init(&objects, try ImageData(bytes))
+    }
+
+    init(_ objects: inout [PDFobj], _ d: ImageData) {
         use(d)
         if let colorSpace = d.colorSpace {
             var data = d.data
@@ -456,7 +459,7 @@ public class Image : Drawable {
 
     // Turn or flip the unit square of an image as stored into the image as
     // seen, for the Exif orientations 2 to 8.
-    private static let orientationMatrices = [
+    static let orientationMatrices = [
         "",
         "",
         "-1 0 0 1 1 0 cm\n",

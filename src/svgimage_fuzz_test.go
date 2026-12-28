@@ -80,6 +80,12 @@ func FuzzSVGImage(f *testing.F) {
 	f.Add(`<svg width="50" height="50"><style>@media print{g{fill:red}} g > .a, #b rect.a, *{fill:red;opacity:.5}` +
 		`stop{stop-color:red}</style><g class="a b" id="b" opacity="0.5"><rect class="a" width="9" height="9"/>` +
 		`<g><circle r="9" stroke="blue"/><text y="9">a</text></g></g></svg>`)
+	// Patterns, in each other and of a text, and a picture.
+	f.Add(`<svg width="50" height="50"><pattern id="p" width=".2" height="9" viewBox="0 0 9 9" ` +
+		`patternTransform="rotate(9)"><circle r="4" fill="url(#q) red"/></pattern><pattern id="q" href="#p" x="1" ` +
+		`patternUnits="userSpaceOnUse" patternContentUnits="objectBoundingBox"/><rect width="40" height="40" ` +
+		`fill="url(#p)" stroke="url(#q)"/><text y="20" fill="url(#p)">a</text><image width="9" height="50%" ` +
+		`preserveAspectRatio="xMidYMax slice" href="data:;base64,` + testPictureData + `"/></svg>`)
 	f.Fuzz(func(t *testing.T, svg string) {
 		fuzzRun(t, len(svg), func() {
 			fuzzDrawSVGDocument(t, svg, false)

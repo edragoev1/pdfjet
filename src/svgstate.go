@@ -81,6 +81,10 @@ type svgState struct {
 	gradients      map[string]*svgGradient
 	fillGradient   *svgGradient
 	strokeGradient *svgGradient
+	// The same of the patterns; the paint is the color after the url, if any
+	patterns      map[string]*svgPattern
+	fillPattern   *svgPattern
+	strokePattern *svgPattern
 }
 
 // svgMiterLimit is the stroke-miterlimit of SVG unless given; that of a PDF
@@ -162,19 +166,23 @@ func (state *svgState) setProperty(colorMap map[string]int32, name, value string
 			return nil
 		}
 		var gradient *svgGradient
+		var pattern *svgPattern
 		if strings.HasPrefix(value, "url(") {
 			gradient = state.gradients[svgURLId(value)]
+			pattern = state.patterns[svgURLId(value)]
 		}
 		if name == "fill" {
 			state.fill = paint
 			state.fillAlpha = alpha
 			state.fillCurrent = current
 			state.fillGradient = gradient
+			state.fillPattern = pattern
 		} else {
 			state.stroke = paint
 			state.strokeAlpha = alpha
 			state.strokeCurrent = current
 			state.strokeGradient = gradient
+			state.strokePattern = pattern
 		}
 	case "color":
 		c, alpha, ok, err := parseSVGColor(colorMap, value)
@@ -534,8 +542,8 @@ func (state *svgState) setFont(value string) {
 
 // parseSVGPaint reads the value of a fill or a stroke: none, currentColor, a
 // color, or a url of a gradient, which PDFjet draws in the mean color of its
-// stops, its color in the paints. A url of anything else, a pattern or an
-// element that is not there, is the color after it, which SVG draws when it
+// stops, its color in the paints. A url of anything else, a pattern, which
+// setProperty finds, or an element that is not there, is the color after it, which SVG draws when it
 // cannot draw the url, or none, as a browser draws it. ok is false for a
 // value that leaves the paint as it is inherited. none and currentColor are
 // keywords of CSS, in any case.

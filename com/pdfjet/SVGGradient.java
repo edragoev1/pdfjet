@@ -9,6 +9,7 @@ package com.pdfjet;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -114,21 +115,23 @@ class SVGGradient {
     // without stops is none, and is left out, as gradientColors leaves it out.
     static Map<String, SVGGradient> readGradients(
             Map<String, XMLNode> ids, ColorMap colorMap, SVGStyleSheet rules) {
+        Map<XMLNode, XMLNode> hrefs = new IdentityHashMap<XMLNode, XMLNode>();
         Map<String, SVGGradient> gradients = new HashMap<String, SVGGradient>();
         Map<XMLNode, List<Stop>> stopsOf = new HashMap<XMLNode, List<Stop>>();
+        Map<XMLNode, double[]> transforms = new HashMap<XMLNode, double[]>();
         for (Map.Entry<String, XMLNode> entry : ids.entrySet()) {
             XMLNode node = entry.getValue();
             if (!SVGImage.isGradient(node)) {
                 continue;
             }
             SVGGradient g = new SVGGradient();
+            g.transform = SVGState.IDENTITY;
             g.radial = node.getLocalName().equals("radialGradient");
             String[] names = {"x1", "y1", "x2", "y2"};
             if (g.radial) {
                 names = new String[] {"cx", "cy", "r", "fx", "fy", "fr"};
             }
             String units = "";
-            String transform = "";
             String spread = "";
             boolean haveUnits = false;
             boolean haveTransform = false;
@@ -140,23 +143,23 @@ class SVGGradient {
                     if (!g.geometry.containsKey(name)) {
                         String value = chain.getAttribute(name);
                         if (value != null) {
-                            g.geometry.put(name, value);
+                            g.geometry.put(name, SVGPattern.shortValue(value));
                         }
                     }
                 }
                 String value = chain.getAttribute("gradientUnits");
                 if (value != null && !haveUnits) {
-                    units = value;
+                    units = SVGPattern.shortValue(value);
                     haveUnits = true;
                 }
                 value = chain.getAttribute("gradientTransform");
                 if (value != null && !haveTransform) {
-                    transform = value;
+                    g.transform = SVGPattern.transformOf(transforms, chain, value);
                     haveTransform = true;
                 }
                 value = chain.getAttribute("spreadMethod");
                 if (value != null && !haveSpread) {
-                    spread = value;
+                    spread = SVGPattern.shortValue(value);
                     haveSpread = true;
                 }
                 if (!haveStops) {
@@ -170,17 +173,12 @@ class SVGGradient {
                         haveStops = true;
                     }
                 }
-                chain = ids.get(SVGImage.href(chain));
+                chain = SVGImage.hrefElement(ids, hrefs, chain);
             }
             if (!haveStops) {
                 continue;
             }
             g.userSpace = SVGState.trim(units).equals("userSpaceOnUse");
-            g.transform = SVGState.IDENTITY;
-            double[] m = SVGState.parseTransform(transform);
-            if (m != null) {
-                g.transform = m;
-            }
             spread = SVGState.trim(spread);
             if (spread.equals("reflect")) {
                 g.spread = SPREAD_REFLECT;

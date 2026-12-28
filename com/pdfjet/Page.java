@@ -397,6 +397,8 @@ final public class Page {
             return ((OptionalContentGroup) resource.source).addToObjects(objects);
         } else if (resource.source instanceof PageForm) {
             return ((PageForm) resource.source).addToObjects(this, objects);
+        } else if (resource.source instanceof SVGPicture.ReadPicture) {
+            return ((SVGPicture.ReadPicture) resource.source).addToObjects(objects);
         } else if (resource.source instanceof Font) {
             Font font = (Font) resource.source;
             number = font.objNumber;
@@ -430,7 +432,7 @@ final public class Page {
     }
 
     // Returns the name, the prefix and the number, of what complete adds to
-    // the objects of this page that was read: a fade, a stamp, a group or a form.
+    // the objects of this page that was read: a fade, a stamp, a group, a form or a picture.
     String readResourceName(String category, String prefix, int n, Object source) {
         return readResourceName(category, prefix, n, null, 0, source);
     }
@@ -3027,21 +3029,66 @@ final public class Page {
     // it is drawn: its bounding box on the page, and the color space of its
     // transparency group, or "" for none.
     PageForm endForm(float[] box, String group) {
-        restoreGraphicsState();
         StringBuilder bbox = new StringBuilder(64);
-        for (int i = 0; i < box.length; i++) {
+        appendNumbers(bbox, box, 0);
+        return endFormOf(bbox.toString(), group, "");
+    }
+
+    // Returns the tiling pattern whose tile was drawn since beginForm: its
+    // bounding box, how far one tile is from the next, across and up, and the
+    // matrix from its space to that of the form it is the color in.
+    PageForm endTiling(float[] bbox, float[] steps, float[] matrix) {
+        StringBuilder box = new StringBuilder(64);
+        for (int i = 0; i < bbox.length; i++) {
             if (i > 0) {
-                bbox.append(' ');
+                box.append(' ');
             }
-            bbox.append(new String(FastFloat.toByteArray(box[i]), StandardCharsets.US_ASCII));
+            appendPrecise(box, bbox[i]);
         }
-        PageForm drawn = new PageForm(bbox.toString(), group, buf.toByteArray(), form.resources);
+        StringBuilder tiling = new StringBuilder("/XStep ");
+        appendPrecise(tiling, steps[0]);
+        tiling.append(" /YStep ");
+        appendPrecise(tiling, steps[1]);
+        tiling.append(" /Matrix [ ").append(matrixOf(matrix)).append(" ]");
+        return endFormOf(box.toString(), "", tiling.toString());
+    }
+
+    private static void appendPrecise(StringBuilder buf, float value) {
+        buf.append(new String(FastFloat.toPreciseByteArray(value), StandardCharsets.US_ASCII));
+    }
+
+    // Appends the numbers from the first given, a space between them.
+    private static void appendNumbers(StringBuilder buf, float[] numbers, int first) {
+        for (int i = first; i < numbers.length; i++) {
+            if (i > first) {
+                buf.append(' ');
+            }
+            buf.append(new String(FastFloat.toByteArray(numbers[i]), StandardCharsets.US_ASCII));
+        }
+    }
+
+    // Returns the six numbers of a matrix: what it scales and turns by in more
+    // decimals than what it moves by.
+    static String matrixOf(float[] matrix) {
+        StringBuilder buf = new StringBuilder(96);
+        for (int i = 0; i < 4; i++) {
+            appendPrecise(buf, matrix[i]);
+            buf.append(' ');
+        }
+        appendNumbers(buf, matrix, 4);
+        return buf.toString();
+    }
+
+    // Ends the form being drawn.
+    private PageForm endFormOf(String bbox, String group, String tiling) {
+        restoreGraphicsState();
+        PageForm drawn = new PageForm(bbox, group, tiling, buf.toByteArray(), form.resources);
         buf = form.buf;
         renderingModeSet = form.renderingModeSet;
         form = form.outer;
         // The names of a page that was read are raised by a number of its own
         int base = (pageObj != null) ? resourceBase : -1;
-        String key = base + "\n" + drawn.bbox + "\n" + group + "\n"
+        String key = base + "\n" + bbox + "\n" + group + tiling + "\n"
                 + new String(drawn.content, StandardCharsets.ISO_8859_1);
         PageForm made = pdf.forms.get(key);
         if (made != null) {
@@ -3055,7 +3102,9 @@ final public class Page {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-            pdf.formNumbers.add(drawn.n);
+            if (tiling.isEmpty()) {
+                pdf.formNumbers.add(drawn.n);
+            }
         }
         pdf.forms.put(key, drawn);
         return drawn;
@@ -3100,6 +3149,43 @@ final public class Page {
         append(" gs\n");
     }
 
+    // Returns the name of the picture on the page, or in the form being drawn, and
+    // adds it to the PDF the first time, or returns "" when the PDF cannot hold it.
+    String pictureName(ImageData data) {
+        if (pageObj != null) {
+            SVGPicture.ReadPicture picture = pdf.readPictures.get(data);
+            if (picture == null) {
+                picture = new SVGPicture.ReadPicture(++pdf.readStamps, data);
+                pdf.readPictures.put(data, picture);
+            }
+            return readResourceName("/XObject", "/Pic", picture.n, picture);
+        }
+        Image image = pdf.pictures.get(data);
+        if (image == null) {
+            try {
+                image = new Image(pdf, data);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+            pdf.pictures.put(data, image);
+        }
+        if (image.objNumber == 0) {
+            return "";
+        }
+        return resourceName("/XObject", "/Im", image.objNumber, null, image.objNumber);
+    }
+
+    // Sets the color of the fill, or of the stroke, in the form being drawn to
+    // the tiling pattern.
+    void setTiling(PageForm tiling, boolean stroke) {
+        appendPattern(readResourceName("/Pattern", "/T", tiling.n, null, tiling.n,
+                (pageObj != null) ? tiling : null), stroke);
+    }
+
     // Sets the color of the fill, or of the stroke, in the form being drawn to
     // the shading of the entries, by the matrix to the coordinates of the page,
     // its six numbers written. A pattern is in the coordinates of the form it is
@@ -3115,7 +3201,11 @@ final public class Page {
         List<String> value = new ArrayList<String>(Arrays.asList(entries.split(" ")));
         value.add(0, "<<");
         value.add(">>");
-        String name = resourceName("/Pattern", "/P", n, value, 0);
+        appendPattern(resourceName("/Pattern", "/P", n, value, 0), stroke);
+    }
+
+    // Sets the color of the fill, or of the stroke, to the pattern of the name.
+    private void appendPattern(String name, boolean stroke) {
         if (stroke) {
             append("/Pattern CS\n" + name + " SCN\n");
             penColorWritten = false;
@@ -4793,7 +4883,7 @@ final public class Page {
         final String name;
         final List<String> value;
         final int number;
-        // A fade, a stamp, a group or a form of an SVG image, whose objects
+        // A fade, a stamp, a group, or a form or a picture of an SVG image, whose objects
         // complete adds to the objects, or a font a form draws text in
         final Object source;
 

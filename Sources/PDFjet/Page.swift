@@ -337,6 +337,8 @@ public class Page {
             return group.addToObjects(&objects)
         } else if let form = resource.source as? PageForm {
             return form.addToObjects(self, &objects)
+        } else if let picture = resource.source as? ReadPicture {
+            return picture.addToObjects(&objects)
         } else if let font = resource.source as? Font {
             number = font.objNumber
             if font.pdfIdentity == nil {
@@ -365,8 +367,8 @@ public class Page {
     }
 
     // Returns the name, the prefix and the number, of what complete adds to
-    // the objects of this page that was read: a fade, a stamp, a group or a
-    // form.
+    // the objects of this page that was read: a fade, a stamp, a group, a form
+    // or a picture.
     final func readResourceName(_ category: String, _ prefix: String, _ n: Int, _ source: AnyObject) -> String {
         return readResourceName(category, prefix, n, [], 0, source)
     }
@@ -4497,8 +4499,8 @@ public class Page {
         let name: String
         let value: [String]
         let number: Int
-        // A fade, a stamp, a group or a form, whose objects complete adds to the
-        // objects, or the font a form draws text in
+        // A fade, a stamp, a group, a form or a picture, whose objects complete
+        // adds to the objects, or the font a form draws text in
         let source: AnyObject?
     }
 

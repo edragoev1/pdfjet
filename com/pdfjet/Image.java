@@ -122,6 +122,9 @@ final public class Image implements Drawable {
         this(objects, Content.getFromStream(inputStream));
     }
 
+    private Image() {
+    }
+
     private Image(List<PDFobj> objects, byte[] bytes) throws Exception {
         decode(bytes, null, objects);
     }
@@ -146,6 +149,26 @@ final public class Image implements Drawable {
         }
         setPhysicalSize(d.physicalWidth, d.physicalHeight);
         setOrientation(d.orientation);
+    }
+
+    // Adds the image of the data to the objects of a PDF that was read, and
+    // returns the number of its object.
+    static int addToObjects(List<PDFobj> objects, ImageData data) {
+        Image image = new Image();
+        try {
+            image.use(data, null, objects);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        return image.objNumber;
+    }
+
+    // Returns the lines that turn an image of the Exif orientation of the data,
+    // or "" for one that is upright.
+    static String orientationMatrix(ImageData data) {
+        return (data.orientation < 2 || data.orientation > 8) ? "" : ORIENTATION_MATRICES[data.orientation];
     }
 
     // Adds the image to the objects when there are any, or else to the pdf.

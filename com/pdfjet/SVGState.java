@@ -71,6 +71,10 @@ class SVGState {
     Map<String, SVGGradient> gradients = null;
     SVGGradient fillGradient = null;
     SVGGradient strokeGradient = null;
+    // The same of the patterns; the paint is the color after the url, if any
+    Map<String, SVGPattern> patterns = null;
+    SVGPattern fillPattern = null;
+    SVGPattern strokePattern = null;
 
     /**
      * The state of the svg element before its attributes: an SVG fills black,
@@ -124,6 +128,9 @@ class SVGState {
         this.gradients = parent.gradients;
         this.fillGradient = parent.fillGradient;
         this.strokeGradient = parent.strokeGradient;
+        this.patterns = parent.patterns;
+        this.fillPattern = parent.fillPattern;
+        this.strokePattern = parent.strokePattern;
     }
 
     // Splits the text at every separator, keeping the empty parts, as the
@@ -491,9 +498,9 @@ class SVGState {
 
     // Sets the fill or the stroke: none, currentColor, a color, or a url of a
     // gradient, which PDFjet draws as the gradient itself where it can
-    // (fillGradient, strokeGradient), or else in the mean color of its stops. A url of
-    // anything else, a pattern or an element that is not there, is the color
-    // after it, which SVG draws when it cannot draw the url, or none, as a
+    // (fillGradient, strokeGradient), or else in the mean color of its stops. A url
+    // of anything else, a pattern (fillPattern, strokePattern) or an element that
+    // is not there, is the color after it, which SVG draws when it cannot draw the url, or none, as a
     // browser draws it. A value it cannot read leaves the paint as it is
     // inherited. none and currentColor are keywords of CSS, in any case.
     private void setPaint(ColorMap colorMap, String name, String value) {
@@ -529,20 +536,24 @@ class SVGState {
             paint = c;
         }
         SVGGradient shading = null;
+        SVGPattern pattern = null;
         if (given.startsWith("url(")) {
             String id = urlId(given);
             shading = (id == null || gradients == null) ? null : gradients.get(id);
+            pattern = (id == null || patterns == null) ? null : patterns.get(id);
         }
         if (name.equals("fill")) {
             this.fill = paint;
             this.fillAlpha = alpha[0];
             this.fillCurrent = current;
             this.fillGradient = shading;
+            this.fillPattern = pattern;
         } else {
             this.stroke = paint;
             this.strokeAlpha = alpha[0];
             this.strokeCurrent = current;
             this.strokeGradient = shading;
+            this.strokePattern = pattern;
         }
     }
 
@@ -962,22 +973,22 @@ class SVGState {
     static double[] parseTransform(String text) {
         double[] matrix = IDENTITY;
         String rest = trim(text);
-        while (!rest.isEmpty()) {
-            int open = rest.indexOf('(');
-            int end = rest.indexOf(')');
+        int next = 0;   // Where the next transform is: the rest was copied for each
+        while (next < rest.length()) {
+            int open = rest.indexOf('(', next);
+            int end = rest.indexOf(')', next);
             if (open < 0 || end < open) {
                 return null;
             }
-            String name = trim(rest.substring(0, open));
+            String name = trim(rest.substring(next, open));
             double[] args = parseNumbers(rest.substring(open + 1, end));
             if (args == null) {
                 return null;
             }
-            int next = end + 1;
+            next = end + 1;
             while (next < rest.length() && " \t\r\n,".indexOf(rest.charAt(next)) >= 0) {
                 next++;
             }
-            rest = rest.substring(next);
             double[] m;
             if (name.equals("matrix") && args.length == 6) {
                 m = new double[] {args[0], args[1], args[2], args[3], args[4], args[5]};

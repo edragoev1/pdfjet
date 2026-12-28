@@ -306,6 +306,8 @@ public class Page {
             return ((OptionalContentGroup) resource.source).AddToObjects(objects);
         } else if (resource.source is PageForm) {
             return ((PageForm) resource.source).AddToObjects(this, objects);
+        } else if (resource.source is ReadPicture) {
+            return ((ReadPicture) resource.source).AddToObjects(objects);
         } else if (resource.source is Font) {
             Font font = (Font) resource.source;
             number = font.objNumber;
@@ -334,7 +336,8 @@ public class Page {
     }
 
     // Returns the name, the prefix and the number, of what Complete adds to
-    // the objects of this page that was read: a fade, a stamp, a group or a form.
+    // the objects of this page that was read: a fade, a stamp, a group, a form or
+    // a picture.
     internal String ReadResourceName(String category, String prefix, int n, Object source) {
         return ReadResourceName(category, prefix, n, null, 0, source);
     }
@@ -3001,26 +3004,59 @@ public class Page {
     // often it is drawn: its bounding box on the page, and the color space of
     // its transparency group, or null for none.
     internal PageForm EndForm(float[] box, String group) {
-        RestoreGraphicsState();
         PageForm drawn = new PageForm();
+        drawn.bbox = NumbersOf(box, 0);
         drawn.group = group;
+        return EndFormOf(drawn);
+    }
+
+    // Returns the tiling pattern whose tile was drawn since BeginForm: its
+    // bounding box, how far one tile is from the next, across and up, and the
+    // matrix from its space to that of the form it is the color in.
+    internal PageForm EndTiling(float[] bbox, float[] steps, float[] matrix) {
+        PageForm drawn = new PageForm();
+        drawn.bbox = NumbersOf(bbox, bbox.Length);
+        drawn.tiling = "/XStep " + Precise(steps[0]) + " /YStep " + Precise(steps[1])
+                + " /Matrix [ " + MatrixOf(matrix) + " ]";
+        return EndFormOf(drawn);
+    }
+
+    // Returns the six numbers of a matrix: what it scales and turns by in more
+    // decimals than what it moves by.
+    internal static String MatrixOf(float[] matrix) {
+        return NumbersOf(matrix, 4);
+    }
+
+    // Returns the numbers, a space between them, the first of them, as many as
+    // precise, in more decimals.
+    private static String NumbersOf(float[] numbers, int precise) {
+        StringBuilder buffer = new StringBuilder(96);
+        for (int i = 0; i < numbers.Length; i++) {
+            if (i > 0) {
+                buffer.Append(' ');
+            }
+            buffer.Append((i < precise) ? Precise(numbers[i])
+                    : Encoding.ASCII.GetString(FastFloat.ToByteArray(numbers[i])));
+        }
+        return buffer.ToString();
+    }
+
+    private static String Precise(float value) {
+        return Encoding.ASCII.GetString(FastFloat.ToPreciseByteArray(value));
+    }
+
+    // Ends the form being drawn.
+    private PageForm EndFormOf(PageForm drawn) {
+        RestoreGraphicsState();
         drawn.content = buf.ToArray();
         drawn.resources = form.resources;
         buf = form.buf;
         renderingModeSet = form.renderingModeSet;
         form = form.outer;
-        StringBuilder bbox = new StringBuilder(64);
-        for (int i = 0; i < box.Length; i++) {
-            if (i > 0) {
-                bbox.Append(' ');
-            }
-            bbox.Append(Encoding.ASCII.GetString(FastFloat.ToByteArray(box[i])));
-        }
-        drawn.bbox = bbox.ToString();
         // The names of a page that was read are raised by a number of its own
         int raised = (pageObj != null) ? resourceBase : -1;
-        String key = raised.ToString(CultureInfo.InvariantCulture) + "\n" + drawn.bbox + "\n" + group + "\n"
-                + Encoding.Latin1.GetString(drawn.content);
+        String key = raised.ToString(CultureInfo.InvariantCulture) + "\n" + drawn.bbox + "\n"
+                + drawn.group + drawn.tiling + "\n" + Encoding.Latin1.GetString(drawn.content);
         PageForm made;
         if (pdf.forms.TryGetValue(key, out made)) {
             return made;
@@ -3029,7 +3065,9 @@ public class Page {
             drawn.n = ++pdf.readStamps;     // Named among the stamps
         } else {
             drawn.Write(pdf);
-            pdf.formNumbers.Add(drawn.n);
+            if (drawn.tiling == null) {
+                pdf.formNumbers.Add(drawn.n);
+            }
         }
         pdf.forms[key] = drawn;
         return drawn;
@@ -3066,6 +3104,36 @@ public class Page {
         Append(" gs\n");
     }
 
+    // Returns the name of the picture on the page, or in the form being drawn,
+    // and adds it to the PDF the first time, or returns null when the PDF cannot
+    // hold it.
+    internal String PictureName(ImageData data) {
+        if (pageObj != null) {
+            ReadPicture picture;
+            if (!pdf.readPictures.TryGetValue(data, out picture)) {
+                picture = new ReadPicture(++pdf.readStamps, data);
+                pdf.readPictures[data] = picture;
+            }
+            return ReadResourceName("/XObject", "/Pic", picture.n, picture);
+        }
+        Image image;
+        if (!pdf.pictures.TryGetValue(data, out image)) {
+            image = new Image(pdf, data);
+            pdf.pictures[data] = image;
+        }
+        if (image.objNumber == 0) {
+            return null;
+        }
+        return ResourceName("/XObject", "/Im", image.objNumber, null, image.objNumber);
+    }
+
+    // Sets the color of the fill, or of the stroke, in the form being drawn to
+    // the tiling pattern.
+    internal void SetTiling(PageForm tiling, bool stroke) {
+        AppendPattern(ReadResourceName("/Pattern", "/T", tiling.n, null, tiling.n,
+                (pageObj != null) ? tiling : null), stroke);
+    }
+
     // Sets the color of the fill, or of the stroke, in the form being drawn to
     // the shading of the entries, by the matrix to the coordinates of the page,
     // its six numbers written. A pattern is in the coordinates of the form it
@@ -3081,7 +3149,11 @@ public class Page {
         List<String> value = new List<String>(entries.Split(' '));
         value.Insert(0, "<<");
         value.Add(">>");
-        String name = ResourceName("/Pattern", "/P", n, value, 0);
+        AppendPattern(ResourceName("/Pattern", "/P", n, value, 0), stroke);
+    }
+
+    // Sets the color of the fill, or of the stroke, to the pattern of the name.
+    private void AppendPattern(String name, bool stroke) {
         if (stroke) {
             Append("/Pattern CS\n" + name + " SCN\n");
             penColorWritten = false;
@@ -4499,8 +4571,8 @@ public class Page {
         internal readonly String name;
         internal readonly List<String> value;
         internal readonly int number;
-        // A fade, a stamp, a group or a form of an SVG image, whose objects
-        // Complete adds to the objects, or a font a form draws text in
+        // A fade, a stamp, a group, a form or a picture of an SVG image, whose
+        // objects Complete adds to the objects, or a font a form draws text in
         internal readonly Object source;
 
         internal ReadResource(String category, String name, List<String> value, int number, Object source) {

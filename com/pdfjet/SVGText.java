@@ -79,6 +79,7 @@ class SVGText {
         float strokeAlpha;
         float strokeWidth;          // In the user space of the text element
         SVGGradient fillGradient;   // The gradient the fill is, or null; a stroke is drawn in its mean color
+        SVGPattern.Fill fillPattern;    // The same of a pattern, without where its tiles are
         boolean strokeFirst;
         JoinStyle lineJoin;
         float miterLimit;
@@ -278,6 +279,33 @@ class SVGText {
     // element, from the ascent to the descent of its fonts, once its runs are
     // placed. spent is as in SVGGradient.fill.
     Paint gradient(SVGGradient g, int color, float alpha, int[] spent) {
+        SVGState state = new SVGState();
+        state.matrix = matrix;
+        state.viewport = viewport;
+        SVGGradient.Fill f = g.fill(state, bounds(), 0.0, spent);
+        if (f == null) {
+            return new Paint(color, alpha, null);
+        }
+        alpha = (float) (((double) alpha)*f.alpha);
+        if (f.solid) {
+            return new Paint(f.color, alpha, null);
+        }
+        return new Paint(color, alpha, f);
+    }
+
+    // Returns how a run of the text is drawn in the pattern of it, or null when it
+    // cannot be. The bounding box is as for a gradient.
+    SVGPattern.Fill pattern(SVGPattern.Fill f) {
+        SVGPattern.Fill fill = f.pattern.fill(matrix, viewport, bounds());
+        if (fill != null) {
+            fill.tile = f.tile;
+        }
+        return fill;
+    }
+
+    // Returns two corners of the bounding box of the text, once its runs are
+    // placed.
+    private List<PathOp> bounds() {
         boolean first = true;
         float x0 = 0f;
         float y0 = 0f;
@@ -306,17 +334,6 @@ class SVGText {
         SVGImage.ShapeBuilder b = new SVGImage.ShapeBuilder();
         b.moveTo((double) x0, (double) y0);
         b.lineTo((double) x1, (double) y1);
-        SVGState state = new SVGState();
-        state.matrix = matrix;
-        state.viewport = viewport;
-        SVGGradient.Fill f = g.fill(state, b.operations, 0.0, spent);
-        if (f == null) {
-            return new Paint(color, alpha, null);
-        }
-        alpha = (float) (((double) alpha)*f.alpha);
-        if (f.solid) {
-            return new Paint(f.color, alpha, null);
-        }
-        return new Paint(color, alpha, f);
+        return b.operations;
     }
 }   // End of SVGText.java

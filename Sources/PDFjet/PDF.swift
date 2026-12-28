@@ -34,6 +34,8 @@ public final class PDF {
     var forms = [[UInt8] : PageForm]()
     var formNumbers = [Int]()
     var patterns = [String : Int]()   // The gradients of strokes and texts, by their entries
+    var pictures = [SVGPictureData : Image]()           // The pictures in SVG images
+    var readPictures = [SVGPictureData : ReadPicture]() // Those on pages that were read
     var stamps = [Stamp]()
     var compliance = Compliance.PDF_1_7
 

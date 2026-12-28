@@ -79,6 +79,7 @@ internal class SVGText {
         internal float strokeAlpha;
         internal float strokeWidth;         // In the user space of the text element
         internal SVGGradient fillGradient;  // The gradient the fill is, or null; a stroke is in its mean color
+        internal SVGPatternFill fillPattern;    // The same of a pattern, without where its tiles are
         internal bool strokeFirst;
         internal JoinStyle lineJoin;
         internal float miterLimit;
@@ -262,6 +263,34 @@ internal class SVGText {
     // whole text element, from the ascent to the descent of its fonts, once its
     // runs are placed. spent is as in Fill.
     internal SVGGradientFill Gradient(SVGGradient g, ref int color, ref float alpha, ref int spent) {
+        SVGState state = new SVGState();
+        state.matrix = matrix;
+        state.viewport = viewport;
+        SVGGradientFill f = g.Fill(state, Bounds(), 0.0, ref spent);
+        if (f == null) {
+            return null;
+        }
+        alpha = (float) (((double) alpha) * f.alpha);
+        if (f.solid) {
+            color = f.color;
+            return null;
+        }
+        return f;
+    }
+
+    // Returns how a run of the text is drawn in the pattern of it, or null when
+    // it cannot be. The bounding box is as for a gradient.
+    internal SVGPatternFill Pattern(SVGPatternFill f) {
+        SVGPatternFill fill = f.pattern.Fill(matrix, viewport, Bounds());
+        if (fill != null) {
+            fill.tile = f.tile;
+        }
+        return fill;
+    }
+
+    // Returns two corners of the bounding box of the text, once its runs are
+    // placed.
+    private List<PathOp> Bounds() {
         bool first = true;
         float x0 = 0f;
         float y0 = 0f;
@@ -288,20 +317,7 @@ internal class SVGText {
             }
             first = false;
         }
-        List<PathOp> operations = new List<PathOp> {new PathOp('M', x0, y0), new PathOp('L', x1, y1)};
-        SVGState state = new SVGState();
-        state.matrix = matrix;
-        state.viewport = viewport;
-        SVGGradientFill f = g.Fill(state, operations, 0.0, ref spent);
-        if (f == null) {
-            return null;
-        }
-        alpha = (float) (((double) alpha) * f.alpha);
-        if (f.solid) {
-            color = f.color;
-            return null;
-        }
-        return f;
+        return new List<PathOp> {new PathOp('M', x0, y0), new PathOp('L', x1, y1)};
     }
 }   // End of SVGText.cs
 }   // End of PDFjet.NET namespace

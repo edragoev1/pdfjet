@@ -115,6 +115,9 @@ final public class PDF {
     final List<Integer> formNumbers = new ArrayList<Integer>();     // The numbers of their objects
     // The gradients of strokes and texts, by their entries
     final Map<String, Integer> patterns = new HashMap<String, Integer>();
+    // The pictures in SVG images, and those on pages that were read
+    final Map<ImageData, Image> pictures = new HashMap<ImageData, Image>();
+    final Map<ImageData, SVGPicture.ReadPicture> readPictures = new HashMap<ImageData, SVGPicture.ReadPicture>();
     // The fonts PDFjet carries that the document draws in, by their files
     final Map<String, Font> bundledFonts = new HashMap<String, Font>();
     List<Stamp> stamps = new ArrayList<Stamp>();

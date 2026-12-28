@@ -24,13 +24,15 @@ class PageForm {
     int n;                  // The number of its object, or on a page that was read of its name
     final String bbox;
     final String group;     // The color space of its transparency group, or "" for a form that is none
+    final String tiling;    // Of a tiling pattern, which is no form: its steps and its matrix, or ""
     byte[] content;
     final List<Page.ReadResource> resources;
     PDFobj object = null;   // On a page that was read, once it is added to the objects
 
-    PageForm(String bbox, String group, byte[] content, List<Page.ReadResource> resources) {
+    PageForm(String bbox, String group, String tiling, byte[] content, List<Page.ReadResource> resources) {
         this.bbox = bbox;
         this.group = group;
+        this.tiling = tiling;
         this.content = content;
         this.resources = resources;
     }
@@ -70,8 +72,16 @@ class PageForm {
     // Returns the dictionary of the form up to its filter and its length, each
     // of its resources the value given for it.
     private List<String> entries(Function<Page.ReadResource, List<String>> value) {
-        List<String> dict = new ArrayList<String>(
-                Arrays.asList("<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "["));
+        List<String> dict = new ArrayList<String>();
+        if (tiling.isEmpty()) {
+            dict.addAll(Arrays.asList("<<", "/Type", "/XObject", "/Subtype", "/Form"));
+        } else {
+            dict.addAll(Arrays.asList(
+                    "<<", "/Type", "/Pattern", "/PatternType", "1", "/PaintType", "1", "/TilingType", "1"));
+            dict.addAll(Arrays.asList(tiling.split(" ")));
+        }
+        dict.add("/BBox");
+        dict.add("[");
         dict.addAll(Arrays.asList(bbox.split(" ")));
         dict.add("]");
         if (!group.isEmpty()) {

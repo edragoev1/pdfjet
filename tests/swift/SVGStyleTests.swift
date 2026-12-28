@@ -116,7 +116,7 @@ import Testing
         let svg = "<svg><style>" + String(repeating: "g g g g g g g g g g rect,", count: 3000) + "x{fill:red}</style>"
                 + String(repeating: "<g>", count: 40) + String(repeating: "<rect/>", count: 3000)
                 + String(repeating: "</g>", count: 40) + "</svg>"
-        let limit = Duration.seconds(10)
+        let limit = Duration.seconds(30)    // A debug build, with other tests at the same time, takes 9
         let time = shortestTime(limit) {
             let error = #expect(throws: PDFjetError.self) {
                 _ = try SVGImage(stream: InputStream(data: Data(svg.utf8)))

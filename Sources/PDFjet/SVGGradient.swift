@@ -488,7 +488,7 @@ struct SVGGradient {
     // The length of the vector x, y, as the other ports compute it: the
     // larger of the two times the square root of 1 plus the square of their
     // ratio, so that the result is the same to the last bit.
-    private static func hypot(_ x: Double, _ y: Double) -> Double {
+    static func hypot(_ x: Double, _ y: Double) -> Double {
         var p = abs(x)
         var q = abs(y)
         if p.isInfinite || q.isInfinite {
@@ -532,6 +532,7 @@ extension SVGImage {
     func readGradients() throws -> [[UInt8]: SVGGradient] {
         var gradients = [[UInt8]: SVGGradient]()
         var stopsOf = [ObjectIdentifier: [SVGStop]]()
+        var transforms = [ObjectIdentifier: [Double]]()
         for (id, node) in ids {
             if !SVGImage.isGradient(node) {
                 continue
@@ -540,7 +541,7 @@ extension SVGImage {
             g.radial = node.getLocalName() == "radialGradient"
             let names = g.radial ? ["cx", "cy", "r", "fx", "fy", "fr"] : ["x1", "y1", "x2", "y2"]
             var units: String? = nil
-            var transform: String? = nil
+            var haveTransform = false
             var spread: String? = nil
             var haveStops = false
             var chain: PDFjetXMLNode? = node
@@ -548,17 +549,18 @@ extension SVGImage {
             while i < 10, let element = chain, SVGImage.isGradient(element) {
                 for name in names where g.geometry[name] == nil {
                     if let value = element.getAttribute(name) {
-                        g.geometry[name] = value
+                        g.geometry[name] = SVGImage.short(value)
                     }
                 }
                 if units == nil {
-                    units = element.getAttribute("gradientUnits")
+                    units = element.getAttribute("gradientUnits").map(SVGImage.short)
                 }
-                if transform == nil {
-                    transform = element.getAttribute("gradientTransform")
+                if !haveTransform, let value = element.getAttribute("gradientTransform") {
+                    g.transform = SVGImage.transform(of: element, value, &transforms)
+                    haveTransform = true
                 }
                 if spread == nil {
-                    spread = element.getAttribute("spreadMethod")
+                    spread = element.getAttribute("spreadMethod").map(SVGImage.short)
                 }
                 if !haveStops {
                     var stops = stopsOf[ObjectIdentifier(element)]
@@ -571,14 +573,13 @@ extension SVGImage {
                         haveStops = true
                     }
                 }
-                chain = SVGImage.href(element).flatMap { ids[Array($0.utf8)] }
+                chain = target(of: element)
                 i += 1
             }
             if !haveStops {
                 continue
             }
             g.userSpace = SVGState.trimSpace(units ?? "") == "userSpaceOnUse"
-            g.transform = SVGState.parseTransform(transform ?? "") ?? SVGState.identity
             switch SVGState.trimSpace(spread ?? "") {
             case "reflect":
                 g.spread = SVGGradient.SPREAD_REFLECT

@@ -63,6 +63,10 @@ struct SVGState {
     var gradients: [[UInt8]: SVGGradient]? = nil
     var fillGradient: SVGGradient? = nil
     var strokeGradient: SVGGradient? = nil
+    // The same of the patterns, nil for a file of none; the paint is the color after the url, if any
+    var patterns: [[UInt8]: SVGPattern]? = nil
+    var fillPattern: SVGPattern? = nil
+    var strokePattern: SVGPattern? = nil
 
     // The matrices of transforms are [a b c d e f], which take x, y to
     // a*x + c*y + e, b*x + d*y + f, as SVG writes them.
@@ -114,19 +118,23 @@ struct SVGState {
                 return
             }
             var gradient: SVGGradient? = nil
+            var pattern: SVGPattern? = nil
             if SVGState.hasPrefix(value, "url("), let id = SVGState.urlId(value) {
                 gradient = gradients?[Array(id.utf8)]
+                pattern = patterns?[Array(id.utf8)]
             }
             if name == "fill" {
                 fill = color
                 fillAlpha = alpha
                 fillCurrent = current
                 fillGradient = gradient
+                fillPattern = pattern
             } else {
                 stroke = color
                 strokeAlpha = alpha
                 strokeCurrent = current
                 strokeGradient = gradient
+                strokePattern = pattern
             }
         case "color":
             do {
@@ -412,9 +420,9 @@ struct SVGState {
 
     // Reads the value of a fill or a stroke: none, currentColor, a color, or a
     // url of a gradient, which PDFjet draws in the mean color of its stops. A
-    // url of anything else, a pattern or an element that is not there, is the
-    // color after it, which SVG draws when it cannot draw the url, or none, as
-    // a browser draws it. Returns the paint and whether it is currentColor, or
+    // url of anything else, a pattern, which setProperty finds, or an element that
+    // is not there, is the color after it, which SVG draws when it cannot draw
+    // the url, or none, as a browser draws it. Returns the paint and whether it is currentColor, or
     // nil for a value that leaves the paint as it is inherited.
     private static func parsePaint(_ value: String, _ paints: [[UInt8]: Int32]?) throws -> (Int32, Float, Bool)? {
         var value = value

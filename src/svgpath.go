@@ -34,6 +34,10 @@ type svgPath struct {
 	gradient    *svgGradientFill // The gradient the fill is, or nil for its color
 	// The gradient the stroke is, or nil for its color
 	strokeGradient *svgGradientFill
+	// The pattern the fill and the stroke are, or nil
+	pattern       *svgPatternFill
+	strokePattern *svgPatternFill
+	picture       *svgPicture // Of an image element, whose operations are its bounding box
 	// Of an element with a mask or an opacity, which has no operations: what it
 	// draws, its opacity, and what its mask draws, or nil, whose alpha fades it,
 	// or else its luminosity
@@ -56,4 +60,16 @@ func svgAreChosen(choices []svgChoice) bool {
 		}
 	}
 	return true
+}
+
+// transformPaints moves the patterns and the picture of the path by the matrix.
+func (path *svgPath) transformPaints(m [6]float64) {
+	for _, pattern := range []*svgPatternFill{path.pattern, path.strokePattern} {
+		if pattern != nil {
+			pattern.matrix = svgMultiply(m, pattern.matrix)
+		}
+	}
+	if path.picture != nil {
+		path.picture.matrix = svgMultiply(m, path.picture.matrix)
+	}
 }

@@ -97,34 +97,37 @@ type svgGradientFill struct {
 func (r *svgReader) readGradients() (map[string]*svgGradient, error) {
 	gradients := make(map[string]*svgGradient)
 	stopsOf := make(map[*xmlparser.XMLNode][]svgStop)
+	transforms := make(map[*xmlparser.XMLNode][6]float64)
 	for id, node := range r.ids {
 		if !isSVGGradient(node) {
 			continue
 		}
-		g := &svgGradient{radial: node.LocalName() == "radialGradient", geometry: make(map[string]string)}
+		g := &svgGradient{radial: node.LocalName() == "radialGradient", geometry: make(map[string]string),
+			transform: svgIdentity}
 		names := []string{"x1", "y1", "x2", "y2"}
 		if g.radial {
 			names = []string{"cx", "cy", "r", "fx", "fy", "fr"}
 		}
-		var units, transform, spread string
+		var units, spread string
 		haveUnits, haveTransform, haveSpread, haveStops := false, false, false, false
 		chain := node
 		for i := 0; i < 10 && chain != nil && isSVGGradient(chain); i++ {
 			for _, name := range names {
 				if _, found := g.geometry[name]; !found {
 					if value, ok := chain.Attribute(name); ok {
-						g.geometry[name] = value
+						g.geometry[name] = svgShort(value)
 					}
 				}
 			}
 			if value, ok := chain.Attribute("gradientUnits"); ok && !haveUnits {
-				units, haveUnits = value, true
+				units, haveUnits = svgShort(value), true
 			}
 			if value, ok := chain.Attribute("gradientTransform"); ok && !haveTransform {
-				transform, haveTransform = value, true
+				g.transform = svgTransformOf(transforms, chain, value)
+				haveTransform = true
 			}
 			if value, ok := chain.Attribute("spreadMethod"); ok && !haveSpread {
-				spread, haveSpread = value, true
+				spread, haveSpread = svgShort(value), true
 			}
 			if !haveStops {
 				stops, read := stopsOf[chain]
@@ -147,10 +150,6 @@ func (r *svgReader) readGradients() (map[string]*svgGradient, error) {
 			continue
 		}
 		g.userSpace = strings.TrimSpace(units) == "userSpaceOnUse"
-		g.transform = svgIdentity
-		if m, ok := parseSVGTransform(transform); ok {
-			g.transform = m
-		}
 		switch strings.TrimSpace(spread) {
 		case "reflect":
 			g.spread = svgSpreadReflect

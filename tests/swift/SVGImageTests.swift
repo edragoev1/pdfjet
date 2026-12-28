@@ -864,15 +864,39 @@ import Testing
                 + String(repeating: "</tspan>", count: levels) + "</text>", 2)
     }
 
+    // Patterns, each of a shape in the next.
+    private func patternChain(_ n: Int) -> String {
+        let patterns = (0..<n).map {
+            "<pattern id=\"p\($0)\" width=\"9\" height=\"9\" patternUnits=\"userSpaceOnUse\">"
+                    + "<rect width=\"9\" height=\"9\" fill=\"url(#p\($0 + 1)) red\"/></pattern>"
+        }
+        return "<svg width=\"10\" height=\"10\">" + patterns.joined()
+                + "<g><rect width=\"9\" height=\"9\" stroke=\"url(#p0)\"/></g></svg>"
+    }
+
+    // Patterns, each of a text of nested tspans in the next.
+    private func patternTexts(_ n: Int, _ depth: Int) -> String {
+        func text(_ i: Int) -> String {
+            return "<text>" + String(repeating: "<tspan>", count: depth)
+                    + "<tspan fill=\"url(#p\(i)) red\">a</tspan>" + String(repeating: "</tspan>", count: depth) + "</text>"
+        }
+        let patterns = (0..<n).map {
+            "<pattern id=\"p\($0)\" width=\"9\" height=\"9\" patternUnits=\"userSpaceOnUse\">\(text($0 + 1))</pattern>"
+        }
+        return "<svg width=\"10\" height=\"10\">" + patterns.joined() + text(0) + "</svg>"
+    }
+
     // A secondary thread of Apple's has a stack of 512 KB, and an overflow
     // kills the process.
     @Test func theDepthOfWhatIsDrawnIsLimitedOnASmallStack() throws {
         let finished = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var failures = [String]()
-        let accepted = [useChain(22), markerChain(14), maskChain(45),
+        let accepted = [useChain(22), markerChain(14), maskChain(45), patternChain(22),
+                patternTexts(14, 0), patternTexts(10, 1), patternTexts(1, 20),
                 nested("<g>", "</g>", "<rect width=\"1\" height=\"1\"/>", 46),
                 tspans(43)]
-        let refused = [useChain(23), useChain(2000), markerChain(15), maskChain(46), tspans(44),
+        let refused = [useChain(23), useChain(2000), markerChain(15), maskChain(46), patternChain(23),
+                patternTexts(15, 0), patternTexts(1, 21), patternTexts(9, 40), tspans(44),
                 nested("<g>", "</g>", "<rect width=\"1\" height=\"1\"/>", 47), nested("<g>", "</g>", "", 250)]
         let thread = Thread {
             for svg in accepted {

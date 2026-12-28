@@ -22,6 +22,7 @@ type pageForm struct {
 	n         int // The number of its object, or on a page that was read of its name
 	bbox      string
 	group     string // The color space of its transparency group, or "" for a form that is none
+	tiling    string // Of a tiling pattern, which is no form: its steps and its matrix
 	content   []byte
 	resources []readResource
 	object    *PDFobj // On a page that was read, once it is added to the objects
@@ -54,26 +55,61 @@ func (page *Page) beginForm() {
 // often it is drawn: its bounding box on the page, and the color space of its
 // transparency group, or "" for none.
 func (page *Page) endForm(box [4]float32, group string) *pageForm {
+	return page.endFormOf(&pageForm{bbox: string(appendNumbers(nil, box[:])), group: group})
+}
+
+// endTiling returns the tiling pattern whose tile was drawn since beginForm: its
+// bounding box, how far one tile is from the next, across and up, and the
+// matrix from its space to that of the form it is the color in.
+func (page *Page) endTiling(bbox, steps, matrix []float32) *pageForm {
+	tiling := "/XStep " + string(fastfloat.AppendPrecise(nil, steps[0])) +
+		" /YStep " + string(fastfloat.AppendPrecise(nil, steps[1])) +
+		" /Matrix [ " + string(appendMatrixOf(nil, matrix)) + " ]"
+	box := make([]byte, 0, 64)
+	for i, v := range bbox {
+		if i > 0 {
+			box = append(box, ' ')
+		}
+		box = fastfloat.AppendPrecise(box, v)
+	}
+	return page.endFormOf(&pageForm{bbox: string(box), tiling: tiling})
+}
+
+// appendNumbers appends the numbers, a space between them.
+func appendNumbers(buf []byte, numbers []float32) []byte {
+	for i, v := range numbers {
+		if i > 0 {
+			buf = append(buf, ' ')
+		}
+		buf = fastfloat.Append(buf, v)
+	}
+	return buf
+}
+
+// appendMatrixOf appends the six numbers of a matrix: what it scales and turns
+// by in more decimals than what it moves by.
+func appendMatrixOf(buf []byte, matrix []float32) []byte {
+	for _, v := range matrix[:4] {
+		buf = append(fastfloat.AppendPrecise(buf, v), ' ')
+	}
+	return appendNumbers(buf, matrix[4:])
+}
+
+// endFormOf ends the form being drawn.
+func (page *Page) endFormOf(form *pageForm) *pageForm {
 	page.RestoreGraphicsState()
-	form := &pageForm{group: group, content: page.buf, resources: page.form.resources}
+	form.content = page.buf
+	form.resources = page.form.resources
 	page.buf = page.form.buf
 	page.renderingModeSet = page.form.renderingModeSet
 	page.form = page.form.outer
-	bbox := make([]byte, 0, 64)
-	for i, v := range box {
-		if i > 0 {
-			bbox = append(bbox, ' ')
-		}
-		bbox = fastfloat.Append(bbox, v)
-	}
-	form.bbox = string(bbox)
 	pdf := page.pdf
 	// The names of a page that was read are raised by a number of its own
 	base := -1
 	if page.pageObj != nil {
 		base = page.resourceBase
 	}
-	key := strconv.Itoa(base) + "\n" + form.bbox + "\n" + group + "\n" + string(form.content)
+	key := strconv.Itoa(base) + "\n" + form.bbox + "\n" + form.group + form.tiling + "\n" + string(form.content)
 	if made, ok := pdf.forms[key]; ok {
 		return made
 	}
@@ -82,7 +118,9 @@ func (page *Page) endForm(box [4]float32, group string) *pageForm {
 		form.n = pdf.readStamps
 	} else {
 		form.write(pdf)
-		pdf.formNumbers = append(pdf.formNumbers, form.n)
+		if form.tiling == "" {
+			pdf.formNumbers = append(pdf.formNumbers, form.n)
+		}
 	}
 	pdf.forms[key] = form
 	return form
@@ -123,8 +161,12 @@ func (form *pageForm) write(pdf *PDF) {
 // entries returns the dictionary of the form up to its filter and its length,
 // each of its resources the value given for it.
 func (form *pageForm) entries(value func(resource readResource) []string) []string {
-	dict := slices.Concat([]string{"<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "["},
-		strings.Split(form.bbox, " "), []string{"]"})
+	dict := []string{"<<", "/Type", "/XObject", "/Subtype", "/Form"}
+	if form.tiling != "" {
+		dict = append([]string{"<<", "/Type", "/Pattern", "/PatternType", "1", "/PaintType", "1", "/TilingType", "1"},
+			strings.Split(form.tiling, " ")...)
+	}
+	dict = append(append(append(dict, "/BBox", "["), strings.Split(form.bbox, " ")...), "]")
 	if form.group != "" {
 		dict = append(dict, "/Group", "<<", "/S", "/Transparency", "/CS", form.group, ">>")
 	}
@@ -215,6 +257,16 @@ func (page *Page) setFormMask(form *pageForm, alpha bool) {
 	page.appendString(" gs\n")
 }
 
+// setTiling sets the color of the fill, or of the stroke, in the form being
+// drawn to the tiling pattern.
+func (page *Page) setTiling(tiling *pageForm, stroke bool) {
+	resource := readResource{category: "/Pattern", number: tiling.n}
+	if page.pageObj != nil {
+		resource.form = tiling
+	}
+	page.appendPattern(page.readResourceName(resource, "/T", tiling.n), stroke)
+}
+
 // setPattern sets the color of the fill, or of the stroke, in the form being
 // drawn to the shading of the entries, by the matrix to the coordinates of the
 // page, its six numbers written. A pattern is in the coordinates of the form it
@@ -229,6 +281,12 @@ func (page *Page) setPattern(shading, matrix string, stroke bool) {
 	}
 	value := slices.Concat([]string{"<<"}, strings.Split(entries, " "), []string{">>"})
 	name := page.resourceName("/Pattern", "/P", n, value, 0)
+	page.appendPattern(name, stroke)
+}
+
+// appendPattern sets the color of the fill, or of the stroke, to the pattern of
+// the name.
+func (page *Page) appendPattern(name string, stroke bool) {
 	if stroke {
 		page.appendString("/Pattern CS\n" + name + " SCN\n")
 		page.penColorWritten = false

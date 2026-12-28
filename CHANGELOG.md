@@ -9,6 +9,18 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **SVG: patterns, and the pictures inside a file, in every port.** A
+  `<pattern>` fills or strokes a shape, or fills a text, as a tiling pattern of
+  the PDF, which stays sharp and is written once however many shapes have it:
+  its units, transform, viewBox and what it takes by `href` are read. An
+  `<image>` draws the PNG, JPEG or BMP picture that is in the SVG file itself, a
+  data URL in base64, once in the PDF however often it is used. PDFjet does not
+  open the files and the addresses an SVG names. The PNG and BMP pictures of a
+  file may have 50,000,000 pixels in all; one with more is refused.
+  Behavior change: both used to be left out, a pattern for the color after its
+  url. An SVG with a picture that has transparency is refused in PDF/A-1, as an
+  Image is, and a CMYK JPEG in one in any PDF/A.
+
 - **SVG: the opacity of a group, and style sheets, in every port.** An element
   with an opacity that draws more than one thing, as a group, a use or a line
   with markers, is faded as one: shapes that overlap in it no longer show

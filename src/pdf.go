@@ -38,28 +38,31 @@ import (
 
 // PDF is used to create PDF objects.
 type PDF struct {
-	writer                *bufio.Writer
-	byteCount             int64
-	objOffsets            []int64
-	pack                  objectPack    // The object stream being filled (objectstreams.go)
-	packed                []packedPlace // Of each object packed, by its number less one, where it is
-	objectStreamsOff      bool          // For the tests that read the elements in the bytes of the file
-	fonts                 []*Font
-	images                []*Image
-	pages                 []*Page
-	destinations          map[string]*Destination
-	uriActions            map[string]int // The object of the action of each URI a link goes to
-	groups                []*OptionalContentGroup
-	readGroups            []ocgObject // The groups of pages that were read, in their objects
-	readGroupNames        int         // The groups named on pages that were read
-	readStamps            int         // The stamps named on pages that were read
-	states                map[string]int
-	shadings              map[string]int // The shadings of the gradients of SVG images, by their entries
-	softMasks             map[string]int // The graphics states of the fades of SVG images, by their masks
-	readSoftMasks         map[string]*readSoftMask
-	forms                 map[string]*pageForm // The forms SVG images draw apart from their page, by what they draw
-	formNumbers           []int                // The numbers of their objects
-	patterns              map[string]int       // The gradients of strokes and texts, by their entries
+	writer           *bufio.Writer
+	byteCount        int64
+	objOffsets       []int64
+	pack             objectPack    // The object stream being filled (objectstreams.go)
+	packed           []packedPlace // Of each object packed, by its number less one, where it is
+	objectStreamsOff bool          // For the tests that read the elements in the bytes of the file
+	fonts            []*Font
+	images           []*Image
+	pages            []*Page
+	destinations     map[string]*Destination
+	uriActions       map[string]int // The object of the action of each URI a link goes to
+	groups           []*OptionalContentGroup
+	readGroups       []ocgObject // The groups of pages that were read, in their objects
+	readGroupNames   int         // The groups named on pages that were read
+	readStamps       int         // The stamps named on pages that were read
+	states           map[string]int
+	shadings         map[string]int // The shadings of the gradients of SVG images, by their entries
+	softMasks        map[string]int // The graphics states of the fades of SVG images, by their masks
+	readSoftMasks    map[string]*readSoftMask
+	// The forms SVG images draw apart from their page, by what they draw
+	forms                 map[string]*pageForm
+	formNumbers           []int                       // The numbers of their objects
+	patterns              map[string]int              // The gradients of strokes and texts, by their entries
+	pictures              map[*ImageData]*Image       // The pictures in SVG images
+	readPictures          map[*ImageData]*readPicture // Those on pages that were read
 	stamps                []*Stamp
 	bundledFonts          map[string]*Font // The fonts PDFjet carries that the document draws in, by their files
 	metadataObjNumber     int
@@ -192,6 +195,8 @@ func NewPDF(w *bufio.Writer) *PDF {
 	pdf.readSoftMasks = make(map[string]*readSoftMask)
 	pdf.forms = make(map[string]*pageForm)
 	pdf.patterns = make(map[string]int)
+	pdf.pictures = make(map[*ImageData]*Image)
+	pdf.readPictures = make(map[*ImageData]*readPicture)
 	pdf.stamps = make([]*Stamp, 0)
 
 	pdf.appendString("%PDF-1.7\n")
@@ -301,6 +306,8 @@ func NewPDFReader() *PDF {
 	pdf.readSoftMasks = make(map[string]*readSoftMask)
 	pdf.forms = make(map[string]*pageForm)
 	pdf.patterns = make(map[string]int)
+	pdf.pictures = make(map[*ImageData]*Image)
+	pdf.readPictures = make(map[*ImageData]*readPicture)
 	pdf.stamps = make([]*Stamp, 0)
 	return pdf
 }

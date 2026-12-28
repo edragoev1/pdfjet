@@ -52,6 +52,12 @@ internal class SVGPath {
     internal SVGGradientFill gradient = null;
     /// <summary>The gradient the stroke is, or null for its color.</summary>
     internal SVGGradientFill strokeGradient = null;
+    /// <summary>The pattern the fill is, or null.</summary>
+    internal SVGPatternFill pattern = null;
+    /// <summary>The pattern the stroke is, or null.</summary>
+    internal SVGPatternFill strokePattern = null;
+    /// <summary>The picture of an image element, whose operations are its bounding box, or null.</summary>
+    internal SVGPicture picture = null;
     /// <summary>Of an element with a mask or an opacity, which has no operations: what it draws, or null.</summary>
     internal List<SVGPath> group = null;
     /// <summary>Of such an element: its opacity.</summary>
@@ -69,6 +75,19 @@ internal class SVGPath {
     /// <summary>Returns a copy of this path, for other paths of a mask to be chosen in.</summary>
     internal SVGPath Copy() {
         return (SVGPath) MemberwiseClone();
+    }
+
+    /// <summary>Moves the patterns and the picture of the path by the matrix.</summary>
+    internal void TransformPaints(double[] m) {
+        if (pattern != null) {
+            pattern.matrix = SVGState.Multiply(m, pattern.matrix);
+        }
+        if (strokePattern != null) {
+            strokePattern.matrix = SVGState.Multiply(m, strokePattern.matrix);
+        }
+        if (picture != null) {
+            picture.matrix = SVGState.Multiply(m, picture.matrix);
+        }
     }
 
     // Returns true when each of the choices is the child chosen.

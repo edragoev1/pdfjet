@@ -101,8 +101,12 @@ public class Image : IDrawable {
     public Image(List<PDFobj> objects, Stream inputStream) : this(objects, Content.GetFromStream(inputStream)) {
     }
 
-    private Image(List<PDFobj> objects, byte[] bytes) {
-        Use(new ImageData(bytes, false), (data, alpha, imageType, colorSpace, bitsPerComponent) =>
+    private Image(List<PDFobj> objects, byte[] bytes) : this(objects, new ImageData(bytes, false)) {
+    }
+
+    // An image of image data read once, attached to an existing PDF.
+    internal Image(List<PDFobj> objects, ImageData imageData) {
+        Use(imageData, (data, alpha, imageType, colorSpace, bitsPerComponent) =>
                 AddImageToObjects(objects, data, alpha, imageType, colorSpace, bitsPerComponent));
     }
 
@@ -479,6 +483,11 @@ public class Image : IDrawable {
         "0 1 1 0 0 0 cm\n",
         "0 1 -1 0 1 0 cm\n",
     };
+
+    // Returns the matrix of the Exif orientation, or "" for one that is none.
+    internal static String OrientationMatrix(int orientation) {
+        return (orientation < 2 || orientation > 8) ? "" : ORIENTATION_MATRICES[orientation];
+    }
 
     /// <summary>
     /// Sets the location of this image on the page to (x, y).

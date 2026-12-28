@@ -20,6 +20,7 @@ internal sealed class PageForm {
     internal int n;             // The number of its object, or on a page that was read of its name
     internal String bbox;
     internal String group;      // The color space of its transparency group, or null for a form that is none
+    internal String tiling;     // Of a tiling pattern, which is no form: its steps and its matrix, or null
     internal byte[] content;
     internal List<Page.ReadResource> resources;
     internal PDFobj obj = null; // On a page that was read, once it is added to the objects
@@ -74,7 +75,16 @@ internal sealed class PageForm {
     // Returns the dictionary of the form up to its filter and its length, each
     // of its resources the value given for it.
     private List<String> Entries(Func<Page.ReadResource, List<String>> value) {
-        List<String> dict = new List<String> {"<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "["};
+        List<String> dict = new List<String> {"<<"};
+        if (tiling != null) {
+            dict.AddRange(new String[] {"/Type", "/Pattern", "/PatternType", "1", "/PaintType", "1",
+                    "/TilingType", "1"});
+            dict.AddRange(tiling.Split(' '));
+        } else {
+            dict.AddRange(new String[] {"/Type", "/XObject", "/Subtype", "/Form"});
+        }
+        dict.Add("/BBox");
+        dict.Add("[");
         dict.AddRange(bbox.Split(' '));
         dict.Add("]");
         if (group != null) {

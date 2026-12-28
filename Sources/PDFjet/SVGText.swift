@@ -62,6 +62,7 @@ class SVGText {
         var strokeAlpha: Float = 0.0
         var strokeWidth: Float = 0.0    // In the user space of the text element
         var fillGradient: SVGGradient?  // The gradient the fill is, or nil; a stroke is drawn in its mean color
+        var fillPattern: SVGPatternFill?    // The same of a pattern, without where its tiles are
         var strokeFirst = false
         var lineJoin = JoinStyle.MITER
         var miterLimit: Float = 4.0
@@ -231,6 +232,32 @@ class SVGText {
     // placed. spent is as in fill.
     func gradient(_ g: SVGGradient, _ color: Int32, _ alpha: Float,
             _ spent: inout Int) -> (Int32, Float, SVGGradientFill?) {
+        var state = SVGState()
+        state.matrix = matrix
+        state.viewport = viewport
+        guard let f = g.fill(state, bounds(), 0.0, &spent) else {
+            return (color, alpha, nil)
+        }
+        let faded = Float(Double(alpha) * f.alpha)
+        if f.solid {
+            return (f.color, faded, nil)
+        }
+        return (color, faded, f)
+    }
+
+    // Returns how a run of the text is drawn in the pattern of it, or nil when it
+    // cannot be. The bounding box is as for a gradient.
+    func pattern(_ f: SVGPatternFill) -> SVGPatternFill? {
+        guard let fill = f.pattern.fill(matrix, viewport, bounds()) else {
+            return nil
+        }
+        fill.tile = f.tile
+        return fill
+    }
+
+    // Returns two corners of the bounding box of the text, once its runs are
+    // placed.
+    private func bounds() -> [PathOp] {
         var first = true
         var x0: Float = 0.0
         var y0: Float = 0.0
@@ -256,16 +283,6 @@ class SVGText {
             }
             first = false
         }
-        var state = SVGState()
-        state.matrix = matrix
-        state.viewport = viewport
-        guard let f = g.fill(state, [PathOp("M", x0, y0), PathOp("L", x1, y1)], 0.0, &spent) else {
-            return (color, alpha, nil)
-        }
-        let faded = Float(Double(alpha) * f.alpha)
-        if f.solid {
-            return (f.color, faded, nil)
-        }
-        return (color, faded, f)
+        return [PathOp("M", x0, y0), PathOp("L", x1, y1)]
     }
 }   // End of SVGText.swift

@@ -7,20 +7,23 @@
 import Foundation
 
 /// A form XObject of what an SVG image draws apart from its page: a group a
-/// mask fades, the mask of it, and a stroke or a text of a gradient. It is
+/// mask fades, the mask of it, and a stroke or a text of a gradient; or a tiling
+/// pattern, which is written as one. It is
 /// drawn in the coordinates of the page, and names its own resources, as PDF/A
 /// asks. On a page that was read it is added to the objects at complete.
 final class PageForm {
     var n = 0               // The number of its object, or on a page that was read of its name
     let bbox: String
     let group: String       // The color space of its transparency group, or "" for a form that is none
+    let tiling: String      // Of a tiling pattern, which is no form: its steps and its matrix
     private var content: [UInt8]
     private let resources: [Page.ReadResource]
     private var object: PDFobj?     // On a page that was read, once it is added to the objects
 
-    init(_ bbox: String, _ group: String, _ content: [UInt8], _ resources: [Page.ReadResource]) {
+    init(_ bbox: String, _ group: String, _ tiling: String, _ content: [UInt8], _ resources: [Page.ReadResource]) {
         self.bbox = bbox
         self.group = group
+        self.tiling = tiling
         self.content = content
         self.resources = resources
     }
@@ -60,7 +63,12 @@ final class PageForm {
     // Returns the dictionary of the form up to its filter and its length, each
     // of its resources the value given for it.
     private func entries(_ value: (Page.ReadResource) -> [String]) -> [String] {
-        var dict = ["<<", "/Type", "/XObject", "/Subtype", "/Form", "/BBox", "["]
+        var dict = ["<<", "/Type", "/XObject", "/Subtype", "/Form"]
+        if !tiling.isEmpty {
+            dict = ["<<", "/Type", "/Pattern", "/PatternType", "1", "/PaintType", "1", "/TilingType", "1"]
+            dict += tiling.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        }
+        dict += ["/BBox", "["]
         dict += bbox.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         dict.append("]")
         if !group.isEmpty {
@@ -152,6 +160,48 @@ extension Page {
     // it is drawn: its bounding box on the page, and the color space of its
     // transparency group, or "" for none.
     final func endForm(_ box: [Float], _ group: String) -> PageForm {
+        var bbox = [UInt8]()
+        bbox.reserveCapacity(64)
+        Page.appendNumbers(box[...], &bbox)
+        return endForm(String(decoding: bbox, as: UTF8.self), group, "")
+    }
+
+    // Returns the tiling pattern whose tile was drawn since beginForm: its
+    // bounding box, how far one tile is from the next, across and up, and the
+    // matrix from its space to that of the form it is the color in.
+    final func endTiling(_ bbox: [Float], _ steps: [Float], _ matrix: [Float]) -> PageForm {
+        func precise(_ value: Float) -> String {
+            return String(decoding: FastFloat.toPreciseByteArray(value), as: UTF8.self)
+        }
+        var numbers = [UInt8]()
+        Page.appendMatrix(matrix, &numbers)
+        let tiling = "/XStep " + precise(steps[0]) + " /YStep " + precise(steps[1])
+                + " /Matrix [ " + String(decoding: numbers, as: UTF8.self) + " ]"
+        return endForm(bbox.map(precise).joined(separator: " "), "", tiling)
+    }
+
+    // Appends the numbers, a space between them.
+    private static func appendNumbers(_ numbers: ArraySlice<Float>, _ buf: inout [UInt8]) {
+        for (i, v) in numbers.enumerated() {
+            if i > 0 {
+                buf.append(UInt8(ascii: " "))
+            }
+            FastFloat.append(v, to: &buf)
+        }
+    }
+
+    // Appends the six numbers of a matrix: what it scales and turns by in more
+    // decimals than what it moves by.
+    static func appendMatrix(_ matrix: [Float], _ buf: inout [UInt8]) {
+        for v in matrix[..<4] {
+            buf.append(contentsOf: FastFloat.toPreciseByteArray(v))
+            buf.append(UInt8(ascii: " "))
+        }
+        appendNumbers(matrix[4...], &buf)
+    }
+
+    // Ends the form being drawn.
+    private func endForm(_ bbox: String, _ group: String, _ tiling: String) -> PageForm {
         restoreGraphicsState()
         let drawing = form!
         let content = buf
@@ -160,29 +210,22 @@ extension Page {
         drawing.buf = []
         renderingModeSet = drawing.renderingModeSet
         form = drawing.outer
-        var bytes = [UInt8]()
-        bytes.reserveCapacity(64)
-        for (i, v) in box.enumerated() {
-            if i > 0 {
-                bytes.append(UInt8(ascii: " "))
-            }
-            FastFloat.append(v, to: &bytes)
-        }
-        let bbox = String(decoding: bytes, as: UTF8.self)
         let pdf = self.pdf
         // The names of a page that was read are raised by a number of its own
         let base = (pageObj != nil) ? resourceBase : -1
-        let key = Array("\(base)\n\(bbox)\n\(group)\n".utf8) + content
+        let key = Array("\(base)\n\(bbox)\n\(group)\(tiling)\n".utf8) + content
         if let made = pdf.forms[key] {
             return made
         }
-        let made = PageForm(bbox, group, content, drawing.resources)
+        let made = PageForm(bbox, group, tiling, content, drawing.resources)
         if pageObj != nil {
             pdf.readStamps += 1     // Named among the stamps
             made.n = pdf.readStamps
         } else {
             made.write(pdf)
-            pdf.formNumbers.append(made.n)
+            if tiling.isEmpty {
+                pdf.formNumbers.append(made.n)
+            }
         }
         pdf.forms[key] = made
         return made
@@ -225,6 +268,16 @@ extension Page {
     }
 
     // Sets the color of the fill, or of the stroke, in the form being drawn to
+    // the tiling pattern.
+    final func setTiling(_ tiling: PageForm, _ stroke: Bool) {
+        if pageObj != nil {
+            appendPattern(readResourceName("/Pattern", "/T", tiling.n, tiling), stroke)
+        } else {
+            appendPattern(resourceName("/Pattern", "/T", tiling.n, [], tiling.n), stroke)
+        }
+    }
+
+    // Sets the color of the fill, or of the stroke, in the form being drawn to
     // the shading of the entries, by the matrix to the coordinates of the page,
     // its six numbers written. A pattern is in the coordinates of the form it is
     // a resource of, those of the page transformed or not, where a pattern on
@@ -237,7 +290,11 @@ extension Page {
             pdf.patterns[entries] = n
         }
         let value = ["<<"] + entries.split(separator: " ", omittingEmptySubsequences: false).map(String.init) + [">>"]
-        let name = resourceName("/Pattern", "/P", n!, value, 0)
+        appendPattern(resourceName("/Pattern", "/P", n!, value, 0), stroke)
+    }
+
+    // Sets the color of the fill, or of the stroke, to the pattern of the name.
+    private func appendPattern(_ name: String, _ stroke: Bool) {
         if stroke {
             append("/Pattern CS\n" + name + " SCN\n")
             penColorWritten = false

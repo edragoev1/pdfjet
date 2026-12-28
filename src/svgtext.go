@@ -81,8 +81,9 @@ type svgTextRun struct {
 	stroke       int32
 	fillAlpha    float32
 	strokeAlpha  float32
-	strokeWidth  float32      // In the user space of the text element
-	fillGradient *svgGradient // The gradient the fill is, or nil; a stroke is drawn in its mean color
+	strokeWidth  float32         // In the user space of the text element
+	fillGradient *svgGradient    // The gradient the fill is, or nil; a stroke is drawn in its mean color
+	fillPattern  *svgPatternFill // The same of a pattern, without where its tiles are
 	strokeFirst  bool
 	miterLimit   float32
 	lineJoin     joinstyle.JoinStyle
@@ -268,6 +269,33 @@ func (run *svgTextRun) drawn() string {
 // in fill.
 func (text *svgText) gradient(g *svgGradient, color int32, alpha float32, spent *int) (
 	int32, float32, *svgGradientFill) {
+	state := newSVGState()
+	state.matrix = text.matrix
+	state.viewport = text.viewport
+	f, ok := g.fill(&state, text.bounds(), 0.0, spent)
+	if !ok {
+		return color, alpha, nil
+	}
+	alpha = float32(float64(alpha) * f.alpha)
+	if f.solid {
+		return f.color, alpha, nil
+	}
+	return color, alpha, f
+}
+
+// pattern returns how a run of the text is drawn in the pattern of it, or nil
+// when it cannot be. The bounding box is as for a gradient.
+func (text *svgText) pattern(f *svgPatternFill) *svgPatternFill {
+	if fill, ok := f.pattern.fill(text.matrix, text.viewport, text.bounds()); ok {
+		fill.tile = f.tile
+		return fill
+	}
+	return nil
+}
+
+// bounds returns two corners of the bounding box of the text, once its runs are
+// placed.
+func (text *svgText) bounds() []*svgPathOp {
 	first := true
 	var x0, y0, x1, y1 float32
 	for _, run := range text.runs {
@@ -293,16 +321,5 @@ func (text *svgText) gradient(g *svgGradient, color int32, alpha float32, spent 
 	b := new(svgBuilder)
 	b.moveTo(float64(x0), float64(y0))
 	b.lineTo(float64(x1), float64(y1))
-	state := newSVGState()
-	state.matrix = text.matrix
-	state.viewport = text.viewport
-	f, ok := g.fill(&state, b.operations, 0.0, spent)
-	if !ok {
-		return color, alpha, nil
-	}
-	alpha = float32(float64(alpha) * f.alpha)
-	if f.solid {
-		return f.color, alpha, nil
-	}
-	return color, alpha, f
+	return b.operations
 }

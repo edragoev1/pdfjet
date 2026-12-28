@@ -244,11 +244,12 @@ type readResource struct {
 	value    []string
 	number   int
 	// A fade, a stamp or a group, whose objects Complete adds to the objects
-	mask  *readSoftMask
-	stamp *Stamp
-	group *OptionalContentGroup
-	form  *pageForm // A form of an SVG image
-	font  *Font     // A font a form draws text in
+	mask    *readSoftMask
+	stamp   *Stamp
+	group   *OptionalContentGroup
+	form    *pageForm    // A form of an SVG image
+	font    *Font        // A font a form draws text in
+	picture *readPicture // A picture in an SVG image
 }
 
 // inObjects returns true for an object that is among the objects.
@@ -392,6 +393,8 @@ func (page *Page) addReadResource(resource readResource, objects *[]*PDFobj) []s
 		return resource.group.addToObjects(objects)
 	} else if resource.form != nil {
 		return resource.form.addToObjects(page, objects)
+	} else if resource.picture != nil {
+		return resource.picture.addToObjects(objects)
 	} else if resource.font != nil {
 		number = resource.font.objNumber
 		if resource.font.pdf == nil {

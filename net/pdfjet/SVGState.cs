@@ -70,6 +70,10 @@ internal class SVGState {
     internal Dictionary<String, SVGGradient> gradients = null;
     internal SVGGradient fillGradient = null;
     internal SVGGradient strokeGradient = null;
+    // The same of the patterns; the paint is the color after the url, if any
+    internal Dictionary<String, SVGPattern> patterns = null;
+    internal SVGPattern fillPattern = null;
+    internal SVGPattern strokePattern = null;
 
     // The state of the svg element before its attributes: an SVG fills black,
     // strokes nothing, and a stroke is one unit wide.
@@ -126,10 +130,14 @@ internal class SVGState {
                     return;
                 }
                 SVGGradient gradient = null;
+                SVGPattern pattern = null;
                 if (value.StartsWith("url(", StringComparison.Ordinal)) {
                     String id = UrlId(value);
                     if (id != null && gradients != null) {
                         gradients.TryGetValue(id, out gradient);
+                    }
+                    if (id != null && patterns != null) {
+                        patterns.TryGetValue(id, out pattern);
                     }
                 }
                 if (name.Equals("fill")) {
@@ -137,11 +145,13 @@ internal class SVGState {
                     fillAlpha = paintAlpha;
                     fillCurrent = current;
                     fillGradient = gradient;
+                    fillPattern = pattern;
                 } else {
                     stroke = paint;
                     strokeAlpha = paintAlpha;
                     strokeCurrent = current;
                     strokeGradient = gradient;
+                    strokePattern = pattern;
                 }
                 break;
             case "color":
@@ -495,10 +505,10 @@ internal class SVGState {
 
     // Reads the value of a fill or a stroke: none, currentColor, a color, or a
     // url of a gradient, which PDFjet draws in the mean color of its stops. A
-    // url of anything else, a pattern or an element that is not there, is the
-    // color after it, which SVG draws when it cannot draw the url, or none, as
-    // a browser draws it. Returns false for a value that leaves the paint as
-    // it is inherited.
+    // url of anything else, a pattern, which SetProperty finds, or an element
+    // that is not there, is the color after it, which SVG draws when it cannot
+    // draw the url, or none, as a browser draws it. Returns false for a value
+    // that leaves the paint as it is inherited.
     private static bool ParsePaint(Dictionary<String, int> paints, String name, String value,
             out int paint, out float alpha, out bool current) {
         paint = 0;
@@ -984,19 +994,23 @@ internal class SVGState {
     // element had none.
     internal static double[] ParseTransform(String text) {
         double[] matrix = IDENTITY;
-        String rest = text.Trim();
-        while (rest.Length > 0) {
-            int open = rest.IndexOf('(');
-            int end = rest.IndexOf(')');
+        text = text.Trim();
+        int start = 0;      // An index, as a copy of the rest for each transform is N x N characters
+        while (start < text.Length) {
+            int open = text.IndexOf('(', start);
+            int end = text.IndexOf(')', start);
             if (open < 0 || end < open) {
                 return null;
             }
-            String name = rest.Substring(0, open).Trim();
-            List<double> args = ParseNumbers(rest.Substring(open + 1, end - (open + 1)));
+            String name = text.Substring(start, open - start).Trim();
+            List<double> args = ParseNumbers(text.Substring(open + 1, end - (open + 1)));
             if (args == null) {
                 return null;
             }
-            rest = rest.Substring(end + 1).TrimStart(' ', '\t', '\r', '\n', ',');
+            start = end + 1;
+            while (start < text.Length && " \t\r\n,".IndexOf(text[start]) >= 0) {
+                start++;
+            }
             double[] m;
             if (name.Equals("matrix") && args.Count == 6) {
                 m = new double[] {args[0], args[1], args[2], args[3], args[4], args[5]};

@@ -38,22 +38,41 @@ public class SVGImage : Drawable {
     // style sheet, the states of the elements open, and whether the svg
     // element of the document is still to come.
     private(set) var ids = [[UInt8]: PDFjetXMLNode]()
-    private var clipShapes = [SVGPath]()
-    private var reusing = Set<ObjectIdentifier>()
-    private var drawing = Set<ObjectIdentifier>()   // The element being drawn and those it is in
+    var clipShapes = [SVGPath]()
+    var reusing = Set<ObjectIdentifier>()
+    var drawing = Set<ObjectIdentifier>()   // The element being drawn and those it is in
     private var reused = 0
     private var counted = 0
     private var attributeText = 0   // The characters of attributes counted by MAX_ATTRIBUTE_TEXT
+    private var patternRuns = [PatternRun]()    // Of the text being read
+    private var tspans = 0          // How deep the tspan is whose pattern is read
     private var useSize: (String, String)?  // The width and the height of the use element of the element drawn next
     private var marker: [Double]?           // The viewport of the marker drawn next, in its user space
     private var clipping = false    // A text of a clip path is read, for each element it clips
     private var switchOf = [ObjectIdentifier: Switch]()
     private var testOf = [ObjectIdentifier: Switch]()
-    private var switches = [Switch]()
+    var switches = [Switch]()
     private var shadingPieces = 0   // The pieces of the shadings of its gradients, MAX_IMAGE_PIECES at most
     private var drawnPieces = 0     // The same, with those of its texts, as it is drawn
-    private var rules = SVGStyleSheet(nil)
-    private var stack = [SVGState]()
+    // What the patterns draw, whose paths are among the clip paths, and what they
+    // draw by its node, scale and viewport while the file is read; the forms of
+    // those drawn since drawOn, and whether one is being drawn, which can be
+    // outside the image
+    var tiles = [SVGTile]()
+    var tileOf = [SVGTile.Key: SVGTile]()
+    var drawnTiles = [ObjectIdentifier: PageForm]()
+    var inTile = false
+    // The elements that those of the gradients and the patterns name by href, nil
+    // for none, while the file is read
+    var targetOf = [ObjectIdentifier: PDFjetXMLNode?]()
+    // The pictures while the file is read, nil for one that is not drawn, by
+    // their image elements and by their hrefs, and their pixels, which
+    // MAX_PIXELS limits
+    var pictureOf = [ObjectIdentifier: SVGPictureData?]()
+    var pictures = [String: SVGPictureData?]()
+    var pixels: Int64 = 0
+    var rules = SVGStyleSheet(nil)
+    var stack = [SVGState]()
     private var root = true
     // The elements drawn again, by use elements and as markers, at most: a
     // use of a group of uses, and so on, draws ten to the power of the
@@ -171,13 +190,21 @@ public class SVGImage : Drawable {
      * element draws, as one group, by the luminosity or, with a mask-type of
      * alpha, the alpha of what is in it, in its maskUnits and
      * maskContentUnits; PDF/A-1 has no transparency, so there the element is
-     * drawn whole. An opacity fades what an element draws as one group too,
+     * drawn whole. A <pattern> fills or strokes as a tiling pattern of the PDF,
+     * with its units, transform, viewBox and what it takes by href; the stroke
+     * of a text is drawn in the color after its url, or not at all, and tiles
+     * of less than a tenth of a point are not drawn. An <image> draws the PNG,
+     * JPEG or BMP picture that is in the file itself, a data URL in base64:
+     * PDFjet does not open the files and addresses an SVG names. A picture with
+     * transparency is refused in PDF/A-1, as an Image is. An opacity fades what
+     * an element draws as one group too,
      * but for the fill and the stroke of one shape, each faded by itself.
      * Filters and blend modes are not drawn. It
      * throws for a file that nests what it draws more than
      * 48 deep, or that draws more than 4,000,000 path operations again, by use
      * elements, markers, clip paths and masks, or reads more than 20,000,000
-     * characters of attributes again for them.
+     * characters of attributes again for them, or whose PNG and BMP pictures
+     * have more than 50,000,000 pixels.
      *
      * - Parameter stream: the input stream.
      */
@@ -227,6 +254,8 @@ public class SVGImage : Drawable {
         var svg = SVGState()
         svg.paints = try gradientColors()
         svg.gradients = try readGradients()
+        let patterns = readPatterns()
+        svg.patterns = patterns.isEmpty ? nil : patterns
         stack = [svg]
         try draw(document, false)
         try processPaths(paths)
@@ -235,6 +264,13 @@ public class SVGImage : Drawable {
         drawing = []
         rules = SVGStyleSheet(nil)
         stack = []
+        tileOf = [:]
+        pictureOf = [:]
+        targetOf = [:]
+        pictures = [:]
+        for pattern in patterns.values {
+            pattern.node = nil      // The fills of texts keep the pattern, not the document
+        }
     }
 
     // Returns the colors the gradients are drawn in, by the bytes of their
@@ -320,29 +356,24 @@ public class SVGImage : Drawable {
         return name == "linearGradient" || name == "radialGradient"
     }
 
-    // Returns the id that the href of an element names, #id, with or without
-    // the xlink prefix, or nil.
+    // Returns the id that the href of an element names, #id, or nil.
     static func href(_ node: PDFjetXMLNode) -> String? {
+        let scalars = hrefValue(node).unicodeScalars
+        guard scalars.first == "#", scalars.count > 1 else {
+            return nil
+        }
+        return String(scalars.dropFirst())
+    }
+
+    // Returns the href of an element, with or without the xlink prefix, or "".
+    static func hrefValue(_ node: PDFjetXMLNode) -> String {
         var href: String?
         for (name, value) in node.getAttributes() {
-            if name == "href" || href == nil && localName(name) == "href" {
+            if name == "href" || href == nil && SVGState.hasSuffix(name, ":href") {
                 href = value
             }
         }
-        guard let reference = href else {
-            return nil
-        }
-        let scalars = Array(SVGState.trimSpace(reference).unicodeScalars)
-        return (scalars.count > 1 && scalars[0] == "#") ? SVGState.string(scalars[1...]) : nil
-    }
-
-    // The name without its prefix, the part after its colon.
-    private static func localName(_ name: String) -> String {
-        let scalars = name.unicodeScalars
-        guard let colon = scalars.firstIndex(of: ":") else {
-            return name
-        }
-        return String(scalars[scalars.index(after: colon)...])
+        return SVGState.trimSpace(href ?? "")
     }
 
     // Counts an element drawn again, and throws when there are too many.
@@ -357,7 +388,7 @@ public class SVGImage : Drawable {
     // The attributes of no namespace of the element, and their order:
     // xlink:href, xml:space and the namespaces' own declarations, xmlns:...,
     // are not read.
-    private static func attributes(_ node: PDFjetXMLNode, _ order: inout [String]) -> [String: String] {
+    static func attributes(_ node: PDFjetXMLNode, _ order: inout [String]) -> [String: String] {
         var attributes = [String: String]()
         for (name, value) in node.getAttributes() where !name.unicodeScalars.contains(":") {
             attributes[name] = value
@@ -368,12 +399,15 @@ public class SVGImage : Drawable {
 
     // Counts the characters of the attributes of an element read again, and
     // throws when there are too many.
-    private func countAttributes(_ node: PDFjetXMLNode) throws {
+    func countAttributes(_ node: PDFjetXMLNode) throws {
         for (name, value) in node.getAttributes() {
             if name == "d" || name == "points" {
                 // Path data: a quarter of its characters
                 attributeText += value.unicodeScalars.count / 4
                 continue
+            }
+            if SVGState.hasSuffix(name, "href") && node.getLocalName() == "image" {
+                continue    // The data of a picture, which is read once
             }
             attributeText += 4 + name.unicodeScalars.count + value.unicodeScalars.count
         }
@@ -385,7 +419,7 @@ public class SVGImage : Drawable {
 
     // Counts operations drawn again or written again, and throws when there
     // are too many.
-    private func countOperations(_ count: Int) throws {
+    func countOperations(_ count: Int) throws {
         counted += count
         if counted > SVGImage.MAX_OPERATIONS {
             throw PDFjetError(message: "The SVG draws more than \(SVGImage.MAX_OPERATIONS)"
@@ -395,7 +429,7 @@ public class SVGImage : Drawable {
 
     // Returns the operations written for the clip paths of one path, and of
     // a run of a text.
-    private static func clipOperations(_ clips: [SVGPath]?) -> Int {
+    static func clipOperations(_ clips: [SVGPath]?) -> Int {
         return (clips ?? []).reduce(0) { $0 + $1.operations.count + $1.glyphs }
     }
 
@@ -414,7 +448,7 @@ public class SVGImage : Drawable {
     // of draw that held them took 10 KB of stack in a debug build, and an SVG
     // of 45 nested elements stopped a debug build on a thread of 512 KB, the
     // size of the threads other than the main one on macOS (11 December 2026).
-    private func draw(_ node: PDFjetXMLNode, _ used: Bool) throws {
+    func draw(_ node: PDFjetXMLNode, _ used: Bool) throws {
         let before = paths.count
         let (masked, opacity) = try drawElement(node, used)
         if let masked = masked, paths.count > before {
@@ -434,8 +468,8 @@ public class SVGImage : Drawable {
     private func fade(_ opacity: Float, _ before: Int) {
         var painted = 0
         for path in paths[before...] {
-            if path.group != nil || path.text != nil || path.fill != Color.transparent
-                    || path.stroke != Color.transparent {
+            if path.group != nil || path.text != nil || path.picture != nil
+                    || path.fill != Color.transparent || path.stroke != Color.transparent {
                 painted += 1
             }
         }
@@ -465,6 +499,13 @@ public class SVGImage : Drawable {
         }
     }
 
+    // A run of a text that a pattern fills, and its state.
+    private struct PatternRun {
+        let run: SVGText.Run
+        let state: SVGState
+        let depth: Int
+    }
+
     // The state of an element with a mask, kept out of the frames of draw.
     private final class Masked {
         let state: SVGState
@@ -477,7 +518,7 @@ public class SVGImage : Drawable {
     // Draws the element for draw, and returns its state when it has a mask, and
     // its own opacity, which is not drawn yet.
     private func drawElement(_ node: PDFjetXMLNode, _ used: Bool) throws -> (Masked?, Float) {
-        if stack.count > SVGImage.MAX_DEPTH {
+        if stack.count + tspans > SVGImage.MAX_DEPTH {
             throw SVGImage.depthError()
         }
         drawing.insert(ObjectIdentifier(node))
@@ -500,7 +541,7 @@ public class SVGImage : Drawable {
             try drawUse(node, values)
             return (masked, opacity)
         }
-        try drawShape(name, values)
+        try drawShape(node, name, values)
 
         if name == "switch" {
             try drawSwitch(node)
@@ -597,7 +638,7 @@ public class SVGImage : Drawable {
     }
 
     @inline(never)
-    private func drawShape(_ name: String, _ values: [String: String]) throws {
+    private func drawShape(_ node: PDFjetXMLNode, _ name: String, _ values: [String: String]) throws {
         var state = stack[stack.count - 1]
         let operations = try SVGImage.shapeOperations(name, values)
         var count = reusing.isEmpty ? 0 : operations.count
@@ -608,6 +649,7 @@ public class SVGImage : Drawable {
         if name == "line" {
             state.fill = Color.transparent  // A line has no inside to fill
             state.fillCurrent = false
+            state.fillPattern = nil
         }
         var vertices: [[Double]]?
         if !state.hidden && !state.invisible && !operations.isEmpty
@@ -615,7 +657,15 @@ public class SVGImage : Drawable {
                 && (name == "path" || name == "line" || name == "polyline" || name == "polygon") {
             vertices = SVGImage.vertices(operations)    // Before addPath moves the points
         }
-        addPath(state, operations)
+        if name == "image" {
+            try addPicture(state, node, values)
+        }
+        if let path = newPath(state, operations) {
+            if state.fillPattern != nil || state.strokePattern != nil {
+                try addPatterns(path, state)
+            }
+            addPath(path, state)
+        }
         if let vertices = vertices {
             try drawMarkers(state, vertices)
         }
@@ -623,20 +673,20 @@ public class SVGImage : Drawable {
 
     // The elements PDFjet draws, and a switch can choose.
     private static let drawn: Set<String> = [
-        "a", "circle", "ellipse", "g", "line", "path", "polygon",
+        "a", "circle", "ellipse", "g", "image", "line", "path", "polygon",
         "polyline", "rect", "svg", "switch", "text", "use",
     ]
 
     // Returns true when a switch can draw the element: one PDFjet draws,
     // which asks for no extension, as PDFjet has none.
-    fileprivate static func isSwitchable(_ node: PDFjetXMLNode) -> Bool {
+    static func isSwitchable(_ node: PDFjetXMLNode) -> Bool {
         return drawn.contains(node.getLocalName()) && node.getAttribute("requiredExtensions") == nil
     }
 
     // Returns the primary subtags of the languages of a systemLanguage, a list
     // split by commas. That of an empty one has none: it matches no language,
     // as SVG says.
-    fileprivate static func languages(_ value: String) -> [String] {
+    static func languages(_ value: String) -> [String] {
         var languages = [String]()
         for language in value.components(separatedBy: ",") {
             if !language.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -708,7 +758,7 @@ public class SVGImage : Drawable {
 
     // Returns the paths that are chosen, and those of the elements with a mask
     // and of their masks.
-    private static func chosen(_ paths: [SVGPath]) -> [SVGPath] {
+    static func chosen(_ paths: [SVGPath]) -> [SVGPath] {
         var chosen = [SVGPath]()
         chosen.reserveCapacity(paths.count)
         for path in paths where path.isChosen() {
@@ -732,7 +782,7 @@ public class SVGImage : Drawable {
     // presentation attributes, in their order, then the rules of the style
     // sheet for it, the least specific first, then its style attribute, and its
     // transform.
-    private func elementState(_ parent: SVGState, _ node: PDFjetXMLNode,
+    func elementState(_ parent: SVGState, _ node: PDFjetXMLNode,
             _ attributes: [String: String], _ order: [String]) throws -> SVGState {
         var state = parent
         state.parentFontSize = parent.fontSize
@@ -768,7 +818,7 @@ public class SVGImage : Drawable {
     private static let kappa = 0.5522847498307936
 
     // Builds the PDF path operations of a shape.
-    private struct Builder {
+    struct Builder {
         var operations = [PathOp]()
         var x0 = 0.0    // The start of the subpath
         var y0 = 0.0
@@ -919,15 +969,14 @@ public class SVGImage : Drawable {
         return Double(length)
     }
 
-    // Adds the operations of a path or a shape to the image, in the space of
-    // the svg element, with what the state draws them with, unless they draw
-    // nothing: a shape in <defs> or of no size, or with neither a fill nor a
-    // stroke.
-    private func addPath(_ state: SVGState, _ operations: [PathOp]) {
+    // Returns a path or a shape of the operations, in the user space of the
+    // state, with the colors and the gradients the state draws it with, or nil
+    // for one that draws nothing: in <defs> or of no size.
+    private func newPath(_ state: SVGState, _ operations: [PathOp]) -> SVGPath? {
         let m = state.matrix
         let det = m[0]*m[3] - m[1]*m[2]
         if state.hidden || state.invisible || operations.isEmpty || det == 0.0 {
-            return
+            return nil
         }
         let path = SVGPath()
         path.operations = operations
@@ -962,6 +1011,31 @@ public class SVGImage : Drawable {
                 path.strokeAlpha = Float(Double(path.strokeAlpha) * f.alpha)
             }
         }
+        return path
+    }
+
+    // Sets the patterns the state draws the path with. It is apart from addPath,
+    // as what is in a pattern is drawn within it, for the size of its frame.
+    @inline(never)
+    private func addPatterns(_ path: SVGPath, _ state: SVGState) throws {
+        if let pattern = state.fillPattern, let f = try patternFill(pattern, state, path.operations) {
+            path.pattern = f
+            path.fill = Color.black     // Not drawn: the pattern is
+            path.fillAlpha = state.fillOpacity * state.opacity
+        }
+        if let pattern = state.strokePattern, state.strokeWidth > 0.0,
+                let f = try patternFill(pattern, state, path.operations) {
+            path.strokePattern = f
+            path.stroke = Color.black
+            path.strokeAlpha = state.strokeOpacity * state.opacity
+        }
+    }
+
+    // Adds the path to the image, in the space of the svg element, with what else
+    // the state draws it with, unless it has neither a fill nor a stroke.
+    private func addPath(_ path: SVGPath, _ state: SVGState) {
+        let m = state.matrix
+        let det = m[0]*m[3] - m[1]*m[2]
         if path.fillAlpha == 0.0 {
             path.fill = Color.transparent
         }
@@ -984,12 +1058,12 @@ public class SVGImage : Drawable {
         }
         path.clips = state.clips
         path.choices = state.choices
-        SVGImage.transform(m, operations)
+        SVGImage.transform(m, path.operations)
         paths.append(path)
     }
 
     // Moves the points of the operations by the matrix.
-    private static func transform(_ m: [Double], _ operations: [PathOp]) {
+    static func transform(_ m: [Double], _ operations: [PathOp]) {
         if m == SVGState.identity {
             return
         }
@@ -1114,14 +1188,7 @@ public class SVGImage : Drawable {
         guard let maskAlpha = try enterMask(node, masked.state, group, before) else {
             return
         }
-        reusing.insert(ObjectIdentifier(node))
-        for child in node.getChildren() {
-            try draw(child, false)
-        }
-        reusing.remove(ObjectIdentifier(node))
-        stack.removeLast()
-        let mask = Array(paths[before...])
-        paths.removeSubrange(before...)
+        let mask = try drawApart(node)
         if mask.isEmpty {
             return
         }
@@ -1143,27 +1210,8 @@ public class SVGImage : Drawable {
     @inline(never)
     private func enterMask(_ node: PDFjetXMLNode, _ state: SVGState, _ group: [SVGPath],
             _ before: Int) throws -> Bool? {
-        var base = SVGState()
-        base.paints = state.paints
-        base.gradients = state.gradients
-        base.choices = state.choices
-        base.viewport = state.viewport
-        // The mask inherits from the elements it is in, not from the one it masks
-        let elements = rules.withAncestors(node)
-        try countOperations(elements.count)
-        var attributes = [String: String]()
-        for element in elements {
-            try countAttributes(element)
-            var order = [String]()
-            attributes = SVGImage.attributes(element, &order)
-            base = try elementState(base, element, attributes, order)
-        }
+        var (base, attributes) = try stateOf(node, state)
         let maskAlpha = base.maskAlpha
-        // A mask element is not displayed, and is itself neither moved, faded,
-        // clipped nor masked, as a browser has it
-        base.hidden = false
-        base.opacity = 1.0
-        base.matrix = state.matrix
         let userSpace = SVGState.trimSpace(attributes["maskUnits"] ?? "") == "userSpaceOnUse"
         let inBox = SVGState.trimSpace(attributes["maskContentUnits"] ?? "") == "objectBoundingBox"
         var box: [Double]?      // The x, y, width and height of the bounding box
@@ -1303,7 +1351,7 @@ public class SVGImage : Drawable {
 
     // Returns the scales and the move, sx, sy, tx and ty, that fit a viewBox to a
     // viewport of the width and the height, as its preserveAspectRatio says.
-    private static func fit(_ box: [Double], _ w: Double, _ h: Double, _ aspect: String) -> [Double] {
+    static func fit(_ box: [Double], _ w: Double, _ h: Double, _ aspect: String) -> [Double] {
         var sx = w / box[2]
         var sy = h / box[3]
         var tx = 0.0
@@ -1330,7 +1378,7 @@ public class SVGImage : Drawable {
 
     // Clips the element to the rectangle, in the user space it is in before it
     // enters its viewport.
-    private func clipToViewport(_ state: inout SVGState, _ x: Double, _ y: Double, _ w: Double, _ h: Double) throws {
+    func clipToViewport(_ state: inout SVGState, _ x: Double, _ y: Double, _ w: Double, _ h: Double) throws {
         var b = Builder()
         b.moveTo(x, y)
         b.lineTo(x + w, y)
@@ -1346,7 +1394,7 @@ public class SVGImage : Drawable {
 
     // Reads an x, a y, a width or a height of a viewport, which may be a
     // percentage of the size of the one it is in, the given one if it has none.
-    private static func viewportLength(_ value: String, _ whole: Double, _ given: Double) -> Double {
+    static func viewportLength(_ value: String, _ whole: Double, _ given: Double) -> Double {
         let value = SVGState.trimSpace(value)
         if value.isEmpty {
             return given
@@ -1599,6 +1647,7 @@ public class SVGImage : Drawable {
         var base = SVGState()
         base.paints = state.paints
         base.gradients = state.gradients
+        base.patterns = state.patterns
         base.clips = state.clips
         base.choices = state.choices
         base.matrix = m
@@ -1646,12 +1695,39 @@ public class SVGImage : Drawable {
         text.matrix = state.matrix
         text.viewport = state.viewport
         var pending = [Double.nan, Double.nan, 0.0, 0.0]
-        try addRuns(text, node, state, attributes, &pending, stack.count)
+        try addRuns(text, node, state, attributes, &pending, stack.count + tspans)
+        if !patternRuns.isEmpty {
+            try addPatterns(patternRuns)
+        }
         if text.languages {
             text.keepRuns()
         }
         text.collapseSpaces()
         return text
+    }
+
+    // Sets the patterns of the runs. It is done once the runs are read, not in
+    // addRuns, so that the calls for the tspans they are in are over.
+    @inline(never)
+    private func addPatterns(_ runs: [PatternRun]) throws {
+        patternRuns = []
+        for item in runs {
+            // The size of the text is known once its font is: until then, a box of
+            // about it is for how large the tile is read
+            let size = Double(item.state.fontSize)
+            let box = [PathOp("M", 0.0, 0.0),
+                    PathOp("L", Float(size*0.5*Double(1 + item.run.text.unicodeScalars.count)), Float(size))]
+            // The pattern is as deep as the tspan
+            let outer = tspans
+            tspans = item.depth - stack.count
+            let f = try patternFill(item.state.fillPattern!, item.state, box)
+            tspans = outer
+            if let f = f {
+                item.run.fillPattern = f
+                item.run.fill = Color.black     // Not drawn: the pattern is
+                item.run.fillAlpha = item.state.fillOpacity * item.state.opacity
+            }
+        }
     }
 
     // Adds the runs of a text or a tspan element. Its x, y, dx and dy apply to
@@ -1693,6 +1769,9 @@ public class SVGImage : Drawable {
                 run.stroke = state.strokeCurrent ? state.color : state.stroke
                 run.fillAlpha = state.drawnFillAlpha()
                 run.strokeAlpha = state.drawnStrokeAlpha()
+                if state.fillPattern != nil && !state.invisible && !clipping {
+                    patternRuns.append(PatternRun(run: run, state: state, depth: depth))
+                }
                 if state.invisible {
                     // It keeps its place in the text
                     run.fill = Color.transparent
@@ -1847,6 +1926,15 @@ public class SVGImage : Drawable {
             ty = SVGImage.alignOffset(align[5..<8], h - box[3]*scale)
         }
         let strokeScale = Float((Double(sx) * Double(sy)).squareRoot())
+        var fitted = [Double(w / box[2]), 0.0, 0.0, Double(h / box[3]),
+                -Double(box[0] * (w / box[2])), -Double(box[1] * (h / box[3]))]
+        if uniform {
+            fitted = [Double(sx), 0.0, 0.0, Double(sy),
+                    Double(-box[0]*sx) + Double(tx), Double(-box[1]*sy) + Double(ty)]
+        }
+        for tile in tiles {
+            tile.matrix = SVGState.multiply(fitted, tile.matrix)
+        }
         for path in paths + clipShapes {
             path.strokeWidth *= strokeScale
             if let dashArray = path.dashArray {
@@ -1864,14 +1952,9 @@ public class SVGImage : Drawable {
                         (m[4] - Double(box[0]))*ax + ox, (m[5] - Double(box[1]))*ay + oy]
             }
             for gradient in path.gradients() {
-                var v = [Double(w / box[2]), 0.0, 0.0, Double(h / box[3]),
-                        -Double(box[0] * (w / box[2])), -Double(box[1] * (h / box[3]))]
-                if uniform {
-                    v = [Double(sx), 0.0, 0.0, Double(sy),
-                            Double(-box[0]*sx) + Double(tx), Double(-box[1]*sy) + Double(ty)]
-                }
-                gradient.matrix = SVGState.multiply(v, gradient.matrix)
+                gradient.matrix = SVGState.multiply(fitted, gradient.matrix)
             }
+            path.transformPaints(fitted)
             for op in path.operations {
                 if uniform {
                     op.x = (op.x - box[0])*sx + tx
@@ -1921,6 +2004,10 @@ public class SVGImage : Drawable {
     /// Scales this SVG image by the specified factor.
     @discardableResult
     public func scaleBy(_ factor: Float) -> SVGImage {
+        let scale = [Double(factor), 0.0, 0.0, Double(factor), 0.0, 0.0]
+        for tile in tiles {
+            tile.matrix = SVGState.multiply(scale, tile.matrix)
+        }
         for path in paths + clipShapes {
             path.strokeWidth *= factor
             if let dashArray = path.dashArray {
@@ -1933,9 +2020,9 @@ public class SVGImage : Drawable {
                 text.matrix = [m[0]*f, m[1]*f, m[2]*f, m[3]*f, m[4]*f, m[5]*f]
             }
             for gradient in path.gradients() {
-                let f = Double(factor)
-                gradient.matrix = SVGState.multiply([f, 0.0, 0.0, f, 0.0, 0.0], gradient.matrix)
+                gradient.matrix = SVGState.multiply(scale, gradient.matrix)
             }
+            path.transformPaints(scale)
             for op in path.operations {
                 op.x1 *= factor
                 op.y1 *= factor
@@ -2116,7 +2203,16 @@ public class SVGImage : Drawable {
 
         for pass in 0..<2 {
             let strokePass = (pass == 0) == path.strokeFirst
-            if !strokePass && fill && path.gradient != nil {
+            if !strokePass && fill, let pattern = path.pattern {
+                paintPattern(pattern, page, false) {
+                    appendOperations(path.operations, page, false)
+                    if path.evenOdd {
+                        page.append("f*\n")
+                    } else {
+                        page.fillPath()
+                    }
+                }
+            } else if !strokePass && fill && path.gradient != nil {
                 fillGradient(path, page)
             } else if !strokePass && fill {
                 page.setBrushColor(path.fill)
@@ -2128,8 +2224,8 @@ public class SVGImage : Drawable {
                 }
             }
 
-            if strokePass && stroke, let gradient = path.strokeGradient {
-                paintGradient(gradient, page, true) {
+            if strokePass && stroke && (path.strokeGradient != nil || path.strokePattern != nil) {
+                let paint = { [self] in
                     if dash {
                         appendDash(path, page)
                     }
@@ -2146,6 +2242,11 @@ public class SVGImage : Drawable {
                     page.setPenWidth(path.strokeWidth)
                     appendOperations(path.operations, page, true)
                     page.strokePath()
+                }
+                if let pattern = path.strokePattern {
+                    paintPattern(pattern, page, true, paint)
+                } else {
+                    paintGradient(path.strokeGradient!, page, true, paint)
                 }
             } else if strokePass && stroke {
                 page.setPenColor(path.stroke)
@@ -2176,13 +2277,16 @@ public class SVGImage : Drawable {
         page.append(" d\n")
     }
 
-    // Draws the paths, the texts and the elements with a mask, in turn.
-    private func drawPaths(_ paths: [SVGPath], _ page: Page) {
+    // Draws the paths, the texts, the pictures and the elements with a mask, in
+    // turn.
+    func drawPaths(_ paths: [SVGPath], _ page: Page) {
         for path in paths {
             if path.group != nil {
                 drawGroup(path, page)
             } else if let text = path.text {
                 drawText(text, path.clips, page)
+            } else if path.picture != nil {
+                drawPicture(path, page)
             } else {
                 drawPath(path, page)
             }
@@ -2228,10 +2332,11 @@ public class SVGImage : Drawable {
     }
 
     // Returns the bounding box of the forms of the image on the page: the image,
-    // outside which nothing is drawn, or, of an image of no known size, more than
-    // a page. Returns nil for one a PDF cannot hold.
-    private func formBox(_ page: Page) -> [Float]? {
-        if w <= 0.0 || h <= 0.0 {
+    // outside which nothing is drawn, or, of an image of no known size or of what
+    // a pattern draws, which its tiling puts in the image, more than a page.
+    // Returns nil for one a PDF cannot hold.
+    func formBox(_ page: Page) -> [Float]? {
+        if inTile || w <= 0.0 || h <= 0.0 {
             return [-14400.0, -14400.0, 14400.0, 14400.0]
         }
         let top = Double(page.height) - Double(y)
@@ -2355,7 +2460,7 @@ public class SVGImage : Drawable {
     // Returns true when a PDF can hold the points and the stroke width of the
     // path where it is drawn: a transform or a scale such as scale(1e30) can
     // take them out of its range, and such a path is not drawn.
-    private func isWritable(_ path: SVGPath, _ page: Page) -> Bool {
+    func isWritable(_ path: SVGPath, _ page: Page) -> Bool {
         if !FastFloat.isWritable(path.strokeWidth) {
             return false
         }
@@ -2421,7 +2526,7 @@ public class SVGImage : Drawable {
     }
 
     // Clips what is drawn next to the clip paths, each in turn.
-    private func clip(_ clips: [SVGPath]?, _ page: Page) {
+    func clip(_ clips: [SVGPath]?, _ page: Page) {
         guard let clips = clips else {
             return
         }
@@ -2482,7 +2587,7 @@ public class SVGImage : Drawable {
             let writable = clipsAreWritable(clips, page) && FastFloat.isWritable(run.fontSize)
                     && tm.allSatisfy { FastFloat.isWritable($0) }
             let strokeWidth = Float(Double(run.strokeWidth) * scale)
-            let fill = run.fill != Color.transparent && run.fillAlpha > 0.0
+            var fill = run.fill != Color.transparent && run.fillAlpha > 0.0
             let stroke = run.stroke != Color.transparent && run.strokeAlpha > 0.0
                     && strokeWidth > 0.0 && FastFloat.isWritable(strokeWidth)
             if !writable || !fill && !stroke {
@@ -2493,6 +2598,14 @@ public class SVGImage : Drawable {
             var fillGradient: SVGGradientFill?
             if fill, let gradient = run.fillGradient {
                 (fillColor, fillAlpha, fillGradient) = text.gradient(gradient, fillColor, fillAlpha, &drawnPieces)
+            }
+            var fillPattern: SVGPatternFill?
+            if fill, let pattern = run.fillPattern {
+                fillPattern = text.pattern(pattern)
+                if fillPattern == nil && !stroke {
+                    continue
+                }
+                fill = fillPattern != nil
             }
             let alpha = !page.pdf.isPDFA1() && (fill && fillAlpha < 1.0 || stroke && run.strokeAlpha < 1.0)
             let lineJoin = stroke && run.lineJoin != JoinStyle.MITER
@@ -2521,6 +2634,10 @@ public class SVGImage : Drawable {
                     page.setPenColor(run.stroke)
                     page.setPenWidth(strokeWidth)
                     page.drawSVGText(run.font!, run.fontSize, str, tm, 1)
+                } else if !strokePass && fill, let pattern = fillPattern {
+                    paintPattern(pattern, page, false) {
+                        page.drawSVGText(run.font!, run.fontSize, str, tm, 0)
+                    }
                 } else if !strokePass && fill, let gradient = fillGradient {
                     paintGradient(gradient, page, false) {
                         page.drawSVGText(run.font!, run.fontSize, str, tm, 0)
@@ -2661,6 +2778,7 @@ public class SVGImage : Drawable {
         }
         drawnPieces = shadingPieces
         drawPaths(paths, page)
+        drawnTiles = [:]
         if clip {
             page.restoreGraphicsState()
         }
@@ -2687,7 +2805,7 @@ public class SVGImage : Drawable {
 /// each, nil for no systemLanguage. A PDF has no reader's language, so the
 /// language is that of the PDF, and an image is read before it is known: each
 /// child is read, and the one that is drawn is chosen in drawOn.
-private final class Switch {
+final class Switch {
     var children = [PDFjetXMLNode]()
     var languages = [[String]?]()
     var chosen = -1     // The child drawn in the language of the PDF, or -1
@@ -2728,7 +2846,7 @@ struct Choice {
     private let of: AnyObject
     private let child: Int
 
-    fileprivate init(of: Switch, child: Int) {
+    init(of: Switch, child: Int) {
         self.of = of
         self.child = child
     }

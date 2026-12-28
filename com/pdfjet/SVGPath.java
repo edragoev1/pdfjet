@@ -37,6 +37,9 @@ class SVGPath {
     int glyphs = 0;                 // Of such a clip path: what is written for its texts, as operations
     SVGGradient.Fill gradient = null;   // The gradient the fill is, or null for its color
     SVGGradient.Fill strokeGradient = null;     // The gradient the stroke is, or null for its color
+    SVGPattern.Fill pattern = null;     // The pattern the fill is, or null
+    SVGPattern.Fill strokePattern = null;       // The pattern the stroke is, or null
+    SVGPicture picture = null;      // Of an image element, whose operations are its bounding box
     // Of an element with a mask or an opacity, which has no operations: what it
     // draws, its opacity, and what its mask draws, or null, whose alpha fades it,
     // or else its luminosity
@@ -44,6 +47,19 @@ class SVGPath {
     float opacity = 1f;
     List<SVGPath> mask = null;
     boolean maskAlpha = false;
+
+    // Moves the patterns and the picture of the path by the matrix.
+    void transformPaints(double[] m) {
+        if (pattern != null) {
+            pattern.matrix = SVGState.multiply(m, pattern.matrix);
+        }
+        if (strokePattern != null) {
+            strokePattern.matrix = SVGState.multiply(m, strokePattern.matrix);
+        }
+        if (picture != null) {
+            picture.matrix = SVGState.multiply(m, picture.matrix);
+        }
+    }
 
     // Returns true when it is in the children chosen of the switches it is in.
     boolean isChosen() {

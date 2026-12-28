@@ -29,6 +29,9 @@ class SVGPath {
     var glyphs = 0                          // Of such a clip path: what is written for its texts, as operations
     var gradient: SVGGradientFill? = nil    // The gradient the fill is, or nil for its color
     var strokeGradient: SVGGradientFill? = nil  // The gradient the stroke is, or nil for its color
+    var pattern: SVGPatternFill? = nil      // The pattern the fill is, or nil
+    var strokePattern: SVGPatternFill? = nil    // The pattern the stroke is, or nil
+    var picture: SVGPicture? = nil          // Of an image element, whose operations are its bounding box
     // Of an element with a mask or an opacity, which has no operations: what it
     // draws, its opacity, and what its mask draws, or nil, whose alpha fades it,
     // or else its luminosity
@@ -43,6 +46,19 @@ class SVGPath {
             return []
         }
         return [gradient, strokeGradient].compactMap { $0 }
+    }
+
+    // Moves the patterns and the picture of the path by the matrix.
+    func transformPaints(_ m: [Double]) {
+        if let pattern = pattern {
+            pattern.matrix = SVGState.multiply(m, pattern.matrix)
+        }
+        if let pattern = strokePattern {
+            pattern.matrix = SVGState.multiply(m, pattern.matrix)
+        }
+        if let picture = picture {
+            picture.matrix = SVGState.multiply(m, picture.matrix)
+        }
     }
 
     // Returns true when it is in the children chosen of the switches it is in.

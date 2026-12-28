@@ -35,6 +35,9 @@ public sealed class PDF {
     internal readonly List<int> formNumbers = new List<int>();
     // The gradients of strokes and texts, by their entries
     internal readonly Dictionary<String, Int32> patterns = new Dictionary<String, Int32>();
+    // The pictures in SVG images, and those on pages that were read
+    internal readonly Dictionary<ImageData, Image> pictures = new Dictionary<ImageData, Image>();
+    internal readonly Dictionary<ImageData, ReadPicture> readPictures = new Dictionary<ImageData, ReadPicture>();
     // The fonts PDFjet carries that the document draws in, by their files
     internal readonly Dictionary<String, Font> bundledFonts = new Dictionary<String, Font>();
     internal List<Stamp> stamps = new List<Stamp>();
