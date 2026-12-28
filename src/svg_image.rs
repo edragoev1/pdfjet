@@ -4,7 +4,7 @@
 use crate::color_names::color_of;
 use crate::font::{Font, FontId, f};
 use crate::strings::{fields, quote, quote_bytes, trim_space};
-use crate::svg_gradient::{Gradient, GradientFill, read_gradients};
+use crate::svg_gradient::{Gradient, GradientFill, bounds, fraction, inverse, read_gradients};
 use crate::svg_path_data::{PathOp, after_exponent, is_svg_space, new_path_op, parse_go_float};
 use crate::trig;
 use crate::xml_parser::{NodeId, XmlDoc};
@@ -31,7 +31,7 @@ const TEMPLATES: [&str; 8] =
     ["defs", "clipPath", "mask", "pattern", "symbol", "marker", "linearGradient", "radialGradient"];
 const DRAWN: [&str; 13] =
     ["a", "circle", "ellipse", "g", "line", "path", "polygon", "polyline", "rect", "svg", "switch", "text", "use"];
-// What an SVG may draw again with use elements, markers and clip paths:
+// What an SVG may draw again with use elements, markers, clip paths and masks:
 // the caps natively; in WebAssembly a tenth of them, as a Worker's isolate
 // has 128 MB and an operation kept takes some 88 bytes (a 1.8 KB SVG of
 // nested uses grew the module to 436 MB before the native 4,000,000 refused it,
@@ -95,14 +95,19 @@ pub struct State {
     pub marker_mid: String,
     pub marker_end: String,
     pub clip_path: String,
+    /// The id of the mask of the element itself, not inherited
+    pub mask: String,
+    /// mask-type="alpha", of a mask element, not inherited
+    pub mask_alpha: bool,
     pub overflow: String,
     pub clips: Vec<Clip>,
     pub choices: Vec<Choice>,
     pub paints: Rc<HashMap<String, i64>>,
-    /// The gradients, by id, shared by every state, and the one the fill
-    /// is, or None
+    /// The gradients, by id, shared by every state, and those the fill and
+    /// the stroke are, or None
     pub gradients: Rc<HashMap<String, Rc<Gradient>>>,
     pub fill_gradient: Option<Rc<Gradient>>,
+    pub stroke_gradient: Option<Rc<Gradient>>,
     pub font_size: f64,
     pub font_weight: f64,
     pub parent_font_size: f64,
@@ -144,12 +149,15 @@ pub fn new_state() -> State {
         marker_mid: String::new(),
         marker_end: String::new(),
         clip_path: String::new(),
+        mask: String::new(),
+        mask_alpha: false,
         overflow: String::new(),
         clips: Vec::new(),
         choices: Vec::new(),
         paints: Rc::new(HashMap::new()),
         gradients: Rc::new(HashMap::new()),
         fill_gradient: None,
+        stroke_gradient: None,
         font_size: 16.0,
         font_weight: 400.0,
         parent_font_size: 0.0,
@@ -332,6 +340,28 @@ pub struct SvgPath {
     pub glyphs: i64,
     /// The gradient the fill is, or None for its color
     pub gradient: Option<GradientFill>,
+    /// The gradient the stroke is, or None for its color
+    pub stroke_gradient: Option<GradientFill>,
+    /// Of an element with a mask, which has no operations: what it draws and
+    /// what its mask draws
+    pub masked: Option<Masked>,
+}
+
+/// What an element with a mask draws, and what its mask does, whose alpha
+/// fades it, or else its luminosity. The image scales the paths in place, as
+/// it does the clip paths.
+#[derive(Clone)]
+pub struct Masked {
+    pub group: Vec<Rc<RefCell<SvgPath>>>,
+    pub mask: Vec<Rc<RefCell<SvgPath>>>,
+    pub alpha: bool,
+}
+
+impl SvgPath {
+    /// Whether it is in the children chosen of the switches it is in
+    pub(crate) fn is_chosen(&self) -> bool {
+        are_chosen(&self.choices)
+    }
 }
 
 pub fn new_path(operations: Vec<PathOp>) -> SvgPath {
@@ -340,6 +370,8 @@ pub fn new_path(operations: Vec<PathOp>) -> SvgPath {
         parts: Vec::new(),
         glyphs: 0,
         gradient: None,
+        stroke_gradient: None,
+        masked: None,
         operations,
         fill: NONE,
         stroke: NONE,
@@ -687,14 +719,14 @@ fn set_property(state: &mut State, name: &str, value: &str) -> Result<(), String
         "fill" | "stroke" => {
             let paint = parse_svg_paint(&state.paints, value).map_err(|e| format!("invalid SVG {name}: {e}"))?;
             if let Some((c, a, current)) = paint {
+                let gradient =
+                    if value.starts_with("url(") { state.gradients.get(&svg_url_id(value)).cloned() } else { None };
                 if name == "fill" {
                     (state.fill, state.fill_alpha, state.fill_current) = (c, a, current);
-                    state.fill_gradient = None;
-                    if value.starts_with("url(") {
-                        state.fill_gradient = state.gradients.get(&svg_url_id(value)).cloned();
-                    }
+                    state.fill_gradient = gradient;
                 } else {
                     (state.stroke, state.stroke_alpha, state.stroke_current) = (c, a, current);
+                    state.stroke_gradient = gradient;
                 }
             }
         }
@@ -784,6 +816,8 @@ fn set_property(state: &mut State, name: &str, value: &str) -> Result<(), String
             state.marker_end = state.marker_start.clone();
         }
         "clip-path" => state.clip_path = svg_url_id(value),
+        "mask" => state.mask = svg_url_id(value),
+        "mask-type" => state.mask_alpha = value == "alpha",
         _ => {}
     }
     Ok(())
@@ -1016,6 +1050,8 @@ fn element_state(parent: &State, rules: &mut StyleSheet, attributes: &[(&str, &s
     state.parent_font_weight = parent.font_weight;
     state.own_opacity = 1.0;
     state.clip_path = String::new();
+    state.mask = String::new();
+    state.mask_alpha = false;
     state.overflow = String::new();
     for (name, value) in attributes {
         set_property(&mut state, name, value)?;
@@ -1583,6 +1619,8 @@ pub struct TextRun {
     pub stroke_alpha: f64,
     /// In the user space of the text element
     pub stroke_width: f64,
+    /// The gradient the fill is, or None; a stroke is drawn in its mean color
+    pub fill_gradient: Option<Rc<Gradient>>,
     pub stroke_first: bool,
     pub miter_limit: f64,
     pub line_join: i64,
@@ -1607,6 +1645,8 @@ fn are_chosen(choices: &[Choice]) -> bool {
 /// the element, as its matrix places it
 pub struct SvgText {
     pub matrix: Matrix,
+    /// Of the svg element it is in, in user units, for its gradients
+    viewport: [f64; 2],
     pub runs: Vec<TextRun>,
     moves: Option<Vec<TextMove>>,
     languages: bool,
@@ -1615,8 +1655,8 @@ pub struct SvgText {
 }
 
 impl SvgText {
-    fn new(matrix: Matrix) -> SvgText {
-        SvgText { matrix, runs: Vec::new(), moves: None, languages: false, all: None }
+    fn new(matrix: Matrix, viewport: [f64; 2]) -> SvgText {
+        SvgText { matrix, viewport, runs: Vec::new(), moves: None, languages: false, all: None }
     }
 
     pub fn clips(&self) -> bool {
@@ -1753,6 +1793,58 @@ impl SvgText {
             run.px = f(run.px + shift);
         }
     }
+
+    /// How a run of the text is drawn in the gradient: the color and the
+    /// alpha, those given unless the gradient is one color, and the gradient
+    /// itself, or None when it is one color or cannot be drawn. The bounding
+    /// box of a gradient in objectBoundingBox units is that of the whole text
+    /// element, from the ascent to the descent of its fonts, once its runs are
+    /// placed. spent is as in Gradient::fill.
+    pub(crate) fn gradient(
+        &self,
+        fonts: &[Font],
+        gradient: &Gradient,
+        color: i64,
+        alpha: f64,
+        spent: &mut i64,
+    ) -> (i64, f64, Option<GradientFill>) {
+        let mut first = true;
+        let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, 0.0, 0.0);
+        for run in &self.runs {
+            let Some(font) = run.font else { continue };
+            if run.text.is_empty() || run.font_size.is_nan() || run.font_size <= 0.0 {
+                continue;
+            }
+            let top = f(run.py - fonts[font].get_ascent(run.font_size));
+            let bottom = f(run.py + fonts[font].get_descent(run.font_size));
+            let right = f(run.px + run.width);
+            if first || run.px < x0 {
+                x0 = run.px;
+            }
+            if first || top < y0 {
+                y0 = top;
+            }
+            if first || right > x1 {
+                x1 = right;
+            }
+            if first || bottom > y1 {
+                y1 = bottom;
+            }
+            first = false;
+        }
+        let mut b = Builder::default();
+        b.move_to(x0, y0);
+        b.line_to(x1, y1);
+        let mut state = new_state();
+        state.matrix = self.matrix;
+        state.viewport = self.viewport;
+        let Some(fill) = gradient.fill(&state, &b.operations, spent) else { return (color, alpha, None) };
+        let alpha = f(alpha * fill.alpha);
+        if fill.solid {
+            return (fill.color, alpha, None);
+        }
+        (color, alpha, Some(fill))
+    }
 }
 
 /// Whether the run adds glyphs to a clip path
@@ -1815,6 +1907,8 @@ struct Reader<'a> {
     counted: i64,
     attribute_text: i64,
     drawing: HashSet<NodeId>,
+    /// The element each is in, once a mask is drawn
+    parents: Option<Vec<Option<NodeId>>>,
     marker: Option<[f64; 4]>,
     switches: HashMap<NodeId, (Rc<RefCell<Switch>>, Vec<NodeId>)>,
     tests: HashMap<NodeId, Rc<RefCell<Switch>>>,
@@ -1944,7 +2038,7 @@ impl<'a> Reader<'a> {
         self.counted += count;
         if self.counted > MAX_SVG_OPERATIONS {
             return Err(format!(
-                "The SVG draws more than {MAX_SVG_OPERATIONS} path operations again, with use elements, markers or clip paths."
+                "The SVG draws more than {MAX_SVG_OPERATIONS} path operations again, with use elements, markers, clip paths or masks."
             ));
         }
         Ok(())
@@ -1960,7 +2054,7 @@ impl<'a> Reader<'a> {
         }
         if self.attribute_text > MAX_SVG_ATTRIBUTE_TEXT {
             return Err(format!(
-                "The SVG reads more than {MAX_SVG_ATTRIBUTE_TEXT} characters of attributes again, with use elements, markers or clip paths."
+                "The SVG reads more than {MAX_SVG_ATTRIBUTE_TEXT} characters of attributes again, with use elements, markers, clip paths or masks."
             ));
         }
         Ok(())
@@ -1985,13 +2079,20 @@ impl<'a> Reader<'a> {
         if self.stack.len() > MAX_SVG_DEPTH {
             return Err(depth_error());
         }
+        let before = self.paths.len();
         self.drawing.insert(node);
         let r = self.draw_element(node, used);
         self.drawing.remove(&node);
-        r
+        if let Some(state) = r?
+            && self.paths.len() > before
+        {
+            return self.mask(&state, before);
+        }
+        Ok(())
     }
 
-    fn draw_element(&mut self, node: NodeId, used: bool) -> R<()> {
+    /// The element drawn, for draw: its state, when it has a mask
+    fn draw_element(&mut self, node: NodeId, used: bool) -> R<Option<State>> {
         let n = self.node(node);
         let name = n.local_name();
         if !self.reusing.is_empty() {
@@ -2005,6 +2106,7 @@ impl<'a> Reader<'a> {
             state.hidden = true;
         }
         state.choices = self.with_language(node, &state.choices);
+        let masked = (!state.mask.is_empty()).then(|| state.clone());
         if !state.clip_path.is_empty() && !state.hidden {
             self.clip(&mut state)?;
         }
@@ -2026,7 +2128,7 @@ impl<'a> Reader<'a> {
         self.stack.push(Rc::new(state));
         let r = self.draw_content(node, name, attributes);
         self.stack.pop();
-        r
+        r.map(|()| masked)
     }
 
     fn draw_content(&mut self, node: NodeId, name: &str, attributes: &HashMap<&str, &str>) -> R<()> {
@@ -2128,6 +2230,23 @@ impl<'a> Reader<'a> {
                 path.gradient = Some(fill);
             }
         }
+        if let Some(gradient) = &state.stroke_gradient
+            && !state.stroke_current
+            && path.stroke != NONE
+            && state.stroke_width > 0.0
+        {
+            // Its miter joins reach as far as their limit, and square caps by
+            // their corner; a limit far above the usual ones counts as 10
+            let reach = state.stroke_width / 2.0 * state.miter_limit.clamp(1.5, 10.0);
+            if let Some(stroke) = gradient.stroke(state, &operations, reach, &mut self.shading_pieces) {
+                path.stroke_alpha = f(path.stroke_alpha * stroke.alpha);
+                if stroke.solid {
+                    path.stroke = stroke.color;
+                } else {
+                    path.stroke_gradient = Some(stroke);
+                }
+            }
+        }
         if path.fill_alpha == 0.0 {
             path.fill = NONE;
         }
@@ -2186,7 +2305,7 @@ impl<'a> Reader<'a> {
     /// readText: the runs of the text element and of its tspans, its spaces
     /// collapsed
     fn read_text(&mut self, node: NodeId, state: &State, attributes: &HashMap<&str, &str>) -> R<SvgText> {
-        let mut text = SvgText::new(state.matrix);
+        let mut text = SvgText::new(state.matrix, state.viewport);
         let mut pending = new_pending();
         let depth = self.stack.len();
         self.add_runs(&mut text, node, state, attributes, &mut pending, depth)?;
@@ -2247,6 +2366,7 @@ impl<'a> Reader<'a> {
                         fill_alpha: drawn_fill_alpha(state),
                         stroke_alpha: drawn_stroke_alpha(state),
                         stroke_width: state.stroke_width,
+                        fill_gradient: state.fill_gradient.clone(),
                         stroke_first: state.stroke_first,
                         line_join: state.line_join,
                         miter_limit: state.miter_limit,
@@ -2440,6 +2560,123 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// What an element drew, the paths since before, made a group that its
+    /// mask fades: what the mask element draws, in the user space of the
+    /// element, inside its x, y, width and height, by its luminosity, or by
+    /// its alpha for a mask-type of alpha. A mask that is not there, or that
+    /// is being drawn, is left out; one that draws nothing hides the element.
+    /// The mask is read again for each element it masks, and counted as an
+    /// element drawn again is. The bounding box of an element with text is not
+    /// known until its fonts are: a mask in objectBoundingBox units is then not
+    /// cut to its x, y, width and height, and one whose content is in those
+    /// units is left out.
+    fn mask(&mut self, state: &State, before: usize) -> R<()> {
+        let Some(node) = self.ids.get(&state.mask).copied() else { return Ok(()) };
+        if self.node(node).local_name() != "mask" || self.reusing.contains(&node) || self.drawing.contains(&node) {
+            return Ok(());
+        }
+        let mut base = new_state();
+        base.paints = state.paints.clone();
+        base.gradients = state.gradients.clone();
+        base.choices = state.choices.clone();
+        base.viewport = state.viewport;
+        // The mask inherits from the elements it is in, not from the one it
+        // masks
+        let elements = self.with_ancestors(node);
+        self.count_operations(elements.len() as i64)?;
+        for element in elements {
+            self.count_attributes(element)?;
+            let attrs = self.attributes_of(element);
+            base = element_state(&base, &mut self.rules, &attrs.0)?;
+        }
+        let attrs = self.attributes_of(node);
+        let get = |name: &str| attrs.1.get(name).copied();
+        let alpha = base.mask_alpha;
+        // A mask element is not displayed, and is itself neither moved, faded,
+        // clipped nor masked, as a browser has it
+        base.hidden = false;
+        base.opacity = 1.0;
+        base.matrix = state.matrix;
+        let user_space = trim_space(get("maskUnits").unwrap_or("")) == "userSpaceOnUse";
+        let in_box = trim_space(get("maskContentUnits").unwrap_or("")) == "objectBoundingBox";
+        // The x, y, width and height of the bounding box
+        let mut bx = None;
+        if !user_space || in_box {
+            let mut operations = Vec::new();
+            let known = self.paths[before..].iter().all(|path| add_operations(path, &mut operations));
+            self.count_operations(operations.len() as i64)?;
+            if known {
+                bx = bounding_box(&mut operations, &state.matrix);
+            }
+        }
+        if in_box && bx.is_none() {
+            return Ok(());
+        }
+        let [vw, vh] = state.viewport;
+        let region = if user_space {
+            let x = viewport_length(get("x"), vw, -0.1 * vw);
+            let y = viewport_length(get("y"), vh, -0.1 * vh);
+            let w = viewport_length(get("width"), vw, 1.2 * vw);
+            let h = viewport_length(get("height"), vh, 1.2 * vh);
+            ((vw > 0.0 && vh > 0.0) || (w > 0.0 && h > 0.0)).then_some([x, y, w, h])
+        } else {
+            let part = |name: &str, given: f64| fraction(get(name).unwrap_or(""), given);
+            bx.map(|b| {
+                [
+                    b[0] + part("x", -0.1) * b[2],
+                    b[1] + part("y", -0.1) * b[3],
+                    part("width", 1.2) * b[2],
+                    part("height", 1.2) * b[3],
+                ]
+            })
+        };
+        let group = self.paths.split_off(before);
+        if let Some([x, y, w, h]) = region {
+            if !(w > 0.0 && h > 0.0) {
+                return Ok(()); // Nothing is inside the mask
+            }
+            self.clip_to_viewport(&mut base, x, y, w, h)?;
+        }
+        if in_box && let Some(b) = bx {
+            base.matrix = multiply(&base.matrix, &[b[2], 0.0, 0.0, b[3], b[0], b[1]]);
+            base.viewport = [1.0, 1.0];
+        }
+        self.stack.push(Rc::new(base));
+        self.reusing.insert(node);
+        for &child in &self.node(node).children {
+            self.draw(child, false)?;
+        }
+        self.reusing.remove(&node);
+        self.stack.pop();
+        let mask = self.paths.split_off(before);
+        if mask.is_empty() {
+            return Ok(());
+        }
+        let shared =
+            |paths: Vec<SvgPath>| -> Vec<Clip> { paths.into_iter().map(|p| Rc::new(RefCell::new(p))).collect() };
+        let masked = Masked { group: shared(group), mask: shared(mask), alpha };
+        self.clip_shapes.extend(masked.group.iter().chain(&masked.mask).cloned());
+        let mut path = new_path(Vec::new());
+        path.choices = state.choices.clone();
+        path.masked = Some(masked);
+        self.paths.push(path);
+        Ok(())
+    }
+
+    /// The element after those it is in, from the svg element
+    fn with_ancestors(&mut self, node: NodeId) -> Vec<NodeId> {
+        let doc = self.doc;
+        let parents = self.parents.get_or_insert_with(|| parents_of(doc));
+        let mut elements = Vec::new();
+        let mut element = Some(node);
+        while let Some(e) = element {
+            elements.push(e);
+            element = parents[e];
+        }
+        elements.reverse();
+        elements
+    }
+
     fn add_clip(&mut self, state: &mut State, clip: SvgPath) {
         let c = Rc::new(RefCell::new(clip));
         self.clip_shapes.push(c.clone());
@@ -2609,6 +2846,40 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// The element each element of the document is in, by their numbers
+pub(crate) fn parents_of(doc: &XmlDoc) -> Vec<Option<NodeId>> {
+    let mut parents = vec![None; doc.nodes.len()];
+    for (element, node) in doc.nodes.iter().enumerate() {
+        for &child in &node.children {
+            parents[child] = Some(element);
+        }
+    }
+    parents
+}
+
+/// The operations taken back to the user space of the matrix, and their
+/// bounding box there, its x, y, width and height, or None for one of no width
+/// or height
+fn bounding_box(operations: &mut [PathOp], matrix: &Matrix) -> Option<[f64; 4]> {
+    if determinant(matrix) == 0.0 {
+        return None;
+    }
+    transform_all(&inverse(matrix), operations);
+    let (x0, y0, x1, y1) = bounds(operations)?;
+    (x1 > x0 && y1 > y0).then_some([x0, y0, x1 - x0, y1 - y0])
+}
+
+/// Copies of the operations of the path added, and of those in an element
+/// with a mask, or false for a text, whose size is not known before its font
+/// is
+fn add_operations(path: &SvgPath, operations: &mut Vec<PathOp>) -> bool {
+    if path.text.is_some() {
+        return false;
+    }
+    operations.extend(path.operations.iter().cloned());
+    path.masked.iter().flat_map(|m| &m.group).all(|p| add_operations(&p.borrow(), operations))
+}
+
 pub(crate) fn is_gradient(n: &crate::xml_parser::XmlNode) -> bool {
     n.local_name() == "linearGradient" || n.local_name() == "radialGradient"
 }
@@ -2675,7 +2946,14 @@ impl Copier {
         let runs = self.runs(&b.runs);
         let moves = self.moves(&b.moves);
         let all = b.all.as_ref().map(|a| self.runs(a));
-        let c = Rc::new(RefCell::new(SvgText { matrix: b.matrix, runs, moves, languages: b.languages, all }));
+        let c = Rc::new(RefCell::new(SvgText {
+            matrix: b.matrix,
+            viewport: b.viewport,
+            runs,
+            moves,
+            languages: b.languages,
+            all,
+        }));
         self.texts.insert(Rc::as_ptr(t), c.clone());
         c
     }
@@ -2686,6 +2964,11 @@ impl Copier {
         path.choices = self.choices(&p.choices);
         path.text = p.text.as_ref().map(|t| self.text(t));
         path.parts = p.parts.iter().map(|c| self.clip(c)).collect();
+        path.masked = p.masked.as_ref().map(|m| Masked {
+            group: m.group.iter().map(|c| self.clip(c)).collect(),
+            mask: m.mask.iter().map(|c| self.clip(c)).collect(),
+            alpha: m.alpha,
+        });
         path
     }
 
@@ -2699,7 +2982,13 @@ impl Copier {
     }
 }
 
-/// An SVG read into its paths
+/// An SVG read into its paths. A linearGradient or radialGradient fill or
+/// stroke is drawn as a gradient of the PDF, a shading, whose stops of
+/// different opacities fade it through a soft mask; only the stroke of a text
+/// is drawn in the mean color of the stops, as viewers differ on a gradient
+/// there. A <mask> fades what its element draws, as one group, by the
+/// luminosity or, with a mask-type of alpha, the alpha of what is in it, in its
+/// maskUnits and maskContentUnits. Filters and blend modes are not drawn.
 pub struct SvgImage {
     pub x: f64,
     pub y: f64,
@@ -2708,9 +2997,15 @@ pub struct SvgImage {
     pub paths: Vec<SvgPath>,
     clip_shapes: Vec<Clip>,
     switches: Vec<Rc<RefCell<Switch>>>,
+    shading_pieces: i64,
 }
 
 impl SvgImage {
+    /// The pieces of the shadings of the gradients of its shapes
+    pub(crate) fn shading_pieces(&self) -> i64 {
+        self.shading_pieces
+    }
+
     /// The SVG of the text, read without its text elements
     pub fn new(svg: &str) -> Result<SvgImage, String> {
         SvgImage::with_options(svg, SvgOptions { text: false })
@@ -2740,6 +3035,7 @@ impl SvgImage {
             counted: 0,
             attribute_text: 0,
             drawing: HashSet::new(),
+            parents: None,
             marker: None,
             switches: HashMap::new(),
             tests: HashMap::new(),
@@ -2762,6 +3058,7 @@ impl SvgImage {
             paths: r.paths,
             clip_shapes: r.clip_shapes,
             switches: r.all_switches,
+            shading_pieces: r.shading_pieces,
         };
         image.process_paths(&size)?;
         Ok(image)
@@ -2836,7 +3133,7 @@ impl SvgImage {
                 text.matrix =
                     [m[0] * ax, m[1] * ay, m[2] * ax, m[3] * ay, (m[4] - bx[0]) * ax + ox, (m[5] - bx[1]) * ay + oy];
             }
-            if let Some(gradient) = &mut path.gradient {
+            for gradient in path.gradient.iter_mut().chain(&mut path.stroke_gradient) {
                 let v = if uniform {
                     [sx, 0.0, 0.0, sy, f(-bx[0] * sx) + tx, f(-bx[1] * sy) + ty]
                 } else {
@@ -2880,7 +3177,16 @@ impl SvgImage {
         let paths = self.paths.iter().map(|p| c.path(p)).collect();
         let clip_shapes = self.clip_shapes.iter().map(|p| c.clip(p)).collect();
         let switches = self.switches.iter().map(|s| c.switch(s)).collect();
-        SvgImage { x: self.x, y: self.y, w: self.w, h: self.h, paths, clip_shapes, switches }
+        SvgImage {
+            x: self.x,
+            y: self.y,
+            w: self.w,
+            h: self.h,
+            paths,
+            clip_shapes,
+            switches,
+            shading_pieces: self.shading_pieces,
+        }
     }
 
     pub fn get_width(&self) -> f64 {
@@ -2907,7 +3213,7 @@ impl SvgImage {
                     *v *= factor;
                 }
             }
-            if let Some(gradient) = &mut path.gradient {
+            for gradient in path.gradient.iter_mut().chain(&mut path.stroke_gradient) {
                 gradient.matrix = multiply(&[factor, 0.0, 0.0, factor, 0.0, 0.0], &gradient.matrix);
             }
             for op in &mut path.operations {
@@ -2942,7 +3248,15 @@ impl SvgImage {
         self.h
     }
 
-    /// The paths of the language's choices, as chosenPaths
+    /// Whether it has a text, in its paths, their masks or its clip paths,
+    /// which needs a font
+    pub(crate) fn has_text(&self) -> bool {
+        self.paths.iter().any(|p| p.text.is_some()) || self.clip_shapes.iter().any(|c| c.borrow().text.is_some())
+    }
+
+    /// The paths of the language's choices, as chosenPaths; those of the
+    /// elements with a mask and of their masks are asked is_chosen as they are
+    /// drawn
     pub fn chosen_paths(&self, language: &str) -> Vec<&SvgPath> {
         if self.switches.is_empty() {
             return self.paths.iter().collect();
@@ -2951,7 +3265,7 @@ impl SvgImage {
         for c in &self.switches {
             choose(&mut c.borrow_mut(), &primary);
         }
-        self.paths.iter().filter(|p| p.choices.iter().all(|c| c.of.borrow().chosen == c.child as i64)).collect()
+        self.paths.iter().filter(|p| p.is_chosen()).collect()
     }
 
     pub fn overflows(&self, paths: &[&SvgPath], page_height: f64) -> bool {
@@ -2963,6 +3277,11 @@ impl SvgImage {
             px < -e || py < -e || px > f(self.w + e) || py > f(self.h + e)
         };
         for path in paths {
+            if let Some(masked) = &path.masked
+                && masked.group.iter().map(|p| p.borrow()).any(|p| p.is_chosen() && self.overflows(&[&p], page_height))
+            {
+                return true;
+            }
             if let Some(text) = &path.text {
                 let text = text.borrow();
                 let m = &text.matrix;

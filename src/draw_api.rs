@@ -565,7 +565,7 @@ impl Session {
             svg.scale_by(scale);
         }
         svg.set_location(num(op, "x", 0.0)?, num(op, "y", 0.0)?);
-        let has_text = svg.paths.iter().any(|p| p.text.is_some());
+        let has_text = svg.has_text();
         let (font, bold) = match (op.get("font").filter(|v| !v.is_null()), op.get("boldFont").filter(|v| !v.is_null()))
         {
             (None, None) if !has_text => (None, None),

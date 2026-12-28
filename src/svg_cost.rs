@@ -1,11 +1,15 @@
 //! What an SVG costs to draw, as the limits count it: 20 an element, and a number of a path or its points, an
 //! element a <use> names counted again, a marker again for each vertex it is
-//! drawn at, and a clip path's elements and numbers again for each element
-//! it clips; an SVG that cannot be read costs nothing here, and is refused
+//! drawn at, a clip path's elements and numbers again for each element
+//! it clips, a mask again for each element it masks, whose numbers are read
+//! again for its bounding box, and a form and the stops of its gradient for a
+//! stroke or a text of a gradient; an SVG that cannot be read costs nothing here, and is refused
 //! where it is drawn.
 
 use crate::strings::{fields, trim_space};
-use crate::svg_image::{attribute, parse_svg_declarations, parse_svg_style_sheet, svg_url_id};
+use crate::svg_image::{
+    attribute, is_gradient, parents_of, parse_svg_declarations, parse_svg_style_sheet, svg_href, svg_url_id,
+};
 use crate::xml_parser::{NodeId, XmlDoc, decode_xml, parse_xml_skipping_doctype};
 use std::collections::{HashMap, HashSet};
 
@@ -20,7 +24,23 @@ const SHAPES: [&str; 7] = ["path", "rect", "circle", "ellipse", "line", "polylin
 const MARKED: [&str; 4] = ["path", "line", "polyline", "polygon"];
 const TEMPLATES: [&str; 8] =
     ["defs", "clipPath", "mask", "pattern", "symbol", "marker", "linearGradient", "radialGradient"];
-const PROPERTIES: [&str; 5] = ["marker", "marker-start", "marker-mid", "marker-end", "clip-path"];
+const TEXTS: [&str; 3] = ["text", "tspan", "a"];
+const PROPERTIES: [&str; 8] =
+    ["marker", "marker-start", "marker-mid", "marker-end", "clip-path", "mask", "fill", "stroke"];
+/// The slots of what an element declares: its three markers and the gradients
+/// of its fill and its stroke, which it inherits, then its clip path and its
+/// mask, which it does not
+const FILL: usize = 3;
+const STROKE: usize = 4;
+const CLIP: usize = 5;
+const MASK: usize = 6;
+const INHERITED: usize = 5;
+const SLOTS: usize = 7;
+/// The clip path of the region of a mask, as clip_cost counts one: an
+/// element, and the numbers of its four points
+const REGION_COST: i64 = 9;
+/// The gradients the href of a gradient is followed to, as the engine does
+const HREFS: usize = 10;
 
 /// The cost of the SVG, past the room room + 1
 pub fn svg_cost(bytes: &[u8], room: i64) -> i64 {
@@ -35,15 +55,15 @@ pub fn svg_cost(bytes: &[u8], room: i64) -> i64 {
         decls: vec![None; n],
         own: vec![None; n],
         clips: vec![None; n],
+        parents: None,
         drawing: HashSet::new(),
         reusing: HashSet::new(),
     };
     c.collect(doc.root);
-    c.of(doc.root, false, 0, &Default::default(), false, 1)
+    c.of(doc.root, Within::default(), &Default::default(), false, 1)
 }
 
-/// What an element gives a property, its marker-start, marker-mid,
-/// marker-end or clip-path: whether it sets it, and the elements it may
+/// What an element gives a property, one of the slots: whether it sets it, and the elements it may
 /// name, those of a style sheet's rules as well, whichever applies
 #[derive(Clone, Default)]
 struct Slot {
@@ -51,7 +71,18 @@ struct Slot {
     nodes: Vec<NodeId>,
 }
 
-type Markers = [Vec<NodeId>; 3];
+type Slots = [Slot; SLOTS];
+type Inherited = [Vec<NodeId>; INHERITED];
+
+/// What an element is drawn in: hidden or not, the cost of its clip paths for
+/// each shape, and how many elements with a mask, each of which reads its
+/// numbers again for its bounding box
+#[derive(Clone, Copy, Default)]
+struct Within {
+    hidden: bool,
+    clip: i64,
+    masks: i64,
+}
 
 /// The elements by their ids, the declarations of markers and clip paths of
 /// the style sheets by class, what each element declares and its own cost,
@@ -62,9 +93,11 @@ struct Cost<'a> {
     room: i64,
     ids: HashMap<&'a str, NodeId>,
     rules: HashMap<String, Vec<(String, String)>>,
-    decls: Vec<Option<std::rc::Rc<[Slot; 4]>>>,
+    decls: Vec<Option<std::rc::Rc<Slots>>>,
     own: Vec<Option<(i64, i64)>>,
     clips: Vec<Option<i64>>,
+    /// The element each is in, once a mask is counted
+    parents: Option<Vec<Option<NodeId>>>,
     drawing: HashSet<NodeId>,
     reusing: HashSet<NodeId>,
 }
@@ -73,6 +106,21 @@ fn with(nodes: &mut Vec<NodeId>, node: NodeId) {
     if !nodes.contains(&node) {
         nodes.push(node);
     }
+}
+
+/// What an element inherits, and what it gives instead: of a property of a
+/// style sheet's rule one more it may name
+fn inherit(inherited: &Inherited, d: &Slots) -> Inherited {
+    std::array::from_fn(|i| {
+        if d[i].set {
+            return d[i].nodes.clone();
+        }
+        let mut nodes = inherited[i].clone();
+        for &m in &d[i].nodes {
+            with(&mut nodes, m);
+        }
+        nodes
+    })
 }
 
 impl<'a> Cost<'a> {
@@ -126,14 +174,14 @@ impl<'a> Cost<'a> {
         own
     }
 
-    /// What the element gives its markers and its clip path, as
+    /// What the element gives its slots, as
     /// elementState sets them: its attributes, the rules for its classes,
     /// and its style attribute
-    fn decls_of(&mut self, node: NodeId) -> std::rc::Rc<[Slot; 4]> {
+    fn decls_of(&mut self, node: NodeId) -> std::rc::Rc<Slots> {
         if let Some(d) = &self.decls[node] {
             return d.clone();
         }
-        let mut d: [Slot; 4] = Default::default();
+        let mut d: Slots = Default::default();
         let n = &self.doc.nodes[node];
         let (mut class, mut style) = (None, None);
         for (name, value) in &n.attributes {
@@ -169,7 +217,7 @@ impl<'a> Cost<'a> {
 
     /// The slots of the property: the element it names, of a rule one more
     /// it may name
-    fn declare(&self, d: &mut [Slot; 4], name: &str, value: &str, rule: bool) {
+    fn declare(&self, d: &mut Slots, name: &str, value: &str, rule: bool) {
         let value = trim_space(value);
         if value == "inherit" {
             return;
@@ -179,19 +227,27 @@ impl<'a> Cost<'a> {
             "marker-start" => &[0],
             "marker-mid" => &[1],
             "marker-end" => &[2],
-            "clip-path" => &[3],
+            "fill" => &[FILL],
+            "stroke" => &[STROKE],
+            "clip-path" => &[CLIP],
+            "mask" => &[MASK],
             _ => &[],
         };
         for &slot in slots {
             let mut target = self.ids.get(svg_url_id(value).as_str()).copied();
             if let Some(t) = target {
                 let n = &self.doc.nodes[t];
-                if (slot < 3 && n.local_name() != "marker")
-                    || (slot == 3
-                        && (n.local_name() != "clipPath"
-                            || trim_space(attribute(&n.attributes, "clipPathUnits").unwrap_or(""))
-                                == "objectBoundingBox"))
-                {
+                let named = match slot {
+                    CLIP => {
+                        n.local_name() == "clipPath"
+                            && trim_space(attribute(&n.attributes, "clipPathUnits").unwrap_or(""))
+                                != "objectBoundingBox"
+                    }
+                    MASK => n.local_name() == "mask",
+                    FILL | STROKE => is_gradient(n),
+                    _ => n.local_name() == "marker",
+                };
+                if !named {
                     target = None;
                 }
             }
@@ -215,7 +271,7 @@ impl<'a> Cost<'a> {
         for &child in &self.doc.nodes[clip_path].children {
             let c = &self.doc.nodes[child];
             let shape = if c.local_name() == "use" {
-                self.ids.get(href_of(&c.attributes).as_str()).copied()
+                self.ids.get(svg_href(&c.attributes).as_str()).copied()
             } else {
                 Some(child)
             };
@@ -227,12 +283,49 @@ impl<'a> Cost<'a> {
         cost
     }
 
-    /// The cost of the element, in what it is drawn in: hidden or not, the
-    /// cost of its clip paths for each shape, the markers it inherits, used
-    /// or not, at a depth. A use of an element being drawn, or drawn again,
+    /// What a stroke or a text of one of the gradients costs: a form, as an
+    /// element, and the stops of the gradient, or of the first its href names
+    /// that has any
+    fn gradient_cost(&self, gradients: &[NodeId]) -> i64 {
+        let cost = |&gradient: &NodeId| {
+            let mut next = Some(gradient);
+            for _ in 0..HREFS {
+                let Some(n) = next.map(|g| &self.doc.nodes[g]).filter(|n| is_gradient(n)) else { break };
+                let stops = n.children.iter().filter(|&&c| self.doc.nodes[c].local_name() == "stop").count();
+                if stops > 0 {
+                    return 20 + stops as i64;
+                }
+                next = self.ids.get(svg_href(&n.attributes).as_str()).copied();
+            }
+            0
+        };
+        gradients.iter().map(cost).max().unwrap_or(0)
+    }
+
+    /// The cost of what the mask draws, for an element it masks: inside its
+    /// region, and of what the elements it is in give it
+    fn mask_cost(&mut self, mask: NodeId, depth: usize) -> i64 {
+        let doc = self.doc;
+        let parents = self.parents.get_or_insert_with(|| parents_of(doc));
+        let mut elements = Vec::new();
+        let mut element = parents[mask];
+        while let Some(e) = element {
+            elements.push(e);
+            element = parents[e];
+        }
+        let mut inherited = Inherited::default();
+        for &e in elements.iter().rev() {
+            inherited = inherit(&inherited, &self.decls_of(e));
+        }
+        let within = Within { clip: REGION_COST, ..Within::default() };
+        elements.len() as i64 + self.of(mask, within, &inherited, true, depth)
+    }
+
+    /// The cost of the element, in what it is drawn in, the markers and the
+    /// gradients it inherits, used or not, at a depth. A use of an element being drawn, or drawn again,
     /// costs nothing more, as it draws nothing. Past the room it stops, at
     /// room + 1
-    fn of(&mut self, node: NodeId, hidden: bool, mut clip: i64, inherited: &Markers, used: bool, depth: usize) -> i64 {
+    fn of(&mut self, node: NodeId, within: Within, inherited: &Inherited, used: bool, depth: usize) -> i64 {
         if depth > SVG_COST_DEPTH {
             return self.room + 1;
         }
@@ -243,35 +336,40 @@ impl<'a> Cost<'a> {
         let own = self.own_cost(node);
         let mut cost = 20 + own.0;
         let d = self.decls_of(node);
-        let hidden = hidden || (TEMPLATES.contains(&name) && !used);
-        let markers: Markers = std::array::from_fn(|i| {
-            if d[i].set {
-                return d[i].nodes.clone();
-            }
-            let mut nodes = inherited[i].clone();
-            for &m in &d[i].nodes {
-                with(&mut nodes, m);
-            }
-            nodes
-        });
+        let mut within = within;
+        within.hidden |= TEMPLATES.contains(&name) && !used;
+        let hidden = within.hidden;
+        let inherited = inherit(inherited, &d);
+        // A mask is itself neither clipped nor masked
+        let masked = !hidden && name != "mask" && !d[MASK].nodes.is_empty();
+        if masked {
+            within.masks += 1;
+        }
         if !hidden {
-            for &clip_path in &d[3].nodes {
-                let c = self.clip_cost(clip_path);
-                cost += c;
-                clip = (clip + c).min(self.room + 1);
+            if name != "mask" {
+                for &clip_path in &d[CLIP].nodes {
+                    let c = self.clip_cost(clip_path);
+                    cost += c;
+                    within.clip = (within.clip + c).min(self.room + 1);
+                }
             }
             if SHAPES.contains(&name) {
-                cost += clip;
+                cost += within.clip + self.gradient_cost(&inherited[STROKE]);
+                cost += within.masks * (1 + own.0 + own.1);
+            }
+            if TEXTS.contains(&name) {
+                // Its runs: at most one more than the elements in it
+                cost += (1 + n.children.len() as i64) * self.gradient_cost(&inherited[FILL]);
             }
         }
         if name == "use"
             && cost <= self.room
-            && let Some(&target) = self.ids.get(href_of(&n.attributes).as_str())
+            && let Some(&target) = self.ids.get(svg_href(&n.attributes).as_str())
             && !self.drawing.contains(&target)
             && !self.reusing.contains(&target)
         {
             self.reusing.insert(target);
-            cost += self.of(target, hidden, clip, &markers, true, depth + 1);
+            cost += self.of(target, within, &inherited, true, depth + 1);
             self.reusing.remove(&target);
         }
         if !hidden && MARKED.contains(&name) {
@@ -283,12 +381,12 @@ impl<'a> Cost<'a> {
                 _ => own.0 / 2,
             };
             for (i, times) in [1, mid, 1].into_iter().enumerate() {
-                for &marker in &markers[i] {
+                for &marker in &inherited[i] {
                     if cost > self.room || times == 0 || self.reusing.contains(&marker) {
                         continue;
                     }
                     self.reusing.insert(marker);
-                    cost += times * self.of(marker, false, clip, &Default::default(), true, depth + 1);
+                    cost += times * self.of(marker, within, &Default::default(), true, depth + 1);
                     self.reusing.remove(&marker);
                 }
             }
@@ -297,24 +395,21 @@ impl<'a> Cost<'a> {
             if cost > self.room {
                 break;
             }
-            cost += self.of(child, hidden, clip, &markers, false, depth + 1);
+            cost += self.of(child, within, &inherited, false, depth + 1);
         }
         self.drawing.remove(&node);
+        if masked {
+            for &mask in &d[MASK].nodes {
+                if cost > self.room || self.reusing.contains(&mask) || self.drawing.contains(&mask) {
+                    continue;
+                }
+                self.reusing.insert(mask);
+                cost += self.mask_cost(mask, depth + 1);
+                self.reusing.remove(&mask);
+            }
+        }
         cost.min(self.room + 1)
     }
-}
-
-fn href_of(attributes: &[(String, String)]) -> String {
-    let (mut href, mut found) = (String::new(), false);
-    for (name, value) in attributes {
-        let local = name.find(':').map_or(name.as_str(), |c| &name[c + 1..]);
-        if name == "href" || (!found && local == "href") {
-            href = value.clone();
-            found = true;
-        }
-    }
-    let href = trim_space(&href);
-    if href.len() > 1 && href.starts_with('#') { href[1..].to_string() } else { String::new() }
 }
 
 fn svg_numbers(text: &str) -> i64 {

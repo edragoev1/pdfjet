@@ -7,6 +7,7 @@ use crate::fastfloat::{NOT_WRITABLE, append_precise, format_float32, is_writable
 use crate::font::{Font, FontId, PLAIN_END, f, font_of, letter_of_isolated_form, letters_of};
 use crate::ligature::LigatedGlyph;
 use crate::otf::is_mark;
+use crate::page_form::FormDrawing;
 use crate::pdf::{AnnotId, Annotation, Core, ElemId, Heading, StructElement, hex_of};
 use crate::strings::{fields, trim_space};
 use crate::table_lines::TableLines;
@@ -93,21 +94,23 @@ pub struct Page {
     struct_element_stack: Vec<Option<ElemId>>,
     pub mcid_parent: Option<ElemId>,
     pen_color: Rgb,
-    pen_color_written: bool,
+    pub(crate) pen_color_written: bool,
     brush_color: Rgb,
-    brush_color_written: bool,
+    pub(crate) brush_color_written: bool,
     pen_width: f64,
-    pen_width_written: bool,
+    pub(crate) pen_width_written: bool,
     pub line_cap_style: i64,
     pub line_join_style: i64,
     pub stroke_dash_pattern: String,
     pub table_lines: Option<TableLines>,
     pub pen_changes: i64,
     saved_states: Vec<SavedState>,
-    written_font: Option<FontId>,
+    pub(crate) written_font: Option<FontId>,
     written_font_size: f64,
     written_font_precise: bool,
-    rendering_mode_set: bool,
+    pub(crate) rendering_mode_set: bool,
+    /// The form being drawn, or None
+    pub(crate) form: Option<Box<FormDrawing>>,
     /// The text's turn, clockwise as Go's SetTextRotation takes it: the
     /// matrix [a b c d] of its Tm, None for none
     text_matrix: Option<[f64; 4]>,
@@ -163,6 +166,7 @@ impl Page {
             written_font_size: 0.0,
             written_font_precise: false,
             rendering_mode_set: false,
+            form: None,
             text_matrix: None,
             text_font_size: 0.0,
             kern_font: None,
@@ -490,7 +494,11 @@ impl PageRef<'_> {
         let stroking = if (0.0..=1.0).contains(&stroking_alpha) { f(stroking_alpha) } else { 1.0 };
         let non_stroking = if (0.0..=1.0).contains(&non_stroking_alpha) { f(non_stroking_alpha) } else { 1.0 };
         let state = format!("/CA {} /ca {}", self.num(stroking), self.num(non_stroking));
+        let value = self.page.form.as_ref().map(|_| format!("<< {state} >>"));
         let n = self.core.state_number(state);
+        if let Some(value) = value {
+            self.keep_resource("/ExtGState", format!("/GS{n}"), || value);
+        }
         self.s(&format!("/GS{n} gs\n"));
     }
 
@@ -899,6 +907,9 @@ impl PageRef<'_> {
         self.page.written_font_size = size;
         self.page.written_font_precise = precise;
         let obj = self.fonts[font].obj_number;
+        if self.page.form.is_some() {
+            self.keep_resource("/Font", format!("/F{obj}"), || format!("{obj} 0 R"));
+        }
         self.s("/F");
         self.uint(obj as u64);
         self.s(" ");

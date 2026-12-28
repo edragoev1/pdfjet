@@ -8,9 +8,9 @@ use crate::fastfloat::{NOT_WRITABLE, append_float32, append_precise, format_floa
 use crate::font::{FontId, f};
 use crate::page::{BUTT, MITER_JOIN, PageRef};
 use crate::pdf::{PageId, Pdf};
-use crate::svg_gradient::bounds;
+use crate::svg_gradient::{GradientFill, bounds};
 use crate::svg_image::{
-    Clip, NONE, SVG_MITER_LIMIT, SvgImage, SvgPath, SvgText, dash_phase, decode_svg, run_clips, runes_of,
+    Clip, Masked, NONE, SVG_MITER_LIMIT, SvgImage, SvgPath, SvgText, dash_phase, decode_svg, run_clips, runes_of,
 };
 use crate::svg_path_data::PathOp;
 
@@ -143,11 +143,9 @@ pub(crate) fn draw_svg_in_fonts(
         p.save_graphics_state();
         p.clip_rect(image.x, image.y, image.width(), image.height());
     }
+    let mut spent = image.shading_pieces(); // With those of its texts, as it is drawn
     for path in &paths {
-        match &path.text {
-            Some(text) => draw_text(p, image, &text.borrow(), &path.clips),
-            None => draw_path(p, image, path),
-        }
+        draw_any(p, image, path, &mut spent);
     }
     if clip {
         p.restore_graphics_state();
@@ -161,6 +159,99 @@ pub(crate) fn draw_svg_in_fonts(
     p.set_figure_bounding_box(image.x, image.y, image.width(), image.height());
     p.add_emc();
     Ok(())
+}
+
+/// A path, a text or an element with a mask, drawn; spent is the pieces of the
+/// shadings of the gradients of the image so far
+fn draw_any(p: &mut PageRef, image: &SvgImage, path: &SvgPath, spent: &mut i64) {
+    if let Some(masked) = &path.masked {
+        draw_masked(p, image, masked, spent);
+    } else if let Some(text) = &path.text {
+        draw_text(p, image, &text.borrow(), &path.clips, spent);
+    } else {
+        draw_path(p, image, path);
+    }
+}
+
+/// drawMasked: what an element with a mask draws is one transparency group,
+/// so that shapes in it that overlap fade as one, and what its mask draws is
+/// the group of the soft mask that fades it
+fn draw_masked(p: &mut PageRef, image: &SvgImage, masked: &Masked, spent: &mut i64) {
+    let Some(bx) = form_box(p, image) else { return };
+    let mut form = |paths: &[Clip]| {
+        p.begin_form();
+        for path in paths {
+            let path = path.borrow();
+            if path.is_chosen() {
+                draw_any(p, image, &path, spent);
+            }
+        }
+        p.end_form(bx, "/DeviceRGB")
+    };
+    let mask = form(&masked.mask);
+    let group = form(&masked.group);
+    p.save_graphics_state();
+    p.set_form_mask(mask, masked.alpha);
+    p.draw_form(group);
+    p.restore_graphics_state();
+}
+
+/// formBox: the bounding box of the forms of the image on the page, the image,
+/// outside which nothing is drawn, or, of an image of no known size, more than
+/// a page; None for one a PDF cannot hold
+fn form_box(p: &PageRef, image: &SvgImage) -> Option<[f64; 4]> {
+    let (w, h) = (image.width(), image.height());
+    if w <= 0.0 || h <= 0.0 {
+        return Some([-14400.0, -14400.0, 14400.0, 14400.0]);
+    }
+    let top = p.height() - image.y;
+    let bx = [f(image.x.floor()), f((top - h).floor()), f((image.x + w).ceil()), f(top.ceil())];
+    bx.iter().all(|&v| is_writable(v)).then_some(bx)
+}
+
+/// paintGradient: a stroke, or the fill of a text, in the gradient: what paint
+/// draws, in a form whose color is a pattern of the shading. A fade is the
+/// same, in the opacities of the stops, as a soft mask.
+fn paint_gradient(
+    p: &mut PageRef,
+    image: &SvgImage,
+    gradient: &GradientFill,
+    stroke: bool,
+    paint: impl Fn(&mut PageRef),
+) {
+    let Some(matrix) = gradient_matrix(p, image, gradient) else {
+        p.core.fail(NOT_WRITABLE);
+        return;
+    };
+    let Some(bx) = form_box(p, image) else { return };
+    let form = |p: &mut PageRef, shading: &str, group: &str| {
+        p.begin_form();
+        p.set_pattern(shading, &matrix, stroke);
+        paint(p);
+        p.end_form(bx, group)
+    };
+    p.save_graphics_state();
+    if let Some(mask) = &gradient.mask {
+        let mask = form(p, mask, "/DeviceGray");
+        p.set_form_mask(mask, false);
+    }
+    let painted = form(p, &gradient.shading, "");
+    p.draw_form(painted);
+    p.restore_graphics_state();
+}
+
+/// The dashes of the stroke of the path
+fn append_dash(p: &mut PageRef, path: &SvgPath) {
+    p.s("[");
+    for (i, &l) in path.dash_array.iter().flatten().enumerate() {
+        if i > 0 {
+            p.s(" ");
+        }
+        p.float(l);
+    }
+    p.s("] ");
+    p.float(dash_phase(path));
+    p.s(" d\n");
 }
 
 fn draw_path(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
@@ -179,16 +270,7 @@ fn draw_path(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
         p.save_graphics_state();
         clip_to(p, image, &path.clips);
         if dash {
-            p.s("[");
-            for (i, &l) in path.dash_array.as_ref().unwrap().iter().enumerate() {
-                if i > 0 {
-                    p.s(" ");
-                }
-                p.float(l);
-            }
-            p.s("] ");
-            p.float(dash_phase(path));
-            p.s(" d\n");
+            append_dash(p, path);
         }
         if alpha {
             p.set_alphas(path.stroke_alpha, path.fill_alpha);
@@ -213,7 +295,29 @@ fn draw_path(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
             append_operations(p, image, &path.operations, false);
             p.s(if path.even_odd { "f*\n" } else { "f\n" });
         }
-        if stroke_pass && stroke {
+        if stroke_pass
+            && stroke
+            && let Some(gradient) = &path.stroke_gradient
+        {
+            paint_gradient(p, image, gradient, true, |p| {
+                if dash {
+                    append_dash(p, path);
+                }
+                if line_cap {
+                    p.set_line_cap_style(path.line_cap);
+                }
+                if line_join {
+                    p.set_line_join_style(path.line_join);
+                }
+                if miter {
+                    p.float(path.miter_limit);
+                    p.s(" M\n");
+                }
+                p.set_pen_width(path.stroke_width);
+                append_operations(p, image, &path.operations, true);
+                p.stroke_path();
+            });
+        } else if stroke_pass && stroke {
             p.set_pen_color(path.stroke);
             p.set_pen_width(path.stroke_width);
             append_operations(p, image, &path.operations, true);
@@ -225,21 +329,16 @@ fn draw_path(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
     }
 }
 
-/// fillGradient: the path filled with its gradient, the shading painted
-/// inside the path as a clip, in the space of the gradient's coordinates,
-/// which the matrix takes to the image's and cm to the page's; a fade, the
-/// shading of the opacities of the stops painted the same, is the soft mask
-/// of the fill
-fn fill_gradient(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
-    let Some(gradient) = &path.gradient else { return };
+/// gradientMatrix: the matrix from the space of the gradient's coordinates to
+/// the page, its six numbers written, or None for one that a PDF cannot hold
+fn gradient_matrix(p: &PageRef, image: &SvgImage, gradient: &GradientFill) -> Option<String> {
     let m = gradient.matrix;
     let height = p.height();
     let values = [f(m[0]), f(-m[1]), f(m[2]), f(-m[3]), f(m[4] + image.x), f(height - image.y - m[5])];
     let mut cm = String::with_capacity(96);
     for (i, &v) in values.iter().enumerate() {
         if !is_writable(v) {
-            p.core.fail(NOT_WRITABLE);
-            return;
+            return None;
         }
         if i < 4 {
             append_precise(&mut cm, v);
@@ -250,6 +349,21 @@ fn fill_gradient(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
             cm.push(' ');
         }
     }
+    Some(cm)
+}
+
+/// fillGradient: the path filled with its gradient, the shading painted
+/// inside the path as a clip, in the space of the gradient's coordinates,
+/// which the matrix takes to the image's and cm to the page's; a fade, the
+/// shading of the opacities of the stops painted the same, is the soft mask
+/// of the fill
+fn fill_gradient(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
+    let Some(gradient) = &path.gradient else { return };
+    let height = p.height();
+    let Some(mut cm) = gradient_matrix(p, image, gradient) else {
+        p.core.fail(NOT_WRITABLE);
+        return;
+    };
     cm.push_str(" cm\n");
     p.save_graphics_state();
     if let Some(mask) = &gradient.mask
@@ -264,17 +378,12 @@ fn fill_gradient(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
         .map(format_float32)
         .join(" ");
         let n = p.core.soft_mask_number(mask, &format!("{cm}/Sh1 sh\n"), &bbox);
-        p.s("/SM");
-        p.integer(n);
-        p.s(" gs\n");
+        p.set_soft_mask(n);
     }
     append_operations(p, image, &path.operations, false);
     p.s(if path.even_odd { "W*\nn\n" } else { "W\nn\n" });
     p.s(&cm);
-    let n = p.core.shading_number(&gradient.shading);
-    p.s("/Sh");
-    p.integer(n);
-    p.s(" sh\n");
+    p.paint_shading(&gradient.shading);
     p.restore_graphics_state();
 }
 
@@ -310,7 +419,7 @@ fn clip_to(p: &mut PageRef, image: &SvgImage, clips: &[Clip]) {
 
 /// drawText: each run of the text, filled and stroked as its paint-order
 /// says, in the text matrix of its place, as drawText
-fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip]) {
+fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], spent: &mut i64) {
     let m = &text.matrix;
     let scale = (m[0] * m[3] - m[1] * m[2]).abs().sqrt();
     for run in &text.runs {
@@ -328,7 +437,11 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip]) 
         if !writable || (!fill && !stroke) {
             continue;
         }
-        let alpha = (fill && run.fill_alpha < 1.0) || (stroke && run.stroke_alpha < 1.0);
+        let (fill_color, fill_alpha, fill_gradient) = match &run.fill_gradient {
+            Some(g) if fill => text.gradient(p.fonts, g, run.fill, run.fill_alpha, spent),
+            _ => (run.fill, run.fill_alpha, None),
+        };
+        let alpha = (fill && fill_alpha < 1.0) || (stroke && run.stroke_alpha < 1.0);
         let line_join = stroke && run.line_join != MITER_JOIN;
         let miter = stroke && run.line_join == MITER_JOIN && run.miter_limit != SVG_MITER_LIMIT;
         let state = alpha || line_join || miter || !clips.is_empty();
@@ -336,7 +449,7 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip]) 
             p.save_graphics_state();
             clip_to(p, image, clips);
             if alpha {
-                p.set_alphas(run.stroke_alpha, run.fill_alpha);
+                p.set_alphas(run.stroke_alpha, fill_alpha);
             }
             if line_join {
                 p.set_line_join_style(run.line_join);
@@ -353,8 +466,13 @@ fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip]) 
                 p.set_pen_color(run.stroke);
                 p.set_pen_width(stroke_width);
                 p.draw_svg_text(font, run.font_size, &str, &tm, 1);
+            } else if !stroke_pass
+                && fill
+                && let Some(gradient) = &fill_gradient
+            {
+                paint_gradient(p, image, gradient, false, |p| p.draw_svg_text(font, run.font_size, &str, &tm, 0));
             } else if !stroke_pass && fill {
-                p.set_brush_color(run.fill);
+                p.set_brush_color(fill_color);
                 p.draw_svg_text(font, run.font_size, &str, &tm, 0);
             }
         }

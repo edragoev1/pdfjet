@@ -4,7 +4,8 @@
 //! (FunctionType 3) of exponential ones (FunctionType 2), as the SVG 1.1
 //! specification, chapter 13, and the PDF specification, ISO 32000-1, 8.7.4.5
 //! and 7.10, describe them. The fill of a shape is the shading painted with sh
-//! inside the shape as a clip. Stops of different opacities fade the fill:
+//! inside the shape as a clip; a stroke, and the fill of a text, are drawn with
+//! the shading as a pattern. Stops of different opacities fade the fill:
 //! the shading of their opacities, in gray, is a soft mask of luminosity. An
 //! image spends at most MAX_IMAGE_PIECES pieces of shadings.
 //!
@@ -232,7 +233,7 @@ fn read_stops(doc: &XmlDoc, gradient: NodeId) -> Result<Vec<Stop>, String> {
 }
 
 /// A number or a percentage, 50% as 0.5; empty or not a number is the given one
-fn fraction(value: &str, given: f64) -> f64 {
+pub(crate) fn fraction(value: &str, given: f64) -> f64 {
     let value = trim_space(value);
     let (value, percent) = match value.strip_suffix('%') {
         Some(v) => (v, true),
@@ -260,10 +261,30 @@ impl Gradient {
     /// transform that flattens it. spent is the number of pieces of the
     /// shadings of the image so far, which the fill adds its own to.
     pub fn fill(&self, state: &State, operations: &[PathOp], spent: &mut i64) -> Option<GradientFill> {
-        self.fill_spread(self.spread, state, operations, spent)
+        self.fill_spread(self.spread, state, operations, 0.0, spent)
     }
 
-    fn fill_spread(&self, spread: u8, state: &State, operations: &[PathOp], spent: &mut i64) -> Option<GradientFill> {
+    /// How the stroke of the shape is drawn with the gradient, as fill: reach
+    /// is how far from the shape it is drawn, in its user space, as far as a
+    /// reflected or repeated gradient goes
+    pub(crate) fn stroke(
+        &self,
+        state: &State,
+        operations: &[PathOp],
+        reach: f64,
+        spent: &mut i64,
+    ) -> Option<GradientFill> {
+        self.fill_spread(self.spread, state, operations, reach, spent)
+    }
+
+    fn fill_spread(
+        &self,
+        spread: u8,
+        state: &State,
+        operations: &[PathOp],
+        reach: f64,
+        spent: &mut i64,
+    ) -> Option<GradientFill> {
         let first = self.stops.first()?;
         let last = *self.stops.last()?;
         let mut fill =
@@ -319,7 +340,7 @@ impl Gradient {
         // The shape's points in the space of the gradient, for how far a
         // reflected or repeated gradient has to go
         let inverse = inverse(&m);
-        let points = (spread != SPREAD_PAD).then(|| corners(operations, &multiply(&inverse, &state.matrix)));
+        let points = (spread != SPREAD_PAD).then(|| corners(operations, reach, &multiply(&inverse, &state.matrix)));
         let (mut t0, mut t1) = (0.0, 1.0);
         let coords: Vec<f64> = if self.radial {
             let cx = value("cx", "50%", w);
@@ -377,13 +398,13 @@ impl Gradient {
         if t1 - t0 > MAX_GRADIENT_COPIES || pieces.is_nan() || pieces > MAX_SHADING_PIECES {
             // Too many reflections or repeats to draw, or a count that is not
             // a number: padded instead
-            return self.fill_spread(SPREAD_PAD, state, operations, spent);
+            return self.fill_spread(SPREAD_PAD, state, operations, 0.0, spent);
         }
         if !same {
             pieces *= 2.0; // The mask, as many pieces again
         }
         if spread != SPREAD_PAD && *spent as f64 + pieces > MAX_IMAGE_COPYING {
-            return self.fill_spread(SPREAD_PAD, state, operations, spent);
+            return self.fill_spread(SPREAD_PAD, state, operations, 0.0, spent);
         }
         if *spent as f64 + pieces > MAX_IMAGE_PIECES {
             return None;
@@ -567,10 +588,21 @@ pub(crate) fn cubic_reach(p0: f64, p1: f64, p2: f64, p3: f64) -> (f64, f64) {
 }
 
 /// The points of the operations, their control points too, moved by the
-/// matrix: a hull of the shape, for how far a gradient goes
-fn corners(operations: &[PathOp], m: &Matrix) -> Vec<[f64; 2]> {
+/// matrix: a hull of the shape, reach wider on each side, for how far a
+/// gradient goes
+fn corners(operations: &[PathOp], reach: f64, m: &Matrix) -> Vec<[f64; 2]> {
     let mut points = Vec::with_capacity(operations.len() * 3);
-    let mut add = |x: f64, y: f64| points.push([m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]);
+    let mut point = |x: f64, y: f64| points.push([m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]);
+    let mut add = |x: f64, y: f64| {
+        if reach == 0.0 {
+            point(x, y);
+            return;
+        }
+        point(x - reach, y - reach);
+        point(x + reach, y - reach);
+        point(x - reach, y + reach);
+        point(x + reach, y + reach);
+    };
     for op in operations {
         match op.cmd {
             'C' => {
@@ -586,7 +618,7 @@ fn corners(operations: &[PathOp], m: &Matrix) -> Vec<[f64; 2]> {
 }
 
 /// The inverse of a matrix, or the identity for one that flattens
-fn inverse(m: &Matrix) -> Matrix {
+pub(crate) fn inverse(m: &Matrix) -> Matrix {
     let det = determinant(m);
     if det == 0.0 {
         return IDENTITY;

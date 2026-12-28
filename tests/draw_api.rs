@@ -431,3 +431,13 @@ fn a_frame_in_the_word_processors_layout_is_the_engines() {
     assert_eq!(r["firstRowAscent"].as_f64(), Some(needs));
     assert!(drawn == joined(pdf.complete().unwrap()), "the session's frame is not the engine's");
 }
+
+#[test]
+fn a_text_in_a_masked_group_is_drawn_without_a_font_given() {
+    let mut s = Session::new(&json!({"title": "Drawn"}), face, Some(DATE.into()), Some(UUID.into())).unwrap();
+    let page = s.call(&json!({"op": "page", "width": 612, "height": 792})).unwrap()["page"].clone();
+    let svg = br#"<svg width="100" height="50"><mask id="m"><rect width="50" height="50" fill="white"/></mask><g mask="url(#m)"><text y="20">Text</text></g></svg>"#;
+    let svg = s.add_svg(svg).unwrap()["svg"].clone();
+    s.call(&json!({"op": "svg", "page": page, "svg": svg, "altDescription": "A text"})).unwrap();
+    s.complete().unwrap();
+}

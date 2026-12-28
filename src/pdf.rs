@@ -300,7 +300,14 @@ pub struct Core {
     shadings: HashMap<String, i64>,
     /// The graphics states of the fades of SVG images, by their masks: the
     /// numbers of their objects
-    soft_masks: HashMap<String, i64>,
+    pub(crate) soft_masks: HashMap<String, i64>,
+    /// The forms SVG images draw apart from their page, by what they draw:
+    /// the numbers of their objects, and those in their order
+    pub(crate) forms: HashMap<Vec<u8>, i64>,
+    pub(crate) form_numbers: Vec<i64>,
+    /// The gradients of strokes and texts, by their entries: their numbers,
+    /// /P1 and on
+    pub(crate) patterns: HashMap<String, i64>,
     /// Whether content streams are compressed, as the PDF's options say
     pub compression: bool,
     pub headings: Vec<Heading>,
@@ -704,6 +711,9 @@ impl Pdf {
             state_list: Vec::new(),
             shadings: HashMap::new(),
             soft_masks: HashMap::new(),
+            forms: HashMap::new(),
+            form_numbers: Vec::new(),
+            patterns: HashMap::new(),
             compression: options.compression,
             headings: Vec::new(),
             failure: failure.map(String::from),
@@ -1120,10 +1130,13 @@ impl Pdf {
             }
             c.s(">>\n");
         }
-        if !c.images.is_empty() {
+        if !c.images.is_empty() || !c.form_numbers.is_empty() {
             let mut t = String::from("/XObject\n<<\n");
             for image in &c.images {
                 t += &format!("/Im{image} {image} 0 R\n");
+            }
+            for form in &c.form_numbers {
+                t += &format!("/Fm{form} {form} 0 R\n");
             }
             t += ">>\n";
             c.s(&t);
