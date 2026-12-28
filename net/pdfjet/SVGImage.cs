@@ -21,7 +21,8 @@ namespace PDFjet.NET {
 /// have or inherit, as attributes, in a
 /// style attribute or in the rules of a style element, wherever it is, for the
 /// names of elements, ids, classes and *, one or several together, in others or,
-/// with &gt;, directly in them; an @media and the like are left out. It
+/// with &gt;, directly in them; an @media and the like are left out,
+/// and so is a value of a property of more than 4096 bytes. It
 /// draws the elements a use element names, a symbol at the size
 /// of the use, a nested svg at its x, y and viewBox, the first child of a switch
 /// that it can draw and whose systemLanguage has the language of the PDF, which

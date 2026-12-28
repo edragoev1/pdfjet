@@ -117,8 +117,13 @@ func newSVGState() svgState {
 	}
 }
 
+// svgMaxProperty is how long the value of a property may be, in bytes. A longer
+// one is left out, as it is read again for each element that has it: a rule with
+// a fill of 1 MB and 20,000 elements took 43 s.
+const svgMaxProperty = 4096
+
 // parseSVGDeclarations returns the declarations of a style attribute or of a
-// rule, name: value; each, without !important.
+// rule, name: value; each, without !important, but for those too long.
 func parseSVGDeclarations(text string) [][2]string {
 	declarations := make([][2]string, 0)
 	for _, declaration := range strings.Split(text, ";") {
@@ -129,7 +134,7 @@ func parseSVGDeclarations(text string) [][2]string {
 		name := strings.TrimSpace(declaration[:colon])
 		value := strings.TrimSpace(declaration[colon+1:])
 		value = strings.TrimSpace(strings.TrimSuffix(value, "!important"))
-		if name != "" && value != "" {
+		if name != "" && value != "" && len(value) <= svgMaxProperty {
 			declarations = append(declarations, [2]string{name, value})
 		}
 	}
@@ -142,6 +147,9 @@ func parseSVGDeclarations(text string) [][2]string {
 // for a color that starts with # and is not hexadecimal, as it always has.
 func (state *svgState) setProperty(colorMap map[string]int32, name, value string) error {
 	value = strings.TrimSpace(value)
+	if len(value) > svgMaxProperty {
+		return nil
+	}
 	if name == "overflow" { // Read by elementState, inherit too
 		state.overflow = strings.ToLower(value)
 		return nil

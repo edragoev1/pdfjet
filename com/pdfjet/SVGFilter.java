@@ -27,9 +27,6 @@ class SVGFilter {
     private static final int MAX_STEPS = 64;
     private static final int MAX_LAYERS = 16;
 
-    // How long a filter property may be, in bytes; a longer one is left out.
-    private static final int MAX_PROPERTY = 4096;
-
     private static final String SPACE = "color-interpolation-filters";
 
     // The channels of sRGB, 0 to 255, in linear RGB, 0 to 65535.
@@ -344,12 +341,6 @@ class SVGFilter {
         } catch (NumberFormatException e) {
             return given;
         }
-    }
-
-    // Returns true for a filter property that is not too long to be read. One of
-    // more characters than bytes allowed is not encoded to count them.
-    static boolean isReadable(String property) {
-        return property != null && property.length() <= MAX_PROPERTY && Util.utf8(property).length <= MAX_PROPERTY;
     }
 
     // Returns the filter of the functions of a filter property: its drop-shadow,

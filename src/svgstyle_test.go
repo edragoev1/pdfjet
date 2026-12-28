@@ -95,6 +95,44 @@ func TestSVGStyleARuleIsForTheElementsBeforeItAndForStops(t *testing.T) {
 	}
 }
 
+func TestSVGStyleAValueOfMoreThan4096BytesIsLeftOut(t *testing.T) {
+	for _, test := range []struct{ id, fill, attribute string }{
+		{strings.Repeat("x", 4086), "1 0 0", "1 0 0"},
+		{strings.Repeat("x", 4087), "0 0 1", "0 0 0"},
+		{strings.Repeat("é", 2043), "1 0 0", "1 0 0"},
+		{strings.Repeat("é", 2043) + "x", "0 0 1", "0 0 0"},
+	} {
+		value := "url(#" + test.id + ") red"
+		if fill := testStyledFill(t, "rect{fill:"+value+"}"); fill != test.fill {
+			t.Errorf("%d bytes in a rule: %q", len(value), fill)
+		}
+		for _, attribute := range []string{`fill="` + value + `"`, `style="fill:` + value + `"`} {
+			content := testDrawSVG(t, `<svg width="10" height="10"><rect width="5" height="5" `+attribute+`/></svg>`)
+			if fill, _, _ := strings.Cut(content, " rg\n"); fill != test.attribute {
+				t.Errorf("%d bytes in %.5s: %q", len(value), attribute, fill)
+			}
+		}
+	}
+}
+
+func TestSVGStyleLongValuesAreReadInLittleTime(t *testing.T) {
+	start := time.Now()
+	for _, declaration := range []string{"fill:" + strings.Repeat("a() ", 250000),
+		"stroke-dasharray:" + strings.Repeat("1 ", 500000), "font:" + strings.Repeat("1 ", 500000)} {
+		testNewSVG(t, `<svg><style>rect{`+declaration+`}</style>`+strings.Repeat("<rect/>", 20000)+`</svg>`)
+	}
+	// Many that are not too long count as more declarations
+	svg := `<svg><style>` + strings.Repeat("rect{fill:"+strings.Repeat("a() ", 1000)+"}", 40) + `</style>` +
+		strings.Repeat("<rect/>", 20000) + `</svg>`
+	if _, err := NewSVGImage(strings.NewReader(svg)); err == nil ||
+		!strings.Contains(err.Error(), "applies more than 5000000 declarations") {
+		t.Errorf("%v", err)
+	}
+	if time.Since(start) > 10*time.Second {
+		t.Errorf("it took %v", time.Since(start))
+	}
+}
+
 func TestSVGStyleTheComparisonsAreLimited(t *testing.T) {
 	start := time.Now()
 	svg := `<svg><style>` + strings.Repeat("g g g g g g g g g g rect,", 3000) + `x{fill:red}</style>` +

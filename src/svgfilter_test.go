@@ -424,7 +424,7 @@ func TestSVGFilterOfManyLinesInNoOrder(t *testing.T) {
 	for name, svg := range map[string]string{
 		"dashes": blur + round,
 		"functions": `<style>rect{filter:` + strings.Repeat(`a() `, 250000) + `blur(1px)}g{filter:` +
-			strings.Repeat(`a() `, 1000) + `blur(1px)}</style>` + strings.Repeat(`<g/><rect/>`, 20000),
+			strings.Repeat(`a() `, 450) + `blur(1px)}</style>` + strings.Repeat(`<g/><rect/>`, 20000),
 		"sorted": blur + `<path filter="url(#f)" d="` + path.String() + `"/>`,
 		"clips": blur + `<clipPath id="c"><rect width="300" height="300"/></clipPath><g filter="url(#f)">` + clips +
 			strings.Repeat(`<rect width="300" height="300"/>`, 100) + strings.Repeat(`</g>`, 41),

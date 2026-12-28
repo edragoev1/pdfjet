@@ -73,6 +73,7 @@ class SVGStyleSheet {
         final List<Compound> parts;
         final int specificity;
         List<String[]> declarations;
+        int work;       // Its declarations, a long one as several
 
         Rule(List<Compound> parts, int specificity) {
             this.parts = parts;
@@ -130,7 +131,7 @@ class SVGStyleSheet {
         for (int index : indexes) {
             Rule rule = rules.get(index);
             if (isFor(rule, node)) {
-                applied += rule.declarations.size();
+                applied += rule.work;
                 if (applied > MAX_APPLIED) {
                     throw new IllegalArgumentException(
                             "The style sheet of the SVG applies more than " + MAX_APPLIED + " declarations.");
@@ -282,10 +283,16 @@ class SVGStyleSheet {
                 end = text.length();
             }
             List<String[]> declarations = SVGState.parseDeclarations(text.substring(open + 1, end));
+            int work = 0;
+            for (String[] declaration : declarations) {
+                int size = Util.utf8(declaration[1]).length;
+                work += (size > 64) ? size / 8 : 1;
+            }
             for (String selector : splitSelectors(text.substring(from, open))) {
                 Rule rule = parseSelector(selector);
                 if (rule != null) {
                     rule.declarations = declarations;
+                    rule.work = work;
                     rules.add(rule);
                 }
             }

@@ -82,10 +82,6 @@ func svgFromLinear(value int) int {
 	return low
 }
 
-// svgMaxFilterProperty is how long a filter property may be, in bytes; a longer
-// one is left out.
-const svgMaxFilterProperty = 4096
-
 // svgFunctionsKey is a filter property, and what else its functions depend on.
 type svgFunctionsKey struct {
 	value      string
@@ -99,7 +95,7 @@ type svgFunctionsKey struct {
 func (r *svgReader) filterOf(state *svgState) (*svgFilter, error) {
 	id := svgURLId(state.filter)
 	if id == "" {
-		if state.filter == "" || len(state.filter) > svgMaxFilterProperty {
+		if state.filter == "" {
 			return nil, nil
 		}
 		key := svgFunctionsKey{state.filter, state.color, state.colorAlpha, state.fontSize}

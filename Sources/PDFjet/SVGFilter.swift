@@ -18,9 +18,6 @@ final class SVGFilter {
     // with more, the element is drawn as it is.
     static let MAX_STEPS = 64
 
-    // How long a filter property may be, in bytes; a longer one is left out.
-    static let MAX_PROPERTY = 4096
-
     // A filter property, and what else its functions depend on.
     struct FunctionsKey: Hashable {
         let value: [UInt8]
@@ -607,7 +604,7 @@ extension SVGImage {
     // none, or for one that is not there or is not drawn.
     func filterOf(_ state: SVGState) throws -> SVGFilter? {
         guard let id = SVGState.urlId(state.filter ?? "").map({ Array($0.utf8) }) else {
-            guard let value = state.filter, !value.isEmpty, value.utf8.count <= SVGFilter.MAX_PROPERTY else {
+            guard let value = state.filter, !value.isEmpty else {
                 return nil
             }
             let key = SVGFilter.FunctionsKey(value: Array(value.utf8), color: state.color,

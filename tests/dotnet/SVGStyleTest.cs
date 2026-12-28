@@ -120,6 +120,37 @@ public class SVGStyleTest {
     }
 
     [Fact]
+    public void AValueOfMoreThan4096BytesIsLeftOut() {
+        foreach (string[] test in new string[][] {
+                new string[] {Repeat("x", 4086), "1 0 0", "1 0 0"}, new string[] {Repeat("x", 4087), "0 0 1", "0 0 0"},
+                new string[] {Repeat("\u00e9", 2043), "1 0 0", "1 0 0"},
+                new string[] {Repeat("\u00e9", 2043) + "x", "0 0 1", "0 0 0"}}) {
+            string value = "url(#" + test[0] + ") red";
+            Assert.Equal(test[1], StyledFill("rect{fill:" + value + "}"));
+            foreach (string attribute in new string[] {"fill=\"" + value + "\"", "style=\"fill:" + value + "\""}) {
+                string content = Draw("<svg width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\" "
+                        + attribute + "/></svg>");
+                Assert.Equal(test[2], content.Substring(0, content.IndexOf(" rg\n", StringComparison.Ordinal)));
+            }
+        }
+    }
+
+    [Fact]
+    public void LongValuesAreReadInLittleTime() {
+        Stopwatch watch = Stopwatch.StartNew();
+        foreach (string declaration in new string[] {"fill:" + Repeat("a() ", 250000),
+                "stroke-dasharray:" + Repeat("1 ", 500000), "font:" + Repeat("1 ", 500000)}) {
+            Parse("<svg><style>rect{" + declaration + "}</style>" + Repeat("<rect/>", 20000) + "</svg>");
+        }
+        // Many that are not too long count as more declarations
+        string svg = "<svg><style>" + Repeat("rect{fill:" + Repeat("a() ", 1000) + "}", 40) + "</style>"
+                + Repeat("<rect/>", 20000) + "</svg>";
+        ArgumentException e = Assert.Throws<ArgumentException>(() => Parse(svg));
+        Assert.Contains("applies more than 5000000 declarations", e.Message);
+        Assert.True(watch.ElapsedMilliseconds < 10000, "it took " + watch.ElapsedMilliseconds + " ms");
+    }
+
+    [Fact]
     public void TheComparisonsAreLimited() {
         Stopwatch watch = Stopwatch.StartNew();
         string svg = "<svg><style>" + Repeat("g g g g g g g g g g rect,", 3000) + "x{fill:red}</style>"

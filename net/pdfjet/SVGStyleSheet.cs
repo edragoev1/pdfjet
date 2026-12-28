@@ -39,6 +39,17 @@ internal class SVGStyleSheet {
     // million elements that a rule for their name styles is below it.
     internal const int MAX_APPLIED = 5000000;
 
+    // How long the value of a property may be, in the bytes of UTF-8. A longer
+    // one is left out, as it is read again for each element that has it: a rule
+    // with a fill of 1 MB and 20,000 elements took 43 s.
+    internal const int MAX_PROPERTY = 4096;
+
+    // Returns true for a value that is too long to be read.
+    internal static bool IsTooLong(String value) {
+        return value.Length > MAX_PROPERTY
+                || value.Length > MAX_PROPERTY / 3 && Encoding.UTF8.GetByteCount(value) > MAX_PROPERTY;
+    }
+
     // The most parts of selectors compared with elements.
     internal const int MAX_COMPARED = 50000000;
 
@@ -107,7 +118,7 @@ internal class SVGStyleSheet {
         foreach (int index in indexes) {
             SVGRule rule = rules[index];
             if (IsFor(rule, node)) {
-                applied += rule.declarations.Count;
+                applied += rule.work;
                 if (applied > MAX_APPLIED) {
                     throw new ArgumentException(
                             "The style sheet of the SVG applies more than " + MAX_APPLIED + " declarations.");
@@ -237,6 +248,7 @@ internal class SVGRule {
     internal readonly List<Part> parts = new List<Part>();
     internal int specificity = 0;
     internal List<String[]> declarations;
+    internal int work = 0;      // Its declarations, a long one as several
     internal int index = 0;     // Its place in the style sheet
 
     // A part of a selector that is about one element: its name, or null for
@@ -294,10 +306,16 @@ internal class SVGRule {
                 end = text.Length;
             }
             List<String[]> declarations = ParseDeclarations(text.Substring(open + 1, end - open - 1));
+            int work = 0;
+            foreach (String[] declaration in declarations) {
+                int size = Encoding.UTF8.GetByteCount(declaration[1]);
+                work += (size > 64) ? size / 8 : 1;
+            }
             foreach (String selector in SplitSelectors(text.Substring(at, open - at))) {
                 SVGRule rule = ParseSelector(selector);
                 if (rule != null) {
                     rule.declarations = declarations;
+                    rule.work = work;
                     rules.Add(rule);
                 }
             }
@@ -414,7 +432,7 @@ internal class SVGRule {
     }
 
     // Returns the declarations of a style attribute or of a rule, name: value;
-    // each, without !important.
+    // each, without !important, but for those too long.
     internal static List<String[]> ParseDeclarations(String text) {
         List<String[]> declarations = new List<String[]>();
         foreach (String declaration in text.Split(';')) {
@@ -428,7 +446,7 @@ internal class SVGRule {
                 value = value.Substring(0, value.Length - "!important".Length);
             }
             value = value.Trim();
-            if (name.Length > 0 && value.Length > 0) {
+            if (name.Length > 0 && value.Length > 0 && !SVGStyleSheet.IsTooLong(value)) {
                 declarations.Add(new String[] {name, value});
             }
         }

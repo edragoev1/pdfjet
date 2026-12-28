@@ -395,7 +395,7 @@ class SVGFilterTest {
         String blur = "<filter id='f' x='-1' width='3' y='-9' height='19'><feGaussianBlur stdDeviation='2'/></filter>";
         assertTakes("sorted", 6000, blur + "<path filter='url(#f)' d='" + path + "'/>");
         assertTakes("functions", 6000, "<style>rect{filter:" + repeat("a() ", 250000) + "blur(1px)}g{filter:"
-                + repeat("a() ", 1000) + "blur(1px)}</style>" + repeat("<g/><rect/>", 20000));
+                + repeat("a() ", 450) + "blur(1px)}</style>" + repeat("<g/><rect/>", 20000));
         // More than is drawn, but no more time either
         assertRefused("dashes", blur + "<path filter='url(#f)' fill='none' stroke='red' stroke-width='9' "
                 + "stroke-dasharray='1 1' stroke-linejoin='round' stroke-linecap='round' d='M0 0"

@@ -33,10 +33,6 @@ internal sealed class SVGFilter {
     internal const int MAX_STEPS = 64;
     internal const int MAX_LAYERS = 16;
 
-    // How long a filter property may be, in the bytes of UTF-8, as in the Go
-    // port; a longer one is left out.
-    internal const int MAX_PROPERTY = 4096;
-
     // A filter property, and what else its functions depend on.
     internal struct FunctionsKey : IEquatable<FunctionsKey> {
         private readonly String value;
@@ -587,8 +583,7 @@ public partial class SVGImage {
     private SVGFilter FilterOf(SVGState state, SVGStyleSheet rules) {
         String id = SVGState.UrlId(state.filter);
         if (String.IsNullOrEmpty(id)) {
-            if (String.IsNullOrEmpty(state.filter) || state.filter.Length > SVGFilter.MAX_PROPERTY
-                    || Encoding.UTF8.GetByteCount(state.filter) > SVGFilter.MAX_PROPERTY) {
+            if (String.IsNullOrEmpty(state.filter)) {
                 return null;
             }
             SVGFilter.FunctionsKey key = new SVGFilter.FunctionsKey(state);

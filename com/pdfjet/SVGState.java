@@ -141,8 +141,20 @@ class SVGState {
         return text.split(Pattern.quote(separator), -1);
     }
 
+    // How long the value of a property may be, in bytes. A longer one is left
+    // out, as it is read again for each element that has it: a rule with a fill
+    // of 1 MB and 20,000 elements took 43 s.
+    static final int MAX_PROPERTY = 4096;
+
+    // Returns true for a value that is too long to be read. One of more
+    // characters than the bytes allowed is not encoded to count them.
+    private static boolean isTooLong(String value) {
+        return value.length() > MAX_PROPERTY
+                || value.length() > MAX_PROPERTY / 3 && Util.utf8(value).length > MAX_PROPERTY;
+    }
+
     // Returns the declarations of a style attribute or of a rule, name: value;
-    // each, without !important.
+    // each, without !important, but for those too long.
     static List<String[]> parseDeclarations(String text) {
         List<String[]> declarations = new ArrayList<String[]>();
         for (String declaration : split(text, ";")) {
@@ -155,7 +167,7 @@ class SVGState {
             if (value.endsWith("!important")) {
                 value = trim(value.substring(0, value.length() - "!important".length()));
             }
-            if (!name.isEmpty() && !value.isEmpty()) {
+            if (!name.isEmpty() && !value.isEmpty() && !isTooLong(value)) {
                 declarations.add(new String[] {name, value});
             }
         }
@@ -168,6 +180,9 @@ class SVGState {
     // that starts with # and is not hexadecimal, as it always has.
     void setProperty(ColorMap colorMap, String name, String value) {
         value = trim(value);
+        if (isTooLong(value)) {
+            return;
+        }
         if (name.equals("overflow")) {      // Read by elementState, inherit too
             this.overflow = toLower(value);
             return;

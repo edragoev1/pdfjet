@@ -9,6 +9,13 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **SVG: a value of a property of more than 4,096 bytes is left out, in every
+  port**, whatever the property, as it is read again for each element that has
+  it: a style sheet with one fill of 1 MB and 20,000 elements took 43 s to read.
+  Behavior change: such a value used to be read. A value of more than 64 bytes
+  in a style sheet also counts as several of the 5,000,000 declarations that one
+  applies at most, one for every 8 bytes.
+
 - **SVG: shadows, blurs, and text along a curve, in every port.** A `<filter>`
   draws the shadows and the blurs that design programs write, by one
   `feDropShadow` or by its steps, inner shadows and glows among them, and so do

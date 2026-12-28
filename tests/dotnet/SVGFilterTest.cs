@@ -431,7 +431,7 @@ public class SVGFilterTest {
                 + "stdDeviation=\"2\"/></filter>";
         IsQuick("sorted", 6, () => Parts(blur + "<path filter=\"url(#f)\" d=\"" + path + "\"/>"));
         string functions = "<style>rect{filter:" + Repeat("a() ", 250000) + "blur(1px)}g{filter:"
-                + Repeat("a() ", 1000) + "blur(1px)}</style>" + Repeat("<g/><rect/>", 20000);
+                + Repeat("a() ", 450) + "blur(1px)}</style>" + Repeat("<g/><rect/>", 20000);
         IsQuick("functions", 6, () => Parts(functions));
         string clips = blur + "<clipPath id=\"c\"><rect width=\"300\" height=\"300\"/></clipPath>"
                 + "<g filter=\"url(#f)\">" + Repeat("<g clip-path=\"url(#c)\">", 40)

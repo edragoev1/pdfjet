@@ -122,7 +122,7 @@ final class SVGStyleSheet {
         var found = [Int]()
         var elements: [Element]?    // The element after those it is in, once a rule asks for them
         for index in indexes where try isFor(parts[index], node, element, &elements) {
-            applied += rules[index].declarations.count
+            applied += rules[index].work
             if applied > SVGStyleSheet.maxApplied {
                 throw PDFjetError(message:
                     "The style sheet of the SVG applies more than \(SVGStyleSheet.maxApplied) declarations.")
@@ -274,6 +274,7 @@ struct SVGRule {
     var parts = [Compound]()
     var specificity = 0
     var declarations = [(String, String)]()
+    var work = 0    // Its declarations, a long one as several
 
     private static let star = UInt8(ascii: "*")
     private static let slash = UInt8(ascii: "/")
@@ -305,9 +306,14 @@ struct SVGRule {
             }
             let end = text[start...].firstIndex(of: close) ?? text.count
             let declarations = SVGState.parseDeclarations(String(decoding: text[(start + 1)..<end], as: UTF8.self))
+            var work = 0
+            for (_, value) in declarations {
+                work += (value.utf8.count > 64) ? value.utf8.count / 8 : 1
+            }
             for selector in splitSelectors(text[i..<start]) {
                 if var rule = parseSelector(selector) {
                     rule.declarations = declarations
+                    rule.work = work
                     rules.append(rule)
                 }
             }

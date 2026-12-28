@@ -92,6 +92,9 @@ struct SVGState {
     /// that starts with # and is not hexadecimal, as it always has.
     mutating func setProperty(_ name: String, _ value: String) throws {
         let value = SVGState.trimSpace(value)
+        if value.utf8.count > SVGState.maxProperty {
+            return
+        }
         if name == "overflow" {     // Read by elementState, inherit too
             overflow = SVGState.toLower(value)
             return
@@ -306,7 +309,7 @@ struct SVGState {
             return nil
         }
         var lengths = [Float]()
-        for field in fields(string(value.unicodeScalars.map { $0 == "," ? " " : $0 })) {
+        for field in fields(String(decoding: value.utf8.map { $0 == 0x2C ? 0x20 : $0 }, as: UTF8.self)) {
             guard !hasSuffix(field, "%"), let length = parseLength(field),
                   length >= 0.0, length.isFinite else {
                 return nil
@@ -735,6 +738,9 @@ struct SVGState {
 
     // Returns true for the white space of Unicode, as Go's unicode.IsSpace.
     static func isSpace(_ ch: Unicode.Scalar) -> Bool {
+        if ch.value < 0x80 {    // Without a look at Unicode's tables, which is slow
+            return ch.value == 0x20 || (ch.value >= 0x09 && ch.value <= 0x0D)
+        }
         return ch.properties.isWhitespace
     }
 
@@ -759,10 +765,10 @@ struct SVGState {
         let scalars = text.unicodeScalars
         var start = scalars.startIndex
         var end = scalars.endIndex
-        while start < end && scalars[start].properties.isWhitespace {
+        while start < end && isSpace(scalars[start]) {
             start = scalars.index(after: start)
         }
-        while end > start && scalars[scalars.index(before: end)].properties.isWhitespace {
+        while end > start && isSpace(scalars[scalars.index(before: end)]) {
             end = scalars.index(before: end)
         }
         return String(scalars[start..<end])
@@ -771,12 +777,16 @@ struct SVGState {
     /// Returns the words of the text, between its Unicode white space.
     static func fields(_ text: String) -> [String] {
         return text.unicodeScalars
-                .split(whereSeparator: { $0.properties.isWhitespace })
-                .map { string($0) }
+                .split(whereSeparator: { isSpace($0) })
+                .map { String($0) }
     }
 
     // Returns the text in lower case, a code point at a time.
     static func toLower(_ text: String) -> String {
+        if text.utf8.allSatisfy({ $0 < 0x80 }) {
+            let lower = text.utf8.map { ($0 >= 0x41 && $0 <= 0x5A) ? $0 + 0x20 : $0 }
+            return String(decoding: lower, as: UTF8.self)
+        }
         var lower = String.UnicodeScalarView()
         for scalar in text.unicodeScalars {
             if scalar == "\u{130}" {
@@ -820,7 +830,9 @@ struct SVGState {
         // Only a number written in decimal: a hexadecimal number, as 0x1p3,
         // is none of SVG's, and C# did not read one (review of
         // 17 October 2026)
-        return digits.allSatisfy { "0123456789.e+-".contains($0) }
+        return digits.utf8.allSatisfy { ch in
+            (ch >= 0x30 && ch <= 0x39) || ch == 0x2E || ch == 0x65 || ch == 0x2B || ch == 0x2D
+        }
     }
 
     // The math.Min and math.Max of the other ports: NaN if either number is,
@@ -851,8 +863,13 @@ struct SVGState {
         return x > y ? x : y
     }
 
+    /// How long the value of a property may be, in bytes. A longer one is left
+    /// out, as it is read again for each element that has it: a rule with a fill
+    /// of 1 MB and 20,000 elements took 43 s.
+    static let maxProperty = 4096
+
     /// Returns the declarations of a style attribute or of a rule,
-    /// name: value; each, without !important.
+    /// name: value; each, without !important, but for those too long.
     static func parseDeclarations(_ text: String) -> [(String, String)] {
         var declarations = [(String, String)]()
         for declaration in text.unicodeScalars.split(separator: ";", omittingEmptySubsequences: false) {
@@ -864,7 +881,7 @@ struct SVGState {
             if SVGState.hasSuffix(value, "!important") {
                 value = SVGState.trimSpace(SVGState.string(value.unicodeScalars.dropLast(10)))
             }
-            if !name.isEmpty && !value.isEmpty {
+            if !name.isEmpty && !value.isEmpty && value.utf8.count <= SVGState.maxProperty {
                 declarations.append((name, value))
             }
         }

@@ -112,6 +112,43 @@ import Testing
         #expect(!content.contains("1 0 0 rg") && count(content, "h\nS\n") == 2, "\(content)")
     }
 
+    @Test func aValueOfMoreThan4096BytesIsLeftOut() throws {
+        for (id, inRule, inAttribute) in [
+                (String(repeating: "x", count: 4086), "1 0 0", "1 0 0"),
+                (String(repeating: "x", count: 4087), "0 0 1", "0 0 0"),
+                (String(repeating: "\u{e9}", count: 2043), "1 0 0", "1 0 0"),
+                (String(repeating: "\u{e9}", count: 2043) + "x", "0 0 1", "0 0 0")] {
+            let value = "url(#" + id + ") red"
+            #expect(try styledFill("rect{fill:" + value + "}") == inRule)
+            for attribute in ["fill=\"" + value + "\"", "style=\"fill:" + value + "\""] {
+                let content = try draw("<svg width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\" "
+                        + attribute + "/></svg>")
+                #expect(content.components(separatedBy: " rg\n")[0] == inAttribute)
+            }
+        }
+    }
+
+    @Test func longValuesAreReadInLittleTime() throws {
+        let rects = String(repeating: "<rect/>", count: 20000)
+        let limit = Duration.seconds(30)    // A debug build, with other tests at the same time
+        let time = try shortestTime(limit) {
+            for declaration in ["fill:" + String(repeating: "a() ", count: 250000),
+                    "stroke-dasharray:" + String(repeating: "1 ", count: 500000),
+                    "font:" + String(repeating: "1 ", count: 500000)] {
+                let svg = "<svg><style>rect{" + declaration + "}</style>" + rects + "</svg>"
+                _ = try SVGImage(stream: InputStream(data: Data(svg.utf8)))
+            }
+        }
+        #expect(time < limit, "it took \(time)")
+        // Many that are not too long count as more declarations
+        let rule = "rect{fill:" + String(repeating: "a() ", count: 1000) + "}"
+        let svg = "<svg><style>" + String(repeating: rule, count: 40) + "</style>" + rects + "</svg>"
+        let error = #expect(throws: PDFjetError.self) {
+            _ = try SVGImage(stream: InputStream(data: Data(svg.utf8)))
+        }
+        #expect(error?.message.contains("applies more than 5000000 declarations") == true, "\(error?.message ?? "")")
+    }
+
     @Test func theComparisonsAreLimited() throws {
         let svg = "<svg><style>" + String(repeating: "g g g g g g g g g g rect,", count: 3000) + "x{fill:red}</style>"
                 + String(repeating: "<g>", count: 40) + String(repeating: "<rect/>", count: 3000)

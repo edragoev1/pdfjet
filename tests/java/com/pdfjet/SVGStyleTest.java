@@ -102,6 +102,36 @@ class SVGStyleTest {
     }
 
     @Test
+    void aValueOfMoreThan4096BytesIsLeftOut() throws Exception {
+        for (String[] test : new String[][] {
+                {repeat("x", 4086), "1 0 0", "1 0 0"}, {repeat("x", 4087), "0 0 1", "0 0 0"},
+                {repeat("\u00e9", 2043), "1 0 0", "1 0 0"}, {repeat("\u00e9", 2043) + "x", "0 0 1", "0 0 0"}}) {
+            String value = "url(#" + test[0] + ") red";
+            assertEquals(test[1], styledFill("rect{fill:" + value + "}"));
+            for (String attribute : new String[] {"fill=\"" + value + "\"", "style=\"fill:" + value + "\""}) {
+                String content = draw("<svg width=\"10\" height=\"10\"><rect width=\"5\" height=\"5\" "
+                        + attribute + "/></svg>");
+                assertEquals(test[2], content.substring(0, content.indexOf(" rg\n")));
+            }
+        }
+    }
+
+    @Test
+    void longValuesAreReadInLittleTime() throws Exception {
+        long start = System.nanoTime();
+        for (String declaration : new String[] {"fill:" + repeat("a() ", 250000),
+                "stroke-dasharray:" + repeat("1 ", 500000), "font:" + repeat("1 ", 500000)}) {
+            newSVG("<svg><style>rect{" + declaration + "}</style>" + repeat("<rect/>", 20000) + "</svg>");
+        }
+        // Many that are not too long count as more declarations
+        String svg = "<svg><style>" + repeat("rect{fill:" + repeat("a() ", 1000) + "}", 40) + "</style>"
+                + repeat("<rect/>", 20000) + "</svg>";
+        Exception e = assertThrows(Exception.class, () -> newSVG(svg));
+        assertTrue(e.getMessage().contains("applies more than 5000000 declarations"), e.getMessage());
+        assertTrue(System.nanoTime() - start < 10_000_000_000L, "it took too long");
+    }
+
+    @Test
     void theComparisonsAreLimited() {
         long start = System.nanoTime();
         String svg = "<svg><style>" + repeat("g g g g g g g g g g rect,", 3000) + "x{fill:red}</style>"

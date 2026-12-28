@@ -414,7 +414,7 @@ import Testing
             ("dashes", blur + ##"<path filter="url(#f)" fill="none" stroke="red" stroke-width="9" "##
                     + ##"stroke-dasharray="1 1" stroke-linejoin="round" stroke-linecap="round" d="M0 0"##
                     + String(repeating: "L300 300L0 299", count: 2000) + ##""/>"##),
-            ("functions", "<style>rect{filter:" + rule + "blur(1px)}g{filter:" + rule.prefix(4000)
+            ("functions", "<style>rect{filter:" + rule + "blur(1px)}g{filter:" + rule.prefix(1800)
                     + "blur(1px)}</style>" + String(repeating: "<g/><rect/>", count: 20000)),
             ("sorted", blur + ##"<path filter="url(#f)" d=""## + path + ##""/>"##),
             ("clips", blur + ##"<clipPath id="c"><rect width="300" height="300"/></clipPath><g filter="url(#f)">"##

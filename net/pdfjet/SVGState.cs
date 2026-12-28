@@ -106,6 +106,9 @@ internal class SVGState {
     // that starts with # and is not hexadecimal, as it always has.
     internal void SetProperty(String name, String value) {
         value = value.Trim();
+        if (SVGStyleSheet.IsTooLong(value)) {
+            return;
+        }
         if (name.Equals("overflow")) {      // Read by ElementState, inherit too
             overflow = ToLower(value);
             return;

@@ -32,6 +32,7 @@ type svgRule struct {
 	parts        []svgCompound
 	specificity  int
 	declarations [][2]string
+	work         int // Its declarations, a long one as several
 }
 
 // svgStyleSheet holds the rules of the <style> elements of an SVG file, in
@@ -111,7 +112,7 @@ func (sheet *svgStyleSheet) forElement(node *xmlparser.XMLNode) ([]svgRule, erro
 			return nil, err
 		}
 		if found {
-			sheet.applied += len(rule.declarations)
+			sheet.applied += rule.work
 			if sheet.applied > maxSVGApplied {
 				return nil, fmt.Errorf("The style sheet of the SVG applies more than %d declarations.", maxSVGApplied)
 			}
@@ -273,9 +274,18 @@ func parseSVGStyleSheet(text string) []svgRule {
 			end += open
 		}
 		declarations := parseSVGDeclarations(text[open+1 : end])
+		work := 0
+		for _, declaration := range declarations {
+			if size := len(declaration[1]); size > 64 {
+				work += size / 8
+			} else {
+				work++
+			}
+		}
 		for _, selector := range splitSVGSelectors(text[:open]) {
 			if rule, ok := parseSVGSelector(selector); ok {
 				rule.declarations = declarations
+				rule.work = work
 				rules = append(rules, rule)
 			}
 		}
