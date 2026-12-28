@@ -4,7 +4,7 @@
 use crate::color_names::color_of;
 use crate::font::{Font, FontId, f};
 use crate::strings::{fields, quote, quote_bytes, trim_space};
-use crate::svg_filter::{Filter, MAX_FILTER_PROPERTY, filter_functions, read_filter};
+use crate::svg_filter::{Filter, filter_functions, read_filter};
 use crate::svg_filter_draw::ElementFilter;
 use crate::svg_gradient::{Gradient, GradientFill, bounds, fraction, gradients_of, inverse};
 use crate::svg_path_data::{PathOp, after_exponent, is_svg_space, new_path_op, parse_go_float};
@@ -710,8 +710,16 @@ fn parse_svg_dash_array(value: &str) -> Option<Vec<f64>> {
     Some((0..n).map(|i| lengths[i % count]).collect())
 }
 
+/// How long the value of a property may be, in bytes. A longer one is left out,
+/// as it is read again for each element that has it: a rule with a fill of 1 MB
+/// and 20,000 elements took 22 s
+pub(crate) const MAX_SVG_PROPERTY: usize = 4096;
+
 pub(crate) fn set_property(state: &mut State, name: &str, value: &str) -> Result<(), String> {
     let value = trim_space(value);
+    if value.len() > MAX_SVG_PROPERTY {
+        return Ok(());
+    }
     if name == "overflow" {
         state.overflow = value.to_lowercase();
         return Ok(());
@@ -863,12 +871,10 @@ pub(crate) fn set_property(state: &mut State, name: &str, value: &str) -> Result
         }
         "clip-path" => state.clip_path = svg_url_id(value),
         "filter" => {
-            // The url alone, or functions of a length that is read, as each
-            // state has its own copy
+            // The url alone, as each state has its own copy
             let url = value.find(')').filter(|_| !svg_url_id(value).is_empty());
             let value = url.map_or(value, |end| &value[..=end]);
-            let left_out = value == "none" || url.is_none() && value.len() > MAX_FILTER_PROPERTY;
-            state.filter = if left_out { String::new() } else { value.into() };
+            state.filter = if value == "none" { String::new() } else { value.into() };
         }
         "mask" => state.mask = svg_url_id(value),
         "mask-type" => state.mask_alpha = value == "alpha",
@@ -901,7 +907,7 @@ pub(crate) fn parse_svg_declarations(text: &str) -> Vec<(String, String)> {
             value = v;
         }
         let value = trim_space(value);
-        if !name.is_empty() && !value.is_empty() {
+        if !name.is_empty() && !value.is_empty() && value.len() <= MAX_SVG_PROPERTY {
             out.push((name.to_string(), value.to_string()));
         }
     }
@@ -3414,7 +3420,8 @@ impl Copier {
 /// itself. Elements are styled by their attributes, a style attribute and the
 /// rules of a <style> element, wherever it is, for the names of elements, ids,
 /// classes and *, one or several together, in others or, with >, directly in
-/// them; an @media and the like are left out. A <textPath> places the letters of
+/// them; an @media and the like are left out, and so is a value of a property
+/// of more than 4096 bytes. A <textPath> places the letters of
 /// its text along the path its href names, or that of its path attribute, by its
 /// startOffset and its side, and those past the ends of the path are not drawn.
 /// A <filter> draws shadows and blurs: its feGaussianBlur, feDropShadow,

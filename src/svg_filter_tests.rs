@@ -414,7 +414,7 @@ fn a_filter_of_many_lines_in_no_order_and_of_many_clips() {
             format!(
                 "<style>rect{{filter:{}blur(1px)}}g{{filter:{}blur(1px)}}</style>{}",
                 "a() ".repeat(250000),
-                "a() ".repeat(1000),
+                "a() ".repeat(450),
                 "<g/><rect/>".repeat(20000)
             ),
         ),

@@ -39,6 +39,8 @@ struct Rule {
     parts: Vec<Compound>,
     specificity: usize,
     declarations: Declarations,
+    /// Its declarations, a long one as several
+    work: i64,
 }
 
 /// The rules of the <style> elements of an SVG file, in their order, and where
@@ -133,7 +135,7 @@ impl<'a> StyleSheet<'a> {
         for index in indexes {
             if self.is_for(index, node)? {
                 let rule = &self.rules[index];
-                self.applied += rule.declarations.len() as i64;
+                self.applied += rule.work;
                 if self.applied > MAX_SVG_APPLIED {
                     return Err(format!(
                         "The style sheet of the SVG applies more than {MAX_SVG_APPLIED} declarations."
@@ -287,9 +289,11 @@ fn parse_svg_style_sheet(text: &str) -> Vec<Rule> {
         let Some((selectors, rest)) = text.split_once('{') else { return rules };
         let (block, after) = rest.split_once('}').unwrap_or((rest, ""));
         let declarations = Rc::new(parse_svg_declarations(block));
+        let work =
+            declarations.iter().map(|(_, value)| if value.len() > 64 { value.len() as i64 / 8 } else { 1 }).sum();
         for selector in split_selectors(selectors) {
             if let Some((parts, specificity)) = parse_selector(selector) {
-                rules.push(Rule { parts, specificity, declarations: declarations.clone() });
+                rules.push(Rule { parts, specificity, declarations: declarations.clone(), work });
             }
         }
         text = after;

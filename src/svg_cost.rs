@@ -14,9 +14,8 @@
 //! past the room.
 
 use crate::strings::trim_space;
-use crate::svg_filter::MAX_FILTER_PROPERTY;
 use crate::svg_image::{
-    attribute, determinant, is_gradient, parse_svg_declarations, parse_svg_opacity, parse_svg_paint,
+    MAX_SVG_PROPERTY, attribute, determinant, is_gradient, parse_svg_declarations, parse_svg_opacity, parse_svg_paint,
     parse_svg_transform, svg_href, svg_href_value, svg_url_id,
 };
 use crate::svg_pattern::{Pattern, Shared};
@@ -265,7 +264,7 @@ impl<'a> Cost<'a> {
     /// left out, as the engine leaves it out
     fn declare(&self, d: &mut Declared, name: &str, value: &str) {
         let value = trim_space(value);
-        if value == "inherit" {
+        if value == "inherit" || value.len() > MAX_SVG_PROPERTY {
             return;
         }
         if name == "opacity" {
@@ -322,9 +321,6 @@ impl<'a> Cost<'a> {
     fn filter_cost(&self, value: &str) -> i64 {
         let (steps, blurs);
         let id = svg_url_id(value);
-        if id.is_empty() && value.len() > MAX_FILTER_PROPERTY {
-            return 0; // Left out
-        }
         if id.is_empty() {
             let lower = value.to_ascii_lowercase();
             let count = |name: &str| lower.matches(name).count() as i64;

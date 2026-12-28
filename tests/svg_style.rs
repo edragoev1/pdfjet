@@ -146,6 +146,43 @@ fn compared(selectors: usize, elements: usize) -> String {
 }
 
 #[test]
+fn a_value_of_more_than_4096_bytes_is_left_out() {
+    for (id, in_rule, in_attribute) in [
+        ("x".repeat(4086), "1 0 0", "1 0 0"),
+        ("x".repeat(4087), "0 0 1", "0 0 0"),
+        ("é".repeat(2043), "1 0 0", "1 0 0"),
+        ("é".repeat(2043) + "x", "0 0 1", "0 0 0"),
+    ] {
+        let value = format!("url(#{id}) red");
+        assert_eq!(styled_fill(&format!("rect{{fill:{value}}}")), in_rule);
+        for attribute in [format!(r#"fill="{value}""#), format!(r#"style="fill:{value}""#)] {
+            let svg = format!(r#"<svg width="10" height="10"><rect width="5" height="5" {attribute}/></svg>"#);
+            assert_eq!(drawn(&svg).unwrap().0.split(" rg\n").next().unwrap(), in_attribute);
+        }
+    }
+}
+
+#[test]
+fn long_values_are_read_in_little_time() {
+    let start = Instant::now();
+    let rects = "<rect/>".repeat(20_000);
+    for declaration in [
+        format!("fill:{}", "a() ".repeat(250_000)),
+        format!("stroke-dasharray:{}", "1 ".repeat(500_000)),
+        format!("font:{}", "1 ".repeat(500_000)),
+    ] {
+        let svg = format!("<svg><style>rect{{{declaration}}}</style>{rects}</svg>");
+        SvgImage::new_with_text(&svg).unwrap();
+        svg_cost(svg.as_bytes(), 1_000_000);
+    }
+    // Many that are not too long count as more declarations
+    let rules = format!("rect{{fill:{}}}", "a() ".repeat(1000)).repeat(40);
+    let error = SvgImage::new_with_text(&format!("<svg><style>{rules}</style>{rects}</svg>")).err().unwrap();
+    assert!(error.contains("applies more than 5000000 declarations"), "{error}");
+    assert!(start.elapsed() < Duration::from_secs(10), "it took {:?}", start.elapsed());
+}
+
+#[test]
 fn the_comparisons_are_limited() {
     let start = Instant::now();
     let error = SvgImage::new_with_text(&compared(3000, 3000)).err().unwrap();

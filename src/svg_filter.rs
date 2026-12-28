@@ -277,9 +277,6 @@ fn transfer_matrix(doc: &XmlDoc, node: &XmlNode) -> [f64; 20] {
     matrix
 }
 
-/// How long a filter property may be, in bytes; a longer one is left out
-pub(crate) const MAX_FILTER_PROPERTY: usize = 4096;
-
 /// The filter of the functions of a filter property: its drop-shadow, blur and
 /// opacity, the others left out, or None for none
 pub(crate) fn filter_functions(state: &State) -> Result<Option<Filter>, String> {
