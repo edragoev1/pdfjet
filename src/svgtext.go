@@ -84,7 +84,7 @@ type svgTextRun struct {
 	fontSize       float32
 	weight         int // The font-weight, 400 normal and 700 bold
 	italic         bool
-	family         int     // bundledSans, bundledSerif or bundledMono
+	family         int     // bundledSans and the like
 	anchor         int     // 0 start, 1 middle, 2 end
 	baseline       int     // svgBaselineMiddle and the like
 	shift          float64 // The baseline-shift, upwards

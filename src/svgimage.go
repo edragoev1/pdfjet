@@ -194,9 +194,9 @@ var svgTemplates = map[string]bool{
 // and <tspan> elements with their x, y, dx, dy, font-size, font-weight,
 // text-anchor and dominant-baseline, in the font set with SetFont and
 // SetBoldFont, or else in the fonts PDFjet carries, embedded: IBM Plex Sans
-// for sans-serif, Helvetica, Arial and the like, IBM Plex Serif for serif,
-// Times and the like, Cascadia Mono for monospace, Courier and the like, in
-// the face of the weight CSS matches to the font-weight, upright or italic, as
+// for sans-serif and the like, IBM Plex Serif for serif, Cascadia Mono for
+// monospace, and Arimo, Tinos and Cousine for Helvetica and Arial, Times and
+// Courier, in the face of the weight CSS matches to the font-weight, upright or italic, as
 // the font-family, font-weight and font-style of the text ask. A
 // linearGradient or radialGradient fill or stroke is drawn as a gradient of the PDF, a
 // shading, with its stops, gradientUnits, gradientTransform, spreadMethod and
@@ -3296,7 +3296,7 @@ func (image *SVGImage) setMarkdownFonts(italic, boldItalic, mono *Font) {
 func (image *SVGImage) fontOf(run *svgTextRun, pdf *PDF) *Font {
 	if image.font != nil {
 		switch {
-		case run.family == bundledMono && image.monoFont != nil:
+		case (run.family == bundledMono || run.family == bundledCousine) && image.monoFont != nil:
 			return image.monoFont
 		case run.italic && run.weight >= 600 && image.boldItalicFont != nil:
 			return image.boldItalicFont

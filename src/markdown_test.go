@@ -732,6 +732,7 @@ func TestMarkdownSVGTextKeepsItsStyleInTheDocumentsFonts(t *testing.T) {
 		{svgTextRun{family: bundledSans, weight: 400, italic: true}, italic, "italic"},
 		{svgTextRun{family: bundledSerif, weight: 700, italic: true}, boldItalic, "bold italic"},
 		{svgTextRun{family: bundledMono, weight: 400}, code, "monospace"},
+		{svgTextRun{family: bundledCousine, weight: 400}, code, "Courier"},
 		{svgTextRun{family: bundledMono, weight: 700, italic: true}, code, "bold italic monospace"},
 	} {
 		if got := image.fontOf(&c.run, pdf); got != c.want {
