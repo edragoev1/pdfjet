@@ -56,6 +56,11 @@ internal sealed partial class SVGReader {
     private readonly Dictionary<XMLNode, SVGMarker> markers = new Dictionary<XMLNode, SVGMarker>();
     private readonly Dictionary<XMLNode, SVGImage.Switch> switchOf = new Dictionary<XMLNode, SVGImage.Switch>();
     private readonly Dictionary<XMLNode, SVGImage.Switch> testOf = new Dictionary<XMLNode, SVGImage.Switch>();
+    // The svg element of a file in an image element is about to be drawn
+    private bool embeddedRoot = false;
+    private XMLNode unmoved = null;     // The element being measured, which is drawn without its transform
+    // The bounding boxes of elements, see BoxOf
+    private readonly Dictionary<BoxKey, SVGBox> boxesOf = new Dictionary<BoxKey, SVGBox>();
     private int measuring = 0;          // How many of the elements being drawn are in need of their bounding box
     // What is in those and is not painted, but is in their bounding boxes
     private readonly List<SVGPath> unpainted = new List<SVGPath>();
@@ -309,7 +314,9 @@ internal sealed partial class SVGReader {
             if (!SVGState.IsIdentity(g.transform)) {
                 g.origin = Short(Attribute(Properties(node, "transform-origin"), "transform-origin"));
             }
-            if (Inherited(node).linear) {
+            SVGState inherited = Inherited(node);
+            g.fontSize = inherited.fontSize;
+            if (inherited.linear) {
                 g.stops = SVGGradient.LinearStops(g.stops);
             }
             gradients[entry.Key] = g;
@@ -387,6 +394,7 @@ internal sealed partial class SVGReader {
                     stop.opacity = 0.0;
                 }
             }
+            stopOpacity = ValueOf(node, stopOpacity);
             if (stopOpacity.Length > 0) {
                 stop.opacity = stop.opacity * Math.Min(1.0, Math.Max(0.0, SVGGradient.Fraction(stopOpacity, 1.0)));
             }
@@ -422,6 +430,16 @@ internal sealed partial class SVGReader {
         }
         int alpha = (int) Math.Round(((double) state.colorAlpha)*255.0, MidpointRounding.AwayFromZero);
         return "#" + state.color.ToString("x6") + alpha.ToString("x2");
+    }
+
+    // Returns the value of another property of the element with its variables read,
+    // or "" for one of a variable that has none.
+    private String ValueOf(XMLNode node, String value) {
+        if (value.IndexOf("var(", StringComparison.Ordinal) == -1) {
+            return value;
+        }
+        String read = rules.ValueOf(value, Inherited(node).variables);
+        return (read == null) ? "" : SVGState.Trim(read);
     }
 
     private static bool IsCurrentColor(String value) {
@@ -466,6 +484,8 @@ internal sealed partial class SVGReader {
             }
             if (name.Equals("flood-color")) {
                 properties[name] = ColorOf(node, Attribute(properties, name));
+            } else if (properties.ContainsKey(name)) {
+                properties[name] = ValueOf(node, properties[name]);
             }
         }
         return properties;
@@ -636,20 +656,37 @@ internal sealed partial class SVGReader {
         List<String> order = new List<String>();
         Dictionary<String, String> attributes = Attributes(node, order);
         SVGState state = ElementState(parent, node, attributes, order);
-        double x0;
-        double y0;
-        double x1;
-        double y1;
-        if (state.originInBox && !SVGState.IsIdentity(state.transform)
-                && SVGGradient.Bounds(ShapeOperations(name, attributes, state), out x0, out y0, out x1, out y1)) {
+        if (state.originInBox && !SVGState.IsIdentity(state.transform)) {
             // The transform-origin is in the bounding box of the shape, not in the viewport
-            if (state.origin == null) {
-                state.origin = "0 0";
+            double x0;
+            double y0;
+            double x1;
+            double y1;
+            bool ok = SVGGradient.Bounds(
+                    ShapeOperations(name, attributes, state), out x0, out y0, out x1, out y1);
+            if (!ok && ((CONTAINERS.Contains(name) && !name.Equals("svg"))
+                    || name.Equals("use") || name.Equals("switch") || name.Equals("image"))) {
+                if (node == unmoved) {
+                    state.transform = SVGState.IDENTITY;
+                    state.matrix = parent.matrix;
+                } else {
+                    SVGBox box = BoxOf(node, used);
+                    x0 = box.x0;
+                    y0 = box.y0;
+                    x1 = box.x1;
+                    y1 = box.y1;
+                    ok = !box.IsEmpty();
+                }
             }
-            SVGState moved = state.Copy();
-            moved.viewport = new double[] {x1 - x0, y1 - y0};
-            state.matrix = SVGState.Multiply(SVGState.Multiply(SVGState.Multiply(
-                    parent.matrix, Moved(x0, y0)), moved.Transformed()), Moved(-x0, -y0));
+            if (ok) {
+                if (state.origin == null) {
+                    state.origin = "0 0";
+                }
+                SVGState moved = state.Copy();
+                moved.viewport = new double[] {x1 - x0, y1 - y0};
+                state.matrix = SVGState.Multiply(SVGState.Multiply(SVGState.Multiply(
+                        parent.matrix, Moved(x0, y0)), moved.Transformed()), Moved(-x0, -y0));
+            }
         }
         if (TEMPLATES.Contains(name) && !used) {
             state.hidden = true;
@@ -689,6 +726,10 @@ internal sealed partial class SVGReader {
             image.ReadSize(attributes, state);
             EnterRoot(state);
         } else if (name.Equals("svg") || (name.Equals("symbol") && used)) {
+            if (embeddedRoot) {
+                embeddedRoot = false;
+                EnterEmbeddedRoot(state);
+            }
             EnterViewport(state, attributes, size);
         } else if (viewport != null) {
             if (state.overflow == null) {
@@ -847,6 +888,27 @@ internal sealed partial class SVGReader {
         }
     }
 
+    // Returns true when the value of a property that is an attribute too is one to
+    // use for it: a length that can be read, and auto for the sizes that have it.
+    // The attribute stays for any other, such as a calc(). An svg element in another
+    // has the sizes of its attributes alone, as in a browser, and that of the file
+    // those of its style unless they are of the page around it.
+    private bool GivesGeometry(SVGState state, String name, String value, XMLNode node) {
+        value = SVGState.Trim(value);
+        bool size = name.Equals("width") || name.Equals("height");
+        if (node.GetLocalName().Equals("svg") && (node != document || !size
+                || value.Equals("auto") || value.EndsWith("%", StringComparison.Ordinal))) {
+            return false;
+        }
+        bool radius = name.Equals("rx") || name.Equals("ry");
+        if (value.Equals("auto")) {
+            return size || radius;
+        }
+        double length;
+        return state.Length(value, 100.0, out length) && (length >= 0.0 || (!radius
+                && (name.EndsWith("x", StringComparison.Ordinal) || name.EndsWith("y", StringComparison.Ordinal))));
+    }
+
     // Returns the state of an element whose parent has the given one: its
     // presentation attributes, in their order, then the rules of the style
     // sheet for it, the least specific first, then its style attribute, and its
@@ -907,13 +969,16 @@ internal sealed partial class SVGReader {
                 if (value != null && declaration.name.Equals("d")) {
                     value = PathOf(value);
                 }
-                if (value != null) {
+                if (value != null
+                        && (declaration.name.Equals("d") || GivesGeometry(state, declaration.name, value, node))) {
                     attributes[declaration.name] = value;
                 }
                 continue;
             }
             if (!declaration.name.Equals("font-size")) {
+                float fontSize = state.fontSize;
                 SetProperty(state, parent, declaration.name, declaration.value);
+                state.fontSize = fontSize;  // A font may be before the font-size that was read first
             }
         }
         state.hidden = state.hidden || state.undisplayed;
@@ -949,23 +1014,27 @@ internal sealed partial class SVGReader {
     // Sets the property of the state of an element, its variables read.
     private void SetProperty(SVGState state, SVGState parent, String name, String text) {
         String value = rules.ValueOf(text, state.variables);
-        if (value == null) {
-            if (text.IndexOf("var(", StringComparison.Ordinal) != -1) {
-                state.CopyProperty(parent, name);   // As if it were not given at all
+        bool given = value != null;
+        if (!given) {
+            if (text.IndexOf("var(", StringComparison.Ordinal) == -1) {
+                return;
             }
-            return;
+            value = "unset";    // As if it were not given at all
         }
         String word = SVGState.Trim(value);
-        if (word.Equals("inherit") || word.Equals("unset")) {
-            if (state.CopyProperty(parent, name)) {
-                return;
-            }
-        } else if (word.Equals("initial")) {
-            if (state.CopyProperty(new SVGState(), name)) {
-                return;
-            }
+        if (word.Equals("unset")) {
+            // The opacity and the baseline-shift are not inherited
+            word = (name.Equals("opacity") || name.Equals("baseline-shift")) ? "initial" : "inherit";
         }
-        state.SetProperty(name, value);
+        bool copied = false;
+        if (word.Equals("inherit")) {
+            copied = state.CopyProperty(parent, name);
+        } else if (word.Equals("initial")) {
+            copied = state.CopyProperty(new SVGState(), name);
+        }
+        if (given && !copied) {
+            state.SetProperty(name, value);
+        }
     }
 
     // Returns the path data in the path() of CSS, or null for another value.
@@ -1178,7 +1247,7 @@ internal sealed partial class SVGReader {
         if (!SVGState.IsIdentity(state.transform)) {
             SVGState moved = state.Copy();
             moved.viewport = new double[] {w, h};
-            if (moved.origin == null) {
+            if (String.IsNullOrEmpty(moved.origin)) {
                 moved.origin = "50% 50%";
             }
             state.matrix = SVGState.Multiply(inverse, SVGState.Multiply(moved.Transformed(), fitted));
@@ -1191,6 +1260,26 @@ internal sealed partial class SVGReader {
             behind.choices = state.choices;
             AddPath(behind, new SVGBox(0.0, 0.0, w, h).Operations(SVGState.IDENTITY));
         }
+    }
+
+    // EnterRoot for a file in an image element, whose size is that of the viewport
+    // it is in.
+    private void EnterEmbeddedRoot(SVGState state) {
+        SVGState around = stack[stack.Count - 1];
+        if (!SVGState.IsIdentity(state.transform) && String.IsNullOrEmpty(state.origin)) {
+            state.origin = "50% 50%";
+            state.matrix = SVGState.Multiply(around.matrix, state.Transformed());
+        }
+        if (state.backgroundAlpha == 0f || state.hidden) {
+            return;
+        }
+        SVGState behind = new SVGState();
+        behind.matrix = around.matrix;
+        behind.fill = state.background;
+        behind.fillAlpha = state.backgroundAlpha;
+        behind.clips = around.clips;
+        behind.choices = around.choices;
+        AddPath(behind, new SVGBox(0.0, 0.0, around.viewport[0], around.viewport[1]).Operations(SVGState.IDENTITY));
     }
 
     // Adds a path with markers, in the order of its paint-order: its fill, its
@@ -1241,6 +1330,81 @@ internal sealed partial class SVGReader {
         state.strokeGradient = null;
         state.strokePattern = null;
         state.strokeCurrent = false;
+    }
+
+    // What the bounding box of an element is of: the element, and what the sizes in
+    // it depend on where it is used.
+    private struct BoxKey : IEquatable<BoxKey> {
+        private readonly XMLNode node;
+        private readonly bool used;     // A template is drawn, which is not where it stands
+        private readonly String width;
+        private readonly String height;
+        private readonly double w;
+        private readonly double h;
+        private readonly float fontSize;
+
+        internal BoxKey(XMLNode node, bool used, String[] size, SVGState around) {
+            this.node = node;
+            this.used = used;
+            this.width = (used && size != null) ? size[0] : "";
+            this.height = (used && size != null) ? size[1] : "";
+            this.w = around.viewport[0];
+            this.h = around.viewport[1];
+            this.fontSize = around.fontSize;
+        }
+
+        public bool Equals(BoxKey other) {
+            return node == other.node && used == other.used && w == other.w && h == other.h
+                    && fontSize == other.fontSize && width.Equals(other.width) && height.Equals(other.height);
+        }
+
+        public override bool Equals(Object other) {
+            return other is BoxKey && Equals((BoxKey) other);
+        }
+
+        public override int GetHashCode() {
+            int hash = 31*(31*node.GetHashCode() + width.GetHashCode()) + height.GetHashCode();
+            return 31*(31*(31*hash + w.GetHashCode()) + h.GetHashCode()) + fontSize.GetHashCode();
+        }
+    }
+
+    // Returns the bounding box of what an element draws, in the user space it is in,
+    // by drawing it once more without its transform, once for each place it has other
+    // sizes in. The size of a text is not known yet, so it is in none.
+    private SVGBox BoxOf(XMLNode node, bool used) {
+        SVGState around = stack[stack.Count - 1];
+        BoxKey key = new BoxKey(node, used, useSize, around);
+        SVGBox box;
+        if (boxesOf.TryGetValue(key, out box)) {
+            return box;
+        }
+        double[] inverse = SVGRaster.FiniteInverse(around.matrix);
+        if (inverse == null) {
+            return SVGBox.NONE;
+        }
+        int before = image.paths.Count;
+        int unpaintedBefore = unpainted.Count;
+        bool wasBlended = blended;
+        String[] size = useSize;
+        double[] viewport = marker;
+        XMLNode outer = unmoved;
+        unmoved = node;
+        measuring++;
+        drawing.Remove(node);
+        Draw(node, used);
+        drawing.Add(node);
+        measuring--;
+        useSize = size;
+        marker = viewport;
+        unmoved = outer;
+        blended = wasBlended;
+        box = image.Extent(image.paths.GetRange(before, image.paths.Count - before), inverse, false);
+        unpaintedBefore = Math.Min(unpaintedBefore, unpainted.Count);
+        box = box.With(image.Extent(UnpaintedSince(unpaintedBefore), inverse, false));
+        image.paths.RemoveRange(before, image.paths.Count - before);
+        unpainted.RemoveRange(unpaintedBefore, unpainted.Count - unpaintedBefore);
+        boxesOf[key] = box;
+        return box;
     }
 
     // Finds the bounding boxes of the uses whose gradients or patterns the state
@@ -1984,10 +2148,15 @@ internal sealed partial class SVGReader {
 
     // Reads an x, a y, a width or a height of a viewport, which may be a
     // percentage of the size of the one it is in, the given one if it has none.
-    internal static double ViewportLength(String value, double whole, double given) {
+    internal static double ViewportLength(String value, double whole, double given, float fontSize) {
         value = SVGState.Trim(value);
         if (value.Length == 0) {
             return given;
+        }
+        if (SVGState.IsInFontUnits(value)) {
+            double length;
+            SVGState.Length(value, whole, fontSize, out length);
+            return length;
         }
         if (value.EndsWith("%", StringComparison.Ordinal)) {
             double number;
@@ -1998,6 +2167,17 @@ internal sealed partial class SVGReader {
             return number*whole/100.0;
         }
         return SVGState.ParseCoordinate(value);
+    }
+
+    // Returns the font size that lengths of an element that is not drawn are of,
+    // such as those of a filter, or 0 when none of them is in its units.
+    private float FontSizeOf(XMLNode node, params String[] values) {
+        foreach (String value in values) {
+            if (SVGState.IsInFontUnits(value)) {
+                return Inherited(node).fontSize;
+            }
+        }
+        return 0f;
     }
 
     // Returns twice the area of the path, its sign the way it goes round, by
@@ -2219,8 +2399,8 @@ internal sealed partial class SVGReader {
             angle = (start && read.reversed) ? vertex[2] + 180.0 : vertex[2];
         }
         double units = read.userSpace ? 1.0 : (double) state.strokeWidth;
-        double width = MarkerSize(read.width, state.viewport[0]);
-        double height = MarkerSize(read.height, state.viewport[1]);
+        double width = MarkerSize(read.width, state.viewport[0], read.fontSize);
+        double height = MarkerSize(read.height, state.viewport[1], read.fontSize);
         if (width == 0.0 || height == 0.0) {
             return;
         }
@@ -2243,8 +2423,8 @@ internal sealed partial class SVGReader {
         double[] m = SVGState.Multiply(state.matrix, new double[] {cos, sin, -sin, cos, vertex[0], vertex[1]});
         m = SVGState.Multiply(m, new double[] {units*sx, 0.0, 0.0, units*sy, 0.0, 0.0});
         m = SVGState.Multiply(m, Moved(
-                -MarkerPoint(read.refX, "left", "right", viewport[2], state.viewport[0]),
-                -MarkerPoint(read.refY, "top", "bottom", viewport[3], state.viewport[1])));
+                -MarkerPoint(read.refX, "left", "right", viewport[2], state.viewport[0], read.fontSize),
+                -MarkerPoint(read.refY, "top", "bottom", viewport[3], state.viewport[1], read.fontSize)));
         // The marker inherits from the elements it is in, not from the path.
         SVGState around = read.around.Copy();
         around.paints = state.paints;
@@ -2278,6 +2458,7 @@ internal sealed partial class SVGReader {
         internal String aspect;
         internal String refX;
         internal String refY;
+        internal float fontSize = 0f;   // Of the marker element, when one of these is in its units
         internal SVGState around;
     }
 
@@ -2304,6 +2485,7 @@ internal sealed partial class SVGReader {
         if (box != null && box.Count == 4) {
             read.viewBox = box;
         }
+        read.fontSize = FontSizeOf(node, read.width, read.height, read.refX, read.refY);
         List<XMLNode> elements = rules.WithAncestors(node);
         read.around = (elements.Count > 1) ? Inherited(elements[elements.Count - 2]) : new SVGState();
         markers[node] = read;
@@ -2316,22 +2498,23 @@ internal sealed partial class SVGReader {
 
     // Reads the refX or the refY, which may be a word, for a part of the marker, or
     // a percentage of the viewport it is in.
-    private static double MarkerPoint(String value, String least, String most, double size, double whole) {
+    private static double MarkerPoint(
+            String value, String least, String most, double size, double whole, float fontSize) {
         if (value.Equals(least)) {
             return 0.0;
         }
         if (value.Equals("center")) {
             return size/2.0;
         }
-        return value.Equals(most) ? size : ViewportLength(value, whole, 0.0);
+        return value.Equals(most) ? size : ViewportLength(value, whole, 0.0, fontSize);
     }
 
     // Reads the markerWidth or the markerHeight: 3 unless given.
-    private static double MarkerSize(String value, double whole) {
+    private static double MarkerSize(String value, double whole, float fontSize) {
         if (SVGState.Trim(value).Length == 0) {
             return 3.0;
         }
-        double size = ViewportLength(value, whole, 0.0);
+        double size = ViewportLength(value, whole, 0.0, fontSize);
         return (size > 0.0) ? size : 0.0;
     }
 
@@ -2549,7 +2732,7 @@ internal sealed partial class SVGReader {
         String given = Attribute(attributes, "textLength");
         if (given.Length > 0 && state.Length(given, state.viewport[0], out length) && length > 0.0) {
             text.fit = new SVGTextFit(length,
-                    SVGState.Trim(Attribute(attributes, "lengthAdjust")).Equals("spacingAndGlyphs"));
+                    SVGState.Trim(Attribute(attributes, "lengthAdjust")).Equals("spacingAndGlyphs"), text.fit);
         }
         CountOperations(count);
     }

@@ -309,12 +309,19 @@ internal sealed partial class SVGReader {
 
     // Reads the size of the file, once however often it is drawn.
     private static void Measure(SVGFile file) {
-        Dictionary<String, String> given = Attributes(file.reader.document, new List<String>());
+        List<String> order = new List<String>();
+        Dictionary<String, String> given = Attributes(file.reader.document, order);
+        SVGState state;
+        try {
+            state = file.reader.ElementState(new SVGState(), file.reader.document, given, order);
+        } catch (ArgumentException) {
+            return;     // Drawing it says so
+        }
         String width = Attribute(given, "width");
         String height = Attribute(given, "height");
         file.sized = GivenLength(width).Length > 0 || GivenLength(height).Length > 0;
-        file.width = ViewportLength(width, 0.0, 0.0);
-        file.height = ViewportLength(height, 0.0, 0.0);
+        file.width = state.ViewportLength(width, 0.0, 0.0);
+        file.height = state.ViewportLength(height, 0.0, 0.0);
         List<double> box = SVGState.ParseNumbers(Attribute(given, "viewBox"));
         if (box != null && box.Count == 4 && box[2] > 0.0 && box[3] > 0.0) {
             if (!(file.width > 0.0) && !(file.height > 0.0)) {
@@ -391,6 +398,7 @@ internal sealed partial class SVGReader {
         inner.pixels = pixels;
         inner.reusing.Add(null);
         inner.blended = false;
+        inner.embeddedRoot = true;
         inner.Draw(inner.document, false);
         inner.tspans = 0;
         counted = inner.counted;

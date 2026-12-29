@@ -86,6 +86,7 @@ internal class SVGGradient {
 
     internal bool radial = false;
     internal bool userSpace = false;    // gradientUnits="userSpaceOnUse"
+    internal float fontSize = 0f;       // Of its element, for a geometry in the units of it
     // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
     internal Dictionary<String, String> geometry = new Dictionary<String, String>();
     internal double[] transform = SVGState.IDENTITY;
@@ -357,6 +358,10 @@ internal class SVGGradient {
         }
         if (text.EndsWith("%", StringComparison.Ordinal)) {
             return Fraction(text, 0.0) * whole;
+        }
+        double own;
+        if (SVGState.IsInFontUnits(text) && SVGState.Length(text, whole, fontSize, out own)) {
+            return own;
         }
         float length;
         if (!SVGState.ParseLength(text, out length)) {

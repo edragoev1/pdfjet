@@ -965,10 +965,6 @@ public class Image : IDrawable {
         obj.dict.Add("/XObject");
         obj.dict.Add("/Subtype");
         obj.dict.Add("/Image");
-        if (interpolated) {
-            obj.dict.Add("/Interpolate");
-            obj.dict.Add("true");
-        }
         if (imageType == ImageType.JPG) {
             obj.dict.Add("/Filter");
             obj.dict.Add("/DCTDecode");
