@@ -167,7 +167,8 @@ http://scripts.sil.org/OFL
 
 
 This software includes, unmodified, the fonts in resources/fonts: IBM Plex
-Sans and Serif and Cascadia Mono, and, in resources/fonts/world, IBM Plex
+Sans and Serif, Cascadia Mono, Arimo, Tinos and Cousine, and, in
+resources/fonts/world, IBM Plex
 Sans Arabic, Sans Hebrew, Sans Thai, Sans JP, Sans KR, Sans SC and Sans TC,
 and Noto Sans Bengali, Devanagari, Gujarati, Gurmukhi, Kannada, Khmer, Lao,
 Malayalam, Myanmar, Oriya, Sinhala, Tamil and Telugu (Copyright Google Inc.
@@ -175,7 +176,8 @@ and the Noto Project Authors).
 A font path names one of them, and the text of SVG images is drawn in them.
 They are licensed under the SIL Open Font License, Version 1.1, whose text,
 with the copyright of each, is beside each family, and goes with them
-wherever they are carried: IBM Plex Sans and Serif and Cascadia Mono in the
+wherever they are carried: IBM Plex Sans and Serif, Cascadia Mono, Arimo,
+Tinos and Cousine in the
 Maven jar com.pdfjet:pdfjet, in the PDFjet.dll of the NuGet package PDFjet,
 built into Go programs and in the Swift product PDFjet; the fonts of
 resources/fonts/world in the Maven jar com.pdfjet:pdfjet-fonts-world, in

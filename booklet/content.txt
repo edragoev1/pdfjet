@@ -74,7 +74,7 @@ Add PDFjet to the Package.swift of your package, and the PDFjet product to the t
     ]
 @end
 
-The fonts PDFjet carries, such as IBMPlexSans.Regular, are paths like fonts/IBMPlexSans/IBMPlexSans-Regular.otf, which the library reads from itself when there is no such file, so a program that uses them needs no font files. PDFjet includes every European language (Latin, Greek, Cyrillic) in IBM Plex Sans and Serif and Cascadia Mono. For other scripts, add one package: the fonts for Chinese, Japanese, Korean, Arabic, Hebrew and Thai, IBM Plex Sans JP, KR, SC and TC and IBM Plex Sans Arabic, Devanagari, Hebrew and Thai, are com.pdfjet:pdfjet-fonts-world with Maven or Gradle, PDFjet.Fonts.World with NuGet, import _ "github.com/edragoev1/pdfjet/v9/resources/fonts/world" in Go, and the product PDFjetFontsWorld in Swift. Without it, one of those fonts throws an error that names what to add. In the repository, all are in the folder resources/fonts, those of the other scripts in resources/fonts/world.
+The fonts PDFjet carries, such as IBMPlexSans.Regular, are paths like fonts/IBMPlexSans/IBMPlexSans-Regular.otf, which the library reads from itself when there is no such file, so a program that uses them needs no font files. PDFjet includes every European language (Latin, Greek, Cyrillic) in IBM Plex Sans and Serif, Cascadia Mono, Arimo, Tinos and Cousine. For other scripts, add one package: the fonts for Chinese, Japanese, Korean, Arabic, Hebrew and Thai, IBM Plex Sans JP, KR, SC and TC and IBM Plex Sans Arabic, Devanagari, Hebrew and Thai, are com.pdfjet:pdfjet-fonts-world with Maven or Gradle, PDFjet.Fonts.World with NuGet, import _ "github.com/edragoev1/pdfjet/v9/resources/fonts/world" in Go, and the product PDFjetFontsWorld in Swift. Without it, one of those fonts throws an error that names what to add. In the repository, all are in the folder resources/fonts, those of the other scripts in resources/fonts/world.
 
 ## Hello, World
 
@@ -150,7 +150,7 @@ Every PDFjet program has the same four steps. It creates a PDF on an output stre
 
 Positions are in points, 72 to an inch, from the top left corner of the page, with y growing down the page, as a page is read. Every component, a text line, a text block, a table, an image, a chart or a barcode, has a location that setLocation sets, and a drawOn method that draws it on a page. drawOn returns the x and y of the bottom right corner of what it drew, so the next component can start below it.
 
-A font can be one of the fonts that come with PDFjet, such as IBMPlexSans.Regular, any OpenType or TrueType file, or one of the 14 core fonts, such as Helvetica, which every PDF viewer has and which is not embedded. The embedded fonts draw any character they have, and are the ones to use for accessible and archival documents. The core fonts make the smallest documents, but draw only the characters of Windows Latin 1.
+A font can be one of the fonts that come with PDFjet, such as IBMPlexSans.Regular, any OpenType or TrueType file, or one of the standard fonts of PDF by its name, such as Helvetica, which is drawn in a font of the same widths that comes with PDFjet. Fonts are embedded, only the characters a document draws, so it looks the same in every viewer and can be accessible and archival.
 
 For an accessible document, set the compliance to PDF/UA-1 and give the document a title, before anything else. PDFjet then tags every text line, text block, table cell and image, and marks lines, shapes and backgrounds as decoration, which screen readers skip. For an archival document, set one of the PDF/A levels instead.
 
@@ -201,8 +201,8 @@ Any OpenType (.otf) or TrueType (.ttf) font file is a font for PDFjet: pass its 
 
 A PDF that embeds a font carries a copy of it, so the font's license has to allow that. Use the fonts that come with PDFjet first, all under the SIL Open Font License; then the fonts of fonts.google.com, all under licenses that allow embedding; and any other font only when its license says so, the SIL Open Font License being the one to look for. The fonts of Windows and macOS, such as Georgia or Tahoma, are licensed for that computer, not for copying to a server to make PDFs there.
 
-@snippet core-fonts The core fonts
-The 14 core fonts of CoreFont, Helvetica, Times, Courier with their bold and italic, Symbol and ZapfDingbats, are in every PDF viewer and are not embedded, so they make the smallest documents. They draw only the characters of Windows Latin 1, and PDF/UA and PDF/A do not allow them. setKernPairs(true) moves the letters of kerning pairs, such as A and V, closer together.
+@snippet core-fonts The standard fonts
+Helvetica, Times and Courier of CoreFont, with their bold and italic, are drawn in Arimo, Tinos and Cousine, whose letters are as wide, embedded: a text keeps its lines, and has Greek, Cyrillic and every European language. New programs can name the three, as Arimo.Regular. Symbol and ZapfDingbats are not embedded, and PDF/UA and PDF/A do not allow them. setKernPairs(true) moves the letters of kerning pairs, such as A and V, closer together.
 
 @snippet cjk-fonts Chinese, Japanese and Korean fonts
 IBM Plex Sans SC, TC, JP and KR are embedded, so the text looks the same in every viewer, and the document can be PDF/UA and PDF/A. The CJKFont fonts, which are not embedded, are deprecated: a viewer must supply them, and Acrobat asks to download its Asian font pack for them.

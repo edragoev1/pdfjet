@@ -31,6 +31,12 @@ javac -O -encoding utf-8 $RELEASE -Xlint -Xlint:-options -Werror \
     com/pdfjet/fonts/*.java \
     com/pdfjet/encryption/*.java \
     -d out/production
+# The fonts that Helvetica, Times and Courier are drawn in, so that a program that
+# names them needs PDFjet.jar alone
+for family in Arimo Tinos Cousine; do
+    mkdir -p out/production/com/pdfjet/fonts/$family
+    cp resources/fonts/$family/*.otf resources/fonts/$family/license.txt out/production/com/pdfjet/fonts/$family/
+done
 # The name of its module, as the release's jar has it (.packaging/package-java.sh)
 printf 'Automatic-Module-Name: com.pdfjet\n' > out/manifest.txt
 jar cfm PDFjet.jar out/manifest.txt -C out/production .

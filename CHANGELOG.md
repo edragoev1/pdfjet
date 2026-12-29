@@ -166,7 +166,8 @@ This is the first entry in this file; earlier releases were not tracked here.
   looks the same in every viewer, can be PDF/A and PDF/UA, and has Greek,
   Cyrillic and every European language, where other characters were drawn as
   spaces. A standard font added to several pages of an existing PDF is
-  embedded once. PDFjet carries the twelve fonts, 3 MB, and new programs can
+  embedded once. PDFjet carries the twelve fonts, 3 MB,
+  in the small PDFjet.jar and PDFjet.dll too, and new programs can
   name them: Arimo.Regular, Tinos.Bold, Cousine.Italic. The text of an SVG image
   that asks for Arial, Helvetica, Times or Courier is drawn in them.
   Behavior change: a document is larger by the glyphs it draws, about 6 to 8 KB

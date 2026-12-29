@@ -63,7 +63,7 @@ this package, with their licenses, those of the other scripts in
 `fonts/IBMPlexSans/IBMPlexSans-Regular.otf`, which the `Font` constructor
 reads from the file of that path if there is one, else from the folder
 `resources/fonts` of the working directory, else from the classpath. The
-`PDFjet.jar` of this package is small and does not carry them: keep
+`PDFjet.jar` of this package is small and does not carry them, but for Arimo, Tinos and Cousine: keep
 `resources/fonts` next to your program, or only the fonts you use. The jar
 of Maven Central, `com.pdfjet:pdfjet`, carries the European fonts; the others
 are the jar `com.pdfjet:pdfjet-fonts-world`, added next to it. A
@@ -71,9 +71,8 @@ font can also be read from any `.otf` or `.ttf` file by its path; the fonts
 PDFjet came with before 9.1.7, Noto Sans among them, are in the release
 packages before 9.1.7. The standard
 PDF fonts Helvetica, Times and Courier, such as `CoreFont.HELVETICA`, are
-drawn in Arimo, Tinos and Cousine, embedded, and need their files too:
-`resources/fonts/Arimo`, `Tinos` and `Cousine`. Symbol and ZapfDingbats need
-none.
+drawn in Arimo, Tinos and Cousine, embedded, which are in `PDFjet.jar`
+itself, so they need no files.
 
 Every font is embedded as a subset, only the glyphs a document draws: a page
 of English embeds a few dozen KB of IBM Plex Sans, and a page of Chinese a
