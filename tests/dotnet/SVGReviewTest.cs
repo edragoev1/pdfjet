@@ -94,6 +94,13 @@ public class SVGReviewTest {
         AreTheSame("fill-box use", "<defs><rect id='r' x='20' y='20' width='10' height='10'/></defs>"
                 + "<use href='#r' x='10' style='" + BOX + "0 0;transform:scale(2)'/>",
                 "<g transform='translate(30 20) scale(2)'><rect width='10' height='10'/></g>");
+        const string symbol = "<symbol id='s' style='" + BOX + "0 0;transform:scale(2)'>" + SQUARE + "</symbol>";
+        const string use = "<use href='#s' width='50' height='50'/>";
+        AreTheSame("fill-box symbol", symbol + use, "<defs>" + symbol + "</defs>" + use);
+        const string turned = " style='" + BOX + "center;transform:rotate(45deg)'><rect width='50%' height='10'/></g>";
+        AreTheSame("fill-box in two viewports",
+                "<g id='h'" + turned + "<svg width='40' height='40'><use href='#h'/></svg>",
+                "<g id='h'" + turned + "<svg width='40' height='40'><g" + turned + "</svg>");
         AreTheSame("fill-box around", "<g style='" + BOX + "0 0;transform:scale(2)'>"
                 + "<g style='" + BOX + "0 0;transform:scale(3)'>" + SQUARE + "</g></g>",
                 "<g transform='translate(20 20) scale(6)'><rect width='10' height='10'/></g>");

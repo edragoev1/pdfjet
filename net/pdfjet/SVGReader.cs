@@ -60,7 +60,7 @@ internal sealed partial class SVGReader {
     private bool embeddedRoot = false;
     private XMLNode unmoved = null;     // The element being measured, which is drawn without its transform
     // The bounding boxes of elements, see BoxOf
-    private readonly Dictionary<XMLNode, SVGBox> boxesOf = new Dictionary<XMLNode, SVGBox>();
+    private readonly Dictionary<BoxKey, SVGBox> boxesOf = new Dictionary<BoxKey, SVGBox>();
     private int measuring = 0;          // How many of the elements being drawn are in need of their bounding box
     // What is in those and is not painted, but is in their bounding boxes
     private readonly List<SVGPath> unpainted = new List<SVGPath>();
@@ -1332,15 +1332,53 @@ internal sealed partial class SVGReader {
         state.strokeCurrent = false;
     }
 
+    // What the bounding box of an element is of: the element, and what the sizes in
+    // it depend on where it is used.
+    private struct BoxKey : IEquatable<BoxKey> {
+        private readonly XMLNode node;
+        private readonly bool used;     // A template is drawn, which is not where it stands
+        private readonly String width;
+        private readonly String height;
+        private readonly double w;
+        private readonly double h;
+        private readonly float fontSize;
+
+        internal BoxKey(XMLNode node, bool used, String[] size, SVGState around) {
+            this.node = node;
+            this.used = used;
+            this.width = (used && size != null) ? size[0] : "";
+            this.height = (used && size != null) ? size[1] : "";
+            this.w = around.viewport[0];
+            this.h = around.viewport[1];
+            this.fontSize = around.fontSize;
+        }
+
+        public bool Equals(BoxKey other) {
+            return node == other.node && used == other.used && w == other.w && h == other.h
+                    && fontSize == other.fontSize && width.Equals(other.width) && height.Equals(other.height);
+        }
+
+        public override bool Equals(Object other) {
+            return other is BoxKey && Equals((BoxKey) other);
+        }
+
+        public override int GetHashCode() {
+            int hash = 31*(31*node.GetHashCode() + width.GetHashCode()) + height.GetHashCode();
+            return 31*(31*(31*hash + w.GetHashCode()) + h.GetHashCode()) + fontSize.GetHashCode();
+        }
+    }
+
     // Returns the bounding box of what an element draws, in the user space it is in,
-    // by drawing it once more without its transform, once however often it is used.
-    // The size of a text is not known yet, so it is in none.
+    // by drawing it once more without its transform, once for each place it has other
+    // sizes in. The size of a text is not known yet, so it is in none.
     private SVGBox BoxOf(XMLNode node, bool used) {
+        SVGState around = stack[stack.Count - 1];
+        BoxKey key = new BoxKey(node, used, useSize, around);
         SVGBox box;
-        if (boxesOf.TryGetValue(node, out box)) {
+        if (boxesOf.TryGetValue(key, out box)) {
             return box;
         }
-        double[] inverse = SVGRaster.FiniteInverse(stack[stack.Count - 1].matrix);
+        double[] inverse = SVGRaster.FiniteInverse(around.matrix);
         if (inverse == null) {
             return SVGBox.NONE;
         }
@@ -1365,7 +1403,7 @@ internal sealed partial class SVGReader {
         box = box.With(image.Extent(UnpaintedSince(unpaintedBefore), inverse, false));
         image.paths.RemoveRange(before, image.paths.Count - before);
         unpainted.RemoveRange(unpaintedBefore, unpainted.Count - unpaintedBefore);
-        boxesOf[node] = box;
+        boxesOf[key] = box;
         return box;
     }
 
