@@ -162,7 +162,6 @@ public sealed class BigTableWrapTest {
     public void ARowTallerThanAPageIsCutAndItsCellKeepsTheText() {
         // Cut at the lines that fit it, its last line ending in the mark, and
         // the cell of a PDF/UA document keeps the whole of its text.
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
         pdf.objectStreamsOff = true; // Its elements read in its bytes

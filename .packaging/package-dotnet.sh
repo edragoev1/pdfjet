@@ -4,7 +4,8 @@
 # projects with the PDFs they create, the files they read (resources/data,
 # images, PngSuite), the fonts PDFjet carries (resources/fonts, each family
 # with its license, which PDFjet.dll reads from there: the DLL of the package
-# is small, that of NuGet carries them, see package-nuget.sh), and scripts
+# is small, with Arimo, Tinos and Cousine alone, that of NuGet carries them all,
+# see package-nuget.sh), and scripts
 # that build and run the examples against PDFjet.dll.
 # The library sources and the font tools in util are not in the package.
 #
@@ -169,8 +170,9 @@ done
 cd "$STAGE"
 
 # The same build as build-dotnet.sh, strong-named, with the release as the file
-# version: 9.0.3 of v9.0.3. Without -p:PDFjetFonts=true, the DLL is small and
-# reads the fonts from resources/fonts.
+# version: 9.0.3 of v9.0.3. Without -p:PDFjetFonts=true, the DLL is small,
+# with Arimo, Tinos and Cousine, which Helvetica, Times and Courier are drawn
+# in, and reads the other fonts from resources/fonts.
 dotnet build PDFjet.csproj -c release -p:TreatWarningsAsErrors=true \
     -p:SignAssembly=true -p:AssemblyOriginatorKeyFile="$PDFJET_SNK" \
     -p:FileVersion="${VERSION#v}" -p:InformationalVersion="${VERSION#v}"

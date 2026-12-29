@@ -13,16 +13,18 @@ using Xunit;
 
 namespace PDFjet.NET {
 public class FontTest {
+    // The standard fonts are drawn in fonts as wide, embedded, with the ascent,
+    // the descent and the underline of the standard ones.
     [Fact]
-    public void CoreFontWidthsComeFromTheAfmMetrics() {
+    public void TheStandardFontsAreDrawnInFontsAsWide() {
         Font font = TestSupport.Helvetica(TestSupport.NewPDF());
-        Assert.Equal("Helvetica", font.GetName());
+        Assert.Equal("Arimo-Regular", font.GetName());
         Assert.Equal(12f, font.GetSize());
         // H 722, e 556, l 222, l 222, o 556 in 1/1000 em.
-        TestSupport.AssertNear(27.336f, font.StringWidth(12f, "Hello"), 0.001f);
-        TestSupport.AssertNear(27.336f, font.StringWidth("Hello"), 0.001f);
+        TestSupport.AssertNear(27.336f, font.StringWidth(12f, "Hello"), 0.01f);
+        TestSupport.AssertNear(27.336f, font.StringWidth("Hello"), 0.01f);
         font.SetSize(24f);
-        TestSupport.AssertNear(54.672f, font.StringWidth("Hello"), 0.001f);
+        TestSupport.AssertNear(54.672f, font.StringWidth("Hello"), 0.02f);
     }
 
     [Fact]
@@ -35,8 +37,8 @@ public class FontTest {
         Font font = TestSupport.Helvetica(TestSupport.NewPDF());
         TestSupport.AssertNear(16.008f, font.StringWidth(12f, "AV"), 0.001f);
         font.SetKernPairs(true);
-        // KPX A V -70
-        TestSupport.AssertNear(15.168f, font.StringWidth(12f, "AV"), 0.001f);
+        // The GPOS table of Arimo moves the V 152 of 2048 units
+        TestSupport.AssertNear(15.117f, font.StringWidth(12f, "AV"), 0.001f);
     }
 
     [Fact]
@@ -161,27 +163,27 @@ public class FontTest {
     }
 
     [Fact]
-    public void ACoreFontDrawsTheWinAnsiCharactersFrom128To159() {
+    public void HelveticaDrawsTheTypographicCharacters() {
         PDF pdf = TestSupport.NewPDF();
         Font font = TestSupport.Helvetica(pdf);
-        // ’ is 146 in WinAnsi and 222 units wide, where a space is 278.
-        TestSupport.AssertNear(2.22f, font.StringWidth(10f, "\u2019"), 0.001f);
+        // ’ is 222 units wide, where a space is 278.
+        TestSupport.AssertNear(2.22f, font.StringWidth(10f, "\u2019"), 0.002f);
         Page page = new Page(pdf, Letter.PORTRAIT);
         new TextLine(font, "Don\u2019t \u20ac5 \u2014 \u201cHi\u201d").SetLocation(10f, 20f).DrawOn(page);
-        Assert.Contains("<446f6e927420803520972093486994>", TestSupport.Content(page).ToLowerInvariant());
+        string content = TestSupport.Content(page);
+        Assert.DoesNotContain("<0000>", content);
+        Assert.Contains("<" + TestSupport.Hex("Don") + "00B5" + TestSupport.Hex("t "), content);
     }
 
     [Fact]
-    public void ACoreFontDrawsDeleteAsASpace() {
-        // WinAnsi draws a bullet at 127, where the widths of the core fonts
-        // have a space: U+007F is a control, drawn as a space as the C1
-        // controls are.
+    public void HelveticaDrawsDeleteAsASpace() {
+        // U+007F is a control, drawn as a space as the C1 controls are.
         PDF pdf = TestSupport.NewPDF();
         Font font = TestSupport.Helvetica(pdf);
         Assert.Equal(font.StringWidth(10f, " "), font.StringWidth(10f, "\u007f"));
         Page page = new Page(pdf, Letter.PORTRAIT);
         new TextLine(font, "a\u007fb\u0085c").SetLocation(10f, 20f).DrawOn(page);
-        Assert.Contains("<6120622063>", TestSupport.Content(page));
+        Assert.Contains("<" + TestSupport.Hex("a b c") + ">", TestSupport.Content(page));
     }
 
     // IBM Plex Sans, read from its .ttf file. Its space is 236 units wide
@@ -293,8 +295,6 @@ public class FontTest {
         Font plex = TestSupport.PlexSans(TestSupport.NewPDF());
         Assert.Equal(plex.StringWidth(10f, "T"), plex.StringWidth(10f, "T\u00ad"));
         Assert.Equal(font.StringWidth(10f, ". "), font.StringWidth(10f, ".\u00a0"));
-        // KPX period space -60
-        TestSupport.AssertNear(4.96f, font.StringWidth(10f, ".\u00a0"), 0.001f);
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public class FontTest {
         TestSupport.AssertNear(latin.StringWidth(10f, "abc") + jp.StringWidth(10f, "\u65e5\u672c") + latin.StringWidth(
                 10f, "def"),
                 latin.StringWidth(jp, 10f, "abc\u65e5\u672cdef"), 0.001f);
-        // A core font has a fallback font too.
+        // A standard font has a fallback font too.
         TestSupport.AssertNear(helvetica.StringWidth(10f, "Tokyo ") + jp.StringWidth(10f, "\u6771\u4eac"),
                 helvetica.StringWidth(jp, 10f, "Tokyo \u6771\u4eac"), 0.001f);
         // A character that neither font has stays in the font.

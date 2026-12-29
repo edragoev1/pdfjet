@@ -1036,8 +1036,14 @@ public class PDFobj {
 
     /// <summary>Adds a core font to the resources of this page and returns the font.</summary>
     public Font AddResource(int coreFont, List<PDFobj> objects) {
+        CoreFont standard = new CoreFont(coreFont);
+        if (CoreFontFiles.FileOf(standard.name) != null) {
+            Font embedded = new Font(objects, standard);
+            AddResource(embedded, objects);
+            return embedded;
+        }
         OwnResources();
-        Font font = new Font(coreFont);
+        Font font = new Font(standard);
         font.fontID = font.name.Replace('-', '_').ToUpperInvariant();
 
         PDFobj obj = new PDFobj();
@@ -1048,10 +1054,6 @@ public class PDFobj {
         obj.dict.Add("/Type1");
         obj.dict.Add("/BaseFont");
         obj.dict.Add("/" + font.name);
-        if (!font.name.Equals("Symbol") && !font.name.Equals("ZapfDingbats")) {
-            obj.dict.Add("/Encoding");
-            obj.dict.Add("/WinAnsiEncoding");
-        }
         obj.dict.Add(">>");
         obj.number = objects.Count + 1;
         font.objNumber = obj.number;    // For a form of an SVG image that draws with it

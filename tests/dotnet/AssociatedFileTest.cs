@@ -183,7 +183,6 @@ public class AssociatedFileTest {
 
     [Fact]
     public void TheLevelOfPdfA3aAndPdfUA1IsBoth() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_A_3A_UA_1).SetTitle("Test");
         Page page = new Page(pdf, Letter.PORTRAIT);

@@ -52,10 +52,10 @@ class FontWriter {
         pdf.Append(OpenTypeFont.ToGlyphSpace(font.bBoxURy, font.unitsPerEm));
         pdf.Append("]\n");
         pdf.Append("/Ascent ");
-        pdf.Append(OpenTypeFont.ToGlyphSpace(font.fontAscent, font.unitsPerEm));
+        pdf.Append(OpenTypeFont.ToGlyphSpace(font.fontAscent, font.verticalUnits));
         pdf.Append('\n');
         pdf.Append("/Descent ");
-        pdf.Append(OpenTypeFont.ToGlyphSpace(font.fontDescent, font.unitsPerEm));
+        pdf.Append(OpenTypeFont.ToGlyphSpace(font.fontDescent, font.verticalUnits));
         pdf.Append('\n');
         pdf.Append("/ItalicAngle ");
         pdf.Append(OpenTypeFont.ItalicAngleOf(font.italicAngle));

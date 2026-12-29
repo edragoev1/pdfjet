@@ -120,12 +120,10 @@ public sealed class ObjectStreamsTest {
 
     [Fact]
     public void NoneInPDFA1NorUncompressed() {
-        using (TestSupport.AllowCoreFonts()) {
-            foreach (byte[] pdf in new byte[][] {
-                    Document(Compliance.PDF_A_1A, true, true), Document(Compliance.PDF_UA_1, true, false) }) {
-                Assert.Equal(0, Count(pdf, "/Type /ObjStm"));
-                Assert.Equal(1, Count(pdf, "\nxref\n"));
-            }
+        foreach (byte[] pdf in new byte[][] {
+                Document(Compliance.PDF_A_1A, true, true), Document(Compliance.PDF_UA_1, true, false) }) {
+            Assert.Equal(0, Count(pdf, "/Type /ObjStm"));
+            Assert.Equal(1, Count(pdf, "\nxref\n"));
         }
     }
 

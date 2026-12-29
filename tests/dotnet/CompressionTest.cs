@@ -18,22 +18,20 @@ public sealed class CompressionTest {
     // A PDF of one page that draws the text, compressed or not, encrypted or
     // not.
     private static byte[] Pdf(bool compression, bool encrypted) {
-        using (TestSupport.AllowCoreFonts()) {
-            MemoryStream stream = new MemoryStream();
-            PDF pdf = new PDF(stream);
-            if (encrypted) {
-                pdf.SetEncryption(new Encryption(pdf, new Passwords(), new Permissions()));
-            }
-            pdf.SetCompression(compression);
-            // Forty lines, as a stream too short to gain is stored as it is
-            Page page = new Page(pdf, Letter.PORTRAIT);
-            Font font = TestSupport.Helvetica(pdf);
-            for (int i = 0; i < 40; i++) {
-                new TextLine(font, "Readable").SetLocation(50f, 50f + 15f * i).DrawOn(page);
-            }
-            pdf.Complete();
-            return stream.ToArray();
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream);
+        if (encrypted) {
+            pdf.SetEncryption(new Encryption(pdf, new Passwords(), new Permissions()));
         }
+        pdf.SetCompression(compression);
+        // Forty lines, as a stream too short to gain is stored as it is
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        Font font = TestSupport.Helvetica(pdf);
+        for (int i = 0; i < 40; i++) {
+            new TextLine(font, "Readable").SetLocation(50f, 50f + 15f * i).DrawOn(page);
+        }
+        pdf.Complete();
+        return stream.ToArray();
     }
 
     // The content of the page, read back from the PDF.
@@ -50,7 +48,6 @@ public sealed class CompressionTest {
         Assert.DoesNotContain(TestSupport.Hex("Readable"), compressed);
 
         string plain = TestSupport.Latin1(Pdf(false, false));
-        Assert.DoesNotContain("/Filter /FlateDecode", plain);   // The fonts are core fonts
         Assert.Contains(TestSupport.Hex("Readable"), plain);    // The text as it is drawn
         Assert.Contains("\nBT\n", plain);
     }

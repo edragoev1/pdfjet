@@ -371,16 +371,6 @@ public sealed class PDF {
         return this;
     }
 
-    // Records the first misuse of the API and throws the exception.
-    // Lets the tests of what a document of PDF/A or PDF/UA tags draw in a core
-    // font, whose text they find by its encoding: Complete refuses one
-    // otherwise. Never set outside the tests. Of the thread that sets it, as
-    // xUnit runs the test classes in parallel.
-#pragma warning disable CS0649 // set by the tests only
-    [ThreadStatic]
-    internal static bool coreFontsInCompliance;
-#pragma warning restore CS0649
-
     // Records the misuse of an array of more than 8191 entries, or a
     // dictionary of more than 4095, in a document of PDF/A-1, which limits them
     // so: veraPDF refused 4,100 tagged pages, 8,200 pages and 4,100 images
@@ -2804,10 +2794,10 @@ public sealed class PDF {
                 && String.IsNullOrWhiteSpace(title)) {
             Fail(new InvalidOperationException("A PDF/UA document needs a title: use SetTitle."));
         }
-        // PDF/A and PDF/UA ask for every font to be embedded, which a core font
-        // and the deprecated CJK fonts are not: such a document was written as
-        // what it was not (review of 11 October 2026, #6)
-        if (compliance != Compliance.PDF_1_7 && !coreFontsInCompliance) {
+        // PDF/A and PDF/UA ask for every font to be embedded, which Symbol,
+        // ZapfDingbats and the deprecated CJK fonts are not: such a document was
+        // written as what it was not (review of 11 October 2026, #6)
+        if (compliance != Compliance.PDF_1_7) {
             foreach (Font font in fonts) {
                 if (font.isCoreFont || font.isCJK) {
                     Fail(new InvalidOperationException("The font " + font.name

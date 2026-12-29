@@ -46,6 +46,10 @@ public class Font {
 
     // Font attributes
     internal int unitsPerEm = 1000;     // The default for core fonts.
+    // The units per em of the ascent, the descent, the line gap and the
+    // underline: those of the font, or 1000 for one asked for by the name of a
+    // standard font, whose measures it has, see CoreFontFiles.
+    internal int verticalUnits = 1000;
     internal int fontAscent;
     internal int fontDescent;
     internal int fontLineGap;          // The space the font puts between its lines.
@@ -68,8 +72,8 @@ public class Font {
     // these characters, and they skip the tests that GlyphOf and
     // AdvanceWidthOf make: a table of 2,546 pages took 37% longer in 9.0.7
     // than in 9.0.1 (15 October 2026).
-    internal readonly ushort[] asciiGID = new ushort[95];
-    internal readonly ushort[] asciiAdvance = new ushort[95];
+    internal ushort[] asciiGID = new ushort[95];
+    internal ushort[] asciiAdvance = new ushort[95];
     // True for a printable ASCII character drawn once already, with its own
     // glyph, so that it is not drawn as another character the next time
     // either: the first character drawn with a glyph never changes.
@@ -92,12 +96,12 @@ public class Font {
 
     // Don't change the following default values!
     internal float size = 12.0f;
-    internal bool isCoreFont = false;
+    internal bool isCoreFont = false;   // Symbol or ZapfDingbats, which are not embedded
     internal bool isCJK = false;
     internal bool kernPairs = false;
-    // True for Symbol and ZapfDingbats, whose characters are the codes of
-    // their own encodings, not WinAnsi.
-    private bool symbolic = false;
+    // The name of the standard font, such as Helvetica, that this font of its
+    // widths was asked for by, or null, see CoreFontFiles.
+    internal String coreName;
 
     internal float ascent;
     internal float descent;
@@ -109,6 +113,12 @@ public class Font {
     /// Constructor for the 14 standard fonts.
     /// Creates a font object and adds it to the PDF.
     ///
+    /// Helvetica, Times and Courier are drawn in Arimo, Tinos and Cousine,
+    /// whose letters are as wide, embedded as a subset of the glyphs the
+    /// document draws, so that the document looks the same everywhere and can
+    /// be PDF/A or PDF/UA. PDFjet carries the three: new programs can name them,
+    /// as Arimo.Regular. Symbol and ZapfDingbats are not embedded.
+    ///
     /// <code>
     /// Examples:
     ///     Font font1 = new Font(pdf, CoreFont.HELVETICA);
@@ -119,8 +129,30 @@ public class Font {
     /// </summary>
     /// <param name="pdf">the PDF to add this font to.</param>
     /// <param name="coreFont">the core font. Must be one the names defined in the CoreFont class.</param>
-    public Font(PDF pdf, int coreFont) : this(coreFont) {
+    public Font(PDF pdf, int coreFont) {
+        CoreFont standard = new CoreFont(coreFont);
         this.pdf = pdf;
+        String file = CoreFontFiles.FileOf(standard.name);
+        if (file != null) {
+            foreach (Font f in pdf.fonts) {
+                if (f.coreName == standard.name && f.program != null) {
+                    ShareCoreFont(f);
+                    break;
+                }
+            }
+            if (program != null) {
+                pdf.fonts.Add(this);
+            } else {
+                using (Stream inputStream = CoreFontFiles.Open(standard.name)) {
+                    OpenTypeFont.Register(pdf, this, inputStream);
+                }
+                this.fontPath = file;
+            }
+            SetCoreFont(standard);
+            return;
+        }
+        SetSymbolFont(standard);
+
         pdf.NewObj();
         pdf.Append("<<\n");
         pdf.Append("/Type /Font\n");
@@ -128,9 +160,6 @@ public class Font {
         pdf.Append("/BaseFont /");
         pdf.Append(this.name);
         pdf.Append('\n');
-        if (!this.name.Equals("Symbol") && !this.name.Equals("ZapfDingbats")) {
-            pdf.Append("/Encoding /WinAnsiEncoding\n");
-        }
         pdf.Append(">>\n");
         pdf.EndObj();
         objNumber = pdf.GetObjNumber();
@@ -138,9 +167,31 @@ public class Font {
         pdf.fonts.Add(this);
     }
 
-    // Used by PDFobj, and by the constructor of a core font of a PDF
-    internal Font(int coreFont) {
-        CoreFont font = new CoreFont(coreFont);
+    // The font a standard font of text is drawn in, added to the objects of an
+    // existing PDF, once for all its pages.
+    internal Font(List<PDFobj> objects, CoreFont standard) {
+        foreach (PDFobj obj in objects) {
+            if (obj.font != null && obj.font.coreName == standard.name) {
+                ShareCoreFont(obj.font);
+                break;
+            }
+        }
+        if (program == null) {
+            using (Stream inputStream = CoreFontFiles.Open(standard.name)) {
+                OpenTypeFont.Register(objects, this, inputStream);
+            }
+            this.fontPath = CoreFontFiles.FileOf(standard.name);
+        }
+        SetCoreFont(standard);
+    }
+
+    // The font Symbol or ZapfDingbats, not added to a PDF, for PDFobj.
+    internal Font(CoreFont standard) {
+        SetSymbolFont(standard);
+    }
+
+    // Makes this the font Symbol or ZapfDingbats.
+    private void SetSymbolFont(CoreFont font) {
         this.isCoreFont = true;
         this.name = font.name;
         this.bBoxLLx = font.bBoxLLx;
@@ -148,11 +199,62 @@ public class Font {
         this.bBoxURx = font.bBoxURx;
         this.bBoxURy = font.bBoxURy;
         this.metrics = font.metrics;
-        this.symbolic = font.name.Equals("Symbol") || font.name.Equals("ZapfDingbats");
         this.fontUnderlinePosition = font.underlinePosition;
         this.fontUnderlineThickness = font.underlineThickness;
         this.fontAscent = font.bBoxURy;
         this.fontDescent = font.bBoxLLy;
+        SetSize(size);
+    }
+
+    // Gives this new font what was read from the file of another font of the
+    // same standard font, and its font object in the PDF: a program that makes a
+    // font for each cell of a table reads the file once. The size, the kerning
+    // and the ligatures are not shared, nor what this font has drawn.
+    private void ShareCoreFont(Font font) {
+        this.name = font.name;
+        this.info = font.info;
+        this.objNumber = font.objNumber;
+        this.fontID = font.fontID;
+        this.fileObjNumber = font.fileObjNumber;
+        this.fontDescriptorObjNumber = font.fontDescriptorObjNumber;
+        this.cidFontDictObjNumber = font.cidFontDictObjNumber;
+        this.toUnicodeCMapObjNumber = font.toUnicodeCMapObjNumber;
+        this.program = font.program;
+        this.objects = font.objects;
+        this.fontPath = font.fontPath;
+        this.fontFile = font.fontFile;
+        this.unitsPerEm = font.unitsPerEm;
+        this.italicAngle = font.italicAngle;
+        this.bBoxLLx = font.bBoxLLx;
+        this.bBoxLLy = font.bBoxLLy;
+        this.bBoxURx = font.bBoxURx;
+        this.bBoxURy = font.bBoxURy;
+        this.firstChar = font.firstChar;
+        this.lastChar = font.lastChar;
+        this.capHeight = font.capHeight;
+        this.advanceWidth = font.advanceWidth;
+        this.unicodeToGID = font.unicodeToGID;
+        this.unicodeOf = font.unicodeOf;
+        this.asciiGID = font.asciiGID;
+        this.asciiAdvance = font.asciiAdvance;
+        this.gpos = font.gpos;
+        this.kernTables = font.kernTables;
+        this.ligatureTables = font.ligatureTables;
+        this.cff = font.cff;
+        this.checksum = font.checksum;
+    }
+
+    // Gives the font the ascent, the descent, the line gap and the underline of
+    // the standard font, so that the lines and boxes of a program that names it
+    // stay where they were, and the default size.
+    private void SetCoreFont(CoreFont font) {
+        this.coreName = font.name;
+        this.verticalUnits = 1000;
+        this.fontAscent = font.bBoxURy;
+        this.fontDescent = font.bBoxLLy;
+        this.fontLineGap = 0;           // The standard fonts have none
+        this.fontUnderlinePosition = font.underlinePosition;
+        this.fontUnderlineThickness = font.underlineThickness;
         SetSize(size);
     }
 
@@ -444,11 +546,11 @@ public class Font {
             this.bodyHeight = this.ascent + this.descent;
             return this;
         }
-        this.ascent = fontAscent * size / unitsPerEm;
-        this.descent = -fontDescent * size / unitsPerEm;
+        this.ascent = fontAscent * size / verticalUnits;
+        this.descent = -fontDescent * size / verticalUnits;
         this.bodyHeight = this.ascent + this.descent;
-        this.underlineThickness = (fontUnderlineThickness * size / unitsPerEm);
-        this.underlinePosition = -(fontUnderlinePosition * size / unitsPerEm) + underlineThickness / 2.0f;
+        this.underlineThickness = (fontUnderlineThickness * size / verticalUnits);
+        this.underlinePosition = -(fontUnderlinePosition * size / verticalUnits) + underlineThickness / 2.0f;
         return this;
     }
 
@@ -464,9 +566,8 @@ public class Font {
 
     /// <summary>
     /// Turns the kerning of the font on or off: the pairs of letters that go
-    /// closer together or further apart, as AV and To. A standard font kerns
-    /// with the pairs of its metrics; an OpenType or TrueType font with the
-    /// kern feature of its GPOS table. Off by default, as text that does not
+    /// closer together or further apart, as AV and To, by the kern feature of
+    /// its GPOS table. Symbol and ZapfDingbats have none. Off by default, as text that does not
     /// ask for it is as fast as it was. A kerned font measures its text as it
     /// draws it: StringWidth, the wrapping and the alignment of TextLine,
     /// TextBlock and the table cells count the pairs. Right to left text and
@@ -959,15 +1060,10 @@ public class Font {
         }
 
         if (isCoreFont) {
-            str = WithoutIgnorables(str);
             for (int i = 0; i < str.Length; ) {
                 int cp = Util.CodePointAt(str, i);
                 i += (cp > 0xFFFF) ? 2 : 1;
-                int c1 = CoreFontCode(cp);
-                width += metrics[c1 - 32][1];
-                if (kernPairs && i < str.Length) {
-                    width += Kerning(c1, CoreFontCode(Util.CodePointAt(str, i)));
-                }
+                width += metrics[CoreFontCode(cp) - 32][1];
             }
         } else if (LigatedText(str, out LigatedGlyph[] glyphs)) {
             width = LigatedAdvance(glyphs);
@@ -1106,7 +1202,7 @@ public class Font {
         if (isCJK) {
             return fontSize;
         }
-        return fontAscent * fontSize / unitsPerEm;
+        return fontAscent * fontSize / verticalUnits;
     }
 
     /// <summary>Returns the descent at the specified font size.</summary>
@@ -1114,7 +1210,7 @@ public class Font {
         if (isCJK) {
             return fontSize/4;
         }
-        return -fontDescent * fontSize / unitsPerEm;
+        return -fontDescent * fontSize / verticalUnits;
     }
 
     /// <summary>
@@ -1128,7 +1224,7 @@ public class Font {
         if (isCJK) {
             return 0f;
         }
-        return fontLineGap * fontSize / unitsPerEm;
+        return fontLineGap * fontSize / verticalUnits;
     }
 
     /// <summary>Returns the ascent plus the descent at the specified font size.</summary>
@@ -1156,12 +1252,12 @@ public class Font {
 
     /// <summary>Returns the underline thickness at the specified font size.</summary>
     public float GetUnderlineThickness(float fontSize) {
-        return (fontUnderlineThickness * fontSize / unitsPerEm);
+        return (fontUnderlineThickness * fontSize / verticalUnits);
     }
 
     /// <summary>Returns the underline position at the specified font size.</summary>
     public float GetUnderlinePosition(float fontSize) {
-        return -(fontUnderlinePosition * fontSize / unitsPerEm) + GetUnderlineThickness(fontSize) / 2.0f;
+        return -(fontUnderlinePosition * fontSize / verticalUnits) + GetUnderlineThickness(fontSize) / 2.0f;
     }
 
     /// <summary>Returns how many characters of the string fit within the specified width,
@@ -1257,145 +1353,30 @@ public class Font {
 
     private int GetCoreFontFitChars(String str, float width) {
         long units = 0;
-        int previous = -1;
-
         int i = 0;
         while (i < str.Length) {
             int cp = Util.CodePointAt(str, i);
-            int next = i + ((cp > 0xFFFF) ? 2 : 1);
-            if (NotDrawn(cp)) {
-                i = next;
-                continue;
-            }
-            int c1 = CoreFontCode(cp);
-            units += metrics[c1 - 32][1];
-            // The kerning is with the character drawn before, as
-            // StringWidth's is, and takes its room only when this one is there.
-            if (kernPairs && previous >= 0) {
-                units += Kerning(previous, c1);
-            }
-            previous = c1;
+            units += metrics[CoreFontCode(cp) - 32][1];
             if (Wider(units, width)) {
                 return i;
             }
-
-            i = next;
+            i += (cp > 0xFFFF) ? 2 : 1;
         }
-
         return i;
     }
 
-    // Returns the text without the characters a core font of WinAnsi does not
-    // draw or measure, as no font does: the soft hyphen, as WinAnsi has a
-    // hyphen at its code, and a line broken at a soft hyphen ends with a hyphen
-    // of its own (review of 11 October 2026, #21), and the other characters not
-    // drawn, the marks of direction, the joiners, the byte order mark and those
-    // IsIgnorable returns true for, which were drawn as spaces (review of 12
-    // October 2026, R14). Symbol and ZapfDingbats keep theirs, their codes
-    // being their characters.
-    internal String WithoutIgnorables(String str) {
-        if (symbolic) {
-            return str;
-        }
-        System.Text.StringBuilder sb = null;
-        int i = 0;
-        while (i < str.Length) {
-            int cp = Util.CodePointAt(str, i);
-            int next = i + ((cp > 0xFFFF) ? 2 : 1);
-            if (NotDrawn(cp)) {
-                if (sb == null) {
-                    sb = new System.Text.StringBuilder(str, 0, i, str.Length);
-                }
-            } else if (sb != null) {
-                sb.Append(str, i, next - i);
-            }
-            i = next;
-        }
-        return (sb == null) ? str : sb.ToString();
-    }
-
-    // Returns true for a character that a core font of WinAnsi does not draw
-    // or measure, see WithoutIgnorables.
-    private bool NotDrawn(int cp) {
-        return !symbolic && IsNotDrawn(cp);
-    }
-
-    // Returns true for a character a font that is not embedded, a core font of
-    // WinAnsi or a CJK font, does not draw or measure: the marks of direction,
-    // the joiners, the byte order mark and those IsIgnorable returns true for, the
-    // soft hyphen among them. A CJK font drew each 1 em wide (review of 12
-    // October 2026, R20).
+    // Returns true for a character a CJK font does not draw or measure: the
+    // marks of direction, the joiners, the byte order mark and those
+    // IsIgnorable returns true for, the soft hyphen among them. It drew each
+    // 1 em wide (review of 12 October 2026, R20).
     internal static bool IsNotDrawn(int cp) {
         return IsIgnorable(cp) || IsJoinerOrRLM(cp) || cp == 0xFEFF;
     }
 
-    /// <summary>
-    /// Returns the code of the character in the encoding of this core font:
-    /// WinAnsi, which puts ’ at 146, “ and ” at 147 and 148, the dashes at 150
-    /// and 151 and € at 128, or, for Symbol and ZapfDingbats, the character
-    /// itself. A character that is not in the encoding is drawn as a space.
-    /// </summary>
+    // Returns the code of the character in Symbol or ZapfDingbats, the
+    // character itself. A character past the codes is drawn as a space.
     internal int CoreFontCode(int cp) {
-        if (!symbolic) {
-            cp = WinAnsiCode(cp);
-        }
         return (cp < 32 || cp > 255) ? 32 : cp;
-    }
-
-    // The WinAnsi code of the character: the character itself below 127 and
-    // from 160 to 255, the code of the character WinAnsi puts from 128 to 159,
-    // and a space for any other character, the controls U+007F to U+009F too.
-    // WinAnsi draws a bullet at 127, ISO 32000, Annex D, where the widths of
-    // the core fonts have a space.
-    private static int WinAnsiCode(int cp) {
-        if (cp < 0x7F || (cp >= 0xA0 && cp <= 0xFF)) {
-            return cp;
-        }
-        switch (cp) {
-            case 0x20AC: return 128;    // €
-            case 0x201A: return 130;    // ‚
-            case 0x0192: return 131;    // ƒ
-            case 0x201E: return 132;    // „
-            case 0x2026: return 133;    // …
-            case 0x2020: return 134;    // †
-            case 0x2021: return 135;    // ‡
-            case 0x02C6: return 136;    // ˆ
-            case 0x2030: return 137;    // ‰
-            case 0x0160: return 138;    // Š
-            case 0x2039: return 139;    // ‹
-            case 0x0152: return 140;    // Œ
-            case 0x017D: return 142;    // Ž
-            case 0x2018: return 145;    // ‘
-            case 0x2019: return 146;    // ’
-            case 0x201C: return 147;    // “
-            case 0x201D: return 148;    // ”
-            case 0x2022: return 149;    // •
-            case 0x2013: return 150;    // –
-            case 0x2014: return 151;    // —
-            case 0x02DC: return 152;    // ˜
-            case 0x2122: return 153;    // ™
-            case 0x0161: return 154;    // š
-            case 0x203A: return 155;    // ›
-            case 0x0153: return 156;    // œ
-            case 0x017E: return 158;    // ž
-            case 0x0178: return 159;    // Ÿ
-            default: return 32;
-        }
-    }
-
-    /// <summary>
-    /// Returns the kerning of a pair of characters of this core font, in 1/1000
-    /// of the font size: negative when the second character moves closer to the
-    /// first, and 0 when the font has no kerning for the pair.
-    /// </summary>
-    internal int Kerning(int c1, int c2) {
-        int[] row = metrics[c1 - 32];
-        for (int j = 2; j < row.Length; j += 2) {
-            if (row[j] == c2) {
-                return row[j + 1];
-            }
-        }
-        return 0;
     }
 
     // Returns true for the right-to-left and left-to-right marks and the zero

@@ -237,7 +237,7 @@ public class MisuseTest {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream);
         Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
-        Font core = TestSupport.Helvetica(pdf);
+        Font core = new Font(pdf, CoreFont.SYMBOL);
         Stamp stamp = new Stamp(pdf).SetSize(100f, 50f);
         Assert.Equal("A stamp draws text with an embedded font, not a core or CJK font.",
                 Assert.Throws<ArgumentException>(() => stamp.DrawText(core, 12f, 5f, 20f, "Paid")).Message);

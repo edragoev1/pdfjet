@@ -31,9 +31,9 @@ namespace PDFjet.NET {
 /// elements with their x, y, dx, dy, font-size, font-weight, text-anchor and
 /// dominant-baseline, in the font set with SetFont and SetBoldFont, or else
 /// in the fonts PDFjet carries, embedded: IBM Plex
-/// Sans for sans-serif, Helvetica, Arial and the like, IBM Plex Serif for
-/// serif, Times and the like, Cascadia Mono for monospace, Courier and the
-/// like, in the face of the weight CSS matches to the font-weight, upright or
+/// Sans for sans-serif and the like, IBM Plex Serif for serif, Cascadia Mono
+/// for monospace, and Arimo, Tinos and Cousine for Helvetica and Arial, Times
+/// and Courier, in the face of the weight CSS matches to the font-weight, upright or
 /// italic, as the font-family, font-weight and font-style of the text ask. A linearGradient or
 /// radialGradient fill or stroke is drawn as a gradient of the PDF, a shading, with its
 /// stops, gradientUnits, gradientTransform, spreadMethod and the attributes
@@ -788,7 +788,7 @@ public partial class SVGImage : IDrawable {
     // text is never drawn in a core font.
     internal Font FontOf(SVGText.Run run, Page page) {
         if (font != null) {
-            if (run.family == BundledFonts.MONO && monoFont != null) {
+            if ((run.family == BundledFonts.MONO || run.family == BundledFonts.COUSINE) && monoFont != null) {
                 return monoFont;
             }
             if (run.italic && run.weight >= 600 && boldItalicFont != null) {

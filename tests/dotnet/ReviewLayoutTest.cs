@@ -107,7 +107,7 @@ public sealed class ReviewLayoutTest : IDisposable {
         // of it kept where the frame was full: it is kept in place as the rows are
         // drawn, where it was copied for each row, which made the time grow with the
         // square of the word.
-        Regex tj = new Regex("\\[<([0-9A-F]*)>\\] TJ");
+        Regex tj = new Regex("<([0-9A-F]*)> Tj");
         string Repeat(string text, int count) {
             return new StringBuilder().Insert(0, text, count).ToString();
         }
@@ -121,10 +121,7 @@ public sealed class ReviewLayoutTest : IDisposable {
                 Page page = new Page(pdf, Letter.PORTRAIT, false);
                 frame.DrawOn(page);
                 foreach (Match m in tj.Matches(TestSupport.Content(page))) {
-                    string hex = m.Groups[1].Value;
-                    for (int i = 0; i + 2 <= hex.Length; i += 2) {
-                        drawn.Append((char) Convert.ToInt32(hex.Substring(i, 2), 16));
-                    }
+                    drawn.Append(TestSupport.Unhex(m.Groups[1].Value));
                 }
             }
             // The hyphens of the rows broken at a soft hyphen, and the space
@@ -181,7 +178,6 @@ public sealed class ReviewLayoutTest : IDisposable {
 
     [Fact]
     public void ARowSpanCountsTheRowsOfTheTable() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // The span of a cell over a row that wraps to four lines was written as
         // the five rows of the drawing, and not as the two rows of the table.
         MemoryStream stream = new MemoryStream();
@@ -312,7 +308,6 @@ public sealed class ReviewLayoutTest : IDisposable {
 
     [Fact]
     public void AListItemGoesOnInTheNextFrameWithoutItsLabel() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // The label of an item was drawn again, as a new item, in every frame
         // the item went on into.
         MemoryStream stream = new MemoryStream();
@@ -354,7 +349,6 @@ public sealed class ReviewLayoutTest : IDisposable {
 
     [Fact]
     public void ATextColumnDrawsTheLabelOfAListItem() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // The label that Paragraph.SetListLabel sets was left out by TextColumn.
         MemoryStream stream = new MemoryStream();
         PDF pdf = TaggedPDF(stream);

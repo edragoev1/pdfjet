@@ -143,7 +143,7 @@ public class ReviewPageTest {
         line.DrawOn(page);
         // The mark is drawn with its letter, in the color of the word; a core
         // font has no mark, and draws a space for it.
-        Assert.Equal("1 0 0 rg", TestSupport.FillColorBefore(TestSupport.Content(page), "cafe "));
+        Assert.Equal("1 0 0 rg", TestSupport.FillColorBefore(TestSupport.Content(page), "cafe"));
     }
 
     [Fact]
@@ -445,7 +445,7 @@ public class ReviewPageTest {
         line.SetHighlightColors(colors);
         line.SetLocation(100f, 100f);
         line.DrawOn(page);
-        Assert.Equal("0 0 0 rg", TestSupport.FillColorBefore(TestSupport.Content(page), "cafe "));
+        Assert.Equal("0 0 0 rg", TestSupport.FillColorBefore(TestSupport.Content(page), "cafe"));
 
         // Nor is a description of the one the text of the other
         Page page2 = TaggedPage();

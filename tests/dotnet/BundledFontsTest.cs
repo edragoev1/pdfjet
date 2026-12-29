@@ -18,6 +18,7 @@ namespace PDFjet.NET {
 /// </summary>
 public class BundledFontsTest {
     private static readonly String[] CLASSES = {
+        "Arimo", "Tinos", "Cousine",
         "IBMPlexMath", "IBMPlexMono", "IBMPlexSans", "IBMPlexSansArabic", "IBMPlexSansHebrew",
         "IBMPlexSansJP", "IBMPlexSansKR", "IBMPlexSansSC", "IBMPlexSansTC", "IBMPlexSansThai",
         "IBMPlexSerif", "JetBrainsMono", "CascadiaMono", "SourceSerif4", "NotoSans",
@@ -52,7 +53,7 @@ public class BundledFontsTest {
                 }
             }
         }
-        Assert.Equal(97, carried.Count);
+        Assert.Equal(109, carried.Count);
         SortedSet<String> constants = new SortedSet<String>(StringComparer.Ordinal);
         foreach (String name in CLASSES) {
             Type c = typeof(Font).Assembly.GetType("PDFjet.NET." + name, true);
@@ -128,6 +129,7 @@ public class BundledFontsTest {
         // TextBlock shapes, two each, with a license each; and ICU's four
         // dictionaries, with their license
         Assert.Equal(12 + 21 + 26 + 20 + 4 + 1, worldFiles.Count);
+        Assert.Equal(56, files.Count);
 #if PDFJET_FONTS
         // The fonts and their licenses, Family/File, and nothing else
         Assert.Equal(files, resources);
@@ -155,7 +157,7 @@ public class BundledFontsTest {
         Assert.Equal(worldFiles, worldResources);
         // Read from the library, as with no resources/fonts folder, and drawn
         foreach (String path in new String[] {IBMPlexSans.Regular, IBMPlexSansSC.Regular, IBMPlexSansJP.Bold,
-                IBMPlexSansThai.Regular, CascadiaMono.Regular}) {
+                IBMPlexSansThai.Regular, CascadiaMono.Regular, Arimo.Regular, Tinos.Bold, Cousine.Italic}) {
             using (Stream stream = BundledFonts.Open(path, "no-such-folder/")) {
                 Assert.True(stream != null, path);
                 PDF pdf = new PDF(new MemoryStream());
@@ -167,10 +169,17 @@ public class BundledFontsTest {
         // among the resources either
         Assert.Null(BundledFonts.Open("fonts/IBMPlexSerif/IBMPlexSerif-Bold.ttf", "no-such-folder/"));
 #else
-        // The small library, as built from the repository and for GitHub
-        Assert.Empty(resources);
+        // The small library, as built from the repository and for GitHub, has
+        // the fonts of Helvetica, Times and Courier alone, with their licenses
+        files.RemoveWhere(name => !name.StartsWith("Arimo/", StringComparison.Ordinal)
+                && !name.StartsWith("Tinos/", StringComparison.Ordinal)
+                && !name.StartsWith("Cousine/", StringComparison.Ordinal));
+        Assert.Equal(15, files.Count);
+        Assert.Equal(files, resources);
+        using (Stream stream = BundledFonts.Open(Arimo.Regular, "no-such-folder/")) {
+            Assert.NotNull(stream);
+        }
         Assert.Null(BundledFonts.OpenResource(BundledFonts.NameOf(IBMPlexSans.Regular)));
-        Assert.Equal(41, files.Count);
         // Nor is the assembly PDFjet.Fonts.World beside the tests: its fonts
         // are not found without resources/fonts/world
         Assert.Null(BundledFonts.WorldAssembly);

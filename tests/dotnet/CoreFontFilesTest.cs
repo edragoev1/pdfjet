@@ -1,0 +1,125 @@
+/*
+ * CoreFontFilesTest.cs
+ *
+ * Copyright (c) 2026 PDFjet Software
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Xunit;
+
+namespace PDFjet.NET {
+/// <summary>
+/// Helvetica, Times and Courier are drawn in Arimo, Tinos and Cousine, embedded.
+/// </summary>
+public class CoreFontFilesTest {
+    // The twelve standard fonts of text, with the font each is drawn in and the
+    // sum of the widths of the characters U+0020 to U+007E in the standard font,
+    // from its Adobe Font Metrics file.
+    private static readonly (int font, string name, float width)[] CORE_FONTS = {
+        (CoreFont.HELVETICA, "Arimo-Regular", 50058f),
+        (CoreFont.HELVETICA_BOLD, "Arimo-Bold", 52367f),
+        (CoreFont.HELVETICA_OBLIQUE, "Arimo-Italic", 50058f),
+        (CoreFont.HELVETICA_BOLD_OBLIQUE, "Arimo-BoldItalic", 52367f),
+        (CoreFont.TIMES_ROMAN, "Tinos-Regular", 48458f),
+        (CoreFont.TIMES_BOLD, "Tinos-Bold", 50845f),
+        (CoreFont.TIMES_ITALIC, "Tinos-Italic", 47816f),
+        (CoreFont.TIMES_BOLD_ITALIC, "Tinos-BoldItalic", 48863f),
+        (CoreFont.COURIER, "Cousine-Regular", 57000f),
+        (CoreFont.COURIER_BOLD, "Cousine-Bold", 57000f),
+        (CoreFont.COURIER_OBLIQUE, "Cousine-Italic", 57000f),
+        (CoreFont.COURIER_BOLD_OBLIQUE, "Cousine-BoldItalic", 57000f),
+    };
+
+    private static int Count(string text, string part) {
+        return text.Split(part).Length - 1;
+    }
+
+    [Fact]
+    public void CoreFontsAreDrawnInEmbeddedFontsAsWide() {
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream, Compliance.PDF_A_3A_UA_1);
+        pdf.SetTitle("Test");
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        StringBuilder ascii = new StringBuilder();
+        for (char c = ' '; c <= '~'; c++) {
+            ascii.Append(c);
+        }
+        float y = 50f;
+        foreach ((int font, string name, float width) c in CORE_FONTS) {
+            CoreFont standard = new CoreFont(c.font);
+            Font font = new Font(pdf, c.font);
+            Assert.Equal(c.name, font.GetName());
+            // Each width is rounded to its own units per em, 1000 and 2048
+            TestSupport.AssertNear(c.width, font.StringWidth(1000f, ascii.ToString()), 10f, c.name + ": the width");
+            // The measures up and down are those of the standard font exactly
+            Assert.Equal((float) standard.bBoxURy, font.GetAscent(1000f));
+            Assert.Equal((float) -standard.bBoxLLy, font.GetDescent(1000f));
+            Assert.Equal(0f, font.GetLineGap(1000f));
+            Assert.Equal((float) standard.underlineThickness, font.GetUnderlineThickness(1000f));
+            new TextLine(font, "Hamburg").SetLocation(50f, y).DrawOn(page);
+            y += 20f;
+        }
+        pdf.Complete();
+        string raw = TestSupport.Latin1(stream.ToArray());
+        Assert.Equal(12, Count(raw, "/Subtype /CIDFontType0C"));
+        Assert.DoesNotContain("/Type1\n", raw);
+    }
+
+    // A program that makes a font for each text has one font in its PDF, and
+    // each of the fonts keeps its own size, kerning and ligatures.
+    [Fact]
+    public void CoreFontsOfOneNameAreOneFontOfThePDF() {
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        Font first = TestSupport.Helvetica(pdf).SetSize(20f).SetKernPairs(true).SetLigatures(true);
+        for (int i = 0; i < 30; i++) {
+            Font font = TestSupport.Helvetica(pdf);
+            Assert.Equal(12f, font.GetSize());
+            Assert.False(font.kernPairs || font.ligaturesOn);
+            Assert.Equal(first.objNumber, font.objNumber);
+            new TextLine(font, ((char) ('A' + i % 26)).ToString()).SetLocation(50f, 50f + 20f * i).DrawOn(page);
+        }
+        Assert.Equal(20f, first.GetSize());
+        Assert.True(first.kernPairs);
+        pdf.Complete();
+        Assert.Equal(1, Count(TestSupport.Latin1(stream.ToArray()), "/Subtype /CIDFontType0C"));
+    }
+
+    // Each page of an existing PDF that Helvetica is added to has it, embedded
+    // once, with the glyphs of the text of all the pages.
+    [Fact]
+    public void ACoreFontAddedToThePagesOfAnExistingPDFIsEmbeddedOnce() {
+        MemoryStream old = new MemoryStream();
+        PDF oldPDF = new PDF(old);
+        for (int i = 0; i < 3; i++) {
+            Page page = new Page(oldPDF, Letter.PORTRAIT);
+            new TextLine(TestSupport.PlexSans(oldPDF), "Old").SetLocation(50f, 50f).DrawOn(page);
+        }
+        oldPDF.Complete();
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream);
+        List<PDFobj> objects = pdf.Read(new MemoryStream(old.ToArray()));
+        int number = 1;
+        foreach (PDFobj obj in pdf.GetPageObjects(objects)) {
+            Page page = new Page(pdf, obj);
+            Font font = page.AddResource(CoreFont.HELVETICA, objects);
+            new TextLine(font, "New " + number++).SetLocation(50f, 90f).DrawOn(page);
+            page.Complete(objects);
+        }
+        pdf.AddObjects(objects);
+        pdf.Complete();
+        int fonts = 0;
+        foreach (PDFobj obj in TestSupport.Read(stream.ToArray())) {
+            if (obj != null && obj.GetValue("/Type") == "/Font" && obj.GetValue("/Subtype") == "/Type0"
+                    && obj.GetValue("/BaseFont").EndsWith("+Arimo-Regular", StringComparison.Ordinal)) {
+                fonts++;
+            }
+        }
+        Assert.Equal(1, fonts);
+    }
+}
+}   // End of namespace PDFjet.NET
