@@ -102,4 +102,38 @@ import Testing
         }
         #expect(fonts.count == 1, "\(fonts.count) fonts of Helvetica, not 1")
     }
+
+    // The page's own font of the name stays, and the font added is drawn with a
+    // name of its own, whether the page's fonts are in it or in an object.
+    @Test func aStandardFontIsAddedToAPageThatHasOneOfItsName() throws {
+        for (coreFont, id) in [(CoreFont.HELVETICA, "HELVETICA"), (CoreFont.SYMBOL, "SYMBOL")] {
+            for fonts in ["<< /" + id + " 4 0 R >>", "5 0 R"] {
+                var objects = try TestSupport.read(TestSupport.pdfWithObjects([
+                    "<< /Type /Catalog /Pages 2 0 R >>",
+                    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font " + fonts + " >> >>",
+                    "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+                    "<< /" + id + " 4 0 R >>",
+                ]))
+                let memory = MemoryPDF()
+                let pageObj = memory.pdf.getPageObjects(from: objects)[0]
+                let page = Page(memory.pdf, pageObj)
+                let font = try page.addResource(coreFont, &objects)
+                page.addResource(font, &objects)
+                TextLine(font, "abc").setLocation(50, 50).drawOn(page)
+                let content = TestSupport.content(page)
+                #expect(content.contains("/" + id + "_2 12 Tf"), "\(id) \(fonts): \(content)")
+                let dict = (fonts == "5 0 R" ? objects[4] : pageObj).dict.joined(separator: " ")
+                #expect(count(dict, "/\(id)_2 \(font.objNumber) 0 R") == 1, "\(dict)")
+                #expect(count(dict, "/\(id) 4 0 R") == 1, "\(dict)")
+                // Helvetica again is the same font, with the same name
+                let again = try page.addResource(coreFont, &objects)
+                if coreFont == CoreFont.HELVETICA {
+                    #expect(again.fontID == font.fontID && again.objNumber == font.objNumber)
+                } else {
+                    #expect(again.fontID == "SYMBOL_3")
+                }
+            }
+        }
+    }
 }

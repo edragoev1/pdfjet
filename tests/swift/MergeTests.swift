@@ -809,20 +809,13 @@ import Testing
                 "a small /Resources is not copied into the page")
         objects = try TestSupport.read(inheritedResources(2, 100))
         pages = PDF().getPageObjects(from: objects)
-        // Objects up to number 200, as the font is named by the number of its
-        // object, and the page has the names /F1 to /F100
-        while objects.count < 200 {
-            let obj = PDFobj()
-            obj.number = objects.count + 1
-            objects.append(obj)
-        }
-        let name = "/F\(try pages[0].addResource(CoreFont.HELVETICA, &objects).objNumber)"
+        _ = try pages[0].addResource(CoreFont.HELVETICA, &objects)
         #expect(pages[0].inheritedResources == nil && pages[0].getDict().contains("/F100"),
                 "the page that a font was added to has no resources of its own")
         #expect(pages[1].inheritedResources != nil
-                && !pages[1].inheritedResources!.contains(name),
+                && !pages[1].inheritedResources!.contains("/HELVETICA"),
                 "the font added to one page is in the resources of the other")
-        #expect(pages[0].getDict().contains(name), "the font is not in the page's resources")
+        #expect(pages[0].getDict().contains("/HELVETICA"), "the font is not in the page's resources")
     }
 
     @Test func svgTextOnAPageThatWasReadNeedsAFont() throws {
