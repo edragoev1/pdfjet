@@ -159,8 +159,8 @@ This is the first entry in this file; earlier releases were not tracked here.
   stops.
 
 - **Helvetica, Times and Courier are embedded: they are drawn in Arimo, Tinos
-  and Cousine** (Go so far). A program that names a standard font, as
-  corefont.Helvetica(), stays as it is, and its lines break where they did:
+  and Cousine, in every port.** A program that names a standard font, as
+  CoreFont.HELVETICA, stays as it is, and its lines break where they did:
   the letters, the digits and nearly all signs are as wide, and the ascent, the
   descent and the underline are those of the standard font. Its document now
   looks the same in every viewer, can be PDF/A and PDF/UA, and has Greek,
@@ -171,7 +171,7 @@ This is the first entry in this file; earlier releases were not tracked here.
   name them: Arimo.Regular, Tinos.Bold, Cousine.Italic. The text of an SVG image
   that asks for Arial, Helvetica, Times or Courier is drawn in them.
   Behavior change: a document is larger by the glyphs it draws, about 6 to 8 KB
-  for each font; Font.GetName gives the name of the font embedded, as
+  for each font; getName gives the name of the font embedded, as
   Arimo-Regular; the signs ¯ ± µ · ÷, and ƒ in Arimo, have other widths; the
   kerning is that of the new fonts; and SVG text in Arial, Times or Courier was
   drawn in IBM Plex and Cascadia Mono. Symbol and ZapfDingbats are not changed.
