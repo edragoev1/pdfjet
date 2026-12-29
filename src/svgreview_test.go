@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/edragoev1/pdfjet/v9/src/compliance"
+	"github.com/edragoev1/pdfjet/v9/src/letter"
 )
 
 const testHalf = `<g id="h" style="transform-box:fill-box;transform-origin:center;transform:rotate(45deg)">` +
@@ -231,5 +232,20 @@ func TestSVGSinesAreSteady(t *testing.T) {
 	flat, ok := parseSVGTransform("matrix(1 1.8 0 0 0 0) rotate(10)", nil)
 	if !ok || flat[0] != 0.98480775301221 || flat[2] != -0.17364817766693 {
 		t.Error(flat)
+	}
+}
+
+// The tile of a pattern is drawn once for all the runs of a text.
+func TestSVGTheTileOfTheRunsOfATextIsDrawnOnce(t *testing.T) {
+	work := func(text string) int64 {
+		image := testNewSVG(t, `<svg width="300" height="300"><pattern id="p" width="90" height="90" patternUnits="userSpaceOnUse">`+
+			`<rect width="50" height="90"/></pattern><filter id="f"><feGaussianBlur stdDeviation="1"/></filter>`+
+			`<g filter="url(#f)"><text y="50" fill="url(#p)" font-size="20">`+text+`</text></g></svg>`)
+		image.DrawOn(NewPage(testNewPDF(), letter.Portrait()))
+		return image.filterWork
+	}
+	one, four := work("abcd"), work("a<tspan>b</tspan><tspan>c</tspan><tspan>d</tspan>")
+	if one == 0 || four > one+one/10 {
+		t.Errorf("work of %d for four runs, and %d for one", four, one)
 	}
 }

@@ -161,7 +161,7 @@ internal sealed partial class SVGRaster {
     private readonly Dictionary<SVGPlane, ushort[][]> drawnInColors = new Dictionary<SVGPlane, ushort[][]>();
     private int maxTile = 0;        // The most pixels across and down of the tile of a pattern, or 0
     private int nested = 0;         // How many filters it is in the raster of
-    private Dictionary<SVGPatternFill, Paint> tiles = null;     // The paints of the patterns
+    private List<KeyValuePair<SVGPatternFill, Paint>> tiles = null;     // The paints of the patterns
     internal bool unread = false;   // A picture is drawn in colors, which are not read
     internal bool spent = false;    // The image has more to draw than MAX_WORK
 
@@ -559,21 +559,27 @@ internal sealed partial class SVGRaster {
     // Returns the paint of a pattern: the pixels of its tile, or null for one so
     // small that its mean is drawn.
     private Paint TilePaint(SVGPatternFill f, double alpha) {
+        if (tiles == null) {
+            tiles = new List<KeyValuePair<SVGPatternFill, Paint>>();
+        }
         Paint paint;
-        if (tiles == null || !tiles.TryGetValue(f, out paint)) {
-            if (tiles == null || tiles.Count == MAX_CLIP_PLANES) {
-                tiles = new Dictionary<SVGPatternFill, Paint>();
+        int at = tiles.FindIndex(tile => tile.Key.IsAt(f));
+        if (at >= 0) {
+            paint = tiles[at].Value;
+        } else {
+            if (tiles.Count == MAX_CLIP_PLANES) {
+                tiles = new List<KeyValuePair<SVGPatternFill, Paint>>();
             }
             paint = DrawnTile(f);
-            tiles[f] = paint;
+            tiles.Add(new KeyValuePair<SVGPatternFill, Paint>(f, paint));
         }
         if (paint == null) {
             return null;
         }
         int faded = Fixed(alpha);
-        PaintAt at = paint.at;
+        PaintAt pixels = paint.at;
         return new Paint(delegate(int x, int y, out int rgb) {
-            return Times(at(x, y, out rgb), faded);
+            return Times(pixels(x, y, out rgb), faded);
         }, paint.cost);
     }
 

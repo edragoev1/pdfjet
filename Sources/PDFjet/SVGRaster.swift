@@ -182,8 +182,16 @@ final class SVGRaster {
         }
     }
 
+    // Where a tile is, the same for all that is filled with it there, as the runs of a
+    // text are.
+    private struct TileKey: Hashable {
+        let tile: ObjectIdentifier?
+        let cell: [Double]
+        let matrix: [Double]
+    }
+
     // The paint of a pattern, or nil for one so small that its mean is drawn. It keeps
-    // the pattern, as it is found by its address.
+    // the pattern, as its tile is found by its address.
     private struct Tile {
         let fill: SVGPatternFill
         let paint: ((Int, Int) -> (UInt32, Int32))?
@@ -207,7 +215,7 @@ final class SVGRaster {
     private var drawn = [PlaneKey: SVGDrawnPlane]()
     var maxTile = 0                     // The most pixels across and down of the tile of a pattern
     var nested = 0                      // How many filters it is in the raster of
-    private var tiles = [ObjectIdentifier: Tile]()      // The paints of the patterns
+    private var tiles = [TileKey: Tile]()      // The paints of the patterns
     private(set) var unread = false     // A picture is drawn in colors, which are not read
     private(set) var spent = false      // The image has more to draw than MAX_WORK
 
@@ -645,13 +653,14 @@ final class SVGRaster {
     // that its mean is drawn.
     @inline(never)
     private func tilePaint(_ f: SVGPatternFill, _ alpha: Double) -> Paint? {
-        var tile = tiles[ObjectIdentifier(f)]
+        let key = TileKey(tile: f.tile.map { ObjectIdentifier($0) }, cell: f.cell, matrix: f.matrix)
+        var tile = tiles[key]
         if tile == nil {
             if tiles.count == SVGRaster.MAX_CLIP_PLANES {
                 tiles = [:]
             }
             tile = Tile(fill: f, paint: drawnTile(f))
-            tiles[ObjectIdentifier(f)] = tile
+            tiles[key] = tile
         }
         guard let paint = tile!.paint else {
             return nil
@@ -1875,15 +1884,18 @@ final class SVGRaster {
     func drawnPlane(_ plane: SVGPlane, _ paths: [SVGPath], _ colored: Bool) -> SVGDrawnPlane? {
         var waiting = [(key: PlaneKey(plane: plane, colored: colored), made: false)]
         while let (key, made) = waiting.popLast() {
-            if drawn[key] != nil {
-                continue
-            }
             if made {
                 if !make(key, paths) {
                     return nil
                 }
                 continue
             }
+            if drawn[key] != nil {
+                continue
+            }
+            // Its work is counted before that of those it is made of, as what is left
+            // decides the size of the pixels of a filter in them
+            drawn[key] = newPlane(key.colored)
             // It is drawn after those it is made of. Not by calls, as they can be
             // hundreds deep, and the stack of a thread small.
             waiting.append((key, true))
@@ -1901,9 +1913,7 @@ final class SVGRaster {
     // the work is spent.
     private func make(_ key: PlaneKey, _ paths: [SVGPath]) -> Bool {
         let (plane, colored) = (key.plane, key.colored)
-        let result = newPlane(colored)
-        drawn[key] = result
-        if spent {
+        guard let result = drawn[key], !spent else {
             return false
         }
         let a = plane.a.flatMap { drawn[PlaneKey(plane: $0, colored: colored)] }

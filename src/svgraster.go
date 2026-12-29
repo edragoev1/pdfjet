@@ -44,17 +44,25 @@ type svgRaster struct {
 	clips         map[*svgPath][]uint16
 	glyphs        map[svgGlyphKey][]*svgPathOp
 	drawn         map[svgPlaneKey]*svgDrawnPlane
-	maxTile       int                            // The most pixels across and down of the tile of a pattern
-	nested        int                            // How many filters it is in the raster of
-	tiles         map[*svgPatternFill]svgPaintAt // The paints of the patterns
-	unread        bool                           // A picture is drawn in colors, which are not read
-	spent         bool                           // The image has more to draw than svgMaxFilterWork
+	maxTile       int                         // The most pixels across and down of the tile of a pattern
+	nested        int                         // How many filters it is in the raster of
+	tiles         map[svgTilePlace]svgPaintAt // The paints of the patterns
+	unread        bool                        // A picture is drawn in colors, which are not read
+	spent         bool                        // The image has more to draw than svgMaxFilterWork
 }
 
 // svgPlaneKey is a plane, of its alpha or in colors.
 type svgPlaneKey struct {
 	plane   *svgPlane
 	colored bool
+}
+
+// svgTilePlace is where a tile is, the same for all that is filled with it there, as
+// the runs of a text are.
+type svgTilePlace struct {
+	tile   *svgTile
+	cell   [4]float64
+	matrix [6]float64
 }
 
 // svgGlyphKey is a glyph of a font.
@@ -383,13 +391,14 @@ const svgMaxTilePixels = 1024
 // tilePaint returns the paint of a pattern: the pixels of its tile, or nil for one
 // so small that its mean is drawn.
 func (r *svgRaster) tilePaint(f *svgPatternFill, alpha float64) svgPaintAt {
-	at, read := r.tiles[f]
+	key := svgTilePlace{f.tile, f.cell, f.matrix}
+	at, read := r.tiles[key]
 	if !read {
 		if len(r.tiles) == svgMaxClipPlanes || r.tiles == nil {
-			r.tiles = make(map[*svgPatternFill]svgPaintAt)
+			r.tiles = make(map[svgTilePlace]svgPaintAt)
 		}
 		at = r.drawnTile(f)
-		r.tiles[f] = at
+		r.tiles[key] = at
 	}
 	if at.at == nil {
 		return at

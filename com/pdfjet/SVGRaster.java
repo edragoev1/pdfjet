@@ -76,7 +76,7 @@ class SVGRaster {
     int maxTile = 0;            // The most pixels across and down of the tile of a pattern
     int nested = 0;             // How many filters it is in the raster of
     // The paints of the patterns, null for one so small that its mean is drawn
-    private Map<SVGPattern.Fill, PaintAt> tiles = new IdentityHashMap<SVGPattern.Fill, PaintAt>();
+    private Map<List<Object>, PaintAt> tiles = new HashMap<List<Object>, PaintAt>();
     boolean unread = false;     // A picture is drawn in colors, which are not read
     boolean spent = false;      // The image has more to draw than MAX_WORK
 
@@ -115,7 +115,7 @@ class SVGRaster {
         SVGRaster copied = with(matrix, scale);
         copied.outerClips = 0;
         copied.clips = new IdentityHashMap<SVGPath, char[]>();
-        copied.tiles = new IdentityHashMap<SVGPattern.Fill, PaintAt>();
+        copied.tiles = new HashMap<List<Object>, PaintAt>();
         return copied;
     }
 
@@ -450,13 +450,22 @@ class SVGRaster {
     // Returns the paint of a pattern: the pixels of its tile, or null for one so
     // small that its mean is drawn.
     private PaintAt tilePaint(SVGPattern.Fill f, double alpha) {
-        PaintAt paint = tiles.get(f);
-        if (paint == null && !tiles.containsKey(f)) {
+        // One tile for all that is filled with it there, as the runs of a text are
+        List<Object> key = new ArrayList<Object>();
+        key.add(f.tile);
+        for (double number : f.cell) {
+            key.add(number + 0.0);      // 0 for -0, which is another as an object
+        }
+        for (double number : f.matrix) {
+            key.add(number + 0.0);
+        }
+        PaintAt paint = tiles.get(key);
+        if (paint == null && !tiles.containsKey(key)) {
             if (tiles.size() == MAX_CLIP_PLANES) {
-                tiles = new IdentityHashMap<SVGPattern.Fill, PaintAt>();
+                tiles = new HashMap<List<Object>, PaintAt>();
             }
             paint = drawnTile(f);
-            tiles.put(f, paint);
+            tiles.put(key, paint);
         }
         if (paint == null) {
             return null;

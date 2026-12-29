@@ -162,6 +162,25 @@ internal sealed class SVGPatternFill {
         return (SVGPatternFill) MemberwiseClone();
     }
 
+    // Returns true when the other has the same tile in the same place, as the runs of
+    // a text have.
+    internal bool IsAt(SVGPatternFill other) {
+        if (tile != other.tile) {
+            return false;
+        }
+        for (int i = 0; i < 4; i++) {
+            if (cell[i] != other.cell[i]) {
+                return false;
+            }
+        }
+        for (int i = 0; i < 6; i++) {
+            if (matrix[i] != other.matrix[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Returns how much larger the content is in the image than in its user space.
     internal double Scale() {
         double[] m = matrix;
