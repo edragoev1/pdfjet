@@ -221,8 +221,8 @@ class SVGText implements Cloneable {
             double turnSin = 0.0;
             if (turn != 0.0) {
                 double radians = turn*Math.PI/180.0;
-                turnSin = Math.sin(radians);
-                turnCos = Math.cos(radians);
+                turnSin = SVGState.steady(Math.sin(radians));
+                turnCos = SVGState.steady(Math.cos(radians));
             }
             for (int i = 0; i < clusters.size(); i++) {
                 SVGCurve.Letter letter = new SVGCurve.Letter();

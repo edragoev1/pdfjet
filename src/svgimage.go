@@ -1167,7 +1167,8 @@ func (state *svgState) givesGeometry(name, value string, node *xmlparser.XMLNode
 		return size || name == "rx" || name == "ry"
 	}
 	length, ok := state.length(value, 100.0)
-	return ok && (length >= 0.0 || strings.HasSuffix(name, "x") && name != "rx" || strings.HasSuffix(name, "y") && name != "ry")
+	place := name == "x" || name == "y" || name == "cx" || name == "cy"
+	return ok && (length >= 0.0 || place)
 }
 
 func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleSheet, node *xmlparser.XMLNode,
@@ -2708,8 +2709,8 @@ func (r *svgReader) drawMarker(id string, context *svgContext, vertex [3]float64
 		viewport = []float64{box[0] - tx/sx, box[1] - ty/sy, width / sx, height / sy}
 	}
 	radians := svgRadians(angle)
-	cos := math.Cos(radians)
-	sin := math.Sin(radians)
+	cos := svgSteady(math.Cos(radians))
+	sin := svgSteady(math.Sin(radians))
 	m := svgMultiply(state.matrix, [6]float64{cos, sin, -sin, cos, vertex[0], vertex[1]})
 	m = svgMultiply(m, [6]float64{float64(units * sx), 0, 0, float64(units * sy), 0, 0})
 	m = svgMultiply(m, [6]float64{1, 0, 0, 1,

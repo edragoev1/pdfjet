@@ -222,3 +222,14 @@ func TestSVGFillBoxesInEachOtherAreMeasuredOnce(t *testing.T) {
 	testNewSVG(t, `<svg width="100" height="100">`+strings.Repeat(group, 40)+`<rect width="50" height="50"/>`+
 		strings.Repeat(`</g>`, 40)+`</svg>`)
 }
+
+func TestSVGSinesAreSteady(t *testing.T) {
+	turned, ok := parseSVGTransform("rotate(90)", nil)
+	if !ok || turned != [6]float64{0, 1, -1, 0, 0, 0} {
+		t.Error(turned)
+	}
+	flat, ok := parseSVGTransform("matrix(1 1.8 0 0 0 0) rotate(10)", nil)
+	if !ok || flat[0] != 0.98480775301221 || flat[2] != -0.17364817766693 {
+		t.Error(flat)
+	}
+}

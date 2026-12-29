@@ -2695,8 +2695,8 @@ class SVGReader {
             viewport = new double[] {box[0] - fit[2]/sx, box[1] - fit[3]/sy, width/sx, height/sy};
         }
         double radians = angle*RADIANS;
-        double cos = Math.cos(radians);
-        double sin = Math.sin(radians);
+        double cos = SVGState.steady(Math.cos(radians));
+        double sin = SVGState.steady(Math.sin(radians));
         double[] m = SVGState.multiply(state.matrix, new double[] {cos, sin, -sin, cos, vertex[0], vertex[1]});
         m = SVGState.multiply(m, new double[] {units*sx, 0, 0, units*sy, 0, 0});
         m = SVGState.multiply(m, new double[] {1, 0, 0, 1,

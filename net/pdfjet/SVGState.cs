@@ -1461,6 +1461,13 @@ internal class SVGState {
         return true;
     }
 
+    // Returns a sine, a cosine or a tangent to 14 decimals: the last bits are not
+    // the same in every language and on every computer, and may say whether what a
+    // transform makes flat has a size at all.
+    internal static double Steady(double value) {
+        return Math.Floor(value*1e14 + 0.5) / 1e14;
+    }
+
     // Returns the transform that is n, then m.
     internal static double[] Multiply(double[] m, double[] n) {
         return new double[] {
@@ -1542,8 +1549,8 @@ internal class SVGState {
             case "rotate/1":
             case "rotate/3":
                 double angle = Turn(args[0]);
-                double cos = Math.Cos(angle);
-                double sin = Math.Sin(angle);
+                double cos = Steady(Math.Cos(angle));
+                double sin = Steady(Math.Sin(angle));
                 double[] m = {cos, sin, -sin, cos, 0.0, 0.0};
                 if (args.Count == 3) {
                     m = Multiply(new double[] {1.0, 0.0, 0.0, 1.0, args[1], args[2]},
@@ -1558,15 +1565,16 @@ internal class SVGState {
                     return null;    // A skew of 90 degrees flattens everything: not a transform
                 }
                 if (name.Equals("skewX")) {
-                    return new double[] {1.0, 0.0, Math.Tan(Turn(args[0])), 1.0, 0.0, 0.0};
+                    return new double[] {1.0, 0.0, Steady(Math.Tan(Turn(args[0]))), 1.0, 0.0, 0.0};
                 } else if (name.Equals("skewY")) {
-                    return new double[] {1.0, Math.Tan(Turn(args[0])), 0.0, 1.0, 0.0, 0.0};
+                    return new double[] {1.0, Steady(Math.Tan(Turn(args[0]))), 0.0, 1.0, 0.0, 0.0};
                 } else if (!ofCSS) {
                     return null;
                 } else if (args.Count == 1) {
-                    return new double[] {1.0, 0.0, Math.Tan(Turn(args[0])), 1.0, 0.0, 0.0};
+                    return new double[] {1.0, 0.0, Steady(Math.Tan(Turn(args[0]))), 1.0, 0.0, 0.0};
                 }
-                return new double[] {1.0, Math.Tan(Turn(args[1])), Math.Tan(Turn(args[0])), 1.0, 0.0, 0.0};
+                return new double[] {1.0, Steady(Math.Tan(Turn(args[1]))),
+                        Steady(Math.Tan(Turn(args[0]))), 1.0, 0.0, 0.0};
             default:
                 return null;
         }

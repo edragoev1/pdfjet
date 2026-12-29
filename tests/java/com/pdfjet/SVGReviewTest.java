@@ -12,6 +12,7 @@ import static com.pdfjet.SVGImageTest.drawAsItIs;
 import static com.pdfjet.SVGMaskTest.maskPDF;
 import static com.pdfjet.SVGPatternTest.repeat;
 import static com.pdfjet.SVGPixelsTest.assertPixel;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -250,5 +251,13 @@ class SVGReviewTest {
         String group = "<g style='transform-box:fill-box;transform-origin:center;transform:scale(.99)'>";
         newSVG("<svg width='100' height='100'>" + repeat(group, 40) + "<rect width='50' height='50'/>"
                 + repeat("</g>", 40) + "</svg>");
+    }
+
+    @Test
+    void sinesAreSteady() {
+        assertArrayEquals(new double[] {0, 1, -1, 0, 0, 0}, SVGState.parseTransform("rotate(90)", null), 0.0);
+        double[] flat = SVGState.parseTransform("matrix(1 1.8 0 0 0 0) rotate(10)", null);
+        assertEquals(0.98480775301221, flat[0], 0.0);
+        assertEquals(-0.17364817766693, flat[2], 0.0);
     }
 }

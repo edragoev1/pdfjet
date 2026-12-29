@@ -2418,8 +2418,8 @@ internal sealed partial class SVGReader {
             viewport = new double[] {box[0] - fit[2]/sx, box[1] - fit[3]/sy, width/sx, height/sy};
         }
         double radians = ToRadians(angle);
-        double cos = Math.Cos(radians);
-        double sin = Math.Sin(radians);
+        double cos = SVGState.Steady(Math.Cos(radians));
+        double sin = SVGState.Steady(Math.Sin(radians));
         double[] m = SVGState.Multiply(state.matrix, new double[] {cos, sin, -sin, cos, vertex[0], vertex[1]});
         m = SVGState.Multiply(m, new double[] {units*sx, 0.0, 0.0, units*sy, 0.0, 0.0});
         m = SVGState.Multiply(m, Moved(

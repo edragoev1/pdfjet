@@ -245,5 +245,13 @@ public class SVGReviewTest {
         Parse(SVGImageTest.Nested("<g style='" + BOX + "center;transform:scale(.99)'>", "</g>",
                 "<rect width='50' height='50'/>", 40));
     }
+
+    [Fact]
+    public void SinesAreSteady() {
+        Assert.Equal(new double[] {0.0, 1.0, -1.0, 0.0, 0.0, 0.0}, SVGState.ParseTransform("rotate(90)", null));
+        double[] flat = SVGState.ParseTransform("matrix(1 1.8 0 0 0 0) rotate(10)", null);
+        Assert.Equal(0.98480775301221, flat[0]);
+        Assert.Equal(-0.17364817766693, flat[2]);
+    }
 }
 }   // End of PDFjet.NET namespace

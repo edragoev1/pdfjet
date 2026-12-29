@@ -254,6 +254,7 @@ func (run *svgTextRun) placeLetters() {
 	turnCos, turnSin := 1.0, 0.0
 	if run.turn != 0.0 {
 		turnSin, turnCos = math.Sincos(float64(run.turn * math.Pi / 180.0))
+		turnSin, turnCos = svgSteady(turnSin), svgSteady(turnCos)
 	}
 	for i, cluster := range clusters {
 		width := run.font.StringWidth(run.fontSize, cluster)

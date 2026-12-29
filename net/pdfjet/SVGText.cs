@@ -142,8 +142,8 @@ internal class SVGText {
             double turnCos = 1.0;
             double turnSin = 0.0;
             if (turn != 0.0) {
-                turnCos = Math.Cos(turn * Math.PI / 180.0);
-                turnSin = Math.Sin(turn * Math.PI / 180.0);
+                turnCos = SVGState.Steady(Math.Cos(turn * Math.PI / 180.0));
+                turnSin = SVGState.Steady(Math.Sin(turn * Math.PI / 180.0));
             }
             for (int i = 0; i < clusters.Count; i++) {
                 String cluster = clusters[i];

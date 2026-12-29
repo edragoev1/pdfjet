@@ -1186,6 +1186,13 @@ func svgMultiply(m, n [6]float64) [6]float64 {
 	}
 }
 
+// svgSteady returns a sine, a cosine or a tangent to 14 decimals: the last bits
+// are not the same in every language and on every computer, and may say whether
+// what a transform makes flat has a size at all.
+func svgSteady(value float64) float64 {
+	return math.Floor(float64(value*1e14)+0.5) / 1e14
+}
+
 // parseSVGTransform returns the matrix of a transform, the list of its matrix,
 // translate, scale, rotate, skewX and skewY, applied from the last to the first,
 // and those of CSS alone: translateX and Y, scaleX and Y, and skew, lengths in
@@ -1237,8 +1244,8 @@ func parseSVGTransform(text string, viewport *[2]float64) (matrix [6]float64, ok
 			m = [6]float64{args[0], 0, 0, args[1], 0, 0}
 		case name == "rotate" && (len(args) == 1 || len(args) == 3):
 			angle := svgTurn(args[0])
-			cos := math.Cos(angle)
-			sin := math.Sin(angle)
+			cos := svgSteady(math.Cos(angle))
+			sin := svgSteady(math.Sin(angle))
 			m = [6]float64{cos, sin, -sin, cos, 0, 0}
 			if len(args) == 3 {
 				m = svgMultiply([6]float64{1, 0, 0, 1, args[1], args[2]},
@@ -1248,11 +1255,11 @@ func parseSVGTransform(text string, viewport *[2]float64) (matrix [6]float64, ok
 			(math.Mod(math.Abs(args[0]), 180) == 90 || math.Mod(math.Abs(args[len(args)-1]), 180) == 90):
 			return svgIdentity, false // A skew of 90 degrees flattens everything: not a transform
 		case (name == "skewX" || name == "skew") && len(args) == 1:
-			m = [6]float64{1, 0, math.Tan(svgTurn(args[0])), 1, 0, 0}
+			m = [6]float64{1, 0, svgSteady(math.Tan(svgTurn(args[0]))), 1, 0, 0}
 		case name == "skewY" && len(args) == 1:
-			m = [6]float64{1, math.Tan(svgTurn(args[0])), 0, 1, 0, 0}
+			m = [6]float64{1, svgSteady(math.Tan(svgTurn(args[0]))), 0, 1, 0, 0}
 		case name == "skew" && len(args) == 2:
-			m = [6]float64{1, math.Tan(svgTurn(args[1])), math.Tan(svgTurn(args[0])), 1, 0, 0}
+			m = [6]float64{1, svgSteady(math.Tan(svgTurn(args[1]))), svgSteady(math.Tan(svgTurn(args[0]))), 1, 0, 0}
 		default:
 			return svgIdentity, false
 		}
