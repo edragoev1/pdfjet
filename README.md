@@ -268,12 +268,13 @@ dotnet add package PDFjet.Fonts.World
 
 From 9.1.7 the package of NuGet carries IBM Plex Sans and Serif, Cascadia
 Mono, Arimo, Tinos and Cousine, so their constants, such as `IBMPlexSans.Regular`, work with
-nothing else to download; it is about 9 MB. `PDFjet.Fonts.World`, about 41
+nothing else to download; it is about 14 MB. `PDFjet.Fonts.World`, about 41
 MB, has IBM Plex Sans JP, KR, SC and TC and IBM Plex Sans Arabic, Hebrew
 and Thai, which PDFjet finds on its own; without it, `IBMPlexSansJP`,
 `IBMPlexSansArabic` and the others throw an error that names it. The
 `PDFjet.dll` of the [releases on GitHub](https://github.com/edragoev1/pdfjet/releases)
-is small: it reads the same fonts from the folder `resources/fonts`, which
+is small: it has Arimo, Tinos and Cousine, for Helvetica, Times and Courier,
+and reads the other fonts from the folder `resources/fonts`, which
 its package has.
 
 ```csharp
