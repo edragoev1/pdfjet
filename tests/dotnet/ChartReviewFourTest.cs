@@ -138,7 +138,7 @@ public class ChartReviewFourTest {
         chart.AddSeries("", new float[] {1f, 2f, 3f, 4f, 5f, 6f, 7f});
         chart.DrawOn(page);
         string content = TestSupport.Content(page);
-        Assert.True(EndOf(content, font, "the last one") <= 350f, content);
+        Assert.True(EndOf(content, font, "the last one") <= 350.01f, content);   // The place is written to 0.01
     }
 
     [Fact]

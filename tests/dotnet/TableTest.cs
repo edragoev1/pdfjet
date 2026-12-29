@@ -317,7 +317,6 @@ public sealed class TableTest : IDisposable {
 
     [Fact]
     public void ATableInAPDFUADocumentIsTaggedAsATable() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
         pdf.objectStreamsOff = true; // Its elements read in its bytes
@@ -353,7 +352,6 @@ public sealed class TableTest : IDisposable {
 
     [Fact]
     public void TheLinkedMarkerOfAWrappedCellIsAFigure() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // The lines of a wrapped cell are one paragraph, and a figure drawn in
         // it, as its linked marker, was made part of the paragraph, losing its
         // element and its description (the review of 9 October 2026).
@@ -380,7 +378,6 @@ public sealed class TableTest : IDisposable {
 
     [Fact]
     public void TheHeaderRowsOnTheNextPagesAreArtifacts() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
         pdf.objectStreamsOff = true; // Its elements read in its bytes
@@ -417,7 +414,6 @@ public sealed class TableTest : IDisposable {
 
     [Fact]
     public void ATableWithAPageLeftOutOfTheDocumentStillHasAStructureTree() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
         pdf.SetTitle("Title");
@@ -634,7 +630,6 @@ public sealed class TableTest : IDisposable {
 
     [Fact]
     public void ACellThatSpansRowsSaysSoInAPDFUADocument() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
         pdf.objectStreamsOff = true; // Its elements read in its bytes
@@ -967,7 +962,6 @@ public sealed class TableTest : IDisposable {
         // element of the page it starts on: the lines on the next pages are a P
         // of the cell there, one on each page, as an element is of one page, and
         // the TD lists them after its text, or a screen reader would not find them.
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
         pdf.objectStreamsOff = true; // Its elements read in its bytes
@@ -1103,7 +1097,7 @@ public sealed class TableTest : IDisposable {
     private static float YOf(Page page, string text) {
         System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
                 TestSupport.Content(page),
-                "[-0-9.]+ ([-0-9.]+) Td\\n(?:/F\\d+ [0-9.]+ Tf\\n)?\\[<" + TestSupport.Hex(text) + ">\\] TJ");
+                "[-0-9.]+ ([-0-9.]+) Td\\n(?:/F\\d+ [0-9.]+ Tf\\n)?<" + TestSupport.Hex(text) + "> Tj");
         return m.Success ? float.Parse(m.Groups[1].Value,
                 System.Globalization.CultureInfo.InvariantCulture) : float.NaN;
     }
@@ -1161,7 +1155,6 @@ public sealed class TableTest : IDisposable {
 
     [Fact]
     public void TheFooterRowsBeforeTheEndOfTheTableAreArtifacts() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
         PDF pdf = new PDF(stream, Compliance.PDF_UA_1).SetTitle("Test");
         pdf.objectStreamsOff = true; // Its elements read in its bytes

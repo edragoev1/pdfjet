@@ -338,7 +338,6 @@ public sealed class BigTableTest : IDisposable {
 
     [Fact]
     public void IsTaggedAsATableInAPDFUADocument() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // The table is one Table element over all its pages: a TR for each
         // row, and a TH for each header field the first time the header is
         // drawn or a TD for each field of a row, each holding its own text.
@@ -389,10 +388,10 @@ public sealed class BigTableTest : IDisposable {
     private static List<float[]> TextPositions(Page page) {
         List<float[]> list = new List<float[]>();
         foreach (Match m in Regex.Matches(TestSupport.Latin1(page.GetContent()),
-                @"([-0-9.]+) [-0-9.]+ Td\n(?:/F\d+ [0-9.]+ Tf\n)?\[<([0-9A-Fa-f]*)>\] TJ")) {
+                @"([-0-9.]+) [-0-9.]+ Td\n(?:/F\d+ [0-9.]+ Tf\n)?<([0-9A-F]*)> Tj")) {
             list.Add(new float[] {
                     float.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture),
-                    m.Groups[2].Value.Length / 2f});
+                    m.Groups[2].Value.Length / 4f});
         }
         return list;
     }
@@ -475,7 +474,6 @@ public sealed class BigTableTest : IDisposable {
         // SetColumnWidthsInPercent gives them, the page less the margin on each
         // side, and a field wider than its column is cut to fit it; percentages that
         // are not one for each column, or a negative one, are refused.
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = TestSupport.NewPDF();
         Font font = new Font(pdf, CoreFont.HELVETICA);
         BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT);
@@ -516,7 +514,6 @@ public sealed class BigTableTest : IDisposable {
         // for each column, or a negative one, are refused, and
         // SetColumnWidthsInPercent takes the place of the widths, as they take
         // the place of it.
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = TestSupport.NewPDF();
         Font font = new Font(pdf, CoreFont.HELVETICA);
         BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT);
@@ -598,13 +595,8 @@ public sealed class BigTableTest : IDisposable {
         List<string> list = new List<string>();
         foreach (System.Text.RegularExpressions.Match m in
                 System.Text.RegularExpressions.Regex.Matches(
-                        TestSupport.Latin1(page.GetContent()), @"\[<([0-9A-Fa-f]*)>\] TJ")) {
-            // A core font draws a character as the one byte of its code.
-            StringBuilder text = new StringBuilder();
-            for (int i = 0; i + 1 < m.Groups[1].Value.Length; i += 2) {
-                text.Append((char) Convert.ToInt32(m.Groups[1].Value.Substring(i, 2), 16));
-            }
-            list.Add(text.ToString());
+                        TestSupport.Latin1(page.GetContent()), @"<([0-9A-F]*)> Tj")) {
+            list.Add(TestSupport.Unhex(m.Groups[1].Value));
         }
         return list;
     }
@@ -650,7 +642,6 @@ public sealed class BigTableTest : IDisposable {
 
     [Fact]
     public void TheCellOfACutFieldKeepsTheWholeOfItsText() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // A field the page was too narrow for is drawn cut, but a reader is
         // read the whole of it: the cell of the structure tree keeps it.
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
@@ -726,7 +717,6 @@ public sealed class BigTableTest : IDisposable {
         // it over the next column; the largest float as a share made the
         // widths infinite; a margin of half the page or more made widths of
         // less than nothing (T5).
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         foreach (int columns in new int[] {2, 4}) {
             BigTable table = EdgeTable(TestSupport.NewPDF());
             table.SetColumnWidthsInPercent(20f, 30f, 50f);

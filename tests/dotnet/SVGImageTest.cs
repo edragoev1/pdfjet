@@ -775,15 +775,6 @@ public class SVGImageTest {
     }
 
     [Fact]
-    public void ACoreFontDrawsTheMinusSignAsAHyphenMinus() {
-        PDF pdf = TestSupport.NewPDF();
-        Page page = new Page(pdf, Letter.PORTRAIT);
-        Parse("<svg width=\"200\" height=\"100\"><text y=\"20\">\u22125</text></svg>")
-                .SetFont(new Font(pdf, CoreFont.HELVETICA)).DrawOn(page);
-        Assert.True(TestSupport.Content(page).Contains("[<2D35>] TJ"), TestSupport.Content(page));
-    }
-
-    [Fact]
     public void TheFamilyTheWeightAndTheStyleChooseTheFontPDFjetCarries() {
         PDF pdf = TestSupport.NewPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
@@ -796,8 +787,8 @@ public class SVGImageTest {
         Parse("<svg width=\"200\" height=\"100\"><text y=\"10\" font-family=\"Georgia\" "
                 + "font-weight=\"600\" font-style=\"oblique\">e</text></svg>").DrawOn(page);
         Assert.Equal(new System.Collections.Generic.SortedSet<string>(new[] {
-                "IBMPlexSerif/IBMPlexSerif-SemiBoldItalic.otf", "CascadiaMono/CascadiaMono-Bold.otf",
-                "IBMPlexSans/IBMPlexSans-Regular.otf", "IBMPlexSans/IBMPlexSans-Bold.otf"}, StringComparer.Ordinal),
+                "Arimo/Arimo-Regular.otf", "Cousine/Cousine-Bold.otf", "IBMPlexSans/IBMPlexSans-Bold.otf",
+                "IBMPlexSerif/IBMPlexSerif-SemiBoldItalic.otf", "Tinos/Tinos-BoldItalic.otf"}, StringComparer.Ordinal),
                 new System.Collections.Generic.SortedSet<string>(pdf.bundledFonts.Keys, StringComparer.Ordinal));
     }
 

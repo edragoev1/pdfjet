@@ -44,13 +44,22 @@
          is no such file and SVG text is drawn in, and their licenses, as
          resources PDFjet.Fonts/Family/File, with / on Windows too: only when
          built with -p:PDFjetFonts=true, as for the NuGet package
-         (package-nuget.sh). Otherwise the DLL is small and reads them from the
-         folder resources/fonts, as in the repository and the release packages
-         on GitHub. The font files and the licenses alone, not the Go and Swift
-         files beside them, and not the fonts of resources/fonts/world, which
+         (package-nuget.sh). Otherwise the DLL is small, with Arimo, Tinos and
+         Cousine alone, and reads the others from the folder resources/fonts,
+         as in the repository and the release packages on GitHub.
+         The font files and the licenses alone, not the Go and Swift files
+         beside them, and not the fonts of resources/fonts/world, which
          are in the assembly of the NuGet package PDFjet.Fonts.World
          (nuget/world/PDFjet.Fonts.World.csproj). -->
     <EmbeddedResource Condition="'$(PDFjetFonts)' == 'true'" Include="../resources/fonts/*/**/*.otf;../resources/fonts/*/**/*.txt;../resources/fonts/*/**/LICENSE" Exclude="../resources/fonts/world/**" LogicalName="PDFjet.Fonts/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)" />
+  </ItemGroup>
+  <!-- The fonts Helvetica, Times and Courier are drawn in, and their licenses,
+       are in the small DLL too, so that a program that draws in a standard font
+       needs the DLL alone. -->
+  <ItemGroup Condition="'$(PDFjetFonts)' != 'true'">
+    <EmbeddedResource Include="../resources/fonts/Arimo/*.otf;../resources/fonts/Arimo/license.txt" LogicalName="PDFjet.Fonts/Arimo/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../resources/fonts/Tinos/*.otf;../resources/fonts/Tinos/license.txt" LogicalName="PDFjet.Fonts/Tinos/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../resources/fonts/Cousine/*.otf;../resources/fonts/Cousine/license.txt" LogicalName="PDFjet.Fonts/Cousine/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

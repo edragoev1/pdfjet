@@ -47,7 +47,7 @@ public class CoreFont {
     internal int bBoxURy;
     internal int underlinePosition;
     internal int underlineThickness;
-    internal int[][] metrics;
+    internal int[][] metrics;           // Of Symbol and ZapfDingbats, null for the others
 
     /// <summary>Loads the metrics of the specified standard font, for example CoreFont.HELVETICA.</summary>
     public CoreFont(int coreFont) {
@@ -60,7 +60,6 @@ public class CoreFont {
             this.bBoxURy = Courier.bBoxURy;
             this.underlinePosition = Courier.underlinePosition;
             this.underlineThickness = Courier.underlineThickness;
-            this.metrics = Courier.metrics;
             break;
 
             case 2: // CoreFont.COURIER_BOLD
@@ -71,7 +70,6 @@ public class CoreFont {
             this.bBoxURy = Courier_Bold.bBoxURy;
             this.underlinePosition = Courier_Bold.underlinePosition;
             this.underlineThickness = Courier_Bold.underlineThickness;
-            this.metrics = Courier_Bold.metrics;
             break;
 
             case 3: // CoreFont.COURIER_OBLIQUE
@@ -82,7 +80,6 @@ public class CoreFont {
             this.bBoxURy = Courier_Oblique.bBoxURy;
             this.underlinePosition = Courier_Oblique.underlinePosition;
             this.underlineThickness = Courier_Oblique.underlineThickness;
-            this.metrics = Courier_Oblique.metrics;
             break;
 
             case 4: // CoreFont.COURIER_BOLD_OBLIQUE
@@ -93,7 +90,6 @@ public class CoreFont {
             this.bBoxURy = Courier_BoldOblique.bBoxURy;
             this.underlinePosition = Courier_BoldOblique.underlinePosition;
             this.underlineThickness = Courier_BoldOblique.underlineThickness;
-            this.metrics = Courier_BoldOblique.metrics;
             break;
 
             case 5: // case CoreFont.HELVETICA:
@@ -104,7 +100,6 @@ public class CoreFont {
             this.bBoxURy = Helvetica.bBoxURy;
             this.underlinePosition = Helvetica.underlinePosition;
             this.underlineThickness = Helvetica.underlineThickness;
-            this.metrics = Helvetica.metrics;
             break;
 
             case 6: // CoreFont.HELVETICA_BOLD:
@@ -115,7 +110,6 @@ public class CoreFont {
             this.bBoxURy = Helvetica_Bold.bBoxURy;
             this.underlinePosition = Helvetica_Bold.underlinePosition;
             this.underlineThickness = Helvetica_Bold.underlineThickness;
-            this.metrics = Helvetica_Bold.metrics;
             break;
 
             case 7: // CoreFont.HELVETICA_OBLIQUE:
@@ -126,7 +120,6 @@ public class CoreFont {
             this.bBoxURy = Helvetica_Oblique.bBoxURy;
             this.underlinePosition = Helvetica_Oblique.underlinePosition;
             this.underlineThickness = Helvetica_Oblique.underlineThickness;
-            this.metrics = Helvetica_Oblique.metrics;
             break;
 
             case 8: // CoreFont.HELVETICA_BOLD_OBLIQUE:
@@ -137,7 +130,6 @@ public class CoreFont {
             this.bBoxURy = Helvetica_BoldOblique.bBoxURy;
             this.underlinePosition = Helvetica_BoldOblique.underlinePosition;
             this.underlineThickness = Helvetica_BoldOblique.underlineThickness;
-            this.metrics = Helvetica_BoldOblique.metrics;
             break;
 
             case 9: // CoreFont.TIMES_ROMAN:
@@ -148,7 +140,6 @@ public class CoreFont {
             this.bBoxURy = Times_Roman.bBoxURy;
             this.underlinePosition = Times_Roman.underlinePosition;
             this.underlineThickness = Times_Roman.underlineThickness;
-            this.metrics = Times_Roman.metrics;
             break;
 
             case 10: // CoreFont.TIMES_BOLD:
@@ -159,7 +150,6 @@ public class CoreFont {
             this.bBoxURy = Times_Bold.bBoxURy;
             this.underlinePosition = Times_Bold.underlinePosition;
             this.underlineThickness = Times_Bold.underlineThickness;
-            this.metrics = Times_Bold.metrics;
             break;
 
             case 11: // CoreFont.TIMES_ITALIC:
@@ -170,7 +160,6 @@ public class CoreFont {
             this.bBoxURy = Times_Italic.bBoxURy;
             this.underlinePosition = Times_Italic.underlinePosition;
             this.underlineThickness = Times_Italic.underlineThickness;
-            this.metrics = Times_Italic.metrics;
             break;
 
             case 12: // CoreFont.TIMES_BOLD_ITALIC:
@@ -181,7 +170,6 @@ public class CoreFont {
             this.bBoxURy = Times_BoldItalic.bBoxURy;
             this.underlinePosition = Times_BoldItalic.underlinePosition;
             this.underlineThickness = Times_BoldItalic.underlineThickness;
-            this.metrics = Times_BoldItalic.metrics;
             break;
 
             case 13: // CoreFont.SYMBOL:

@@ -83,7 +83,7 @@ public class ReviewFollowupCultureTest {
         return stream.ToArray();
     }
 
-    // The document read, with an OpenType font and a core font added to its
+    // The document read, with an OpenType font and Helvetica added to its
     // page and text drawn in them, as a form is filled in.
     private static byte[] Filled(byte[] document) {
         MemoryStream stream = new MemoryStream();
@@ -145,7 +145,7 @@ public class ReviewFollowupCultureTest {
     public void AFilledInDocumentIsTheSameInEveryCulture() {
         byte[] document = InCulture(null, Document);
         byte[] expected = InCulture(null, () => Filled(document));
-        Assert.Contains("/HELVETICA ", TestSupport.Latin1(expected));
+        Assert.Contains("+Arimo-Regular", TestSupport.Latin1(expected));
         foreach (string culture in CULTURES) {
             Assert.True(expected.AsSpan().SequenceEqual(InCulture(culture, () => Filled(document))), culture);
         }

@@ -38,7 +38,6 @@ public class ReviewWriterTest {
 
     [Fact]
     public void APDFAOfLevelBIsNotTagged() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         foreach (Compliance compliance in new Compliance[] {
                 Compliance.PDF_A_1B, Compliance.PDF_A_2B, Compliance.PDF_A_3B}) {
             string raw = Document(compliance, null);
@@ -186,7 +185,6 @@ public class ReviewWriterTest {
 
     [Fact]
     public void EveryAnnotationIsPrintedAndHasAnAppearance() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
 #pragma warning disable CS0618 // PDF_A_3A is deprecated, and still written
         foreach (Compliance compliance in new Compliance[] {Compliance.PDF_1_7, Compliance.PDF_A_2B,
                 Compliance.PDF_A_3A}) {
@@ -245,7 +243,6 @@ public class ReviewWriterTest {
 
     [Fact]
     public void APDFA1MapsTheElementOfAnAnnotationToASpan() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // PDF/A-1, of PDF 1.4, does not know the type Annot, of PDF 1.5: it is
         // role-mapped there (veraPDF, PDF/A-1 6.8.3.4), and not in PDF/A-2.
         foreach (Compliance level in new Compliance[] {Compliance.PDF_A_1A, Compliance.PDF_A_2A}) {
@@ -262,7 +259,6 @@ public class ReviewWriterTest {
 
     [Fact]
     public void APDFA1DrawsAShapeThatIsNotOpaqueOpaque() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // PDF/A-1 has no transparency: the opacity is ignored there, and kept
         // in the other levels.
         foreach (Compliance level in new Compliance[] {
@@ -297,7 +293,6 @@ public class ReviewWriterTest {
 
     [Fact]
     public void TheTypesOfPDF20AreMappedInTheRoleMap() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         Assert.DoesNotContain("/RoleMap", Document(Compliance.PDF_UA_1, null));
         string raw = Document(Compliance.PDF_UA_1, (pdf, page) => {
             Font font = TestSupport.Helvetica(pdf);
@@ -544,12 +539,14 @@ public class ReviewWriterTest {
         foreach (Compliance compliance in new Compliance[] {
                 Compliance.PDF_UA_1, Compliance.PDF_A_1B, Compliance.PDF_A_3A}) {
 #pragma warning restore CS0618
-            Exception problem = complete(compliance, text(TestSupport.Helvetica));
+            Exception problem = complete(compliance, text(pdf => new Font(pdf, CoreFont.SYMBOL)));
             Assert.True(problem is InvalidOperationException
-                    && problem.Message.Contains("The font Helvetica is not embedded"),
-                    compliance + ": Helvetica: " + problem);
-            problem = complete(compliance, text(TestSupport.PlexSans));
-            Assert.True(problem == null, compliance + ": IBM Plex Sans: " + problem);
+                    && problem.Message.Contains("The font Symbol is not embedded"),
+                    compliance + ": Symbol: " + problem);
+            foreach (Func<PDF, Font> font in new Func<PDF, Font>[] {TestSupport.PlexSans, TestSupport.Helvetica}) {
+                problem = complete(compliance, text(font));
+                Assert.True(problem == null, compliance + ": an embedded font: " + problem);
+            }
         }
         Action<PDF, Page> attach = (pdf, page) => {
             text(TestSupport.PlexSans)(pdf, page);
@@ -655,7 +652,6 @@ public class ReviewWriterTest {
     // UTF-8, read here as Latin-1 (review of 11 October 2026, #28).
     [Fact]
     public void TheXMPPacketHasItsBeginAttribute() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         string raw = Document(Compliance.PDF_UA_1, null);
         string header = "<?xpacket begin=\"\u00EF\u00BB\u00BF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>";
         Assert.True(raw.Contains(header) && !raw.Contains("<?xpacket id="), "the packet has no begin attribute");
@@ -675,7 +671,6 @@ public class ReviewWriterTest {
     // out of a container: Go panicked in Complete and Swift trapped.
     [Fact]
     public void APolygonOfAnOddNumberOfValuesLeavesTheLastOut() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         string raw = Document(Compliance.PDF_1_7, (pdf, page) => {
             PolygonAnnotation polygon = new PolygonAnnotation().SetVertices(new float[] {0f, 0f, 50f, 0f, 25f});
             polygon.SetLocation(100f, 100f);
@@ -688,7 +683,6 @@ public class ReviewWriterTest {
     // Complete in Java and C#; it is an empty polygon, as in Go and Swift.
     [Fact]
     public void APolygonWithNoVerticesIsEmpty() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         string raw = Document(Compliance.PDF_1_7, (pdf, page) => {
             PolygonAnnotation polygon = new PolygonAnnotation();
             polygon.SetLocation(100f, 100f);
@@ -724,7 +718,6 @@ public class ReviewWriterTest {
     // written from its words, left out: no screen reader reached it.
     [Fact]
     public void AFigureInAParagraphDrawnWordByWordIsInItsK() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         string raw = Document(Compliance.PDF_UA_1, (pdf, page) => {
             Font font = TestSupport.Helvetica(pdf);
             CompositeTextLine line = new CompositeTextLine(50f, 100f);
@@ -762,7 +755,6 @@ public class ReviewWriterTest {
     [InlineData("TextFrame")]
     [InlineData("TextColumn")]
     public void AFigureThatWrapsIsOneFigure(string name) {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         string raw = Document(Compliance.PDF_UA_1, (pdf, page) => {
             Paragraph paragraph = WrappedFigureParagraph(TestSupport.Helvetica(pdf));
             if (name == "TextFrame") {

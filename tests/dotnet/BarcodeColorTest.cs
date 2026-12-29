@@ -16,7 +16,6 @@ public class BarcodeColorTest {
 
     [Fact]
     public void ALinearBarcodeDrawsItsBarsAndItsTextInItsColor() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = TestSupport.NewPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
         Barcode barcode = new Barcode(Barcode.CODE_128, "A1").SetFont(TestSupport.Helvetica(pdf));
@@ -29,7 +28,6 @@ public class BarcodeColorTest {
 
     [Fact]
     public void ALinearBarcodeIsBlackUnlessSet() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = TestSupport.NewPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
         page.SetPenColor(Color.red);
@@ -56,7 +54,6 @@ public class BarcodeColorTest {
     // on a page of its own, in the module color when it is not null, and
     // returns the names and the contents of the pages.
     private static System.Collections.Generic.List<string[]> DrawLinearBarcodes(int? moduleColor) {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         object[][] cases = {
             new object[] {"UPC-A", Barcode.UPC_A, "01234567890"},
             new object[] {"EAN-13", Barcode.EAN_13, "012345678901"},
@@ -88,7 +85,7 @@ public class BarcodeColorTest {
     public void EveryLinearBarcodeDrawsInItsColorInEveryDirection() {
         foreach (string[] drawn in DrawLinearBarcodes(NAVY)) {
             System.Collections.Generic.List<string> colors = Colors(drawn[1]);
-            Assert.True(colors.Contains(NAVY_STROKE) && colors.Contains(NAVY_FILL) && drawn[1].Contains("] TJ"),
+            Assert.True(colors.Contains(NAVY_STROKE) && colors.Contains(NAVY_FILL) && drawn[1].Contains("> Tj"),
                     drawn[0] + ": not drawn in navy with its text: " + string.Join(", ", colors));
             foreach (string op in colors) {
                 Assert.True(op == NAVY_STROKE || op == NAVY_FILL, drawn[0] + ": " + op);

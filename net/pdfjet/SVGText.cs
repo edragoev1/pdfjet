@@ -71,7 +71,7 @@ internal class SVGText {
         internal float fontSize;
         internal int weight;                // The font-weight, 400 normal and 700 bold
         internal bool italic;
-        internal int family;                // BundledFonts.SANS, SERIF or MONO
+        internal int family;                // BundledFonts.SANS and the like
         internal int anchor;                // 0 start, 1 middle, 2 end
         internal int baseline;              // BASELINE_MIDDLE and the like
         internal double shift = 0.0;        // The baseline-shift, upwards

@@ -71,7 +71,6 @@ public class MarkdownTest {
 
     [Fact]
     public void EveryBlockIsTaggedForPDFUA() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         Drawn drawn = Draw("# Title\n\nText with **bold**.\n\n- one\n- two\n\n> quoted\n\n"
                 + "```\ncode\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n---\n\n## Next", null);
         Assert.Single(drawn.pages);
@@ -88,7 +87,6 @@ public class MarkdownTest {
 
     [Fact]
     public void TasksAreLabeledByTheirBoxes() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         Drawn drawn = Draw("- [x] done\n- [ ] open\n- plain", null);
         Assert.Equal(1, Count(drawn.pdf, "L"));
         Assert.Equal(3, Count(drawn.pdf, "LI"));
@@ -116,7 +114,6 @@ public class MarkdownTest {
 
     [Fact]
     public void HeadingLevelsSkipNone() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // A text that starts at ### and goes on to ##### is H1, then H2.
         Drawn drawn = Draw("### Three\n\n##### Five\n\n# One", null);
         Assert.Equal(2, Count(drawn.pdf, "H1"));
@@ -126,7 +123,6 @@ public class MarkdownTest {
 
     [Fact]
     public void TheTextFlowsOntoAsManyPagesAsItNeeds() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         StringBuilder text = new StringBuilder("# A long text\n\n");
         for (int i = 0; i < 150; i++) {
             text.Append("Paragraph p").Append(1000 + i)
@@ -147,7 +143,6 @@ public class MarkdownTest {
 
     [Fact]
     public void AListOverPagesIsOneList() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 80; i++) {
             text.Append("- item ").Append(i).Append('\n');
@@ -162,7 +157,6 @@ public class MarkdownTest {
     // (PDF/UA-1, 7.2-19: md2pdf's footer was a P inside the L).
     [Fact]
     public void APageTheListGoesOnFromIsLeftOutsideIt() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 80; i++) {
             text.Append("- item ").Append(i).Append('\n');
@@ -187,7 +181,6 @@ public class MarkdownTest {
 
     [Fact]
     public void ATableCellInOneEmphasisIsDrawnInItsFont() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // A whole cell in bold is drawn in the bold font, as the header is, so
         // that a table can mark a value; a cell of mixed emphasis stays regular.
         Drawn drawn = Draw("| N | V |\n|---|---:|\n| a | 15 |\n| b | **25** |\n| c | **7** 8 |", null);
@@ -201,7 +194,6 @@ public class MarkdownTest {
 
     [Fact]
     public void ATableCellThatStartsWithACheckMarkIsInTheCheckColor() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // A cell that starts with a check mark is green, as a table of
         // features marks what each has; a header and other cells are not.
         String green = FillOf(0x1A7F37);
@@ -255,7 +247,6 @@ public class MarkdownTest {
 
     [Fact]
     public void ATableThatFitsOnAPageIsNotSplit() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // Whatever the text before it, the table of eight rows is on one
         // page, its first row and its last; at some length of the text it is
         // moved to the next page, which shows the rule at work.
@@ -272,7 +263,6 @@ public class MarkdownTest {
 
     [Fact]
     public void AParagraphThatEndsInAColonStaysWithItsTable() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         bool moved = false;
         for (int k = 0; k <= 60; k++) {
             Drawn drawn = Draw(FillerAndTable(k, "555:", 8), null);
@@ -290,7 +280,6 @@ public class MarkdownTest {
     // report of the fair test, 26 October 2026).
     [Fact]
     public void AHeadingStaysWithALeadInAndItsTable() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         bool moved = false;
         for (int k = 0; k <= 60; k++) {
             Drawn drawn = Draw(FillerAndTable(k, "## H7\n\n555:", 8), null);
@@ -312,7 +301,6 @@ public class MarkdownTest {
     // table moved to the next (14 November 2026).
     [Fact]
     public void AHeadingStaysWithItsTableWithAShortParagraphOrNone() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         foreach (string leadIn in new[] {"## H7", "## H7\n\n555", "## H7\n\n555:"}) {
             for (int k = 0; k <= 60; k++) {
                 Drawn drawn = Draw(FillerAndTable(k, leadIn, 8), null);
@@ -327,7 +315,6 @@ public class MarkdownTest {
 
     [Fact]
     public void ATableLongerThanAPageStillStartsWhereItIs() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         Drawn drawn = Draw(FillerAndTable(3, null, 120), null);
         Assert.Equal(new List<int> {0}, PagesOf(drawn, "p2"));
         Assert.Equal(0, PagesOf(drawn, "r1")[0]);
@@ -340,7 +327,6 @@ public class MarkdownTest {
         // word, and narrows the columns of long text: the time, short text
         // beside a long line, was narrowed with the rest below its width, and
         // drawn one letter a line (the PDF of a script, 11 December 2026).
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         String line = "You run a workshop, and you need a sign-up form. Here's how to make one in two minutes.";
         String text = "| # | Time | Line |\n|---|---|---|\n| 1 | 0:00 | " + line + " " + line + " " + line + " |";
         String content = Draw(text, null).contents[0];
@@ -351,7 +337,6 @@ public class MarkdownTest {
 
     [Fact]
     public void ATableIsAsWideAsTheTextWhenSet() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // The right-aligned header of the last column is drawn at the right
         // end of the table: near the text's right margin, 72 pt from the edge
         // of the page, only when the tables are as wide as the text.
@@ -365,7 +350,6 @@ public class MarkdownTest {
 
     [Fact]
     public void ATableGoesOnOnTheNextPageWithItsHeaderRow() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // Letters of the core fonts that are kerned are drawn apart, so the
         // header is one letter a column.
         StringBuilder text = new StringBuilder("Some text first.\n\n| N | S |\n|---:|---:|\n");
@@ -384,12 +368,11 @@ public class MarkdownTest {
 
     [Fact]
     public void ImagesAreReadOnlyFromTheImageDirectory() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         String text = "![Circles](circles.png)";
         // With no directory, the image's text is drawn instead.
         Drawn drawn = Draw(text, null);
         Assert.Equal(0, Count(drawn.pdf, "Figure"));
-        Assert.Contains(TestSupport.Hex("Circles"), drawn.text, StringComparison.Ordinal);
+        Assert.Contains(TestSupport.HexItalic("Circles"), drawn.text, StringComparison.Ordinal);
         // From the directory, the image is a figure.
         String images = TestSupport.RepoPath("resources/images");
         drawn = Draw(text, images);
@@ -403,7 +386,7 @@ public class MarkdownTest {
                 "https://pdfjet.com/logo.png", "missing.png"}) {
             drawn = Draw("![Not read](" + source + ")", images);
             Assert.True(Count(drawn.pdf, "Figure") == 0, source);
-            Assert.True(drawn.text.Contains(TestSupport.Hex("Not read"), StringComparison.Ordinal), source);
+            Assert.True(drawn.text.Contains(TestSupport.HexItalic("Not read"), StringComparison.Ordinal), source);
         }
     }
 
@@ -412,7 +395,6 @@ public class MarkdownTest {
     // was drawn in the regular and bold ones, upright and proportional.
     [Fact]
     public void SvgTextKeepsItsStyleInTheDocumentsFonts() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = new PDF(new System.IO.MemoryStream());
         Font regular = new Font(pdf, CoreFont.HELVETICA);
         Font bold = new Font(pdf, CoreFont.HELVETICA_BOLD);
@@ -430,6 +412,7 @@ public class MarkdownTest {
             (BundledFonts.SANS, 400, true, italic, "italic"),
             (BundledFonts.SERIF, 700, true, boldItalic, "bold italic"),
             (BundledFonts.MONO, 400, false, code, "monospace"),
+            (BundledFonts.COUSINE, 400, false, code, "Courier"),
             (BundledFonts.MONO, 700, true, code, "bold italic monospace"),
         };
         foreach (var c in cases) {
@@ -444,7 +427,6 @@ public class MarkdownTest {
     // (pdfjet.com's Markdown to PDF, 21 November 2026).
     [Fact]
     public void SvgTextInTheDocumentsFonts() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         String directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
                 "pdfjet-markdown-svg-" + Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(directory);
@@ -458,7 +440,7 @@ public class MarkdownTest {
             Assert.Contains(TestSupport.Hex("Label"), drawn.text, StringComparison.Ordinal);
             Assert.Contains(TestSupport.Hex("Strong"), drawn.text, StringComparison.Ordinal);
             Assert.DoesNotContain("IBMPlexSans", drawn.pdf, StringComparison.Ordinal);
-            Assert.Contains("/BaseFont /Helvetica-Bold", drawn.pdf, StringComparison.Ordinal);
+            Assert.Contains("+Arimo-Bold\n", drawn.pdf, StringComparison.Ordinal);
         } finally {
             System.IO.Directory.Delete(directory, true);
         }
@@ -466,7 +448,6 @@ public class MarkdownTest {
 
     [Fact]
     public void CodeKeepsItsLinesAndGoesOnOnTheNextPage() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         StringBuilder text = new StringBuilder("```\n");
         for (int i = 0; i < 90; i++) {
             text.Append("  line ").Append(i).Append(" *not emphasis*\n");
@@ -481,7 +462,6 @@ public class MarkdownTest {
 
     [Fact]
     public void NumberedListsStartAtTheirFirstNumber() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         Drawn drawn = Draw("3. three\n4. four", null);
         Assert.Contains(TestSupport.Hex("3."), drawn.text, StringComparison.Ordinal);
         Assert.Contains(TestSupport.Hex("4."), drawn.text, StringComparison.Ordinal);
@@ -490,14 +470,12 @@ public class MarkdownTest {
 
     [Fact]
     public void HtmlIsDrawnAsText() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         Drawn drawn = Draw("<b>not bold</b>", null);
         Assert.Contains(TestSupport.Hex("<b>not"), drawn.text, StringComparison.Ordinal);
     }
 
     [Fact]
     public void LongCodeLinesAreCutInLinearTime() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         StringBuilder line = new StringBuilder();
         for (int i = 0; i < 200000; i++) {
             line.Append((char) ('a' + i % 26));
@@ -513,7 +491,6 @@ public class MarkdownTest {
     // review of 28 October 2026).
     [Fact]
     public void ARunOfHeadingsIsLaidOutInLinearTime() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 5000; i++) {
             text.Append("# h\n");
@@ -581,7 +558,6 @@ public class MarkdownTest {
             return Repeat("| a ", columns) + "|\n" + Repeat("| - ", columns) + "|\n" + Repeat("|\n", rows);
         }
         void Draw(string text) {
-            using IDisposable coreFonts = TestSupport.AllowCoreFonts();
             PDF pdf = new PDF(new MemoryStream());
             Font font = new Font(pdf, CoreFont.HELVETICA);
             new Markdown(font, font, font, font, font).DrawOn(pdf, text, new List<Page>(), Letter.PORTRAIT);
@@ -599,7 +575,6 @@ public class MarkdownTest {
     // bottom margin, with nothing after it (review of 12 October 2026, F16).
     [Fact]
     public void AHeadingThatStartsAnItemStaysAboveTheMargin() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         foreach (String container in new String[] {"- ", "> "}) {
             for (int lines = 15; lines < 35; lines++) {
                 var text = new System.Text.StringBuilder();
@@ -627,7 +602,6 @@ public class MarkdownTest {
     // right under it.
     [Fact]
     public void BlocksKeepTheRoomTheyNeed() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();  // What the document tags, in a core font
         for (int k = 0; k <= 60; k++) {
             String filler = FillerAndTable(k, null, 0);
             filler = filler.Substring(0, filler.IndexOf("| N |", StringComparison.Ordinal));
@@ -657,7 +631,6 @@ public class MarkdownTest {
     // text after it; it was kept by its first line.
     [Fact]
     public void AHeadingOfTwoLinesIsKeptWhole() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();  // What the document tags, in a core font
         StringBuilder heading = new StringBuilder("# Alpha");
         for (int i = 0; i < 12; i++) {
             heading.Append(" word");
@@ -678,7 +651,6 @@ public class MarkdownTest {
     // is drawn as nothing.
     [Fact]
     public void AnEmptyHeadingATableAfterALineAndEmptyCode() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();  // What the document tags, in a core font
         Drawn drawn = Draw("#\n\n## Intro\n\nText.\n", null);
         Assert.Equal(1, Count(drawn.pdf, "H1"));
         Assert.Equal(0, Count(drawn.pdf, "H2"));
@@ -699,7 +671,6 @@ public class MarkdownTest {
     // the bar stopped where it started, and the pages between had none.
     [Fact]
     public void ASplitTableInAQuoteHasItsBarOnEveryPage() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();  // What the document tags, in a core font
         StringBuilder text = new StringBuilder("> | N | V |\n> |---|---|\n");
         for (int r = 1; r <= 160; r++) {
             text.Append("> | r").Append(r).Append(" | v").Append(r).Append(" |\n");

@@ -130,23 +130,6 @@ public static class TestSupport {
     }
 
     /// <summary>
-    /// Lets the test draw in a core font in a document of PDF/A or PDF/UA,
-    /// which Complete refuses, until the result is disposed: for the tests of
-    /// what such a document tags, which find the text of a core font by its
-    /// encoding. The flag is of the thread, as the test classes run in parallel.
-    /// </summary>
-    public static IDisposable AllowCoreFonts() {
-        PDF.coreFontsInCompliance = true;
-        return new CoreFontsAllowed();
-    }
-
-    private sealed class CoreFontsAllowed : IDisposable {
-        public void Dispose() {
-            PDF.coreFontsInCompliance = false;
-        }
-    }
-
-    /// <summary>
     /// Returns IBM Plex Sans, a font that is embedded, as a document of PDF/A
     /// or PDF/UA needs: a core font is refused in one (review of
     /// 11 October 2026, #6).
@@ -176,11 +159,46 @@ public static class TestSupport {
         return sb.Append('>').ToString();
     }
 
-    /// <summary>Returns the text as a core font draws it: a byte per character in upper case hexadecimal.</summary>
+    /// <summary>Returns the bytes of ASCII text in lower case hexadecimal, as an address is written.</summary>
+    public static string AsciiHex(string text) {
+        return Convert.ToHexString(Encoding.ASCII.GetBytes(text)).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Returns ASCII text as Helvetica, Times or Courier draws it: the numbers of
+    /// its glyphs in Arimo, Tinos or Cousine, upper case hexadecimal, which are 29
+    /// less than the characters in all but the italics of Arimo.
+    /// </summary>
     public static string Hex(string text) {
         StringBuilder sb = new StringBuilder();
         foreach (byte b in Encoding.Latin1.GetBytes(text)) {
-            sb.Append("0123456789ABCDEF"[b >> 4]).Append("0123456789ABCDEF"[b & 0x0F]);
+            sb.Append((b - 29).ToString("X4"));
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Hex for letters and spaces in the italics of Helvetica: the glyphs of the
+    /// italics of Arimo are the space, 1, then A to Z and a to z.
+    /// </summary>
+    public static string HexItalic(string text) {
+        StringBuilder sb = new StringBuilder();
+        foreach (char c in text) {
+            int gid = (c >= 'a') ? c - 'a' + 28 : (c >= 'A') ? c - 'A' + 2 : 1;
+            sb.Append(gid.ToString("X4"));
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Returns the text of the glyphs that Hex gives, and of the ellipsis, the
+    /// glyph 170.
+    /// </summary>
+    public static string Unhex(string glyphs) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i + 4 <= glyphs.Length; i += 4) {
+            int gid = Convert.ToInt32(glyphs.Substring(i, 4), 16);
+            sb.Append((gid == 170) ? '\u2026' : (char) (gid + 29));
         }
         return sb.ToString();
     }
