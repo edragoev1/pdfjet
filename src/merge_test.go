@@ -1019,11 +1019,11 @@ func TestMergeASmallInheritedResourcesIsCopiedAndASharedOneIsCopiedWhenChanged(t
 	}
 	objects = testRead(t, testInheritedResources(2, 100))
 	pages = testNewPDF().GetPageObjects(objects)
-	pages[0].AddCoreFontResource(corefont.Symbol(), &objects)
+	pages[0].AddCoreFontResource(corefont.Helvetica(), &objects)
 	if pages[0].inheritedResources != nil || !slices.Contains(pages[0].GetDict(), "/F100") {
 		t.Error("the page that a font was added to has no resources of its own")
 	}
-	if pages[1].inheritedResources == nil || slices.Contains(pages[1].inheritedResources, "/SYMBOL") {
+	if pages[1].inheritedResources == nil || slices.Contains(pages[1].inheritedResources, "/HELVETICA") {
 		t.Error("the font added to one page is in the resources of the other")
 	}
 }

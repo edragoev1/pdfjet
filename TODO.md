@@ -159,7 +159,7 @@ example PDFs as its check.
   text is then drawn in the font of the page. PDFjet's own files do not have it,
   as a new object has a higher number than any of theirs; a file whose objects were
   numbered again by another program may. The fix is a name that is free, in the
-  four ports and in the forms of a stamp and an SVG image.
+  four ports, as the fonts of addCoreFontResource have it.
 
 - **Later, not planned yet: fill in the form of an existing PDF (the
   owner, 14 December 2026).** Set the values of the AcroForm text fields
