@@ -100,7 +100,8 @@ class SVGReader {
     boolean blended = false;    // Something in the element being read is blended with what is outside it
     private boolean embeddedRoot = false;   // The svg element of a file in an image element is about to be drawn
     private XMLNode unmoved = null;     // The element being measured, which is drawn without its transform
-    private final Map<XMLNode, SVGBox> boxes = new HashMap<XMLNode, SVGBox>();  // Of elements, see boxOf
+    // The bounding boxes of elements, see boxOf
+    private final Map<List<Object>, SVGBox> boxes = new HashMap<List<Object>, SVGBox>();
     private int measuring = 0;  // How many of the elements being drawn are in need of their bounding box
     // What is in those and is not painted, but is in their bounding boxes
     private List<SVGPath> unpainted = new ArrayList<SVGPath>();
@@ -1304,14 +1305,19 @@ class SVGReader {
     }
 
     // Returns the bounding box of what an element draws, in the user space it is in,
-    // by drawing it once more without its transform, once however often it is used.
-    // The size of a text is not known yet, so it is in none.
+    // by drawing it once more without its transform, once for each place it has other
+    // sizes in. The size of a text is not known yet, so it is in none.
     private SVGBox boxOf(XMLNode node, boolean used) throws Exception {
-        SVGBox known = boxes.get(node);
+        SVGState around = stack.get(stack.size() - 1);
+        // The element, and what the sizes in it depend on where it is used. A template
+        // that is used is drawn, which is not where it stands.
+        List<Object> key = Arrays.<Object>asList(node, used, used ? useSize[0] : "", used ? useSize[1] : "",
+                around.viewport[0], around.viewport[1], around.fontSize);
+        SVGBox known = boxes.get(key);
         if (known != null) {
             return known;
         }
-        double[] inverse = SVGRaster.finiteInverse(stack.get(stack.size() - 1).matrix);
+        double[] inverse = SVGRaster.finiteInverse(around.matrix);
         if (inverse == null) {
             return SVGBox.NONE;
         }
@@ -1335,7 +1341,7 @@ class SVGReader {
         box = box.with(image.extent(from(unpainted, unpaintedBefore), inverse, false));
         truncate(image.paths, before);
         truncate(unpainted, unpaintedBefore);
-        boxes.put(node, box);
+        boxes.put(key, box);
         return box;
     }
 

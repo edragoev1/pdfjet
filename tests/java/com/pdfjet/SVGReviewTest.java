@@ -27,6 +27,9 @@ class SVGReviewTest {
     private static final String STOPS = "<stop stop-color='red'/><stop offset='1' stop-color='blue'/>";
     private static final String FILTERED = "<rect x='50' y='50' width='60' height='40' filter='url(#f)'/>";
 
+    private static final String HALF = "<g id='h' style='transform-box:fill-box;transform-origin:center;"
+            + "transform:rotate(45deg)'><rect width='50%' height='10'/></g>";
+
     // Fails unless the two are drawn the same: what a browser draws for the first is
     // plain in the second.
     private static void assertSame(String name, String svg, String plain) throws Exception {
@@ -117,6 +120,14 @@ class SVGReviewTest {
                         + "<use href='#r' x='10' style='transform-box:fill-box;transform-origin:0 "
                         + "0;transform:scale(2)'/>",
                 "<g transform='translate(30 20) scale(2)'><rect width='10' height='10'/></g>");
+        String symbol = "<symbol id='s' style='transform-box:fill-box;transform-origin:0 0;transform:scale(2)'>"
+                + "<rect x='20' y='20' width='10' height='10'/></symbol>";
+        assertSame("fill-box symbol",
+                symbol + "<use href='#s' width='50' height='50'/>",
+                "<defs>" + symbol + "</defs><use href='#s' width='50' height='50'/>");
+        assertSame("fill-box in two viewports",
+                HALF + "<svg width='40' height='40'><use href='#h'/></svg>",
+                HALF + "<svg width='40' height='40'>" + HALF.replace(" id='h'", "") + "</svg>");
         assertSame("fill-box around",
                 "<g style='transform-box:fill-box;transform-origin:0 0;transform:scale(2)'>"
                         + "<g style='transform-box:fill-box;transform-origin:0 0;transform:scale(3)'>"
