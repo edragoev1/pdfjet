@@ -315,6 +315,7 @@ pub struct Core {
     pub(crate) pictures: HashMap<u64, i64>,
     /// Whether content streams are compressed, as the PDF's options say
     pub compression: bool,
+    pub(crate) compliance: Compliance,
     pub headings: Vec<Heading>,
     failure: Option<String>,
     /// The first error thrown: the drawing stops at it
@@ -722,6 +723,7 @@ impl Pdf {
             patterns: HashMap::new(),
             pictures: HashMap::new(),
             compression: options.compression,
+            compliance: options.compliance,
             headings: Vec::new(),
             failure: failure.map(String::from),
             thrown: None,

@@ -9,6 +9,7 @@ use crate::image::Image;
 use crate::page::PageRef;
 use crate::pdf::{Core, deflate};
 use crate::svg_picture::PictureData;
+use std::collections::HashSet;
 
 /// What a form draws with: its category in the resources, its name there, and
 /// the value of the name
@@ -24,6 +25,8 @@ pub(crate) struct FormDrawing {
     buf: Vec<u8>,
     rendering_mode_set: bool,
     resources: Vec<Resource>,
+    /// Their names: a form of 100,000 forms took a minute to look through them
+    names: HashSet<String>,
 }
 
 impl PageRef<'_> {
@@ -37,6 +40,7 @@ impl PageRef<'_> {
             buf: std::mem::take(&mut p.buf),
             rendering_mode_set: p.rendering_mode_set,
             resources: Vec::new(),
+            names: HashSet::new(),
         }));
         p.rendering_mode_set = true;
         self.save_graphics_state();
@@ -94,8 +98,9 @@ impl PageRef<'_> {
     /// resources of a page are those of the PDF
     pub(crate) fn keep_resource(&mut self, category: &'static str, name: String, value: impl FnOnce() -> String) {
         if let Some(form) = &mut self.page.form
-            && !form.resources.iter().any(|kept| kept.name == name)
+            && !form.names.contains(&name)
         {
+            form.names.insert(name.clone());
             form.resources.push(Resource { category, name, value: value() });
         }
     }
@@ -162,7 +167,7 @@ impl PageRef<'_> {
         let n = match self.core.pictures.get(&picture.id) {
             Some(&n) => n,
             None => {
-                let n = Image::in_colors(self.core, &picture.image, &picture.colors).obj_number;
+                let n = Image::in_colors(self.core, &picture.image, &picture.colors, picture.interpolated).obj_number;
                 self.core.pictures.insert(picture.id, n);
                 n
             }

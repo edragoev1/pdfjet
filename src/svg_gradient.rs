@@ -18,12 +18,12 @@ use crate::fastfloat::append_precise;
 use crate::font::f;
 use crate::strings::trim_space;
 use crate::svg_image::{
-    IDENTITY, Matrix, State, attribute, determinant, hypot, is_gradient, multiply, parse_svg_color, parse_svg_length,
-    svg_href,
+    IDENTITY, Matrix, NONE, R, Reader, State, SvgContext, attribute, determinant, hypot, is_gradient, multiply,
+    parse_svg_color, parse_svg_length, svg_href,
 };
 use crate::svg_path_data::{PathOp, parse_go_float};
-use crate::svg_pattern::{Shared, short};
-use crate::svg_style::StyleSheet;
+use crate::svg_pattern::{Transforms, short, transform_of};
+use crate::svg_recolor::{channel, channel_of};
 use crate::xml_parser::{NodeId, XmlDoc};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -69,6 +69,8 @@ pub struct Gradient {
     /// x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
     geometry: HashMap<&'static str, String>,
     transform: Matrix,
+    /// Its transform-origin, or ""
+    origin: String,
     spread: u8,
     stops: Rc<[Stop]>,
 }
@@ -133,136 +135,197 @@ pub(crate) fn max(x: f64, y: f64) -> f64 {
     if x > y { x } else { y }
 }
 
-/// The gradients of the file, by their ids: each with the attributes and the
-/// stops it inherits by href from the gradients it names, up to ten of them,
-/// which may go round in a circle. A gradient without stops is none, and is
-/// left out, as the mean colors of the gradients leave it out.
-pub fn read_gradients(doc: &XmlDoc, ids: &HashMap<String, NodeId>) -> Result<HashMap<String, Rc<Gradient>>, String> {
-    gradients_of(doc, ids, &mut StyleSheet::of(doc))
+/// A gradient or a pattern element in a chain of those that take what they do
+/// not have from the next by href: where its own values are among its
+/// attributes, and the next element
+pub(crate) struct Link {
+    values: HashMap<&'static str, usize>,
+    pub(crate) next: Option<NodeId>,
 }
 
-/// read_gradients, with the rules of the file for the stops
-pub(crate) fn gradients_of(
-    doc: &XmlDoc,
-    ids: &HashMap<String, NodeId>,
-    rules: &mut StyleSheet,
-) -> Result<HashMap<String, Rc<Gradient>>, String> {
-    let mut gradients = HashMap::new();
-    let mut stops_of: HashMap<NodeId, Rc<Vec<Stop>>> = HashMap::new();
-    let mut shared = Shared::default();
-    // In the order of the document, so that the first error is always the same
-    let mut order: Vec<(&String, NodeId)> = ids.iter().map(|(k, &v)| (k, v)).collect();
-    order.sort_by_key(|e| e.1);
-    for (id, node) in order {
-        let n = &doc.nodes[node];
-        if !is_gradient(n) {
-            continue;
-        }
-        let radial = n.local_name() == "radialGradient";
-        let names: &[&'static str] =
-            if radial { &["cx", "cy", "r", "fx", "fy", "fr"] } else { &["x1", "y1", "x2", "y2"] };
-        let mut geometry: HashMap<&'static str, String> = HashMap::new();
-        let (mut units, mut spread): (Option<&str>, Option<&str>) = (None, None);
-        let mut transform = None;
-        let mut stops: Option<Rc<Vec<Stop>>> = None;
-        let mut chain = Some(node);
-        let mut i = 0;
-        while i < 10 {
-            let Some(c) = chain.filter(|&c| is_gradient(&doc.nodes[c])) else { break };
-            let a = &doc.nodes[c].attributes;
-            for &name in names {
-                if !geometry.contains_key(name)
-                    && let Some(value) = attribute(a, name)
-                {
-                    geometry.insert(name, short(value).to_string());
-                }
+/// The elements of the chains, each read once however many chains it is in
+pub(crate) type Links = HashMap<NodeId, Rc<Link>>;
+
+/// The attributes that such an element has or takes
+const LINK_VALUES: [&str; 22] = [
+    "x1", "y1", "x2", "y2", "cx", "cy", "r", "fx", "fy", "fr", "gradientUnits", "gradientTransform", "spreadMethod",
+    "x", "y", "width", "height", "patternUnits", "patternContentUnits", "preserveAspectRatio", "patternTransform",
+    "viewBox",
+];
+
+impl Link {
+    /// The link of the element
+    pub(crate) fn of(links: &mut Links, doc: &XmlDoc, ids: &HashMap<String, NodeId>, node: NodeId) -> Rc<Link> {
+        let link = links.entry(node).or_insert_with(|| {
+            let attributes = &doc.nodes[node].attributes;
+            let index = |(i, (name, _)): (usize, &(String, String))| {
+                LINK_VALUES.iter().find(|value| *value == name).map(|value| (*value, i))
+            };
+            let values = attributes.iter().enumerate().filter_map(index).collect();
+            Rc::new(Link { values, next: ids.get(&svg_href(attributes)).copied() })
+        });
+        link.clone()
+    }
+
+    /// The value of its own, of the element that it is of
+    pub(crate) fn value<'a>(&self, doc: &'a XmlDoc, node: NodeId, name: &str) -> Option<&'a str> {
+        self.values.get(name).map(|&i| doc.nodes[node].attributes[i].1.as_str())
+    }
+}
+
+impl Reader {
+    /// The gradients of the file, by their ids: each with the attributes and the
+    /// stops it inherits by href from the gradients it names, up to ten of them,
+    /// which may go round in a circle. A gradient without stops is none, and is
+    /// left out, as the mean colors of the gradients leave it out.
+    pub(crate) fn read_gradients(&mut self) -> R<HashMap<String, Rc<Gradient>>> {
+        let doc = self.doc.clone();
+        let mut gradients = HashMap::new();
+        let mut stops_of: HashMap<NodeId, Rc<[Stop]>> = HashMap::new();
+        let (mut links, mut transforms) = (Links::new(), Transforms::new());
+        for (id, node) in self.ids_in_order() {
+            let n = &doc.nodes[node];
+            if !is_gradient(n) {
+                continue;
             }
-            units = units.or(attribute(a, "gradientUnits").map(short));
-            if transform.is_none()
-                && let Some(value) = attribute(a, "gradientTransform")
-            {
-                transform = Some(shared.transform_of(c, value));
-            }
-            spread = spread.or(attribute(a, "spreadMethod").map(short));
-            if stops.is_none() {
-                let own = match stops_of.get(&c) {
-                    Some(s) => s.clone(),
-                    None => {
-                        let s = Rc::new(read_stops(doc, c, rules)?);
-                        stops_of.insert(c, s.clone());
-                        s
+            let radial = n.local_name() == "radialGradient";
+            let names: &[&'static str] =
+                if radial { &["cx", "cy", "r", "fx", "fy", "fr"] } else { &["x1", "y1", "x2", "y2"] };
+            let mut geometry: HashMap<&'static str, String> = HashMap::new();
+            let (mut units, mut spread, mut transform) = (None, None, None);
+            let mut stops: Option<Rc<[Stop]>> = None;
+            let mut next = Some(node);
+            for _ in 0..10 {
+                let Some(chain) = next.filter(|&chain| is_gradient(&doc.nodes[chain])) else { break };
+                let link = Link::of(&mut links, &doc, &self.ids, chain);
+                // Those of the other kind of gradient are none of this one's
+                if doc.nodes[chain].local_name() == n.local_name() {
+                    for &name in names {
+                        if !geometry.contains_key(name)
+                            && let Some(value) = link.value(&doc, chain, name)
+                        {
+                            geometry.insert(name, short(value).to_string());
+                        }
                     }
-                };
-                if !own.is_empty() {
-                    stops = Some(own);
+                }
+                units = units.or(link.value(&doc, chain, "gradientUnits").map(short));
+                if transform.is_none()
+                    && let Some(value) = link.value(&doc, chain, "gradientTransform")
+                {
+                    transform = transform_of(&mut transforms, chain, value);
+                }
+                spread = spread.or(link.value(&doc, chain, "spreadMethod").map(short));
+                if stops.is_none() {
+                    let own = match stops_of.get(&chain) {
+                        Some(own) => own.clone(),
+                        None => {
+                            let own: Rc<[Stop]> = self.read_stops(chain)?.into();
+                            stops_of.insert(chain, own.clone());
+                            own
+                        }
+                    };
+                    stops = (!own.is_empty()).then_some(own);
+                }
+                next = link.next;
+            }
+            let Some(mut stops) = stops else { continue };
+            let transform = transform.unwrap_or(IDENTITY);
+            let mut origin = String::new();
+            if transform != IDENTITY {
+                let properties = self.properties(node, &["transform-origin"])?;
+                origin = short(properties.get("transform-origin").map_or("", |value| value)).to_string();
+            }
+            if self.inherited(node)?.linear {
+                stops = linear_stops(&stops).into();
+            } else {
+                // Its own, as it is recolored alone
+                stops = stops[..].into();
+            }
+            let spread = match trim_space(spread.unwrap_or("")) {
+                "reflect" => SPREAD_REFLECT,
+                "repeat" => SPREAD_REPEAT,
+                _ => SPREAD_PAD,
+            };
+            let user_space = trim_space(units.unwrap_or("")) == "userSpaceOnUse";
+            gradients.insert(id, Rc::new(Gradient { radial, user_space, geometry, transform, origin, spread, stops }));
+        }
+        Ok(gradients)
+    }
+
+    /// The stops of a gradient element itself, at most MAX_STOPS: an offset is a
+    /// number or a percentage, kept from 0 to 1 and never before the offset of
+    /// the stop before it; a stop-color is black and a stop-opacity 1 unless
+    /// given, as attributes, in rules for it or in its style
+    fn read_stops(&mut self, gradient: NodeId) -> R<Vec<Stop>> {
+        let doc = self.doc.clone();
+        let mut stops = Vec::new();
+        let mut previous = 0.0;
+        for &child in &doc.nodes[gradient].children {
+            let node = &doc.nodes[child];
+            if node.local_name() != "stop" || stops.len() == MAX_STOPS {
+                continue;
+            }
+            let value = |name: &str| attribute(&node.attributes, name).unwrap_or("").to_string();
+            let (mut stop_color, mut stop_opacity) = (value("stop-color"), value("stop-opacity"));
+            for declaration in self.stop_declarations(child)? {
+                match declaration.name.as_str() {
+                    "stop-color" => stop_color = declaration.value.clone(),
+                    "stop-opacity" => stop_opacity = declaration.value.clone(),
+                    _ => {}
                 }
             }
-            chain = ids.get(&svg_href(a)).copied();
-            i += 1;
+            let offset = max(previous, min(1.0, max(0.0, fraction(&value("offset"), 0.0))));
+            let mut stop = Stop { offset, color: 0, opacity: 1.0 };
+            previous = offset;
+            if trim_space(&stop_color) == "inherit" {
+                // From the gradient, which has it for nothing else
+                stop_color = self.properties(gradient, &["stop-color"])?.remove("stop-color").unwrap_or_default();
+            }
+            if !stop_color.is_empty() {
+                let color = self.color_of(child, &stop_color)?;
+                match parse_svg_color(trim_space(&color)) {
+                    Some((NONE, _)) => stop.opacity = 0.0,
+                    Some(color) => (stop.color, stop.opacity) = color,
+                    None => {}
+                }
+            }
+            if !stop_opacity.is_empty() {
+                stop.opacity *= min(1.0, max(0.0, fraction(&stop_opacity, 1.0)));
+            }
+            stops.push(stop);
         }
-        let Some(stops) = stops else { continue };
-        let spread = match trim_space(spread.unwrap_or("")) {
-            "reflect" => SPREAD_REFLECT,
-            "repeat" => SPREAD_REPEAT,
-            _ => SPREAD_PAD,
-        };
-        gradients.insert(
-            id.clone(),
-            Rc::new(Gradient {
-                radial,
-                user_space: trim_space(units.unwrap_or("")) == "userSpaceOnUse",
-                geometry,
-                transform: transform.unwrap_or(IDENTITY),
-                spread,
-                stops: stops[..].into(),
-            }),
-        );
+        Ok(stops)
     }
-    Ok(gradients)
 }
 
-/// The stops of a gradient element itself, at most MAX_STOPS: an offset is a
-/// number or a percentage, kept from 0 to 1 and never before the offset of the
-/// stop before it; a stop-color is black and a stop-opacity 1 unless given, as
-/// attributes, in rules for it or in its style
-fn read_stops(doc: &XmlDoc, gradient: NodeId, rules: &mut StyleSheet) -> Result<Vec<Stop>, String> {
-    let mut stops = Vec::new();
-    let mut previous = 0.0;
-    for &child in &doc.nodes[gradient].children {
-        let node = &doc.nodes[child];
-        if node.local_name() != "stop" || stops.len() == MAX_STOPS {
-            continue;
-        }
-        let a = &node.attributes;
-        let offset = attribute(a, "offset").unwrap_or("");
-        let mut stop_color = attribute(a, "stop-color").unwrap_or("").to_string();
-        let mut stop_opacity = attribute(a, "stop-opacity").unwrap_or("").to_string();
-        for (name, value) in rules.stop_declarations(child)? {
-            match name.as_str() {
-                "stop-color" => stop_color = value,
-                "stop-opacity" => stop_opacity = value,
-                _ => {}
+/// How many pieces each part of a gradient in linear RGB is drawn in, as a PDF
+/// mixes its colors in sRGB
+const LINEAR_STEPS: usize = 16;
+
+/// The stops with those between them that mix their colors in linear RGB
+fn linear_stops(stops: &[Stop]) -> Vec<Stop> {
+    let steps = LINEAR_STEPS.min((MAX_STOPS / stops.len()).max(1));
+    let mut all = Vec::with_capacity(stops.len() * steps);
+    for (i, &stop) in stops.iter().enumerate() {
+        if i > 0 && stop.offset > stops[i - 1].offset && stop.color != stops[i - 1].color {
+            let from = stops[i - 1];
+            for k in 1..steps {
+                let part = k as f64 / steps as f64;
+                let mut color = 0;
+                for shift in [16, 8, 0] {
+                    let (a, b) = (channel(from.color >> shift & 0xff, true), channel(stop.color >> shift & 0xff, true));
+                    color = color << 8 | i64::from(channel_of(a + part * (b - a), true));
+                }
+                all.push(Stop {
+                    offset: from.offset + part * (stop.offset - from.offset),
+                    color,
+                    opacity: from.opacity + part * (stop.opacity - from.opacity),
+                });
             }
         }
-        let mut stop = Stop { offset: 0.0, color: 0, opacity: 1.0 };
-        stop.offset = max(previous, min(1.0, max(0.0, fraction(offset, 0.0))));
-        previous = stop.offset;
-        if !stop_color.is_empty()
-            && let Some((c, alpha)) = parse_svg_color(trim_space(&stop_color))?
-        {
-            if c != crate::svg_image::NONE {
-                stop.color = c;
-                stop.opacity = alpha;
-            } else {
-                stop.opacity = 0.0;
-            }
-        }
-        if !stop_opacity.is_empty() {
-            stop.opacity *= min(1.0, max(0.0, fraction(&stop_opacity, 1.0)));
-        }
-        stops.push(stop);
+        all.push(stop);
     }
-    Ok(stops)
+    all
 }
 
 /// A number or a percentage, 50% as 0.5; empty or not a number is the given one
@@ -303,31 +366,30 @@ impl Gradient {
     }
 
     /// How the shape of the operations, in the user space of the state, is
-    /// filled with the gradient, or None when it is not drawn with it: a
-    /// shape of no width or height for a gradient of objectBoundingBox, or a
+    /// filled with the gradient, or None when it is not drawn with it, as for a
     /// transform that flattens it. spent is the number of pieces of the
     /// shadings of the image so far, which the fill adds its own to.
-    pub fn fill(&self, state: &State, operations: &[PathOp], spent: &mut i64) -> Option<GradientFill> {
-        self.fill_spread(self.spread, state, operations, 0.0, spent)
-    }
-
-    /// How the stroke of the shape is drawn with the gradient, as fill: reach
-    /// is how far from the shape it is drawn, in its user space, as far as a
-    /// reflected or repeated gradient goes
-    pub(crate) fn stroke(
+    ///
+    /// The context is what the gradient is of when it is not the shape itself,
+    /// whose bounding box and user space it is then in, or None. reach is how
+    /// far from the shape is drawn, in its user space, for a stroke: a
+    /// reflected or repeated gradient goes as far.
+    pub(crate) fn fill(
         &self,
         state: &State,
+        context: Option<&SvgContext>,
         operations: &[PathOp],
         reach: f64,
         spent: &mut i64,
     ) -> Option<GradientFill> {
-        self.fill_spread(self.spread, state, operations, reach, spent)
+        self.fill_spread(self.spread, state, context, operations, reach, spent)
     }
 
     fn fill_spread(
         &self,
         spread: u8,
         state: &State,
+        context: Option<&SvgContext>,
         operations: &[PathOp],
         reach: f64,
         spent: &mut i64,
@@ -364,16 +426,25 @@ impl Gradient {
         // The space of the gradient's coordinates: the bounding box of the
         // shape, or the user space, and the gradientTransform in it
         let mut m = state.matrix;
-        let (mut w, mut h) = (state.viewport[0], state.viewport[1]);
+        let [mut w, mut h] = state.viewport;
+        let of_context = context.map(|context| (context, context.bx.borrow()));
+        let mut around = operations;
+        if let Some((context, bx)) = &of_context
+            && let Some(bx) = bx.as_deref()
+        {
+            (m, around) = (context.state.matrix, bx);
+            [w, h] = context.state.viewport;
+        }
         if !self.user_space {
-            let (x0, y0, x1, y1) = bounds(operations)?;
-            if x1 - x0 <= 0.0 || y1 - y0 <= 0.0 {
-                return None;
-            }
+            let bx = bounds(around).filter(|(x0, y0, x1, y1)| !(x1 - x0 <= 0.0 || y1 - y0 <= 0.0));
+            let Some((x0, y0, x1, y1)) = bx else {
+                (fill.solid, fill.color, fill.alpha) = (true, last.color, 0.0); // Nothing is drawn with it
+                return Some(fill);
+            };
             m = multiply(&m, &[x1 - x0, 0.0, 0.0, y1 - y0, x0, y0]);
             (w, h) = (1.0, 1.0);
         }
-        m = multiply(&m, &self.transform);
+        m = multiply(&m, &transformed(&self.transform, &self.origin, [w, h], || state.clone()));
         if determinant(&m) == 0.0 {
             return None;
         }
@@ -397,11 +468,11 @@ impl Gradient {
         let points = (spread != SPREAD_PAD).then(|| corners(operations, reach, &multiply(&inverse, &state.matrix)));
         let (mut t0, mut t1) = (0.0, 1.0);
         // Without its copies
-        let own;
-        let coords: Vec<f64> = if self.radial {
+        let mut own;
+        let mut coords: Vec<f64> = if self.radial {
             let cx = value("cx", "50%", w);
             let cy = value("cy", "50%", h);
-            let r = value("r", "50%", diagonal);
+            let mut r = value("r", "50%", diagonal);
             let (mut fx, mut fy) = (cx, cy);
             if self.geometry.contains_key("fx") {
                 fx = value("fx", "50%", w);
@@ -411,10 +482,13 @@ impl Gradient {
             }
             let mut fr = value("fr", "0%", diagonal);
             if r <= 0.0 {
-                (fill.solid, fill.color) = (true, last.color);
+                (fill.solid, fill.color, fill.alpha) = (true, last.color, last.opacity);
                 return Some(fill);
             }
-            fr = max(0.0, min(fr, r));
+            fr = max(0.0, fr);
+            if fr == r && fx == cx && fy == cy {
+                r *= 1.0001; // An edge between the first color and the last
+            }
             // A repeat to the farthest point, when the focal circle is inside
             // the last one, so that the circles grow faster than they move
             let (moved, grows) = (hypot(cx - fx, cy - fy), r - fr);
@@ -438,8 +512,20 @@ impl Gradient {
             let (dx, dy) = (x2 - x1, y2 - y1);
             let length = dx * dx + dy * dy;
             if length == 0.0 {
-                (fill.solid, fill.color) = (true, last.color);
+                (fill.solid, fill.color, fill.alpha) = (true, last.color, last.opacity);
                 return Some(fill);
+            }
+            if points.is_none()
+                && let [first, second, ..] = &self.stops[..]
+            {
+                // A stop with another at the same end is what is before it, or
+                // past it
+                if first.offset == 0.0 && second.offset == 0.0 {
+                    t0 = -1.0;
+                }
+                if last.offset == 1.0 && self.stops[self.stops.len() - 2].offset == 1.0 {
+                    t1 = 2.0;
+                }
             }
             if let Some(points) = &points {
                 let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -452,17 +538,39 @@ impl Gradient {
             own = vec![x1, y1, x2, y2];
             vec![x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy]
         };
+        // A matrix that moves far, as that of a drawing program does, moves less
+        // from the point that it takes to the corner of the image
+        if max(m[4].abs(), m[5].abs()) > 1000.0 && max(inverse[4].abs(), inverse[5].abs()) < 1e9 {
+            let (x, y) = (inverse[4], inverse[5]);
+            (m[4], m[5]) = (0.0, 0.0);
+            for points in [&mut coords, &mut own] {
+                let second = if points.len() == 4 { 2 } else { 3 };
+                for i in [0, second] {
+                    points[i] -= x;
+                    points[i + 1] -= y;
+                }
+            }
+        }
+        // Coordinates a PDF cannot hold are smaller ones, and the matrix larger
+        let largest = coords.iter().fold(0.0, |largest, value| max(largest, value.abs()));
+        if largest > 32000.0 {
+            let factor = largest / 1000.0;
+            for value in coords.iter_mut().chain(&mut own) {
+                *value /= factor;
+            }
+            m = multiply(&m, &[factor, 0.0, 0.0, factor, 0.0, 0.0]);
+        }
         let mut pieces = (t1 - t0) * (self.stops.len() + 1) as f64;
         if t1 - t0 > MAX_GRADIENT_COPIES || pieces.is_nan() || pieces > MAX_SHADING_PIECES {
             // Too many reflections or repeats to draw, or a count that is not
             // a number: padded instead
-            return self.fill_spread(SPREAD_PAD, state, operations, 0.0, spent);
+            return self.fill_spread(SPREAD_PAD, state, context, operations, 0.0, spent);
         }
         if !same {
             pieces *= 2.0; // The mask, as many pieces again
         }
         if spread != SPREAD_PAD && *spent as f64 + pieces > MAX_IMAGE_COPYING {
-            return self.fill_spread(SPREAD_PAD, state, operations, 0.0, spent);
+            return self.fill_spread(SPREAD_PAD, state, context, operations, 0.0, spent);
         }
         if *spent as f64 + pieces > MAX_IMAGE_PIECES {
             return None;
@@ -480,6 +588,22 @@ impl Gradient {
         fill.ramp = Some(Ramp { radial: self.radial, spread, coords: own, stops, span_coords: coords, span: [t0, t1] });
         Some(fill)
     }
+}
+
+/// The transform in the viewport, around its transform-origin when it has one,
+/// for whose lengths the state is
+pub(crate) fn transformed(
+    transform: &Matrix,
+    origin: &str,
+    viewport: [f64; 2],
+    state: impl FnOnce() -> State,
+) -> Matrix {
+    if origin.is_empty() {
+        return *transform;
+    }
+    let mut moved = state();
+    (moved.viewport, moved.transform, moved.origin) = (viewport, *transform, origin.into());
+    moved.transformed()
 }
 
 /// The entries of the shading of the stops of a gradient, of the coordinates and the
@@ -506,6 +630,12 @@ pub(crate) fn shading_dictionary(of: &[Stop], spread: u8, coords: &[f64], t0: f6
     let mut pieces: Vec<Piece> = Vec::new();
     let mut k = t0;
     while k < t1 {
+        if spread == SPREAD_PAD && k != 0.0 {
+            let stop = if k > 0.0 { last } else { first };
+            pieces.push(Piece { from: k, s0: stop, s1: stop });
+            k += 1.0;
+            continue;
+        }
         let reflected = spread == SPREAD_REFLECT && (k.abs() as i64) % 2 == 1;
         for pair in stops.windows(2) {
             let (a, b) = (pair[0], pair[1]);

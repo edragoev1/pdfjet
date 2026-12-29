@@ -9,16 +9,19 @@ use crate::page::{MITER_JOIN, PageRef};
 use crate::page_form::matrix_of;
 use crate::svg::{Drawn, append_operations, clip_to, draw_paths, draw_picture, form_box};
 use crate::svg_blend::{BlendMode, group_space};
-use crate::svg_filter::{Filter, Kind, Layer, Plane};
+use crate::svg_filter::{Filter, Input, Kind, Layer, Plane, Step};
 use crate::svg_gradient::{bounds, finite_inverse, fraction, max, min};
 use crate::svg_image::{
-    Builder, Clip, Matrix, NONE, SVG_MITER_LIMIT, SvgImage, SvgPath, multiply, new_path, transform_all, viewport_length,
+    Builder, Clip, Group, Matrix, NONE, SVG_MITER_LIMIT, SvgImage, SvgPath, clip_operations, multiply, new_path,
+    run_clips, transform_all, viewport_length,
 };
 use crate::svg_path_data::{PathOp, new_path_op};
 use crate::svg_picture::{Picture, PictureData};
-use crate::svg_raster::{MAX_FILTER_WORK, Raster};
-use crate::svg_recolor::{Recolorings, Steps, ids_of, recolored};
+use crate::svg_pixels::PixelStep;
+use crate::svg_raster::{GradientTables, MAX_FILTER_WORK, PictureSamples, Raster};
+use crate::svg_recolor::{Recolorings, Steps, ids_of, recolored, to_linear};
 use crate::svg_text_path::distance;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -38,9 +41,13 @@ const MAX_REACH: f64 = 2000.0;
 /// the space of the image and its viewport
 #[derive(Clone)]
 pub(crate) struct ElementFilter {
-    filter: Rc<Filter>,
-    matrix: Matrix,
-    viewport: [f64; 2],
+    pub(crate) filter: Rc<Filter>,
+    pub(crate) matrix: Matrix,
+    pub(crate) viewport: [f64; 2],
+    /// What it does not paint, but is in its bounding box
+    pub(crate) unpainted: Vec<Clip>,
+    /// A number of its own, and of its copies until one of them is moved
+    id: u64,
     /// What the filters it is in do to the colors it draws
     pub(crate) recolor: Steps,
     parts: Parts,
@@ -78,6 +85,17 @@ pub(crate) struct Filtering {
     pub(crate) work: i64,
     pictures: HashMap<Vec<u8>, Rc<PictureData>>,
     recolorings: Recolorings,
+    /// What the filters draw, by their numbers, in the user space of each
+    extents: HashMap<u64, Bounds>,
+    pub(crate) gradient_tables: GradientTables,
+    /// The pixels of the pictures, by their numbers, or None for those that
+    /// cannot be read
+    pub(crate) samples: HashMap<u64, (Rc<PictureData>, Option<Rc<PictureSamples>>)>,
+    /// Takes the colors of the masks that are in linear RGB to it
+    to_linear: Option<Steps>,
+    /// How much the image was scaled, and whether its size has units
+    pub(crate) factor: f64,
+    pub(crate) has_units: bool,
 }
 
 /// What a layer of a filter draws: the element, or its shape in one color,
@@ -110,8 +128,15 @@ enum Blurred {
 }
 
 impl ElementFilter {
-    pub(crate) fn new(filter: Rc<Filter>, matrix: Matrix, viewport: [f64; 2]) -> ElementFilter {
-        ElementFilter { filter, matrix, viewport, recolor: Vec::new(), parts: Parts::default() }
+    pub(crate) fn new(filter: Rc<Filter>, matrix: Matrix, viewport: [f64; 2], unpainted: Vec<Clip>) -> ElementFilter {
+        let (recolor, parts) = (Vec::new(), Parts::default());
+        ElementFilter { filter, matrix, viewport, unpainted, id: next_id(), recolor, parts }
+    }
+
+    /// Forgets what it drew, as what it draws was changed
+    pub(crate) fn forget(&mut self) {
+        self.parts = Parts::default();
+        self.id = next_id();
     }
 
     /// Whether a step of it blends its layers
@@ -128,20 +153,302 @@ impl ElementFilter {
     /// Moves the user space of the element by the matrix
     pub(crate) fn transform(&mut self, m: &Matrix) {
         self.matrix = multiply(m, &self.matrix);
-        self.parts = Parts::default();
+        self.forget();
     }
+}
+
+fn next_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Filtering {
     /// For a drawing of the image in the fonts, after the work given
     pub(crate) fn new(image: &SvgImage, fonts: &[Font], used: &[Option<FontId>], work: i64) -> Filtering {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         // An image with no filter needs no key
         let fonts_of = |id: &Option<FontId>| id.map(|id| (fonts[id].program.borrow().font.clone(), fonts[id].kerns()));
         let used = if image.has_filters() { used } else { &[] };
-        let drawing = image.has_switches().then(|| NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        let drawing = image.has_switches().then(next_id);
         let key = Rc::new(FilterKey { fonts: used.iter().map(fonts_of).collect(), drawing });
-        Filtering { key, work, pictures: HashMap::new(), recolorings: Recolorings::new(image.recolored.clone()) }
+        Filtering {
+            key,
+            work,
+            pictures: HashMap::new(),
+            recolorings: Recolorings::new(image.recolored.clone()),
+            extents: HashMap::new(),
+            gradient_tables: HashMap::new(),
+            samples: HashMap::new(),
+            to_linear: None,
+            factor: image.factor(),
+            has_units: image.has_units(),
+        }
+    }
+
+    /// What the mask of the group draws, in linear RGB, whose luminance is the
+    /// mask then, when it says so
+    pub(crate) fn mask_of<'p>(&mut self, group: &Group, mask: &'p [Clip]) -> Cow<'p, [Clip]> {
+        if !group.mask_linear {
+            return Cow::Borrowed(mask);
+        }
+        let steps = self.to_linear.get_or_insert_with(to_linear).clone();
+        self.recolorings.paths(&steps, mask, &mut self.work)
+    }
+
+    /// The box of the paths taken by the matrix, with their strokes or without
+    pub(crate) fn extent(&mut self, fonts: &[Font], paths: &[Clip], m: &Matrix, strokes: bool) -> Bounds {
+        let mut result = Bounds::NONE;
+        for path in paths {
+            let path = path.borrow();
+            if !path.is_chosen() || path.outside && !strokes {
+                continue;
+            }
+            if let Some(group) = &path.group {
+                result = result.with(match &path.filter {
+                    Some(element) if strokes => self.filtered_extent(fonts, element, &group.paths, m),
+                    _ => self.extent(fonts, &group.paths, m, strokes),
+                });
+                continue;
+            }
+            self.work += 1 + path.operations.len() as i64;
+            let mut width = 0.0;
+            if path.stroke != NONE {
+                width = path.stroke_width / 2.0;
+                if path.line_join == MITER_JOIN {
+                    width *= max(1.0, path.miter_limit);
+                }
+            }
+            let mut operations;
+            if let Some(text) = &path.text {
+                let text = text.borrow();
+                operations = Vec::new();
+                width = 0.0;
+                for run in text.runs.iter().filter(|run| run_clips(run)) {
+                    let Some(font) = run.font.map(|id| &fonts[id]) else { continue };
+                    for (x, y) in run.corners(font.get_ascent(run.font_size), font.get_descent(run.font_size)) {
+                        operations.push(new_path_op('L', x, y));
+                    }
+                    if run.stroke != NONE {
+                        width = max(width, run.stroke_width * SVG_MITER_LIMIT / 2.0);
+                    }
+                }
+                transform_all(&text.matrix, &mut operations);
+                width *= distance(text.matrix[0], text.matrix[1]);
+            } else {
+                operations = path.operations.clone();
+            }
+            transform_all(m, &mut operations);
+            if let Some((x0, y0, x1, y1)) = bounds(&operations) {
+                let mut own = Bounds([x0, y0, x1, y1]);
+                if strokes && width > 0.0 {
+                    own = own.wider(width * distance(m[0], m[2]), width * distance(m[1], m[3]));
+                }
+                result = result.with(own);
+            }
+        }
+        result
+    }
+
+    /// The bounding box of the element, in its user space, or None for one of
+    /// nothing whose filter needs one
+    pub(crate) fn bounds_of(
+        &mut self,
+        fonts: &[Font],
+        element: &ElementFilter,
+        paths: &[Clip],
+        inverse: &Matrix,
+    ) -> Option<Bounds> {
+        let painted = self.extent(fonts, paths, inverse, false);
+        let bx = painted.with(self.extent(fonts, &element.unpainted, inverse, false));
+        if bx.0[0] > bx.0[2] {
+            return element.filter.user_space.then_some(Bounds([0.0; 4]));
+        }
+        Some(bx)
+    }
+
+    /// The box, taken by the matrix, of what the filter of an element draws
+    fn filtered_extent(&mut self, fonts: &[Font], element: &ElementFilter, paths: &[Clip], m: &Matrix) -> Bounds {
+        let region = match self.extents.get(&element.id) {
+            Some(&region) => region,
+            None => {
+                // Once, as filters can be in filters
+                let region = self.drawn_region(fonts, element, paths).unwrap_or(Bounds::NONE);
+                self.extents.insert(element.id, region);
+                region
+            }
+        };
+        if region.is_empty() { Bounds::NONE } else { region.around(&multiply(m, &element.matrix)) }
+    }
+
+    /// The box of what the filter draws, in the user space of the element
+    fn drawn_region(&mut self, fonts: &[Font], element: &ElementFilter, paths: &[Clip]) -> Option<Bounds> {
+        let filter = &element.filter;
+        let inverse = finite_inverse(&element.matrix).filter(|_| !filter.steps.is_empty())?;
+        let bx = self.bounds_of(fonts, element, paths, &inverse)?;
+        let region = filter.region_of(element, bx)?;
+        if filter.unbounded {
+            let source = self.extent(fonts, paths, &inverse, true);
+            return Some(filter.list_box(element, bx, source));
+        }
+        Some(region)
+    }
+
+    /// Where the pixels are of the box, in the user space of the filter of the
+    /// path, or None for one of no size. The pixel is in points, and larger once
+    /// there is much to draw, of a cost for each pixel, or many channels are
+    /// kept, so that an image of many is drawn still.
+    pub(crate) fn place_of(
+        &self,
+        element: &ElementFilter,
+        bx: Bounds,
+        mut pixel: f64,
+        cost: i64,
+        channels: i64,
+    ) -> Option<RasterPlace> {
+        let m = &element.matrix;
+        let bx = bx.0;
+        let (across, down) = (distance(m[0], m[1]), distance(m[2], m[3]));
+        let (w, h) = ((bx[2] - bx[0]) * across, (bx[3] - bx[1]) * down);
+        let left = MAX_FILTER_WORK / 10 * 9 - self.work;
+        let most = 1024.max(MAX_PIXELS.min(left / cost).min(MAX_LIVE_PIXELS / channels.max(1))) as f64;
+        pixel = max(pixel, (w * h / most).sqrt());
+        pixel = max(pixel, max(w, h) / most);
+        let inverse = finite_inverse(m).filter(|_| w > 0.0 && h > 0.0 && !pixel.is_infinite())?;
+        let unit = [across / pixel, down / pixel];
+        Some(RasterPlace {
+            unit,
+            scale: 1.0 / pixel,
+            width: (w / pixel).ceil() as usize,
+            height: (h / pixel).ceil() as usize,
+            matrix: multiply(&[unit[0], 0.0, 0.0, unit[1], -bx[0] * unit[0], -bx[1] * unit[1]], &inverse),
+        })
+    }
+}
+
+/// The most pixels of channels that are kept at a time, in WebAssembly, whose
+/// memory is smaller, fewer
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_LIVE_PIXELS: i64 = 64000000;
+#[cfg(target_arch = "wasm32")]
+const MAX_LIVE_PIXELS: i64 = 16000000;
+
+/// Where the pixels of a filter are, and how many
+pub(crate) struct RasterPlace {
+    unit: [f64; 2],
+    scale: f64,
+    width: usize,
+    height: usize,
+    matrix: Matrix,
+}
+
+impl RasterPlace {
+    pub(crate) fn raster<'a>(&self, fonts: &'a [Font], filtering: &'a mut Filtering, outer_clips: usize) -> Raster<'a> {
+        let mut raster = Raster::new(fonts, filtering, self.width, self.height, self.matrix, self.scale);
+        (raster.unit, raster.outer_clips) = (self.unit, outer_clips);
+        raster
+    }
+
+    /// The matrix from the unit square to the pixels in the box, in the space of
+    /// the image
+    fn picture_matrix(&self, m: &Matrix, bx: Bounds) -> Matrix {
+        let (w, h) = (self.width as f64 / self.unit[0], self.height as f64 / self.unit[1]);
+        multiply(m, &[w, 0.0, 0.0, h, bx.0[0], bx.0[1]])
+    }
+}
+
+/// How many groups are in one another in the paths, each of which has pixels of
+/// its own as it is drawn
+pub(crate) fn nesting(paths: &[Clip]) -> i64 {
+    let deep = |path: &Clip| {
+        path.borrow()
+            .group
+            .as_ref()
+            .map_or(0, |group| 1 + nesting(&group.paths).max(group.mask.as_ref().map_or(0, |mask| nesting(mask))))
+    };
+    paths.iter().map(deep).max().unwrap_or(0)
+}
+
+impl Filter {
+    /// The region of the filter for an element of the bounding box, in its user
+    /// space, or None for one of no size
+    pub(crate) fn region_of(&self, element: &ElementFilter, bx: Bounds) -> Option<Bounds> {
+        if self.unbounded {
+            return Some(Bounds::ALL);
+        }
+        let bx = bx.0;
+        let (width, height) = (bx[2] - bx[0], bx[3] - bx[1]);
+        let [x, y, w, h] = if self.user_space {
+            let [vw, vh] = element.viewport;
+            [
+                viewport_length(Some(&self.x), vw, -0.1 * vw),
+                viewport_length(Some(&self.y), vh, -0.1 * vh),
+                viewport_length(Some(&self.w), vw, 1.2 * vw),
+                viewport_length(Some(&self.h), vh, 1.2 * vh),
+            ]
+        } else {
+            if !(width > 0.0 && height > 0.0) {
+                return None;
+            }
+            [
+                bx[0] + width * fraction(&self.x, -0.1),
+                bx[1] + height * fraction(&self.y, -0.1),
+                width * fraction(&self.w, 1.2),
+                height * fraction(&self.h, 1.2),
+            ]
+        };
+        (w > 0.0 && h > 0.0).then_some(Bounds([x, y, x + w, y + h]))
+    }
+
+    /// The work of the steps for each pixel that is more than that of others
+    pub(crate) fn cost(&self) -> i64 {
+        let of = |step: &Step| match &*step.pixels {
+            PixelStep { convolve: Some(c), .. } => 4 * c.kernel.len() as i64,
+            PixelStep { noise: Some(noise), .. } => 80 * noise.octaves,
+            PixelStep { light: Some(_), .. } => 60,
+            _ => 0,
+        };
+        self.steps.iter().map(of).sum()
+    }
+
+    /// The box that what the filter draws is in, or an endless one
+    pub(crate) fn drawn_box(&self, element: &ElementFilter, bx: Bounds, source: Bounds, pixel: [f64; 2]) -> Bounds {
+        if self.unbounded || self.exact {
+            return self.list_box(element, bx, source);
+        }
+        match self.reach(bx.0[2] - bx.0[0], bx.0[3] - bx.0[1]) {
+            Some((x, y)) if !source.is_empty() => source.wider(x + pixel[0], y + pixel[1]),
+            _ => Bounds::ALL,
+        }
+    }
+
+    /// How far the steps bring the element itself
+    fn source_reach(&self, width: f64, height: f64) -> (f64, f64) {
+        let (scale_x, scale_y) = if self.in_box { (width, height) } else { (1.0, 1.0) };
+        let (mut x, mut y) = (0.0, 0.0);
+        for step in self.steps.iter().filter(|step| step.moves_source()) {
+            let (mut dx, mut dy) = (0.0, 0.0);
+            if !matches!(step.inputs[0], Input::Step(_)) && step.reach(scale_x, scale_y, &mut dx, &mut dy).is_some() {
+                (x, y) = (max(x, dx), max(y, dy));
+            }
+        }
+        (x, y)
+    }
+
+    /// The box of all that the steps of a list of filters draw: each filter in
+    /// its region, and each function around what it is of
+    fn list_box(&self, element: &ElementFilter, bx: Bounds, source: Bounds) -> Bounds {
+        let (mut all, mut last) = (source, source);
+        for step in &self.steps {
+            if let Some(own) = &step.region {
+                last = own.region_of(element, bx).unwrap_or(Bounds::NONE);
+            } else {
+                let (mut x, mut y) = (0.0, 0.0);
+                if step.reach(1.0, 1.0, &mut x, &mut y).is_some() && !last.is_empty() {
+                    last = last.wider(x + 1.0, y + 1.0);
+                }
+            }
+            all = all.with(last);
+        }
+        all
     }
 }
 
@@ -151,20 +458,28 @@ pub(crate) struct Bounds(pub(crate) [f64; 4]);
 
 impl Bounds {
     /// The box of nothing
-    const NONE: Bounds = Bounds([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]);
+    pub(crate) const NONE: Bounds = Bounds([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]);
+    /// An endless box
+    pub(crate) const ALL: Bounds = Bounds([f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY]);
 
-    fn is_empty(&self) -> bool {
+    /// Whether the other is in the box
+    pub(crate) fn contains(self, other: Bounds) -> bool {
+        let (a, b) = (self.0, other.0);
+        other.is_empty() || b[0] >= a[0] && b[1] >= a[1] && b[2] <= a[2] && b[3] <= a[3]
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
         !(self.0[0] < self.0[2] && self.0[1] < self.0[3])
     }
 
     /// The box around both
-    fn with(self, other: Bounds) -> Bounds {
+    pub(crate) fn with(self, other: Bounds) -> Bounds {
         let (a, b) = (self.0, other.0);
         Bounds([min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])])
     }
 
     /// What is in both
-    fn within(self, other: Bounds) -> Bounds {
+    pub(crate) fn within(self, other: Bounds) -> Bounds {
         let (a, b) = (self.0, other.0);
         Bounds([max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])])
     }
@@ -212,7 +527,7 @@ impl Bounds {
     }
 
     /// The box as a path, taken by the matrix
-    fn operations(self, m: &Matrix) -> Vec<PathOp> {
+    pub(crate) fn operations(self, m: &Matrix) -> Vec<PathOp> {
         let bx = self.0;
         let mut b = Builder::default();
         for (i, (cx, cy)) in [(bx[0], bx[1]), (bx[2], bx[1]), (bx[2], bx[3]), (bx[0], bx[3])].into_iter().enumerate() {
@@ -224,57 +539,13 @@ impl Bounds {
     }
 }
 
-/// The box of the paths taken by the matrix, with their strokes or without
-fn extent(paths: &[Clip], m: &Matrix, strokes: bool, fonts: &[Font]) -> Bounds {
-    let mut result = Bounds::NONE;
-    for path in paths {
-        let path = path.borrow();
-        if !path.is_chosen() {
-            continue;
-        }
-        if let Some(group) = &path.group {
-            result = result.with(extent(&group.paths, m, strokes, fonts));
-            continue;
-        }
-        let mut width = 0.0;
-        if path.stroke != NONE {
-            width = path.stroke_width / 2.0;
-            if path.line_join == MITER_JOIN {
-                width *= max(1.0, path.miter_limit);
-            }
-        }
-        let mut operations;
-        if let Some(text) = &path.text {
-            let text = text.borrow();
-            operations = Vec::new();
-            width = 0.0;
-            for run in &text.runs {
-                let Some(font) = run.font.map(|id| &fonts[id]) else { continue };
-                if run.text.is_empty() || run.font_size.is_nan() || run.font_size <= 0.0 {
-                    continue;
-                }
-                for (x, y) in run.corners(font.get_ascent(run.font_size), font.get_descent(run.font_size)) {
-                    operations.push(new_path_op('L', x, y));
-                }
-                if run.stroke != NONE {
-                    width = max(width, run.stroke_width * SVG_MITER_LIMIT / 2.0);
-                }
-            }
-            transform_all(&text.matrix, &mut operations);
-            width *= distance(text.matrix[0], text.matrix[1]);
-        } else {
-            operations = path.operations.clone();
-        }
-        transform_all(m, &mut operations);
-        if let Some((x0, y0, x1, y1)) = bounds(&operations) {
-            let mut own = Bounds([x0, y0, x1, y1]);
-            if strokes && width > 0.0 {
-                own = own.wider(width * distance(m[0], m[2]), width * distance(m[1], m[3]));
-            }
-            result = result.with(own);
-        }
-    }
-    result
+/// Whether there is a text in the paths
+fn has_text(paths: &[Clip]) -> bool {
+    paths
+        .iter()
+        .map(|path| path.borrow())
+        .filter(|path| path.is_chosen())
+        .any(|path| path.text.is_some() || path.group.as_ref().is_some_and(|group| has_text(&group.paths)))
 }
 
 /// Whether nothing of what the paths draw is see-through
@@ -317,7 +588,7 @@ fn is_one_color(paths: &[Clip], found: &mut i64) -> bool {
         true
     };
     paths.iter().map(|path| path.borrow()).filter(|path| path.is_chosen()).all(|path| {
-        if path.filter.as_ref().is_some_and(|filter| !filter.recolor.is_empty()) {
+        if path.filter.is_some() {
             false
         } else if let Some(group) = &path.group {
             is_one_color(&group.paths, found)
@@ -413,47 +684,38 @@ fn filter_parts(
 ) -> Option<Vec<FilterPart>> {
     let (element, group) = (path.filter.as_ref()?, path.group.as_ref()?);
     let inverse = finite_inverse(&element.matrix)?;
-    let bx = extent(&group.paths, &inverse, false, fonts).0;
-    if bx[0] > bx[2] {
-        return Some(Vec::new()); // Nothing is drawn
-    }
     let filter = &element.filter;
-    let (width, height) = (bx[2] - bx[0], bx[3] - bx[1]);
-    let source = extent(&group.paths, &inverse, true, fonts);
+    if filter.steps.is_empty() {
+        return Some(Vec::new()); // A filter of nothing draws nothing
+    }
+    let Some(bx) = filtering.bounds_of(fonts, element, &group.paths, &inverse) else {
+        return Some(Vec::new()); // Nothing is drawn
+    };
+    let (width, height) = (bx.0[2] - bx.0[0], bx.0[3] - bx.0[1]);
+    let source = filtering.extent(fonts, &group.paths, &inverse, true);
     let mut visible = Bounds([-MAX_REACH, -MAX_REACH, 14400.0, 14400.0]);
     if !in_tile && image.width() > 0.0 && image.height() > 0.0 {
         visible = Bounds([0.0, 0.0, image.width(), image.height()]).wider(MAX_REACH, MAX_REACH);
     }
-    let mut region = visible.around(&inverse);
-    if !filter.unbounded {
-        let [x, y, w, h] = if filter.user_space {
-            let [vw, vh] = element.viewport;
-            [
-                viewport_length(Some(&filter.x), vw, -0.1 * vw),
-                viewport_length(Some(&filter.y), vh, -0.1 * vh),
-                viewport_length(Some(&filter.w), vw, 1.2 * vw),
-                viewport_length(Some(&filter.h), vh, 1.2 * vh),
-            ]
-        } else {
-            if !(width > 0.0 && height > 0.0) {
-                return None;
-            }
-            [
-                bx[0] + width * fraction(&filter.x, -0.1),
-                bx[1] + height * fraction(&filter.y, -0.1),
-                width * fraction(&filter.w, 1.2),
-                height * fraction(&filter.h, 1.2),
-            ]
-        };
-        if !(w > 0.0 && h > 0.0) {
-            return None;
-        }
-        region = region.within(Bounds([x, y, x + w, y + h]));
+    let Some(whole) = filter.region_of(element, bx) else {
+        return Some(Vec::new()); // One of no size draws nothing
+    };
+    let region = whole.within(visible.around(&inverse));
+    let opaque = are_opaque(&group.paths);
+    let place = Place { source, bounds: bx, region, whole, size: [width, height], in_tile };
+    let layers = filter.layers(width, height, opaque);
+    // A text stays one, though its shadow is then mixed with it in sRGB
+    if (!layers.exact || layers.mixes && !has_text(&group.paths))
+        && let Some(part) = pixel_layer(fonts, image, path, &place, filtering)
+    {
+        return Some(part.into_iter().collect());
     }
-    let layers = filter.layers(width, height)?;
+    if !layers.ok {
+        return None;
+    }
+    let layers = layers.drawn;
     let m = element.matrix;
     let (across, down) = (distance(m[0], m[1]), distance(m[2], m[3])); // Points in a unit
-    let opaque = are_opaque(&group.paths);
     let mut covered = false; // By the element itself, drawn after the layer
     let mut parts = Vec::with_capacity(layers.len());
     for layer in layers.iter().rev() {
@@ -474,7 +736,6 @@ fn filter_parts(
             }
         }
         let Some((dx, dy, alpha)) = sharp(plane, opaque) else {
-            let place = Place { source, region };
             match blur_layer(fonts, &place, path, layer, plane, filtering, &mut part) {
                 Blurred::Spent => return Some(Vec::new()),
                 Blurred::Nothing => {}
@@ -504,12 +765,67 @@ fn filter_parts(
     Some(parts)
 }
 
-/// Where a filter draws: the box of the element and that of the
-/// filter
+/// Where a filter draws, in the user space of the element: the box of the element
+/// with its strokes, its bounding box, and the region of the filter, what of it
+/// can be seen and all of it
 struct Place {
     source: Bounds,
+    bounds: Bounds,
     region: Bounds,
+    whole: Bounds,
+    size: [f64; 2],
+    in_tile: bool,
 }
+
+/// Draws all of the filter as a picture, for one whose layers are not what it
+/// is, or returns None when it cannot, as with a JPEG, which is not decoded.
+/// There is no part of a filter that draws nothing, or of an image with more to
+/// draw than MAX_FILTER_WORK.
+fn pixel_layer(
+    fonts: &[Font],
+    image: &SvgImage,
+    path: &SvgPath,
+    place: &Place,
+    filtering: &mut Filtering,
+) -> Option<Option<FilterPart>> {
+    let (element, group) = (path.filter.as_ref()?, path.group.as_ref()?);
+    let (m, filter) = (&element.matrix, &element.filter);
+    let pixel = [1.0 / distance(m[0], m[1]), 1.0 / distance(m[2], m[3])];
+    let mut bx = place.region.within(filter.drawn_box(element, place.bounds, place.source, pixel));
+    // The part of the element outside the region that a step moves or blurs into it
+    let (x, y) = filter.source_reach(place.size[0], place.size[1]);
+    if x > 0.0 || y > 0.0 {
+        let around = bx.wider(x + pixel[0], y + pixel[1]).within(place.source);
+        if !bx.is_empty() && !around.is_empty() {
+            bx = bx.with(around);
+        }
+    }
+    let (w, h) = (image.width(), image.height());
+    if !place.in_tile && w > 0.0 && h > 0.0 {
+        // What is farther out of the image than it is large is not seen
+        bx = bx.within(Bounds([0.0, 0.0, w, h]).wider(w, h).around(&finite_inverse(m)?));
+    }
+    if bx.is_empty() {
+        return Some(None);
+    }
+    let planes = 4 * (3 + filter.steps.len() as i64 + nesting(&group.paths));
+    let pixels = filtering.place_of(element, bx, FILTER_PIXEL, 64 * planes + filter.cost(), planes)?;
+    let mut raster = pixels.raster(fonts, filtering, path.clips.len());
+    let whole = if filter.unbounded { bx } else { place.whole };
+    let plane = raster.filtered(element, &group.paths, place.bounds, whole);
+    if raster.spent {
+        return Some(None);
+    }
+    if raster.unread {
+        return None;
+    }
+    let Some(data) = plane.and_then(|plane| raster.picture(&plane, 0)) else { return Some(None) };
+    let picture = Picture { data: PictureData::new(data), matrix: pixels.picture_matrix(m, bx) };
+    Some(Some(FilterPart { graphic: false, picture: Some(picture), ..FilterPart::plain() }))
+}
+
+/// A pixel of a filter that is drawn as pixels, in points
+const FILTER_PIXEL: f64 = 0.25;
 
 /// Draws a layer that needs a picture, as the part
 fn blur_layer(
@@ -533,20 +849,28 @@ fn blur_layer(
         across,
         down,
     };
-    if extents.of(plane).within(region).is_empty() {
+    let drawn = extents.of(plane).within(region);
+    filtering.work += 64 * extents.boxes.len() as i64; // Though nothing may be drawn
+    if drawn.is_empty() {
         return Blurred::Nothing;
     }
-    let all = extents.all.within(region);
-    if all.is_empty() {
+    let mut bx = extents.all.within(region);
+    if !region.contains(place.source) {
+        // What is outside the region and is blurred or moved into it is drawn too
+        let (x, y) = element.filter.source_reach(place.size[0], place.size[1]);
+        if x > 0.0 || y > 0.0 {
+            bx = extents.all.within(region.wider(x + 1.0 / across, y + 1.0 / down));
+            part.region = Some(region.operations(m));
+        }
+    }
+    if bx.is_empty() {
         return Blurred::Nothing;
     }
-    let bx = all.0;
     let mut pixel = extents.least / 8.0;
     if pixel == f64::INFINITY {
         pixel = 0.25; // It is not blurred, but grown or put together
     }
     pixel = max(MIN_PIXEL, min(MAX_PIXEL, pixel));
-    let (w, h) = ((bx[2] - bx[0]) * across, (bx[3] - bx[1]) * down);
     let mut colored = layer.graphic;
     let paths = filtering.recolorings.paths(&part.recolor, &group.paths, &mut filtering.work);
     if colored {
@@ -558,27 +882,14 @@ fn blur_layer(
     }
     // Coarser once there is much of it, so that an image of many is drawn still
     let mut cost = 64 * extents.boxes.len() as i64;
+    let mut channels = extents.boxes.len() as i64 + 2 + nesting(&group.paths);
     if colored {
         cost *= 4;
+        channels *= 4;
     }
-    let left = MAX_FILTER_WORK / 10 * 9 - filtering.work;
-    let most = 1024.max(MAX_PIXELS.min(left / cost)) as f64;
-    pixel = max(pixel, (w * h / most).sqrt());
-    pixel = max(pixel, max(w, h) / most);
-    let Some(inverse) = finite_inverse(m).filter(|_| w > 0.0 && h > 0.0 && !pixel.is_infinite()) else {
-        return Blurred::Nothing;
-    };
-    let unit = [across / pixel, down / pixel];
-    let matrix = multiply(&[unit[0], 0.0, 0.0, unit[1], -bx[0] * unit[0], -bx[1] * unit[1]], &inverse);
-    let (width, height) = ((w / pixel).ceil() as usize, (h / pixel).ceil() as usize);
-    let mut raster = Raster::new(fonts, width, height, matrix, 1.0 / pixel);
-    raster.unit = unit;
-    raster.outer_clips = path.clips.len();
-    raster.work = filtering.work;
-    raster.recolorings = std::mem::take(&mut filtering.recolorings);
+    let Some(pixels) = filtering.place_of(element, bx, pixel, cost, channels) else { return Blurred::Nothing };
+    let mut raster = pixels.raster(fonts, filtering, path.clips.len());
     let drawn = raster.drawn_plane(plane, &paths, colored);
-    filtering.work = raster.work;
-    filtering.recolorings = std::mem::take(&mut raster.recolorings);
     if raster.spent {
         return Blurred::Spent;
     }
@@ -598,8 +909,7 @@ fn blur_layer(
         _ => PictureData::new(image),
     };
     part.graphic = false;
-    let place = [width as f64 / unit[0], 0.0, 0.0, height as f64 / unit[1], bx[0], bx[1]];
-    part.picture = Some(Picture { data, matrix: multiply(m, &place) });
+    part.picture = Some(Picture { data, matrix: pixels.picture_matrix(m, bx) });
     Blurred::Drawn
 }
 
@@ -631,6 +941,10 @@ impl FilterPart {
     }
 }
 
+/// The work of a part of a filter that is drawn, for the forms and the masks
+/// that are written for it
+const PART_COST: i64 = 8000;
+
 const TOO_MANY_FILTERS: &str = "The shadows and the blurs of the SVG are too many to draw.";
 
 /// drawFilter: an element with a filter, its layers from the bottom. What is
@@ -652,6 +966,9 @@ pub(crate) fn draw_filter(p: &mut PageRef, image: &SvgImage, path: &SvgPath, dra
     for part in parts.iter().filter(|part| part.graphic) {
         // Counted, and made once for this drawing
         filtering.recolorings.paths(&part.recolor, &group.paths, &mut filtering.work);
+    }
+    if made {
+        filtering.work += parts.len() as i64 * (PART_COST + 20 * clip_operations(&path.clips));
     }
     if filtering.work > MAX_FILTER_WORK {
         p.core.fail(TOO_MANY_FILTERS);
@@ -684,9 +1001,15 @@ pub(crate) fn draw_filter(p: &mut PageRef, image: &SvgImage, path: &SvgPath, dra
         if let Some(&form) = forms.get(&key) {
             return form;
         }
+        // Without the clip paths of the element, which stay where they are when it
+        // is moved, and what is moved into the image from outside it
+        let (outer, reach) = (drawn.outer_clips, drawn.reach);
+        drawn.outer_clips = path.clips.len();
+        drawn.reach = [f(reach[0] + f(dx.ceil())), f(reach[1] + f(dy.ceil()))];
         p.begin_form();
         draw(p, drawn, recolor);
         let form = p.end_form(bx, group_space(path.isolated));
+        (drawn.outer_clips, drawn.reach) = (outer, reach);
         forms.insert(key, form);
         form
     };
@@ -711,16 +1034,24 @@ pub(crate) fn draw_filter(p: &mut PageRef, image: &SvgImage, path: &SvgPath, dra
             if part.is_plain() {
                 draw(p, drawn, &part.recolor);
             } else {
-                draw_filter_part(p, image, path, part, Forms { group: None, shape: None, bx });
+                draw_filter_part(p, image, path, part, Forms { group: None, shape: None, bx }, drawn);
             }
             continue;
         };
         let of_part = part.graphic && !part.recolor.is_empty();
         let group = if of_part { Some(form_of(p, drawn, &part.recolor, bx)) } else { shape };
         if !part.is_plain() {
-            draw_filter_part(p, image, path, part, Forms { group, shape, bx: Some(bx) });
+            draw_filter_part(p, image, path, part, Forms { group, shape, bx: Some(bx) }, drawn);
         } else if let Some(form) = group {
+            let clipped = path.clips.len() > drawn.outer_clips && image.clips_are_writable(&path.clips, p.height());
+            if clipped {
+                p.save_graphics_state();
+                clip_to(p, image, &path.clips, drawn);
+            }
             p.draw_form(form);
+            if clipped {
+                p.restore_graphics_state();
+            }
         }
     }
 }
@@ -736,7 +1067,7 @@ struct Forms {
 }
 
 /// drawFilterPart: a part of a filter that is not the element as it is
-fn draw_filter_part(p: &mut PageRef, image: &SvgImage, path: &SvgPath, part: &FilterPart, forms: Forms) {
+fn draw_filter_part(p: &mut PageRef, image: &SvgImage, path: &SvgPath, part: &FilterPart, forms: Forms, drawn: &Drawn) {
     let Forms { group, shape, bx } = forms;
     let height = p.height();
     if !image.clips_are_writable(&path.clips, height)
@@ -748,14 +1079,14 @@ fn draw_filter_part(p: &mut PageRef, image: &SvgImage, path: &SvgPath, part: &Fi
         let normal = FilterPart { blend: "", ..part.clone() };
         p.save_graphics_state();
         p.set_blend_mode(part.blend);
-        draw_filter_part(p, image, path, &normal, forms);
+        draw_filter_part(p, image, path, &normal, forms, drawn);
         p.restore_graphics_state();
         return;
     }
     if let (Some(cut), Some(shape), Some(bx)) = (part.cut, shape, bx) {
         let uncut = FilterPart { cut: None, ..part.clone() };
         p.begin_form();
-        draw_filter_part(p, image, path, &uncut, forms);
+        draw_filter_part(p, image, path, &uncut, forms, drawn);
         let form = p.end_form(bx, "/DeviceRGB");
         let inside = cut == Kind::In;
         let mut shape = shape;
@@ -776,11 +1107,12 @@ fn draw_filter_part(p: &mut PageRef, image: &SvgImage, path: &SvgPath, part: &Fi
         return;
     }
     if let Some(picture) = &part.picture {
-        let mut drawn = new_path(Bounds([0.0, 0.0, 1.0, 1.0]).operations(&picture.matrix));
-        drawn.fill_alpha = 1.0;
-        drawn.clips = path.clips.clone();
-        drawn.picture = Some(picture.clone());
-        draw_picture(p, image, &drawn);
+        let mut one = new_path(Bounds([0.0, 0.0, 1.0, 1.0]).operations(&picture.matrix));
+        one.fill_alpha = 1.0;
+        one.clips = path.clips.clone();
+        one.clips.extend(part.region.iter().map(|region| Rc::new(RefCell::new(new_path(region.clone())))));
+        one.picture = Some(picture.clone());
+        draw_picture(p, image, &one, drawn);
         return;
     }
     let matrix = [1.0, 0.0, 0.0, 1.0, f(part.dx), f(-part.dy)];
@@ -789,7 +1121,7 @@ fn draw_filter_part(p: &mut PageRef, image: &SvgImage, path: &SvgPath, part: &Fi
         return;
     }
     p.save_graphics_state();
-    clip_to(p, image, &path.clips);
+    clip_to(p, image, &path.clips, drawn);
     if let Some(region) = &part.region {
         append_operations(p, image, region, true);
         p.clip_path();

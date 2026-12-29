@@ -13,7 +13,7 @@ use crate::image::{ImageData, image_level};
 use crate::strings::trim_space;
 use crate::svg_filter::{LINEARIZED, from_linear};
 use crate::svg_gradient::{GradientFill, Ramp, Stop, max, min, shading_dictionary};
-use crate::svg_image::{Clip, NONE, SvgPath, SvgText, TextRun, attribute, parse_svg_numbers};
+use crate::svg_image::{Clip, NONE, SvgPath, SvgText, TextLine, TextRun, attribute, parse_svg_numbers};
 use crate::svg_path_data::parse_go_float;
 use crate::svg_pattern::{PatternFill, Tile, short};
 use crate::svg_picture::{Colors, Picture, PictureData};
@@ -89,7 +89,7 @@ fn bytes_of(c: i64) -> [u8; 3] {
     channels(c).map(|v| v as u8)
 }
 
-fn color_of(channels: [u8; 3]) -> i64 {
+pub(crate) fn color_of(channels: [u8; 3]) -> i64 {
     channels.iter().fold(0, |color, &v| color << 8 | i64::from(v))
 }
 
@@ -122,6 +122,13 @@ impl ColorStep {
             channel_of(value, self.linear)
         }))
     }
+}
+
+/// The step that takes the colors of sRGB to linear RGB
+pub(crate) fn to_linear() -> Steps {
+    let table: Table = std::array::from_fn(|i| ((u32::from(LINEARIZED[i]) + 128) / 257) as u8);
+    let tables = Some(Box::new([table; 3]));
+    ColorStep::new(&[0.0; 20], tables, false).into_iter().collect()
 }
 
 /// The color after all the steps
@@ -384,6 +391,7 @@ impl Recoloring {
                 stroke_gradient,
                 fill_pattern: run.fill_pattern.as_ref().map(|fill| self.pattern(fill, work)),
                 stroke_pattern: run.stroke_pattern.as_ref().map(|fill| self.pattern(fill, work)),
+                lines: run.lines.iter().map(|line| TextLine { fill: self.color(line.fill), ..line.clone() }).collect(),
                 ..run.clone()
             }
         })
@@ -489,7 +497,7 @@ impl Recoloring {
             let samples: Vec<u8> = (0..GRID * GRID * GRID).flat_map(|i| bytes(color(i))).collect();
             data.in_colors(Colors::Function(deflated(&samples, 6)))
         } else {
-            self.pixels(image, work).map_or_else(|| data.clone(), PictureData::new)
+            self.pixels(image, work).map_or_else(|| data.clone(), |image| data.in_pixels(image))
         };
         self.pictures.borrow_mut().insert(key, made.clone());
         made
@@ -499,46 +507,8 @@ impl Recoloring {
     /// with an alpha of its transparent color, or None for data that cannot be
     /// read
     fn pixels(&self, image: &ImageData, work: &mut i64) -> Option<ImageData> {
-        let (w, h) = (image.pixel_width as usize, image.pixel_height as usize);
-        *work = work.saturating_add((w * h) as i64 * 8 * self.steps.len() as i64);
-        if *work > MAX_FILTER_WORK {
-            return None;
-        }
-        let (bits, colors) = (image.bits_per_component, if image.color_space == "DeviceGray" { 1 } else { 3 });
-        let size = bits as usize / 8;
-        let row = w * colors * size;
-        let filtered = usize::from(image.decode_colors != 0); // The filter type of each row of a PNG
-        let length = h * (row + filtered);
-        let mut samples = crate::inflate::zlib_inflate(&image.stream, length, &String::new).ok()?;
-        if samples.len() != length {
-            return None;
-        }
-        if filtered != 0 {
-            samples = apply_predictor(samples, 15, colors as i64, bits.into(), w as i64);
-            if samples.len() != h * row {
-                return None;
-            }
-        }
-        let mut alpha = image.color_key_mask.as_ref().map(|_| vec![0u8; w * h]);
-        let mut pixels = vec![0u8; 3 * w * h];
-        // The colors made last, as most pixels are of a color of one near them
-        let mut known = vec![(-1, [0u8; 3]); 4096];
-        let to = pixels.as_chunks_mut::<3>().0.iter_mut();
-        for (i, (to, from)) in to.zip(samples.chunks_exact(colors * size)).enumerate() {
-            let c = color_of(if colors == 3 { [from[0], from[size], from[2 * size]] } else { [from[0]; 3] });
-            let slot = &mut known[((c ^ c >> 9) & 4095) as usize];
-            if slot.0 != c {
-                *slot = (c, bytes_of(self.color(c)));
-            }
-            *to = slot.1;
-            if let (Some(alpha), Some(mask)) = (&mut alpha, &image.color_key_mask) {
-                let sample = |k: usize| from[k * size..][..size].iter().fold(0, |v, &b| v << 8 | u32::from(b));
-                if (0..colors).any(|k| sample(k) != mask[2 * k]) {
-                    alpha[i] = 255;
-                }
-            }
-        }
-        let level = image_level(w, h);
+        let (pixels, alpha) = read_pixels(image, &self.steps, work)?;
+        let level = image_level(image.pixel_width as usize, image.pixel_height as usize);
         Some(ImageData {
             stream: deflated(&pixels, level),
             alpha: alpha.map(|alpha| deflated(&alpha, level)).or_else(|| image.alpha.clone()),
@@ -550,6 +520,56 @@ impl Recoloring {
             ..*image
         })
     }
+}
+
+/// The red, the green and the blue of each pixel of a PNG of 16 bits, or of red,
+/// green and blue, or of a BMP, after the steps, and the alpha that its
+/// transparent color makes, or None for data that cannot be read
+pub(crate) fn read_pixels(
+    image: &ImageData,
+    steps: &[Rc<ColorStep>],
+    work: &mut i64,
+) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+    let (w, h) = (image.pixel_width as usize, image.pixel_height as usize);
+    *work = work.saturating_add((w * h) as i64 * 8 * steps.len() as i64);
+    if *work > MAX_FILTER_WORK {
+        return None;
+    }
+    let (bits, colors) = (image.bits_per_component, if image.color_space == "DeviceGray" { 1 } else { 3 });
+    let size = bits as usize / 8;
+    let row = w * colors * size;
+    let filtered = usize::from(image.decode_colors != 0); // The filter type of each row of a PNG
+    let length = h * (row + filtered);
+    let mut samples = crate::inflate::zlib_inflate(&image.stream, length, &String::new).ok()?;
+    if samples.len() != length {
+        return None;
+    }
+    if filtered != 0 {
+        samples = apply_predictor(samples, 15, colors as i64, bits.into(), w as i64);
+        if samples.len() != h * row {
+            return None;
+        }
+    }
+    let mut alpha = image.color_key_mask.as_ref().map(|_| vec![0u8; w * h]);
+    let mut pixels = vec![0u8; 3 * w * h];
+    // The colors made last, as most pixels are of a color of one near them
+    let mut known = vec![(-1, [0u8; 3]); 4096];
+    let to = pixels.as_chunks_mut::<3>().0.iter_mut();
+    for (i, (to, from)) in to.zip(samples.chunks_exact(colors * size)).enumerate() {
+        let c = color_of(if colors == 3 { [from[0], from[size], from[2 * size]] } else { [from[0]; 3] });
+        let slot = &mut known[((c ^ c >> 9) & 4095) as usize];
+        if slot.0 != c {
+            *slot = (c, bytes_of(recolored(steps, c)));
+        }
+        *to = slot.1;
+        if let (Some(alpha), Some(mask)) = (&mut alpha, &image.color_key_mask) {
+            let sample = |k: usize| from[k * size..][..size].iter().fold(0, |v, &b| v << 8 | u32::from(b));
+            if (0..colors).any(|k| sample(k) != mask[2 * k]) {
+                alpha[i] = 255;
+            }
+        }
+    }
+    Some((pixels, alpha))
 }
 
 /// The color that part of the way from one to the other

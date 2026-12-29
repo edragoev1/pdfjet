@@ -7,7 +7,7 @@
 use crate::bytes::{crc32, exif_orientation, paeth, uint32};
 use crate::font::f;
 use crate::page::PageRef;
-use crate::pdf::Core;
+use crate::pdf::{Compliance, Core};
 use crate::svg_picture::Colors;
 
 pub(crate) const MAX_DECODED_LENGTH: usize = 256 << 20;
@@ -106,22 +106,23 @@ pub(crate) const ORIENTATION_MATRICES: [&str; 9] = [
 
 impl Image {
     pub fn new(core: &mut Core, data: &ImageData) -> Image {
-        Image::in_colors(core, data, &Colors::Own)
+        Image::in_colors(core, data, &Colors::Own, false)
     }
 
-    /// The image of the data in the colors
-    pub(crate) fn in_colors(core: &mut Core, data: &ImageData, colors: &Colors) -> Image {
-        Image::made(core, data, None, colors)
+    /// The image of the data in the colors, whose pixels are mixed when it is
+    /// drawn larger, or are squares
+    pub(crate) fn in_colors(core: &mut Core, data: &ImageData, colors: &Colors, interpolated: bool) -> Image {
+        Image::made(core, data, None, colors, interpolated)
     }
 
     /// The image of the data, given: its samples, or its JPEG, moved into
     /// the PDF, not copied again (the same bytes as new)
     pub fn from(core: &mut Core, mut data: ImageData) -> Image {
         let stream = std::mem::take(&mut data.stream);
-        Image::made(core, &data, Some(stream), &Colors::Own)
+        Image::made(core, &data, Some(stream), &Colors::Own, false)
     }
 
-    fn made(core: &mut Core, data: &ImageData, stream: Option<Vec<u8>>, colors: &Colors) -> Image {
+    fn made(core: &mut Core, data: &ImageData, stream: Option<Vec<u8>>, colors: &Colors, interpolated: bool) -> Image {
         let mut img = Image {
             obj_number: 0,
             x: 0.0,
@@ -131,7 +132,7 @@ impl Image {
             orientation: 0,
             alt_description: String::new(),
         };
-        img.add_image_to_pdf(core, data, stream, colors);
+        img.add_image_to_pdf(core, data, stream, colors, interpolated);
         if data.physical_width > 0.0 && data.physical_height > 0.0 {
             img.w = data.physical_width;
             img.h = data.physical_height;
@@ -192,17 +193,26 @@ impl Image {
         p.add_emc();
     }
 
-    fn add_image_to_pdf(&mut self, c: &mut Core, d: &ImageData, stream: Option<Vec<u8>>, colors: &Colors) {
+    fn add_image_to_pdf(
+        &mut self,
+        c: &mut Core,
+        d: &ImageData,
+        stream: Option<Vec<u8>>,
+        colors: &Colors,
+        interpolated: bool,
+    ) {
         if d.color_space == "DeviceCMYK" {
             c.fail(CMYK_REFUSED);
             return;
         }
+        // Not in a PDF/A, which does not allow it
+        let interpolate =
+            if interpolated && c.compliance != Compliance::PdfA3aUa1 { "/Interpolate true\n" } else { "" };
         if let Some(alpha) = &d.alpha {
             c.new_obj();
-            c.s(&format!(
-                "<<\n/Type /XObject\n/Subtype /Image\n/Filter /FlateDecode\n/Width {}\n/Height {}\n/ColorSpace /DeviceGray\n/BitsPerComponent 8\n/Length ",
-                d.pixel_width, d.pixel_height
-            ));
+            c.s("<<\n/Type /XObject\n/Subtype /Image\n/Filter /FlateDecode\n");
+            c.s(&format!("/Width {}\n/Height {}\n", d.pixel_width, d.pixel_height));
+            c.s(&format!("/ColorSpace /DeviceGray\n/BitsPerComponent 8\n{interpolate}/Length "));
             append_stream(c, alpha);
             self.obj_number = c.obj_number();
         }
@@ -244,7 +254,7 @@ impl Image {
         } else {
             c.s(&format!("/ColorSpace /{}\n", d.color_space));
         }
-        c.s(&format!("/BitsPerComponent {}\n", d.bits_per_component));
+        c.s(&format!("/BitsPerComponent {}\n{interpolate}", d.bits_per_component));
         if d.decode_colors != 0 {
             c.s(&format!(
                 "/DecodeParms <</Predictor 15 /Colors {} /BitsPerComponent {} /Columns {}>>\n",
@@ -918,7 +928,8 @@ fn png_channels(w: u32, h: u32, color_type: u32, depth: u32, has_palette: bool) 
 
 fn color_key_mask_of(chunk: &[u8], color_type: u32, bit_depth: u32) -> Option<Vec<u32>> {
     let components = if color_type == 0 { 1 } else { 3 };
-    if chunk.len() != 2 * components {
+    // A depth no PNG has is refused later, and is too far to shift by
+    if chunk.len() != 2 * components || bit_depth > 16 {
         return None;
     }
     let max = ((1u64 << bit_depth) - 1) as u32;

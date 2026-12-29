@@ -3,6 +3,7 @@
 //! always gives the same bytes.
 
 use crate::font::f;
+use crate::svg_gradient::max;
 use crate::trig;
 use std::f64::consts::PI;
 
@@ -44,22 +45,54 @@ fn set_cubic(op: &mut PathOp, x1: f64, y1: f64, x2: f64, y2: f64, x: f64, y: f64
     op.y = y;
 }
 
-const COMMANDS: &str = "MmLlHhVvQqTtCcSsAaZz";
+const COMMANDS: &[u8] = b"MmLlHhVvQqTtCcSsAaZz";
 
 pub fn is_svg_space(ch: char) -> bool {
     matches!(ch, ' ' | '\t' | '\n' | '\r')
 }
 
-pub fn after_exponent(n: &str) -> bool {
-    n.ends_with('e') || n.ends_with('E')
+/// How many numbers a command of path data takes, once or more often
+fn arguments_of(command: u8) -> usize {
+    match command.to_ascii_uppercase() {
+        b'M' | b'L' | b'T' => 2,
+        b'H' | b'V' => 1,
+        b'Q' | b'S' => 4,
+        b'C' => 6,
+        b'A' => 7,
+        _ => 0,
+    }
 }
 
-fn is_arc_flag(op: &Command) -> bool {
-    if op.cmd != 'A' && op.cmd != 'a' {
-        return false;
+/// Where the text goes on after white space
+fn skip_spaces(text: &[u8], i: usize) -> usize {
+    i + text[i..].iter().take_while(|&&ch| is_svg_space(ch.into())).count()
+}
+
+/// The end of the number that starts there, as SVG 1.1 section 8.3.9 writes it:
+/// sign, digits, point and exponent, or the start when none does. What follows
+/// may start another number, as in 10-3 and 1.5.5, or be an error, as in 5px.
+fn number_end(text: &[u8], start: usize) -> usize {
+    let digits = |i: usize| i + text[i..].iter().take_while(|ch| ch.is_ascii_digit()).count();
+    let signed = |i: usize| i + usize::from(matches!(text.get(i), Some(b'-' | b'+')));
+    let first = signed(start);
+    let mut end = digits(first);
+    let mut count = end - first;
+    if text.get(end) == Some(&b'.') {
+        let point = end;
+        end = digits(point + 1);
+        count += end - point - 1;
     }
-    let a = op.args.len() % 7;
-    a == 3 || a == 4
+    if count == 0 {
+        return start;
+    }
+    if let Some(b'e' | b'E') = text.get(end) {
+        let first = signed(end + 1);
+        let last = digits(first);
+        if last > first {
+            end = last;
+        }
+    }
+    end
 }
 
 /// A number of SVG: [+-]? (digits [. digits?] | . digits) ([eE] [+-]? digits)?
@@ -136,77 +169,97 @@ fn float(text: &str) -> Result<f64, String> {
     Ok(n)
 }
 
-/// The commands of the path data, each with its arguments. An argument is
-/// the characters of the text from where it starts to where it ends, none
-/// left out between: a slice of the text, not a String of its own.
-pub fn get_operations(path: &str) -> Vec<Command<'_>> {
-    let mut ops = Vec::new();
-    let mut op = Command { cmd: ' ', args: Vec::new() };
-    // The token, path[start..end], and whether it has a point
-    let (mut start, mut end, mut dot) = (0, 0, false);
-    let (mut token, mut started) = (false, false);
-    for (i, ch) in path.char_indices() {
-        let next = i + ch.len_utf8();
-        if COMMANDS.contains(ch) {
-            if token {
-                op.args.push(&path[start..end]);
+/// The commands of the path data, one by one, each when its arguments are read:
+/// an argument is a slice of the text. They end at the first error, after what
+/// is before it, as browsers do.
+pub struct Commands<'a> {
+    text: &'a str,
+    at: usize,
+    failed: bool,
+}
+
+pub fn get_operations(path: &str) -> Commands<'_> {
+    Commands { text: path, at: skip_spaces(path.as_bytes(), 0), failed: false }
+}
+
+impl<'a> Iterator for Commands<'a> {
+    type Item = Command<'a>;
+
+    fn next(&mut self) -> Option<Command<'a>> {
+        let text = self.text.as_bytes();
+        let is_command = |i: usize| text.get(i).is_some_and(|ch| COMMANDS.contains(ch));
+        if self.failed || !is_command(self.at) {
+            return None;
+        }
+        let mut op = Command { cmd: text[self.at].into(), args: Vec::new() };
+        let count = arguments_of(text[self.at]);
+        let mut i = skip_spaces(text, self.at + 1);
+        loop {
+            if count == 0 {
+                break;
             }
-            token = false;
-            if started {
-                ops.push(op);
+            let argument = op.args.len() % count;
+            if !op.args.is_empty() && argument == 0 && (i == text.len() || is_command(i)) {
+                break;
             }
-            op = Command { cmd: ch, args: Vec::new() };
-            started = true;
-        } else if is_svg_space(ch) || ch == ',' {
-            if token {
-                op.args.push(&path[start..end]);
+            let mut end = number_end(text, i);
+            if count == 7 && (argument == 3 || argument == 4) {
+                // A flag of an arc is one character, which needs no separator
+                // from what follows: 10 10 0 0120 20
+                end = i + usize::from(matches!(text.get(i), Some(b'0' | b'1')));
             }
-            token = false;
-        } else if ch == '-' || ch == '+' {
-            if token && !after_exponent(&path[start..end]) {
-                op.args.push(&path[start..end]);
-                token = false;
+            if end == i {
+                self.failed = true;
+                op.args.truncate(op.args.len() - argument);
+                break;
             }
-            if !token {
-                (start, dot) = (i, false);
+            op.args.push(&self.text[i..end]);
+            i = skip_spaces(text, end);
+            if text.get(i) == Some(&b',') {
+                i = skip_spaces(text, i + 1);
             }
-            token = true;
-            end = next;
-        } else if ch == '.' {
-            if token && dot {
-                op.args.push(&path[start..end]);
-                token = false;
-            }
-            if !token {
-                start = i;
-            }
-            token = true;
-            dot = true;
-            end = next;
-        } else if !token && is_arc_flag(&op) && (ch == '0' || ch == '1') {
-            op.args.push(&path[i..next]);
-        } else {
-            if !token {
-                (start, dot) = (i, false);
-            }
-            token = true;
-            end = next;
+        }
+        self.at = i;
+        (!self.failed || !op.args.is_empty()).then_some(op)
+    }
+}
+
+/// The numbers of a list, up to the first error, and whether there is none
+pub(crate) fn svg_points(text: &str) -> (Vec<f64>, bool) {
+    let bytes = text.as_bytes();
+    let mut numbers = Vec::new();
+    let mut i = skip_spaces(bytes, 0);
+    let mut comma = false;
+    while i < bytes.len() {
+        let end = number_end(bytes, i);
+        let number = if end == i { None } else { parse_go_float(&text[i..end], false) };
+        let Some(number) = number else { return (numbers, false) };
+        numbers.push(number);
+        i = skip_spaces(bytes, end);
+        comma = bytes.get(i) == Some(&b',');
+        if comma {
+            i = skip_spaces(bytes, i + 1);
         }
     }
-    if token {
-        op.args.push(&path[start..end]);
-    }
-    if started {
-        ops.push(op);
-    }
-    ops
+    (numbers, !comma)
+}
+
+/// The operations of PDF of the path data, up to its first error
+pub(crate) fn path_operations(data: &str) -> Vec<PathOp> {
+    to_pdf(get_operations(data)).0
 }
 
 /// The operations made those of PDF: M, L, C and Z, absolute. Of the last
 /// operation, what a T or an S after it reflects: the command it was made
-/// of, and the control point of a quadratic curve
-pub fn to_pdf(list: &[Command]) -> Result<Vec<PathOp>, String> {
+/// of, and the control point of a quadratic curve. Those up to an argument that
+/// is not a number are returned with an error.
+pub fn to_pdf<'a>(list: impl IntoIterator<Item = Command<'a>>) -> (Vec<PathOp>, Result<(), String>) {
     let mut ops: Vec<PathOp> = Vec::new();
+    let read = add_operations(list, &mut ops);
+    (ops, read)
+}
+
+fn add_operations<'a>(list: impl IntoIterator<Item = Command<'a>>, ops: &mut Vec<PathOp>) -> Result<(), String> {
     let mut last = new_path_op(' ', 0.0, 0.0);
     let (mut from, mut q) = ('\0', (0.0, 0.0));
     let (mut x0, mut y0) = (0.0, 0.0);
@@ -382,7 +435,7 @@ pub fn to_pdf(list: &[Command]) -> Result<Vec<PathOp>, String> {
                         y = f(y + last.y);
                     }
                     // An arc that draws nothing leaves the last as it is
-                    if let Some(p) = add_arc(&mut ops, &last, rx, ry, rotation, large_arc, sweep, x, y) {
+                    if let Some(p) = add_arc(ops, &last, rx, ry, rotation, large_arc, sweep, x, y) {
                         (last, from, q) = (p, '\0', (0.0, 0.0));
                     }
                     i += 7;
@@ -400,7 +453,7 @@ pub fn to_pdf(list: &[Command]) -> Result<Vec<PathOp>, String> {
             from = op.cmd.to_ascii_uppercase();
         }
     }
-    Ok(ops)
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -443,7 +496,7 @@ fn add_arc(
         let ry2 = ry * ry;
         let num = rx2 * ry2 - rx2 * y1p * y1p - ry2 * x1p * x1p;
         let den = rx2 * y1p * y1p + ry2 * x1p * x1p;
-        coef = (0.0f64).max(num / den).sqrt();
+        coef = max(0.0, num / den).sqrt();
         if large_arc == sweep {
             coef = -coef;
         }

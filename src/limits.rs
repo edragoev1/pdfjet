@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 pub const MAX_LAYOUT_BYTES: usize = 1 << 20;
 pub const MAX_PNG_PIXELS: u64 = 500_000;
-pub const MAX_SVG_COST: i64 = 10_000;
+pub const MAX_SVG_COST: i64 = 15_000;
 pub const MAX_SVG_BYTES: usize = 256 << 10;
 
 fn images_of(document: &Value) -> Vec<(&String, &Value)> {
@@ -120,7 +120,7 @@ pub fn check_image_limits(document: &Value) -> Option<String> {
                 cost += crate::svg_cost::svg_cost(&bytes, MAX_SVG_COST - cost + 1);
                 if cost > MAX_SVG_COST {
                     return Some(format!(
-                        "image {}: the SVGs of a document may draw about 500 elements, or paths of 5,000 points, in all; a photo is a JPEG",
+                        "image {}: the SVGs of a document may draw about 750 elements, or paths of 7,500 points, in all; a photo is a JPEG",
                         quote(name)
                     ));
                 }

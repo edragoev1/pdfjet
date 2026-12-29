@@ -4,7 +4,7 @@
 //! Markdown to PDF reads it) has it drawn in a regular font and a bold one.
 
 use crate::draw::{Drawing, El};
-use crate::fastfloat::{NOT_WRITABLE, format_float32, is_writable};
+use crate::fastfloat::{format_float32, is_writable};
 use crate::font::{FontId, f};
 use crate::image::ORIENTATION_MATRICES;
 use crate::page::{BUTT, MITER_JOIN, PageRef};
@@ -14,8 +14,8 @@ use crate::svg_blend::group_space;
 use crate::svg_filter_draw::{ElementFilter, Filtering, append_box, draw_filter};
 use crate::svg_gradient::{GradientFill, bounds, inverse};
 use crate::svg_image::{
-    BLACK, Clip, Group, NONE, SVG_MITER_LIMIT, SvgImage, SvgPath, SvgText, dash_phase, decode_svg, multiply, run_clips,
-    stroke_reach,
+    BLACK, Clip, Group, LINE_THROUGH, NONE, OVERLINE, SVG_MITER_LIMIT, SvgImage, SvgPath, SvgText, TextRun, UNDERLINE,
+    dash_phase, decode_svg, determinant, multiply, new_path, run_clips, stroke_reach, transform_all,
 };
 use crate::svg_path_data::PathOp;
 use crate::svg_pattern::{PatternFill, Tile};
@@ -153,7 +153,14 @@ pub(crate) fn draw_svg_in_fonts(
     // a document that counts it
     let work = p.core.svg_filter_work.unwrap_or(0);
     let filtering = Filtering::new(image, p.fonts, &used, work);
-    let mut drawing = Drawn { spent: image.shading_pieces(), tiles: HashMap::new(), in_tile: false, filtering };
+    let mut drawing = Drawn {
+        spent: image.shading_pieces(),
+        tiles: HashMap::new(),
+        in_tile: false,
+        outer_clips: 0,
+        reach: [0.0; 2],
+        filtering,
+    };
     for path in &paths {
         draw_any(p, image, path, &mut drawing);
     }
@@ -181,6 +188,10 @@ pub(crate) struct Drawn {
     spent: i64,
     tiles: HashMap<*const Tile, i64>,
     pub(crate) in_tile: bool,
+    /// The clip paths of what a filter draws, not of each thing in it
+    pub(crate) outer_clips: usize,
+    /// How far outside the image what filters move into it is
+    pub(crate) reach: [f64; 2],
     pub(crate) filtering: Filtering,
 }
 
@@ -223,7 +234,7 @@ fn draw_any(p: &mut PageRef, image: &SvgImage, path: &SvgPath, drawn: &mut Drawn
     } else if let Some(text) = &path.text {
         draw_text(p, image, &text.borrow(), &path.clips, drawn);
     } else if path.picture.is_some() {
-        draw_picture(p, image, path);
+        draw_picture(p, image, path, drawn);
     } else {
         draw_path(p, image, path, drawn);
     }
@@ -246,8 +257,12 @@ fn draw_group(p: &mut PageRef, image: &SvgImage, path: &SvgPath, group: &Group, 
     }
     let Some(bx) = form_box(p, image, drawn) else { return };
     let mask = group.mask.as_ref().map(|paths| {
+        // The paths of a mask have its clip paths alone
+        let outer_clips = std::mem::take(&mut drawn.outer_clips);
         p.begin_form();
-        draw_paths(p, image, paths, drawn);
+        let paths = drawn.filtering.mask_of(group, paths);
+        draw_paths(p, image, &paths, drawn);
+        drawn.outer_clips = outer_clips;
         p.end_form(bx, "/DeviceRGB")
     });
     p.begin_form();
@@ -271,14 +286,16 @@ fn draw_group(p: &mut PageRef, image: &SvgImage, path: &SvgPath, group: &Group, 
 /// formBox: the bounding box of the forms of the image on the page, the image,
 /// outside which nothing is drawn, or, of an image of no known size or of what
 /// a pattern draws, which its tiling puts in the image, more than a page; None
-/// for one a PDF cannot hold
+/// for one a PDF cannot hold. It is larger by what filters move into the image.
 pub(crate) fn form_box(p: &PageRef, image: &SvgImage, drawn: &Drawn) -> Option<[f64; 4]> {
     let (w, h) = (image.width(), image.height());
     if drawn.in_tile || w <= 0.0 || h <= 0.0 {
         return Some([-14400.0, -14400.0, 14400.0, 14400.0]);
     }
     let top = p.height() - image.y;
-    let bx = [f(image.x.floor()), f((top - h).floor()), f((image.x + w).ceil()), f(top.ceil())];
+    let [x, y] = drawn.reach;
+    let bx =
+        [f(f(image.x.floor()) - x), f(f((top - h).floor()) - y), f(f((image.x + w).ceil()) + x), f(f(top.ceil()) + y)];
     bx.iter().all(|&v| is_writable(v)).then_some(bx)
 }
 
@@ -293,10 +310,7 @@ fn paint_gradient(
     drawn: &Drawn,
     paint: impl Fn(&mut PageRef),
 ) {
-    let Some(matrix) = gradient_matrix(p, image, gradient) else {
-        p.core.fail(NOT_WRITABLE);
-        return;
-    };
+    let Some(matrix) = gradient_matrix(p, image, gradient) else { return };
     let Some(bx) = form_box(p, image, drawn) else { return };
     let form = |p: &mut PageRef, shading: &str, group: &str| {
         p.begin_form();
@@ -384,11 +398,13 @@ fn paint_pattern(
         Some(&form) => form,
         None => {
             let in_tile = std::mem::replace(&mut drawn.in_tile, true);
+            let outer_clips = std::mem::take(&mut drawn.outer_clips);
             let Some(tile_box) = form_box(p, image, drawn) else { return };
             p.begin_form();
+            p.set_alphas(1.0, 1.0); // The opacity of the shape is that of the tiling, not of the tile too
             draw_paths(p, image, &fill.tile.paths, drawn);
             let form = p.end_form(tile_box, "");
-            drawn.in_tile = in_tile;
+            (drawn.in_tile, drawn.outer_clips) = (in_tile, outer_clips);
             drawn.tiles.insert(Rc::as_ptr(&fill.tile), form);
             form
         }
@@ -417,7 +433,7 @@ fn paint_pattern(
 }
 
 /// drawPicture: the picture of an image element
-pub(crate) fn draw_picture(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
+pub(crate) fn draw_picture(p: &mut PageRef, image: &SvgImage, path: &SvgPath, drawn: &Drawn) {
     let Some(picture) = &path.picture else { return };
     let m = picture.matrix;
     let matrix =
@@ -427,7 +443,7 @@ pub(crate) fn draw_picture(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
     }
     let name = p.picture_name(&picture.data);
     p.save_graphics_state();
-    clip_to(p, image, &path.clips);
+    clip_to(p, image, &path.clips, drawn);
     if path.fill_alpha < 1.0 {
         p.set_alphas(path.fill_alpha, path.fill_alpha);
     }
@@ -442,7 +458,7 @@ pub(crate) fn draw_picture(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
 /// The dashes of the stroke of the path
 fn append_dash(p: &mut PageRef, path: &SvgPath) {
     p.s("[");
-    for (i, &l) in path.dash_array.iter().flatten().enumerate() {
+    for (i, &l) in path.dash_array.iter().flat_map(|dashes| dashes.iter()).enumerate() {
         if i > 0 {
             p.s(" ");
         }
@@ -467,7 +483,7 @@ fn draw_path(p: &mut PageRef, image: &SvgImage, path: &SvgPath, drawn: &mut Draw
     let state = alpha || line_cap || line_join || miter || dash || !path.clips.is_empty();
     if state {
         p.save_graphics_state();
-        clip_to(p, image, &path.clips);
+        clip_to(p, image, &path.clips, drawn);
         if dash {
             append_dash(p, path);
         }
@@ -484,6 +500,18 @@ fn draw_path(p: &mut PageRef, image: &SvgImage, path: &SvgPath, drawn: &mut Draw
             p.float(path.miter_limit);
             p.s(" M\n");
         }
+    }
+    let opaque = path.fill_alpha == 1.0 && path.stroke_alpha == 1.0;
+    if fill && stroke && path.paints_at_once() && (path.knocks || opaque) {
+        p.set_brush_color(path.fill);
+        p.set_pen_color(path.stroke);
+        p.set_pen_width(path.stroke_width);
+        append_operations(p, image, &path.operations, true);
+        p.s(if path.even_odd { "B*\n" } else { "B\n" });
+        if state {
+            p.restore_graphics_state();
+        }
+        return;
     }
     for pass in 0..2 {
         let stroke_pass = (pass == 0) == path.stroke_first;
@@ -518,14 +546,22 @@ fn draw_path(p: &mut PageRef, image: &SvgImage, path: &SvgPath, drawn: &mut Draw
                 p.s(" M\n");
             }
             p.set_pen_width(path.stroke_width);
-            append_operations(p, image, &path.operations, true);
-            p.stroke_path();
+            stroke_path(p, image, path);
         };
         if stroke_pass
             && stroke
             && let Some(pattern) = &path.stroke_pattern
         {
+            // A tiling is drawn with the alpha of a fill, whatever it strokes
+            let own = alpha && path.stroke_alpha != path.fill_alpha;
+            if own {
+                p.save_graphics_state();
+                p.set_alphas(path.stroke_alpha, path.stroke_alpha);
+            }
             paint_pattern(p, image, pattern, true, drawn, paint);
+            if own {
+                p.restore_graphics_state();
+            }
         } else if stroke_pass
             && stroke
             && let Some(gradient) = &path.stroke_gradient
@@ -534,13 +570,39 @@ fn draw_path(p: &mut PageRef, image: &SvgImage, path: &SvgPath, drawn: &mut Draw
         } else if stroke_pass && stroke {
             p.set_pen_color(path.stroke);
             p.set_pen_width(path.stroke_width);
-            append_operations(p, image, &path.operations, true);
-            p.stroke_path();
+            stroke_path(p, image, path);
         }
     }
     if state {
         p.restore_graphics_state();
     }
+}
+
+/// Strokes the path, with a pen that is not round when the transform of its
+/// element is not as large across as it is down
+fn stroke_path(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
+    if let Some([a, b, c, d]) = path.pen {
+        // The pen is that of the matrix, and the path goes through its inverse
+        let m = [a, b, c, d, 0.0, 0.0];
+        let mut operations = path.operations.clone();
+        transform_all(&inverse(&m), &mut operations);
+        let (left, top) = (image.x, p.height() - image.y);
+        let x = f(left - m[0] * left + m[2] * top);
+        let y = f(top + m[1] * left - m[3] * top);
+        if determinant(&m) != 0.0 && image.are_writable(&operations, p.height()) && is_writable(x) && is_writable(y) {
+            p.save_graphics_state();
+            p.s(&matrix_of(&[f(a), f(-b), f(-c), f(d), x, y]));
+            p.s(" cm\n");
+            append_operations(p, image, &operations, true);
+            p.stroke_path();
+            p.restore_graphics_state();
+            return;
+        }
+    }
+    // Z closes a subpath, and the path is stroked once, all of its subpaths
+    // together, as SVG strokes it
+    append_operations(p, image, &path.operations, true);
+    p.stroke_path();
 }
 
 /// gradientMatrix: the matrix from the space of the gradient's coordinates to
@@ -560,10 +622,7 @@ fn gradient_matrix(p: &PageRef, image: &SvgImage, gradient: &GradientFill) -> Op
 fn fill_gradient(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
     let Some(gradient) = &path.gradient else { return };
     let height = p.height();
-    let Some(mut cm) = gradient_matrix(p, image, gradient) else {
-        p.core.fail(NOT_WRITABLE);
-        return;
-    };
+    let Some(mut cm) = gradient_matrix(p, image, gradient) else { return };
     cm.push_str(" cm\n");
     p.save_graphics_state();
     if let Some(mask) = &gradient.mask
@@ -587,9 +646,10 @@ fn fill_gradient(p: &mut PageRef, image: &SvgImage, path: &SvgPath) {
     p.restore_graphics_state();
 }
 
-/// clip: the clip paths, each a path of shapes or the glyphs of its texts
-pub(crate) fn clip_to(p: &mut PageRef, image: &SvgImage, clips: &[Clip]) {
-    for clip in clips {
+/// clip: the clip paths, each a path of shapes or the glyphs of its texts, but for
+/// those of what a filter draws, which it is clipped to as one
+pub(crate) fn clip_to(p: &mut PageRef, image: &SvgImage, clips: &[Clip], drawn: &Drawn) {
+    for clip in clips.iter().skip(drawn.outer_clips) {
         let c = clip.borrow();
         if !c.parts.is_empty() {
             p.begin_svg_clip_text();
@@ -612,122 +672,165 @@ pub(crate) fn clip_to(p: &mut PageRef, image: &SvgImage, clips: &[Clip]) {
     }
 }
 
-/// drawText: each run of the text, filled and stroked as its paint-order
-/// says, in the text matrix of its place, as drawText
+/// drawText: each run of the text, with its lines under and over it
 fn draw_text(p: &mut PageRef, image: &SvgImage, text: &SvgText, clips: &[Clip], drawn: &mut Drawn) {
     let m = &text.matrix;
     let scale = (m[0] * m[3] - m[1] * m[2]).abs().sqrt();
     for run in &text.runs {
-        if run.text.is_empty() || run.font_size.is_nan() || run.font_size <= 0.0 {
+        if run.drawn().is_empty() || run.font_size.is_nan() || run.font_size <= 0.0 {
             continue;
         }
-        let pieces = image.text_pieces(text, run, p.height());
-        let writable = image.clips_are_writable(clips, p.height())
-            && is_writable(run.font_size)
-            && !pieces.is_empty()
-            && pieces_are_writable(&pieces);
-        let stroke_width = f(run.stroke_width * scale);
-        let mut fill = run.fill != NONE && run.fill_alpha > 0.0;
-        let mut stroke =
-            run.stroke != NONE && run.stroke_alpha > 0.0 && stroke_width > 0.0 && is_writable(stroke_width);
-        if !writable || (!fill && !stroke) {
-            continue;
+        draw_lines(p, image, text, run, UNDERLINE | OVERLINE, clips, drawn);
+        draw_run(p, image, text, run, scale, clips, drawn);
+        draw_lines(p, image, text, run, LINE_THROUGH, clips, drawn);
+    }
+}
+
+/// drawLines: the text-decoration of the elements around the run that are in
+/// another color than it, those of the kinds
+fn draw_lines(
+    p: &mut PageRef,
+    image: &SvgImage,
+    text: &SvgText,
+    run: &TextRun,
+    kinds: u8,
+    clips: &[Clip],
+    drawn: &mut Drawn,
+) {
+    for line in run.lines.iter().filter(|line| !line.own && line.kinds & kinds != 0 && line.fill != NONE) {
+        let mut path = new_path(run.lines_of(p.fonts, line, kinds));
+        transform_all(&text.matrix, &mut path.operations);
+        (path.fill, path.fill_alpha) = (line.fill, line.alpha);
+        path.miter_limit = SVG_MITER_LIMIT;
+        path.clips = clips.to_vec();
+        draw_path(p, image, &path, drawn);
+    }
+}
+
+/// drawRun: the characters of the run, filled and stroked as its paint-order
+/// says, in the text matrix of its place
+fn draw_run(
+    p: &mut PageRef,
+    image: &SvgImage,
+    text: &SvgText,
+    run: &TextRun,
+    scale: f64,
+    clips: &[Clip],
+    drawn: &mut Drawn,
+) {
+    let pieces = image.text_pieces(text, run, p.height());
+    let writable = image.clips_are_writable(clips, p.height())
+        && is_writable(run.font_size)
+        && !pieces.is_empty()
+        && pieces_are_writable(&pieces);
+    let stroke_width = f(run.stroke_width * scale);
+    let mut fill = run.fill != NONE && run.fill_alpha > 0.0;
+    let mut stroke = run.stroke != NONE && run.stroke_alpha > 0.0 && stroke_width > 0.0 && is_writable(stroke_width);
+    if !writable || (!fill && !stroke) {
+        return;
+    }
+    let (fill_color, fill_alpha, fill_gradient) = match &run.fill_gradient {
+        Some(g) if fill => text.gradient(g, run.fill, run.fill_alpha, 0.0, &mut drawn.spent),
+        _ => (run.fill, run.fill_alpha, None),
+    };
+    let (stroke_color, stroke_alpha, stroke_gradient) = match &run.stroke_gradient {
+        Some(g) if stroke => {
+            let reach = stroke_reach(run.stroke_width, run.miter_limit);
+            text.gradient(g, run.stroke, run.stroke_alpha, reach, &mut drawn.spent)
         }
-        let (fill_color, fill_alpha, fill_gradient) = match &run.fill_gradient {
-            Some(g) if fill => text.gradient(p.fonts, g, run.fill, run.fill_alpha, 0.0, &mut drawn.spent),
-            _ => (run.fill, run.fill_alpha, None),
-        };
-        let (stroke_color, stroke_alpha, stroke_gradient) = match &run.stroke_gradient {
-            Some(g) if stroke => {
-                let reach = stroke_reach(run.stroke_width, run.miter_limit);
-                text.gradient(p.fonts, g, run.stroke, run.stroke_alpha, reach, &mut drawn.spent)
-            }
-            _ => (run.stroke, run.stroke_alpha, None),
-        };
-        let mut stroke_pattern = None;
-        if stroke && let Some(pattern) = &run.stroke_pattern {
-            stroke_pattern = text.pattern(p.fonts, pattern);
-            stroke = stroke_pattern.is_some();
-            if !stroke && !fill {
-                continue;
-            }
+        _ => (run.stroke, run.stroke_alpha, None),
+    };
+    let mut stroke_pattern = None;
+    if stroke && let Some(pattern) = &run.stroke_pattern {
+        stroke_pattern = text.pattern(pattern);
+        stroke = stroke_pattern.is_some();
+        if !stroke && !fill {
+            return;
         }
-        let mut fill_pattern = None;
-        if fill && let Some(pattern) = &run.fill_pattern {
-            fill_pattern = text.pattern(p.fonts, pattern);
-            fill = fill_pattern.is_some();
-            if !fill && !stroke {
-                continue;
-            }
+    }
+    let mut fill_pattern = None;
+    if fill && let Some(pattern) = &run.fill_pattern {
+        fill_pattern = text.pattern(pattern);
+        fill = fill_pattern.is_some();
+        if !fill && !stroke {
+            return;
         }
-        let alpha = (fill && fill_alpha < 1.0) || (stroke && stroke_alpha < 1.0);
-        let line_join = stroke && run.line_join != MITER_JOIN;
-        let miter = stroke && run.line_join == MITER_JOIN && run.miter_limit != SVG_MITER_LIMIT;
-        let state = alpha || line_join || miter || !clips.is_empty();
-        if state {
-            p.save_graphics_state();
-            clip_to(p, image, clips);
-            if alpha {
-                p.set_alphas(stroke_alpha, fill_alpha);
-            }
-            if line_join {
-                p.set_line_join_style(run.line_join);
-            }
-            if miter {
-                p.float(run.miter_limit);
-                p.s(" M\n");
-            }
+    }
+    let alpha = (fill && fill_alpha < 1.0) || (stroke && stroke_alpha < 1.0);
+    let line_join = stroke && run.line_join != MITER_JOIN;
+    let miter = stroke && run.line_join == MITER_JOIN && run.miter_limit != SVG_MITER_LIMIT;
+    let state = alpha || line_join || miter || !clips.is_empty();
+    if state {
+        p.save_graphics_state();
+        clip_to(p, image, clips, drawn);
+        if alpha {
+            p.set_alphas(stroke_alpha, fill_alpha);
         }
-        let font = run.font.expect("a font for the text");
-        for pass in 0..2 {
-            let stroke_pass = (pass == 0) == run.stroke_first;
-            if stroke_pass && stroke && (stroke_gradient.is_some() || stroke_pattern.is_some()) {
-                if !fill {
-                    // Found and read, though not drawn as text
-                    p.draw_svg_pieces(font, run.font_size, &pieces, 3);
+        if line_join {
+            p.set_line_join_style(run.line_join);
+        }
+        if miter {
+            p.float(run.miter_limit);
+            p.s(" M\n");
+        }
+    }
+    let font = run.font.expect("a font for the text");
+    let mut lines = run.own_lines(p.fonts);
+    transform_all(&text.matrix, &mut lines);
+    let lines = Some(lines).filter(|lines| !lines.is_empty() && image.are_writable(lines, p.height()));
+    let show = |p: &mut PageRef, mode: i64| {
+        if let Some(lines) = &lines {
+            append_operations(p, image, lines, true);
+            p.s(if mode == 1 { "S\n" } else { "f\n" });
+        }
+        p.draw_svg_pieces(font, run.font_size, &pieces, mode);
+    };
+    for pass in 0..2 {
+        let stroke_pass = (pass == 0) == run.stroke_first;
+        if stroke_pass && stroke && (stroke_gradient.is_some() || stroke_pattern.is_some()) {
+            if !fill {
+                // Found and read, though not drawn as text
+                p.draw_svg_pieces(font, run.font_size, &pieces, 3);
+            }
+            let in_paint = |p: &mut PageRef, drawn: &mut Drawn, bx: [f64; 4]| {
+                if let Some(pattern) = &stroke_pattern {
+                    paint_pattern(p, image, pattern, false, drawn, |p| append_box(p, bx));
+                } else if let Some(gradient) = &stroke_gradient {
+                    paint_gradient(p, image, gradient, false, drawn, |p| append_box(p, bx));
                 }
-                let in_paint = |p: &mut PageRef, drawn: &mut Drawn, bx: [f64; 4]| {
-                    if let Some(pattern) = &stroke_pattern {
-                        paint_pattern(p, image, pattern, false, drawn, |p| append_box(p, bx));
-                    } else if let Some(gradient) = &stroke_gradient {
-                        paint_gradient(p, image, gradient, false, drawn, |p| append_box(p, bx));
-                    }
-                };
-                stroke_text(p, image, stroke_alpha, drawn, in_paint, |p| {
-                    if line_join {
-                        p.set_line_join_style(run.line_join);
-                    }
-                    if miter {
-                        p.float(run.miter_limit);
-                        p.s(" M\n");
-                    }
-                    p.set_pen_width(stroke_width);
-                    p.draw_svg_pieces(font, run.font_size, &pieces, 1);
-                });
-            } else if stroke_pass && stroke {
-                p.set_pen_color(stroke_color);
+            };
+            stroke_text(p, image, stroke_alpha, drawn, in_paint, |p| {
+                if line_join {
+                    p.set_line_join_style(run.line_join);
+                }
+                if miter {
+                    p.float(run.miter_limit);
+                    p.s(" M\n");
+                }
                 p.set_pen_width(stroke_width);
-                p.draw_svg_pieces(font, run.font_size, &pieces, 1);
-            } else if !stroke_pass
-                && fill
-                && let Some(pattern) = &fill_pattern
-            {
-                paint_pattern(p, image, pattern, false, drawn, |p| p.draw_svg_pieces(font, run.font_size, &pieces, 0));
-            } else if !stroke_pass
-                && fill
-                && let Some(gradient) = &fill_gradient
-            {
-                paint_gradient(p, image, gradient, false, drawn, |p| {
-                    p.draw_svg_pieces(font, run.font_size, &pieces, 0)
-                });
-            } else if !stroke_pass && fill {
-                p.set_brush_color(fill_color);
-                p.draw_svg_pieces(font, run.font_size, &pieces, 0);
-            }
+                show(p, 1);
+            });
+        } else if stroke_pass && stroke {
+            p.set_pen_color(stroke_color);
+            p.set_pen_width(stroke_width);
+            show(p, 1);
+        } else if !stroke_pass
+            && fill
+            && let Some(pattern) = &fill_pattern
+        {
+            paint_pattern(p, image, pattern, false, drawn, |p| show(p, 0));
+        } else if !stroke_pass
+            && fill
+            && let Some(gradient) = &fill_gradient
+        {
+            paint_gradient(p, image, gradient, false, drawn, |p| show(p, 0));
+        } else if !stroke_pass && fill {
+            p.set_brush_color(fill_color);
+            show(p, 0);
         }
-        if state {
-            p.restore_graphics_state();
-        }
+    }
+    if state {
+        p.restore_graphics_state();
     }
 }
 

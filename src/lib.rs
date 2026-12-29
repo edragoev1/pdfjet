@@ -79,21 +79,31 @@ pub mod svg;
 mod svg_blend;
 #[cfg(test)]
 mod svg_blend_tests;
+mod svg_clip;
 pub mod svg_cost;
+#[cfg(test)]
+mod svg_features_tests;
 mod svg_filter;
 mod svg_filter_draw;
 #[cfg(test)]
 mod svg_filter_tests;
 pub mod svg_gradient;
 pub mod svg_image;
+mod svg_marker;
+mod svg_noise;
 pub mod svg_path_data;
 mod svg_pattern;
 mod svg_picture;
+mod svg_pixels;
+#[cfg(test)]
+mod svg_pixels_tests;
 mod svg_raster;
 mod svg_recolor;
 #[cfg(test)]
 mod svg_recolor_tests;
+mod svg_state;
 mod svg_style;
+mod svg_text;
 mod svg_text_path;
 pub mod table;
 pub mod table_lines;

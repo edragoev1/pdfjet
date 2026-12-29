@@ -11,6 +11,7 @@ use crate::svg_filter_draw::FilterPart;
 use crate::svg_gradient::finite_inverse;
 use crate::svg_image::SvgImage;
 use crate::svg_picture::Picture;
+use crate::svg_recolor_tests::{PHOTO, base64};
 use crate::svg_text_path::Letter;
 use std::collections::HashMap;
 use std::f64::consts::SQRT_2;
@@ -19,13 +20,13 @@ use std::time::Instant;
 
 const SHADOW: &str = r##"<filter id="f" x="-1" y="-1" width="3" height="3"><feDropShadow dx="10" dy="20" stdDeviation="4" flood-color="#0000ff" flood-opacity="0.5"/></filter>"##;
 /// A picture of 2 by 1 pixels
-const PICTURE: &str =
+pub(crate) const PICTURE: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC";
 
 /// The image drawn as many times, each on a page of its own, in IBM Plex Sans:
 /// the content of the first page inside its Figure, and the PDF, uncompressed,
 /// or its error
-fn draw(image: &SvgImage, times: usize) -> (String, Result<String, String>) {
+pub(crate) fn draw(image: &SvgImage, times: usize) -> (String, Result<String, String>) {
     let mut pdf = Pdf::new(PdfOptions { compression: false, ..PdfOptions::default() });
     pdf.set_title("Filters");
     let path = format!("{}/fonts/IBMPlexSans/IBMPlexSans-Regular.otf", env!("CARGO_MANIFEST_DIR"));
@@ -66,13 +67,13 @@ pub(crate) fn filter_parts(svg: &str) -> Vec<FilterPart> {
     parts_of(&image)
 }
 
-fn picture(part: &FilterPart) -> &Picture {
+pub(crate) fn picture(part: &FilterPart) -> &Picture {
     part.picture.as_ref().expect("a picture")
 }
 
 /// The alpha, 0 to 255, of the picture at the point of the image, and its color
 /// there
-fn alpha_at(picture: &Picture, x: f64, y: f64) -> (i32, [i32; 3]) {
+pub(crate) fn alpha_at(picture: &Picture, x: f64, y: f64) -> (i32, [i32; 3]) {
     let m = finite_inverse(&picture.matrix).unwrap();
     let image = &picture.data.image;
     let (width, height) = (image.pixel_width as usize, image.pixel_height as usize);
@@ -160,8 +161,8 @@ fn a_blur_is_in_the_colors_of_the_element() {
 #[test]
 fn the_steps_of_an_exported_shadow_are_one() {
     let filter = concat!(
-        r#"<filter id="f" x="0" y="0" width="300" height="300" filterUnits="userSpaceOnUse">"#,
-        r#"<feFlood flood-opacity="0" result="bg"/><feColorMatrix in="SourceAlpha" "#,
+        r#"<filter id="f" x="0" y="0" width="300" height="300" filterUnits="userSpaceOnUse" "#,
+        r#"color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="bg"/><feColorMatrix in="SourceAlpha" "#,
         r#"values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hard"/><feOffset dy="20"/>"#,
         r#"<feGaussianBlur stdDeviation="4"/><feComposite in2="hard" operator="out"/>"#,
         r#"<feColorMatrix values="0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0.5 0"/><feBlend in2="bg" result="shadow"/>"#,
@@ -194,7 +195,8 @@ fn a_shadow_does_not_show_through_an_element_faded_with_it() {
 #[test]
 fn an_inner_shadow_is_cut_by_the_element() {
     let svg = concat!(
-        r#"<filter id="f"><feOffset in="SourceAlpha" dx="8"/><feGaussianBlur stdDeviation="3"/>"#,
+        r#"<filter id="f" color-interpolation-filters="sRGB">"#,
+        r#"<feOffset in="SourceAlpha" dx="8"/><feGaussianBlur stdDeviation="3"/>"#,
         r#"<feComposite in2="SourceAlpha" operator="arithmetic" k2="-1" k3="1"/>"#,
         r#"<feColorMatrix values="0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 1 0"/><feBlend in2="SourceGraphic"/></filter>"#,
         r#"<rect x="50" y="50" width="60" height="40" fill="red" filter="url(#f)"/>"#
@@ -227,16 +229,7 @@ fn a_filter_that_is_not_drawn_leaves_the_element_as_it_is() {
     let rect = r#"<rect x="50" y="50" width="60" height="40" fill="red" filter="url(#f)"/>"#;
     let plain = drawn(rect).0;
     let many = format!(r#"<filter id="f">{}</filter>"#, r#"<feGaussianBlur stdDeviation="3"/>"#.repeat(65));
-    for filter in [
-        "",
-        r#"<filter id="f"/>"#,
-        r#"<filter id="f"><feTurbulence/></filter>"#,
-        r#"<filter id="f"><feTurbulence/><feDisplacementMap in="SourceGraphic" in2="t"/></filter>"#,
-        r#"<filter id="f"><feColorMatrix type="luminanceToAlpha" values="0"/></filter>"#,
-        r#"<filter id="f"><feOffset/><feGaussianBlur stdDeviation="0"/></filter>"#,
-        r#"<filter id="f" width="0"><feGaussianBlur stdDeviation="3"/></filter>"#,
-        &many,
-    ] {
+    for filter in ["", r#"<filter id="f"><feOffset/><feGaussianBlur stdDeviation="0"/></filter>"#, &many] {
         let content = drawn(&format!("{filter}{rect}")).0;
         assert!(content.contains("1 0 0 rg\n50 742 m\n110 742 l\n110 702 l\n50 702 l\nf\n"), "{filter}: {content}");
         assert!(!content.contains(" Do\n") && content.len() < plain.len() + 100, "{filter}: {content}");
@@ -260,12 +253,14 @@ fn a_filter_of_a_text_and_under_a_clip_path() {
 
 #[test]
 fn a_filter_of_a_stroke_a_gradient_and_a_picture() {
-    let filter =
-        r#"<filter id="f" x="-1" y="-1" width="3" height="3"><feDropShadow dx="0" dy="0" stdDeviation="2"/></filter>"#;
+    let filter = concat!(
+        r#"<filter id="f" x="-1" y="-1" width="3" height="3" color-interpolation-filters="sRGB">"#,
+        r#"<feDropShadow dx="0" dy="0" stdDeviation="2"/></filter>"#
+    );
     let of = |svg: &str| filter_parts(&format!("{filter}{svg}"));
     let dashed = r#"stroke="red" fill="none" stroke-width="20" stroke-dasharray="40 20" filter="url(#f)""#;
-    // A box of no height, so the filter is not drawn
-    assert_eq!(of(&format!(r#"<path d="M40 60 H140" {dashed}/>"#)).len(), 1);
+    // A box of no height, and so nothing of it is in the filter
+    assert_eq!(of(&format!(r#"<path d="M40 60 H140" {dashed}/>"#)).len(), 0);
     let parts = of(&format!(r#"<path d="M40 60 H140 V100" {dashed}/>"#));
     alpha_is("dash", &parts[0], 60.0, 60.0, 255);
     alpha_is("gap", &parts[0], 90.0, 60.0, 0);
@@ -284,9 +279,11 @@ fn a_filter_of_a_stroke_a_gradient_and_a_picture() {
 }
 
 #[test]
-fn a_pattern_of_a_picture_is_drawn_as_it_is_each_time() {
+fn a_pattern_of_a_jpeg_is_drawn_as_it_is_each_time() {
+    // The colors of a JPEG are not read
     let pattern = format!(
-        r##"<pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse"><image width="4" href="data:;base64,{PICTURE}"/></pattern>"##
+        r##"<pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse"><image width="4" href="data:;base64,{}"/></pattern>"##,
+        base64(PHOTO)
     );
     for shape in [
         r##"<rect x="50" y="50" width="60" height="40" fill="url(#p)" style="filter:blur(2px)"/>"##,
@@ -376,8 +373,8 @@ fn a_shadow_too_far_away_leaves_the_element() {
 #[test]
 fn filters_in_filters_draw_what_they_hold_once() {
     let hard = concat!(
-        r#"<filter id="f" x="-9" y="-9" width="19" height="19"><feDropShadow dx="1" dy="1" stdDeviation="0"/>"#,
-        r#"</filter>"#
+        r#"<filter id="f" x="-9" y="-9" width="19" height="19" "#,
+        r#"color-interpolation-filters="sRGB"><feDropShadow dx="1" dy="1" stdDeviation="0"/></filter>"#
     );
     let (open, close) = (r#"<g filter="url(#f)">"#.repeat(40), "</g>".repeat(40));
     let pdf = drawn(&format!(r#"{hard}{open}<rect width="9" height="9"/>{close}"#)).1;
@@ -501,17 +498,17 @@ const LINE: &str = r#"<defs><path id="l" d="M20 50 H220"/></defs>"#;
 
 /// The letters of the texts of the image drawn, by their characters, "a", or
 /// "a2" for the second a
-fn letters_of(svg: &str) -> HashMap<String, Letter> {
+pub(crate) fn letters_of(svg: &str) -> HashMap<String, Letter> {
     let image = image_of(svg);
     draw(&image, 1).1.unwrap();
     let mut letters = HashMap::new();
     for text in image.paths.iter().filter_map(|path| path.text.as_ref()) {
         for run in &text.borrow().runs {
             if run.curve.is_none() && !run.text.is_empty() {
-                let letter = Letter { text: Vec::new(), x: run.px, y: run.py, cos: 1.0, sin: 0.0, width: run.width };
+                let letter = Letter { width: run.width, ..Letter::at(Vec::new(), run.px, run.py) };
                 letters.insert(run.text.clone(), letter);
             }
-            for letter in &run.letters {
+            for letter in run.letters.iter().flatten() {
                 let mut name: String = letter.text.iter().filter_map(|&c| char::from_u32(c)).collect();
                 if letters.contains_key(&name) {
                     name.push('2');

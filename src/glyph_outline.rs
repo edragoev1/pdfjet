@@ -953,7 +953,7 @@ impl<'a> CharString<'a> {
             29 => {
                 // index
                 let v = self.pop()?;
-                if v.is_nan() || v >= self.sp as f64 {
+                if v.is_nan() || self.sp == 0 || v >= self.sp as f64 {
                     return Err(Damaged);
                 }
                 let index = if v > 0.0 { v as usize } else { 0 };
@@ -1134,6 +1134,7 @@ mod tests {
             &[0x1C, 0x7F, 0xFF, 0x8C, 0x0C, 0x0A, 0x1C, 0x7F, 0xFF, 0x8D, 0x0C, 0x18, 0x8D, 0x0C, 0x0A, 0x0C, 0x18];
         refused("roll", &[&[0x8C, 0x8D, 0x8E, 0x8E], big, &[0x0C, 0x1E], end]);
         refused("index", &[&[0x8C], big, &[0x0C, 0x1D], end]);
+        refused("index of an empty stack", &[&[0x8A, 0x0C, 0x1D, 0x0E]]); // -1 index endchar
         refused("put", &[&[0x8C], big, &[0x0C, 0x14], end]);
         refused("get", &[big, &[0x0C, 0x15], end]);
         let minus_half: &[u8] = &[0xFF, 0xFF, 0xFF, 0x80, 0x00]; // -0.5 in 16.16

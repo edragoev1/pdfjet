@@ -248,6 +248,17 @@ fn a_picture_is_fitted_to_its_width_and_height() {
 }
 
 #[test]
+fn a_png_of_a_depth_too_large_is_left_out() {
+    // 80 bits a sample, with a tRNS chunk
+    const DEEP: &str = concat!(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABQAAAAABS/YjdAAAAAnRSTlMAAHaTzTgAAAAKSURBVHicY2AAAAACAAFIr6RxAAAA",
+        "AElFTkSuQmCC"
+    );
+    let (content, _) = svg_pdf(&format!(r#"<image width="9" height="9" href="data:image/png;base64,{DEEP}"/>"#));
+    assert!(!content.contains(" Do\n"), "{content}");
+}
+
+#[test]
 fn a_picture_is_read_from_the_file_itself_alone() {
     let object = |pdf: &str| pdf.split("/Subtype /Image").nth(1).map(|o| o.split("endobj").next().unwrap().to_string());
     let read = object(&svg_pdf(&picture("")).1);

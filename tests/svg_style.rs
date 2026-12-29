@@ -60,16 +60,94 @@ fn selectors_of_names_ids_and_classes() {
     for selector in [
         "rect", "*", "#i", ".b", "rect.b", "rect#i.c.b", "*.c", "g rect", ".a .b", ".a>g>.b", ".a > g > rect",
         "svg g>rect", "svg > .a rect", "g > g rect", "g g .b", "\n svg\t#i ", "circle, .b", ":is(.x, .y), rect",
-        "/* a */rect", ".a > * > .b",
+        "/* a */rect", ".a > * > .b", ":root rect", "svg:root g > .b", "[id]", "rect[id=i][width='5'].b",
+        r#"[class~="c"]"#, "[class^=b]", "[class$=c]", "[class*=c]", "[id|=i]",
     ] {
         assert_eq!(styled_fill(&format!("{selector}{{fill:red}}")), "1 0 0", "{selector:?}");
     }
     for selector in [
         "circle", ".a", "#b", ".a > .b", "svg > rect", "g > g > g > rect", "rect g", ".b.a", "rect#x", "Rect", "",
-        ">", "g >", "> rect", "g > > rect", "rect:hover", "rect::before", "[id]", "g + rect", "g ~ rect", ".", "#",
+        ">", "g >", "> rect", "g > > rect", "rect:hover", "rect::before", "[x]", "rect:root", ":root", "[id=j]", "[id",
+        "[]", "[=i]", "[class=b]", "[class~='']", "[id='i]", "[id^='']", "g + rect", "g ~ rect", ".", "#",
         ":is(.a, .b, .c)", "rect.", "..b", "rect*", "svg > svg g rect",
     ] {
         assert_eq!(styled_fill(&format!("{selector}{{fill:red}}")), "0 0 1", "{selector:?}");
+    }
+}
+
+#[test]
+fn the_variables_of_css_are_read() {
+    for (style, want) in [
+        (":root{--a:red}.b{fill:var(--a)}", "1 0 0"),
+        // The class wins, and is inherited
+        ("svg{--a:lime}.a{--a:red}g{--a:blue}g>g{--b:0}.a>g{--a:red}.b{fill:var( --a )}", "1 0 0"),
+        (".b{fill:var(--A, red);--a:lime}", "1 0 0"), // In the case they are written
+        (".b{fill:rgb(var(--a),0,0);--a:var(--b);--b:255}", "1 0 0"),
+        (".b{fill:var(--x, rgb(255, 0, 0))}", "1 0 0"),
+        (".b{fill:red}.c{fill:var(--x)}", "0 0 0"), // Of none: as if not given
+        (".b{fill:var(--a)}.a{--a:var(--b);--b:red}.b{--b:lime}", "1 0 0"), // Where it is declared
+        (".b{fill:red}#i{fill:var(--a);--a:var(--b);--b:var(--a)}", "0 0 0"), // Of each other
+        (".b{fill:red!important}#i{fill:lime}", "1 0 0"),
+        (".b{FILL:Red ! IMPORTANT}", "1 0 0"),
+    ] {
+        assert_eq!(styled_fill(style), want, "{style}");
+    }
+    // Variables that name each other many times do not take long
+    let mut style = ".b{--a0:x".to_string();
+    for i in 1..12 {
+        style += &format!(";--a{i}:{}", format!("var(--a{},)", i - 1).repeat(300));
+    }
+    let start = Instant::now();
+    let svg = format!(r#"<svg><style>{style};fill:var(--a11)}}</style><rect class="b"/></svg>"#);
+    assert!(SvgImage::new(&svg).is_err(), "the variables were read");
+    assert_eq!(svg_cost(svg.as_bytes(), 10_000), 10_001);
+    assert!(start.elapsed() < Duration::from_secs(20), "it took {:?}", start.elapsed());
+}
+
+#[test]
+fn colors_of_stops_may_be_the_current_color_or_a_variable() {
+    for stop in [
+        r#"stop-color="currentColor""#,
+        r#"style="stop-color:var(--a)""#,
+        r#"style="color:red;stop-color:currentcolor""#,
+    ] {
+        let svg = format!(
+            r#"<svg width="10" height="10" color="red" style="--a:red"><g><linearGradient id="g"><stop {stop}/></linearGradient></g><rect width="5" height="5" fill="url(#g)"/></svg>"#
+        );
+        let (content, _) = drawn(&svg).unwrap();
+        assert!(content.starts_with("1 0 0 rg\n"), "{stop} draws {content}");
+    }
+}
+
+#[test]
+fn lengths_have_units_and_percentages() {
+    let rect = r#"<rect width="9" height="9""#;
+    for (shape, same) in [
+        (r#"<rect x="10%" y="10%" width="50%" height="1in"/>"#, r#"<rect x="20" y="10" width="100" height="96"/>"#),
+        (
+            r#"<g font-size="10"><rect x="1em" width="2ex" height="1rem"/></g>"#,
+            r#"<rect x="10" width="10" height="16"/>"#,
+        ),
+        (r#"<circle cx="3pc" cy="9pt" r="25.4mm"/>"#, r#"<circle cx="48" cy="12" r="96"/>"#),
+        (r#"<ellipse cx="9" cy="9" rx="5"/>"#, r#"<circle cx="9" cy="9" r="5"/>"#),
+        (r#"<ellipse cx="9" cy="9" rx="-1" ry="5"/>"#, r#"<circle cx="9" cy="9" r="5"/>"#),
+        (
+            r#"<path d="M0 0H9" stroke="red" style="stroke-width:3pt"/>"#,
+            r#"<path d="M0 0H9" stroke="red" stroke-width="4"/>"#,
+        ),
+        (&format!(r#"{rect} style="transform:translate(5px,10%)"/>"#), r#"<rect x="5" y="10" width="9" height="9"/>"#),
+        (
+            &format!(r#"{rect} transform="rotate(90)" transform-origin="4.5 4.5"/>"#),
+            &format!(r#"{rect} transform="rotate(90 4.5 4.5)"/>"#),
+        ),
+        (
+            &format!(r#"{rect} style="transform:rotate(.25turn);transform-origin:right 50%"/>"#),
+            &format!(r#"{rect} transform="rotate(90 200 50)"/>"#),
+        ),
+        (&format!(r#"{rect}><rect width="99" height="9"/></rect>"#), &format!("{rect}/>")),
+    ] {
+        let of = |shape: &str| drawn(&format!(r#"<svg width="200" height="100">{shape}</svg>"#)).unwrap().0;
+        assert!(of(shape) == of(same) && !of(same).is_empty(), "{shape} draws {}", of(shape));
     }
 }
 
@@ -128,10 +206,11 @@ fn a_rule_is_for_the_elements_before_it_and_for_stops() {
     let svg = r##"<svg width="10" height="10"><style>.x{stop-color:red} #g > .y{stop-color:lime}</style><linearGradient id="g"><stop class="x"/><stop offset="1" class="y" stop-color="blue"/></linearGradient><rect width="5" height="5" fill="url(#g)"/></svg>"##;
     let (_, pdf) = drawn(svg).unwrap();
     assert!(pdf.contains("/C0 [ 1 0 0 ] /C1 [ 0 1 0 ]"), "the rules are not for the stops");
-    // An element drawn again is in the elements of the file, not in the use
+    // An element drawn again is in no element of the file: neither in those
+    // around it nor in those around the use, as in a browser
     let svg = r##"<svg width="10" height="10"><style>.u rect{fill:red} .d rect{stroke:blue}</style><g class="d"><rect id="r" width="5" height="5"/></g><g class="u"><use href="#r"/></g></svg>"##;
     let (content, _) = drawn(svg).unwrap();
-    assert!(!content.contains("1 0 0 rg") && content.matches("h\nS\n").count() == 2, "content {content:?}");
+    assert!(!content.contains("1 0 0 rg") && content.matches("h\nB\n").count() == 1, "content {content:?}");
 }
 
 /// Selectors of many parts, for elements deep in others
@@ -197,7 +276,7 @@ fn the_declarations_applied_are_limited() {
     let svg = format!("<svg><style>{rules}</style>{}</svg>", r#"<rect class="a"/>"#.repeat(2300));
     let error = SvgImage::new_with_text(&svg).err().unwrap();
     assert!(error.contains("applies more than 5000000 declarations"), "{error}");
-    assert!(start.elapsed() < Duration::from_secs(10), "it took {:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(30), "it took {:?}", start.elapsed()); // Unoptimized
 }
 
 #[test]
@@ -315,7 +394,7 @@ fn rules_and_groups_cost_what_they_take() {
         assert!(marked(&format!("{selector}{{marker-mid:url(#k)}}")) > plain + 200 * 40, "{selector}");
     }
     for style in ["svg > path{marker-mid:url(#k)}", "path{marker-mid:url(#k)}g path{marker-mid:none}"] {
-        assert_eq!(marked(style), plain, "{style}");
+        assert!((plain..plain + 2).contains(&marked(style)), "{style}"); // With what finding the rules takes
     }
     // A form for a group with an opacity, but not for one shape
     let group =

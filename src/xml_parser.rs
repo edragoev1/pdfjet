@@ -3,8 +3,15 @@
 //! indexes of the elements in it. The text is read where it is, by the
 //! bytes of its UTF-8, not copied into a character each (four bytes for
 //! each of its bytes); the lines and columns are counted in characters.
+//!
+//! A DOCTYPE is refused in the XML of an invoice, and skipped in an SVG. The
+//! entities it declares there are read as text, as the namespaces of
+//! Illustrator are, and no others: an entity that names a file or a URL reads
+//! what it should not, and the ones that stand for each other grow a short
+//! document into gigabytes. An SVG may be in ISO-8859-1 or in Windows-1252.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 // A namespace prefix and the URI it stands for
@@ -127,6 +134,49 @@ pub fn decode_xml(bytes: &[u8]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(bytes).into_owned())
 }
 
+/// The characters of an SVG, as decode_xml has them, or those of ISO-8859-1 and
+/// Windows-1252, one of each byte, where its declaration says so
+pub fn decode_xml_or_latin(bytes: &[u8]) -> Result<String, String> {
+    if bytes.len() > MAX_SIZE || !is_latin(bytes) {
+        return decode_xml(bytes);
+    }
+    let character = |b: u8| match b {
+        0x80..0xa0 if LATIN_CHARACTERS[b as usize - 0x80] != 0 => {
+            char::from_u32(LATIN_CHARACTERS[b as usize - 0x80]).unwrap_or('\u{fffd}')
+        }
+        _ => b as char,
+    };
+    Ok(bytes.iter().map(|&b| character(b)).collect())
+}
+
+/// The characters of Windows-1252 from 0x80 to 0x9F, which browsers read in
+/// ISO-8859-1 too; 0 is one it does not have.
+const LATIN_CHARACTERS: [u32; 32] = [
+    0x20ac, 0, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017d, 0, 0,
+    0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0, 0x017e, 0x0178,
+];
+
+/// Whether the declaration of the document says that it is in ISO-8859-1 or in
+/// Windows-1252, as those of older drawing programs are
+fn is_latin(bytes: &[u8]) -> bool {
+    let declaration = &bytes[..bytes.len().min(200)];
+    let Some(end) = index_of(declaration, "?>", 0, declaration.len()) else { return false };
+    if !declaration.starts_with(b"<?xml") {
+        return false;
+    }
+    let declaration = &declaration[..end];
+    let Some(encoding) = index_of(declaration, "encoding", 0, end) else { return false };
+    let mut i = encoding + "encoding".len();
+    while i < end && b" \t\r\n=".contains(&declaration[i]) {
+        i += 1;
+    }
+    if i == end || !b"\"'".contains(&declaration[i]) {
+        return false;
+    }
+    let name = declaration[i + 1..].split(|b| *b == declaration[i]).next().unwrap_or_default();
+    [&b"iso-8859-1"[..], b"latin1", b"windows-1252", b"us-ascii"].iter().any(|n| name.eq_ignore_ascii_case(n))
+}
+
 /// The document read, a DOCTYPE skipped, as ParseSkippingDoctype reads it
 pub fn parse_xml_skipping_doctype(text: &str) -> Result<XmlDoc, String> {
     parse_text(text, true)
@@ -141,18 +191,9 @@ pub fn parse_xml(bytes: &[u8]) -> Result<XmlDoc, String> {
 
 fn parse_text(text: &str, skip_doctype: bool) -> Result<XmlDoc, String> {
     let text = normalize(text);
-    let mut p = Parser {
-        text: &text,
-        xml: text.as_bytes(),
-        index: 0,
-        line: 1,
-        column: 1,
-        open: Vec::new(),
-        scopes: Vec::new(),
-        elements: 0,
-        skip_doctype,
-        nodes: Vec::new(),
-    };
+    let mut p = Parser::new(&text);
+    p.skip_doctype = skip_doctype;
+    p.latin = skip_doctype && is_latin(text.as_bytes());
     if let Some((bad, ch)) = text.char_indices().find(|&(_, c)| !is_xml_character(c as u32)) {
         p.skip_to(bad);
         let ch = ch as u32;
@@ -279,12 +320,42 @@ struct Parser<'a> {
     scopes: Vec<Option<Vec<Prefix>>>,
     elements: usize,
     skip_doctype: bool,
+    /// Its declaration has one of the encodings that decode_xml_or_latin reads
+    latin: bool,
     nodes: Vec<XmlNode>,
+    /// The texts of the entities the DOCTYPE declares, those read already, and
+    /// the characters their references have added, MAX_EXPANDED at most
+    declared: HashMap<&'a str, &'a str>,
+    expanded: HashMap<String, String>,
+    added: usize,
 }
+
+/// The most characters the references to the entities of a DOCTYPE add to a
+/// document, so that a short one does not grow into gigabytes
+const MAX_EXPANDED: usize = 1 << 20;
 
 type R<T> = Result<T, String>;
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
+    fn new(text: &'a str) -> Parser<'a> {
+        Parser {
+            text,
+            xml: text.as_bytes(),
+            index: 0,
+            line: 1,
+            column: 1,
+            open: Vec::new(),
+            scopes: Vec::new(),
+            elements: 0,
+            skip_doctype: false,
+            latin: false,
+            nodes: Vec::new(),
+            declared: HashMap::new(),
+            expanded: HashMap::new(),
+            added: 0,
+        }
+    }
+
     fn document(&mut self) -> R<NodeId> {
         self.prolog()?;
         let root = self.element()?;
@@ -335,7 +406,9 @@ impl Parser<'_> {
         let mut depth = 0i64;
         while self.index < self.xml.len() {
             let ch = self.peek();
-            if self.starts("<!--") {
+            if self.starts("<!ENTITY") {
+                self.declare_entity();
+            } else if self.starts("<!--") {
                 let Some(end) = index_of(self.xml, "-->", self.index + 4, self.xml.len()) else {
                     return Err(self.error("A comment of the document type declaration does not end"));
                 };
@@ -382,7 +455,7 @@ impl Parser<'_> {
                 (Some(q), Some(c)) => self.text[start + q + 1..start + c].to_string(),
                 _ => String::new(),
             };
-            if !["UTF-8", "UTF-16", "UTF-16BE", "UTF-16LE"].iter().any(|e| equal_fold(&name, e)) {
+            if !self.latin && !["UTF-8", "UTF-16", "UTF-16BE", "UTF-16LE"].iter().any(|e| equal_fold(&name, e)) {
                 return Err(self.error(&format!("The encoding {name} is not read, only UTF-8 and UTF-16")));
             }
         }
@@ -643,9 +716,61 @@ impl Parser<'_> {
         Ok(())
     }
 
+    /// Keeps the text of the entity whose declaration is next, as
+    /// <!ENTITY ns_svg "http://www.w3.org/2000/svg">, the first of its name, as
+    /// XML has it. An entity of a file or an address, and one of the DOCTYPE
+    /// itself, with a %, are left out. The declaration is not skipped.
+    fn declare_entity(&mut self) {
+        let spaces = |t: &'a str| t.trim_start_matches([' ', '\t', '\n']);
+        let text = self.text;
+        let after = &text[self.index + "<!ENTITY".len()..];
+        let rest = spaces(after);
+        let end = rest.find(|c| !is_name_start(c as u32) && !is_name_rest(c as u32)).unwrap_or(rest.len());
+        let (name, rest) = rest.split_at(end);
+        let value = spaces(rest);
+        if name.is_empty() || value.len() == rest.len() || after.starts_with(name) {
+            return;
+        }
+        if let Some(quote) = value.chars().next().filter(|c| matches!(c, '"' | '\''))
+            && let Some(end) = value[1..].find(quote)
+        {
+            self.declared.entry(name).or_insert(&value[1..1 + end]);
+        }
+    }
+
+    /// The text of an entity of the DOCTYPE, in which the characters of XML and
+    /// the numeric ones are read; markup and another entity of the DOCTYPE are
+    /// not.
+    fn declared_entity(&mut self, name: &str, value: &str) -> R<String> {
+        if !self.expanded.contains_key(name) {
+            let mut buf = String::new();
+            let mut value = Parser::new(value);
+            while value.index < value.xml.len() {
+                match value.next() {
+                    LT => return Err(self.error(&format!("The entity &{name}; has markup in it, which is not read"))),
+                    AMPERSAND => match value.entity() {
+                        Ok(characters) => buf += &characters,
+                        Err(_) => {
+                            return Err(self.error(&format!("The entity &{name}; has an & in it that is not read")));
+                        }
+                    },
+                    0x09 | 0x0a => buf.push(' '),
+                    ch => buf.push(char::from_u32(ch).unwrap_or('\u{fffd}')),
+                }
+            }
+            self.expanded.insert(name.to_string(), buf);
+        }
+        let text = &self.expanded[name];
+        self.added += text.chars().count();
+        if self.added > MAX_EXPANDED {
+            return Err(self.error("The entities of the document type declaration add too much to the document"));
+        }
+        Ok(text.clone())
+    }
+
     fn entity(&mut self) -> R<String> {
         let end = index_of(self.xml, ";", self.index, self.xml.len());
-        let Some(end) = end.filter(|&e| utf16_len(&self.text[self.index..e]) <= 16) else {
+        let Some(end) = end.filter(|&e| utf16_len(&self.text[self.index..e]) <= 64) else {
             return Err(self.error("An & that is not an entity, such as &amp;"));
         };
         let name = self.text[self.index..end].to_string();
@@ -677,6 +802,9 @@ impl Parser<'_> {
                 return Err(self.error(&format!("The character &{name}; is not a character of XML")));
             }
             return Ok(char::from_u32(code as u32).map(String::from).unwrap_or_default());
+        }
+        if let Some(&value) = self.declared.get(name.as_str()) {
+            return self.declared_entity(&name, value);
         }
         Err(self.error(&format!("The entity &{name}; is not one of XML, and this reads no others")))
     }
@@ -761,5 +889,55 @@ impl Parser<'_> {
 
     fn error(&self, message: &str) -> String {
         format!("{message}, at line {} column {}", self.line, self.column)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(text: &str) -> String {
+        parse_xml_skipping_doctype(text).err().unwrap_or_default()
+    }
+
+    #[test]
+    fn a_skipped_doctype_gives_no_entities_that_attack_a_reader() {
+        for (text, start) in [
+            (r#"<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>"#, "The entity &x; is not one of XML"),
+            (
+                r#"<!DOCTYPE a [<!ENTITY a "xx"><!ENTITY b "&a;&a;">]><a>&b;</a>"#,
+                "The entity &b; has an & in it that is not read",
+            ),
+            (r#"<!DOCTYPE a [<!ENTITY x "<b/>">]><a>&x;</a>"#, "The entity &x; has markup in it"),
+        ] {
+            assert!(message(text).starts_with(start), "{text}: {}", message(text));
+        }
+        assert!(message(r#"<!DOCTYPE a [<!ENTITY x "y">"#).contains("does not end"));
+        // The characters they add have a limit
+        let long = format!(r#"<!DOCTYPE a [<!ENTITY x "{}">]><a>{}</a>"#, "x".repeat(100_000), "&x;".repeat(11));
+        assert!(message(&long).starts_with("The entities of the document type declaration add too much"));
+    }
+
+    #[test]
+    fn the_entities_of_text_of_a_skipped_doctype_are_read() {
+        let doc = parse_xml_skipping_doctype(
+            r##"<!DOCTYPE svg [
+	<!ENTITY ns_svg "http://www.w3.org/2000/svg"><!-- <!ENTITY red "blue"> -->
+	<!ENTITY % red "blue"><!ENTITY red 'fill:&quot;#f&#48;0"'><!ENTITY red "second">
+]><svg xmlns="&ns_svg;" style="&red;">a &red; b</svg>"##,
+        )
+        .unwrap();
+        let svg = &doc.nodes[doc.root];
+        assert_eq!(svg.attribute("style"), Some(r##"fill:"#f00""##));
+        assert_eq!(svg.text, r##"a fill:"#f00" b"##);
+    }
+
+    #[test]
+    fn latin_is_read_where_the_doctype_is_skipped() {
+        let document = b"<?xml version='1.0' encoding='ISO-8859-1'?><!DOCTYPE svg><a b=\"caf\xe9 \x93\x81\"/>";
+        let doc = parse_xml_skipping_doctype(&decode_xml_or_latin(document).unwrap()).unwrap();
+        assert_eq!(doc.nodes[doc.root].attribute("b"), Some("caf\u{e9} \u{201c}\u{81}"));
+        assert!(parse_xml(b"<?xml version='1.0' encoding='ISO-8859-1'?><a/>").is_err(), "read as a message");
+        assert!(message("<?xml version='1.0' encoding='KOI8-R'?><a/>").contains("KOI8-R"));
     }
 }

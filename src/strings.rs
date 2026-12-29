@@ -24,7 +24,14 @@ pub fn is_language_tag(tag: &str) -> bool {
 }
 
 pub fn trim_space(text: &str) -> &str {
-    text.trim_matches(is_unicode_space)
+    // The spaces of ASCII first, a block at a time: an SVG may have a value of a
+    // million of them, which each use of its element reads again
+    let is_space = |b: &u8| matches!(b, b'\t'..=b'\r' | b' ');
+    let all_spaces = |block: &&[u8; 64]| block.iter().fold(true, |all, b| all & is_space(b));
+    let bytes = text.as_bytes();
+    let start = bytes.as_chunks().0.iter().take_while(all_spaces).count() * 64;
+    let end = bytes.len() - bytes[start..].as_rchunks().1.iter().rev().take_while(all_spaces).count() * 64;
+    text[start..end].trim_matches(is_unicode_space)
 }
 
 pub fn fields(text: &str) -> Vec<&str> {

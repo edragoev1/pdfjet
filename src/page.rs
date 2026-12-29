@@ -1836,7 +1836,7 @@ fn mirrored(c: u32) -> Option<u32> {
     MIRRORED.iter().find(|m| m.0 == c).map(|m| m.1)
 }
 
-fn mark_offsets(font: &Font, cps: &[u32], gids: &[i64]) -> Vec<i64> {
+pub(crate) fn mark_offsets(font: &Font, cps: &[u32], gids: &[i64]) -> Vec<i64> {
     let n = gids.len();
     let mut x = vec![0i64; n];
     for i in 1..n {

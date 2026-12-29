@@ -7,10 +7,12 @@
 use crate::strings::trim_space;
 use crate::svg_blend::{BlendMode, blend_mode};
 use crate::svg_image::{
-    NONE, State, attribute, lower_each, new_state, parse_svg_numbers, parse_svg_opacity, set_property, svg_text_length,
+    NONE, R, Reader, State, attribute, lower_each, new_state, parse_svg_numbers, parse_svg_opacity, set_property,
+    svg_text_length, svg_url_id,
 };
 use crate::svg_path_data::parse_go_float;
 use crate::svg_pattern::short;
+use crate::svg_pixels::PixelStep;
 use crate::svg_recolor::{
     ColorMatrix, ColorStep, Steps, channel, channel_of, color_function, hue_rotation, saturation, transfer_tables,
 };
@@ -21,13 +23,15 @@ use std::sync::LazyLock;
 
 /// A filter element, or the functions of a filter property: its steps, in
 /// their order, the last of which is what is drawn
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Filter {
     pub(crate) steps: Vec<Step>,
     /// filterUnits="userSpaceOnUse"
     pub(crate) user_space: bool,
     /// primitiveUnits="objectBoundingBox"
-    in_box: bool,
+    pub(crate) in_box: bool,
+    /// It is drawn as pixels whatever its layers are
+    pub(crate) exact: bool,
     /// A feBlend of it has a mode that is not normal
     pub(crate) blends: bool,
     /// Functions, which have no x, y, width and height
@@ -40,33 +44,35 @@ pub struct Filter {
 
 /// An input of a step: a step before it, or one of the others
 #[derive(Clone, Copy)]
-enum Input {
+pub(crate) enum Input {
     Step(usize),
     Graphic,
     Alpha,
-    /// Nothing, as of a step that is not drawn
-    Nothing,
 }
 
 /// A primitive of a filter
+#[derive(Clone)]
 pub(crate) struct Step {
     pub(crate) name: String,
-    inputs: Vec<Input>,
-    x: f64,
-    y: f64,
-    color: i64,
-    alpha: f64,
+    pub(crate) inputs: Vec<Input>,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) color: i64,
+    pub(crate) alpha: f64,
     /// color-interpolation-filters="linearRGB", as it is unless given
-    linear: bool,
-    operator: String,
+    pub(crate) linear: bool,
+    pub(crate) operator: String,
     /// Of feBlend
-    blend: BlendMode,
-    k: [f64; 4],
+    pub(crate) blend: BlendMode,
+    pub(crate) k: [f64; 4],
     /// Of feColorMatrix and feComponentTransfer, or None for one that is not
     /// drawn
-    matrix: Option<ColorMatrix>,
+    pub(crate) matrix: Option<ColorMatrix>,
     /// What it does to the colors, or None for nothing
     recolor: Option<Rc<ColorStep>>,
+    pub(crate) pixels: Rc<PixelStep>,
+    /// The filter it is of, of one of several that has a region
+    pub(crate) region: Option<Rc<Filter>>,
 }
 
 impl Step {
@@ -84,6 +90,8 @@ impl Step {
             k: [0.0; 4],
             matrix: None,
             recolor: None,
+            pixels: Rc::default(),
+            region: None,
         }
     }
 }
@@ -121,132 +129,244 @@ pub(crate) fn from_linear(value: u32) -> u32 {
     low as u32
 }
 
-/// The colors a paint can name
-type Paints = Rc<HashMap<String, i64>>;
+/// A filter property, and what else its functions depend on: the color, its
+/// alpha and the size of the font
+pub(crate) type FunctionsKey = (String, i64, [u64; 2]);
 
-/// readFilter: a filter element read, or None for one with no steps or with too
-/// many. properties gives those of an element of the names.
-pub(crate) fn read_filter(
-    doc: &XmlDoc,
-    node: NodeId,
-    paints: &Paints,
-    mut properties: impl FnMut(NodeId, &[&str]) -> Result<HashMap<String, String>, String>,
-) -> Result<Option<Filter>, String> {
-    const SPACE: &str = "color-interpolation-filters";
-    let value = |node: &XmlNode, name: &str| -> String {
-        trim_space(short(attribute(&node.attributes, name).unwrap_or(""))).to_string()
-    };
-    let element = &doc.nodes[node];
-    let mut filter = Filter {
-        steps: Vec::new(),
-        user_space: value(element, "filterUnits") == "userSpaceOnUse",
-        in_box: value(element, "primitiveUnits") == "objectBoundingBox",
-        blends: false,
-        unbounded: false,
-        x: value(element, "x"),
-        y: value(element, "y"),
-        w: value(element, "width"),
-        h: value(element, "height"),
-    };
-    let given = properties(node, &[SPACE])?;
-    let mut named: HashMap<String, usize> = HashMap::new();
-    for &id in &element.children {
-        let child = &doc.nodes[id];
-        let name = child.local_name();
-        if !name.starts_with("fe") {
-            continue;
+impl Reader {
+    /// The filter of the element whose state it is, read once, or None for none,
+    /// or for one that is not there or is not drawn
+    pub(crate) fn filter_of(&mut self, state: &State) -> R<Option<Rc<Filter>>> {
+        let after = state.filter.find(')').map_or(&state.filter[..], |end| &state.filter[end + 1..]);
+        let id = svg_url_id(&state.filter);
+        if !id.is_empty() && trim_space(after).is_empty() {
+            return self.filter_named(&id);
         }
-        if filter.steps.len() == MAX_STEPS {
+        if state.filter.is_empty() {
             return Ok(None);
         }
-        let own = properties(id, &[SPACE, "flood-color", "flood-opacity"])?;
-        // The step before, or the element itself
-        let last = filter.steps.len().checked_sub(1).map_or(Input::Graphic, Input::Step);
-        let input = |node: &XmlNode, name: &str| match value(node, name).as_str() {
-            "SourceGraphic" => Input::Graphic,
-            "SourceAlpha" => Input::Alpha,
-            "BackgroundImage" | "BackgroundAlpha" | "FillPaint" | "StrokePaint" => Input::Nothing,
-            other => named.get(other).map_or(last, |&step| Input::Step(step)),
-        };
-        let number = |name: &str, given: f64| {
-            parse_go_float(&value(child, name), false).filter(|v| v.abs() <= 1e6).unwrap_or(given)
-        };
-        let mut step = Step::new(name, input(child, "in"));
-        let linear = own.get(SPACE).filter(|v| !v.is_empty() && *v != "inherit").or(given.get(SPACE));
-        step.linear = linear.is_none_or(|v| v != "sRGB");
-        match name {
-            "feDropShadow" | "feFlood" => {
-                (step.color, step.alpha) = flood_color(paints, &own)?;
-                (step.x, step.y) = (number("dx", 2.0), number("dy", 2.0));
-                (step.k[0], step.k[1]) = pair_of(&value(child, "stdDeviation"), 2.0);
-            }
-            "feGaussianBlur" => (step.x, step.y) = pair_of(&value(child, "stdDeviation"), 0.0),
-            "feMorphology" => {
-                (step.x, step.y) = pair_of(&value(child, "radius"), 0.0);
-                step.operator = value(child, "operator");
-            }
-            "feOffset" => (step.x, step.y) = (number("dx", 0.0), number("dy", 0.0)),
-            "feBlend" => {
-                step.inputs.push(input(child, "in2"));
-                step.blend = blend_mode(&value(child, "mode")).unwrap_or("");
-                filter.blends |= !step.blend.is_empty();
-            }
-            "feComposite" => {
-                step.inputs.push(input(child, "in2"));
-                step.operator = value(child, "operator");
-                step.k = ["k1", "k2", "k3", "k4"].map(|name| number(name, 0.0));
-            }
-            "feMerge" => {
-                let nodes = child.children.iter().map(|&id| &doc.nodes[id]);
-                let nodes = nodes.filter(|n| n.local_name() == "feMergeNode").take(MAX_LAYERS);
-                step.inputs = nodes.map(|n| input(n, "in")).collect();
-            }
-            "feColorMatrix" => {
-                let values = attribute(&child.attributes, "values").unwrap_or("");
-                step.matrix = color_matrix(&value(child, "type"), values);
-                step.recolor = step.matrix.and_then(|matrix| ColorStep::new(&matrix, None, step.linear));
-            }
-            "feComponentTransfer" => {
-                let matrix = transfer_matrix(doc, child);
-                let tables = transfer_tables(doc, child, &matrix, step.linear);
-                step.recolor = ColorStep::new(&matrix, tables, step.linear);
-                step.matrix = Some(matrix);
-            }
-            _ => {}
+        let key = (state.filter.to_string(), state.color, [state.color_alpha, state.font_size].map(f64::to_bits));
+        if let Some(filter) = self.functions.get(&key) {
+            return Ok(filter.clone());
         }
-        filter.steps.push(step);
-        let result = value(child, "result");
-        if !result.is_empty() {
-            named.insert(result, filter.steps.len() - 1);
-        }
+        let filter =
+            if lower_each(&state.filter).contains("url(") { self.filter_list(state)? } else { filter_functions(state) };
+        let filter = filter.map(Rc::new);
+        self.functions.insert(key, filter.clone());
+        Ok(filter)
     }
-    Ok((!filter.steps.is_empty()).then_some(filter))
+
+    /// The filter element of the id, read once, or None for one that is not
+    /// there or is not drawn
+    pub(crate) fn filter_named(&mut self, id: &str) -> R<Option<Rc<Filter>>> {
+        if let Some(filter) = self.filters.get(id) {
+            return Ok(filter.clone());
+        }
+        self.filters.insert(id.to_string(), None); // It may name an element that has it
+        let node = self.ids.get(id).copied().filter(|&node| self.doc.nodes[node].local_name() == "filter");
+        let filter = match node {
+            Some(node) => self.read_filter(node)?.map(Rc::new),
+            None => None,
+        };
+        self.filters.insert(id.to_string(), filter.clone());
+        Ok(filter)
+    }
+
+    /// The filter of a filter property that names filters by their urls among its
+    /// functions, or several of them: the steps of all, one after the other, or
+    /// None when one of them is none
+    fn filter_list(&mut self, state: &State) -> R<Option<Filter>> {
+        let mut all = Filter { unbounded: true, exact: true, ..Filter::default() };
+        let mut text = &state.filter[..];
+        while !trim_space(text).is_empty() {
+            let (mut depth, mut end) = (0, 0);
+            for byte in text.bytes() {
+                end += 1;
+                if byte == b'(' {
+                    depth += 1;
+                } else if byte == b')' {
+                    depth -= 1;
+                    if depth <= 0 {
+                        break;
+                    }
+                }
+            }
+            let one = trim_space(&text[..end]);
+            text = &text[end..];
+            if depth != 0 {
+                return Ok(None); // A parenthesis is not closed, or not opened
+            }
+            let id = svg_url_id(one);
+            let filter = if !id.is_empty() {
+                let Some(filter) = self.filter_named(&id)? else { continue }; // One that is not there does nothing
+                filter
+            } else if !lower_each(one).contains("url(") {
+                let Some(filter) = self.filter_of(&State { filter: one.into(), ..state.clone() })? else {
+                    return Ok(None);
+                };
+                filter
+            } else {
+                return Ok(None); // In a function
+            };
+            let before = all.steps.len();
+            if before + filter.steps.len() + 1 > MAX_STEPS {
+                return Ok(None);
+            }
+            let mut shape = Input::Alpha;
+            if before > 0 && !filter.unbounded {
+                // The alpha of what the one before draws
+                shape = Input::Step(before);
+                let mut matrix = [0.0; 20];
+                matrix[18] = 1.0;
+                let mut step = Step::new("feColorMatrix", Input::Step(before - 1));
+                step.matrix = Some(matrix);
+                step.pixels = Rc::new(PixelStep { matrix: Some(matrix), ..PixelStep::default() });
+                all.steps.push(step);
+            }
+            let first = all.steps.len();
+            for step in &filter.steps {
+                let mut step = step.clone();
+                for input in &mut step.inputs {
+                    *input = match *input {
+                        Input::Step(input) => Input::Step(first + input),
+                        Input::Alpha => shape,
+                        Input::Graphic if before > 0 => Input::Step(before - 1),
+                        Input::Graphic => Input::Graphic,
+                    };
+                }
+                if !filter.unbounded {
+                    step.region = Some(filter.clone());
+                }
+                all.steps.push(step);
+            }
+        }
+        Ok((!all.steps.is_empty()).then_some(all)) // An empty filter in a list does nothing
+    }
+
+    /// A filter element read, or None for one with too many steps. One of none
+    /// draws nothing.
+    fn read_filter(&mut self, node: NodeId) -> R<Option<Filter>> {
+        const SPACE: &str = "color-interpolation-filters";
+        const NAMES: [&str; 3] = [SPACE, "flood-color", "flood-opacity"];
+        let value = |node: &XmlNode, name: &str| -> String {
+            trim_space(short(attribute(&node.attributes, name).unwrap_or(""))).to_string()
+        };
+        let doc = self.doc.clone();
+        let element = &doc.nodes[node];
+        let mut filter = Filter {
+            user_space: value(element, "filterUnits") == "userSpaceOnUse",
+            in_box: value(element, "primitiveUnits") == "objectBoundingBox",
+            x: value(element, "x"),
+            y: value(element, "y"),
+            w: value(element, "width"),
+            h: value(element, "height"),
+            ..Filter::default()
+        };
+        let given = self.properties(node, &NAMES)?;
+        let mut named: HashMap<String, usize> = HashMap::new();
+        for &id in &element.children {
+            let child = &doc.nodes[id];
+            let name = child.local_name();
+            if !name.starts_with("fe") {
+                continue;
+            }
+            if filter.steps.len() == MAX_STEPS {
+                return Ok(None);
+            }
+            let mut own = self.properties(id, &NAMES)?;
+            for name in ["flood-color", "flood-opacity"] {
+                if own.get(name).is_some_and(|value| value == "inherit") {
+                    own.insert(name, given.get(name).cloned().unwrap_or_default());
+                }
+            }
+            // The step before, or the element itself
+            let last = filter.steps.len().checked_sub(1).map_or(Input::Graphic, Input::Step);
+            let input = |node: &XmlNode, name: &str| match value(node, name).as_str() {
+                "SourceGraphic" => Input::Graphic,
+                "SourceAlpha" => Input::Alpha,
+                other => named.get(other).map_or(last, |&step| Input::Step(step)),
+            };
+            let number = |name: &str, given: f64| {
+                parse_go_float(&value(child, name), false).filter(|v| v.abs() <= 1e6).unwrap_or(given)
+            };
+            let mut step = Step::new(name, input(child, "in"));
+            if matches!(name, "feFlood" | "feTurbulence" | "feImage") {
+                step.inputs.clear();
+            }
+            let linear = own.get(SPACE).filter(|v| !v.is_empty() && *v != "inherit").or(given.get(SPACE));
+            step.linear = linear.is_none_or(|v| v != "sRGB");
+            match name {
+                "feFlood" => (step.color, step.alpha) = flood_color(&own),
+                "feDropShadow" => {
+                    (step.color, step.alpha) = flood_color(&own);
+                    (step.x, step.y) = (number("dx", 2.0), number("dy", 2.0));
+                    (step.k[0], step.k[1]) = pair_of(&value(child, "stdDeviation"), 2.0);
+                }
+                "feGaussianBlur" => (step.x, step.y) = pair_of(&value(child, "stdDeviation"), 0.0),
+                "feMorphology" => {
+                    (step.x, step.y) = pair_of(&value(child, "radius"), 0.0);
+                    step.operator = value(child, "operator");
+                }
+                "feOffset" => (step.x, step.y) = (number("dx", 0.0), number("dy", 0.0)),
+                "feBlend" => {
+                    step.inputs.push(input(child, "in2"));
+                    step.blend = blend_mode(&value(child, "mode")).unwrap_or("");
+                    filter.blends |= !step.blend.is_empty();
+                }
+                "feDisplacementMap" => step.inputs.push(input(child, "in2")),
+                "feComposite" => {
+                    step.inputs.push(input(child, "in2"));
+                    step.operator = value(child, "operator");
+                    step.k = ["k1", "k2", "k3", "k4"].map(|name| number(name, 0.0));
+                }
+                "feMerge" => {
+                    let nodes = child.children.iter().map(|&id| &doc.nodes[id]);
+                    let nodes = nodes.filter(|n| n.local_name() == "feMergeNode");
+                    step.inputs = nodes.map(|n| input(n, "in")).collect();
+                }
+                "feColorMatrix" => {
+                    let values = attribute(&child.attributes, "values").unwrap_or("");
+                    step.matrix = color_matrix(&value(child, "type"), values);
+                    step.recolor = step.matrix.and_then(|matrix| ColorStep::new(&matrix, None, step.linear));
+                }
+                "feComponentTransfer" => {
+                    let matrix = transfer_matrix(&doc, child);
+                    let tables = transfer_tables(&doc, child, &matrix, step.linear);
+                    step.recolor = ColorStep::new(&matrix, tables, step.linear);
+                    step.matrix = Some(matrix);
+                }
+                _ => {}
+            }
+            step.pixels = Rc::new(self.read_pixel_step(id, name, step.matrix)?);
+            filter.steps.push(step);
+            let result = value(child, "result");
+            if !result.is_empty() {
+                named.insert(result, filter.steps.len() - 1);
+            }
+        }
+        Ok(Some(filter))
+    }
 }
 
 /// The flood-color, black unless given, and its opacity
-fn flood_color(paints: &Paints, properties: &HashMap<String, String>) -> Result<(i64, f64), String> {
+fn flood_color(properties: &HashMap<&str, String>) -> (i64, f64) {
     let mut state = new_state();
-    state.paints = paints.clone();
-    if let Some(color) = properties.get("flood-color").filter(|color| !color.is_empty()) {
-        set_property(&mut state, "fill", color)?;
-    }
+    set_property(&mut state, "fill", properties.get("flood-color").map_or("", |color| color));
     let mut alpha = state.fill_alpha;
     if let Some(opacity) = properties.get("flood-opacity").and_then(|v| parse_svg_opacity(v)) {
         alpha *= opacity;
     }
-    if state.fill == NONE {
-        return Ok((0, 0.0));
-    }
-    Ok((state.fill, alpha))
+    if state.fill == NONE { (0, 0.0) } else { (state.fill, alpha) }
 }
 
 /// The one or two numbers of a stdDeviation or a radius, those given for none,
 /// and 0 for one below it
-fn pair_of(value: &str, given: f64) -> (f64, f64) {
-    let Some(numbers) = parse_svg_numbers(value).filter(|n| !n.is_empty()) else { return (given, given) };
-    let x = numbers[0];
-    let y = numbers.get(1).copied().unwrap_or(x);
-    if x >= 0.0 && y >= 0.0 { (x, y) } else { (0.0, 0.0) }
+pub(crate) fn pair_of(value: &str, given: f64) -> (f64, f64) {
+    let Some(numbers) = parse_svg_numbers(value).filter(|n| n.len() == 1 || n.len() == 2) else {
+        return (given, given);
+    };
+    let (x, y) = (numbers[0], numbers[numbers.len() - 1]);
+    if x >= 0.0 && y >= 0.0 && x.is_finite() && y.is_finite() { (x, y) } else { (0.0, 0.0) }
 }
 
 /// The matrix of an feColorMatrix, or None for one that makes an alpha of the
@@ -262,10 +382,10 @@ fn color_matrix(kind: &str, values: &str) -> Option<ColorMatrix> {
         parse_svg_numbers(values).filter(|v| v.len() == 1 && v[0].abs() <= 1e6).map(|v| v[0])
     };
     match kind {
-        "" | "matrix" => {}
+        "luminanceToAlpha" => return None,
         "saturate" => return one(1.0).map(|s| saturation(s, 0.213, 0.072)),
         "hueRotate" => return one(0.0).map(hue_rotation),
-        _ => return None,
+        _ => {} // One that is none is a matrix
     }
     let matrix: ColorMatrix = parse_svg_numbers(values)?.try_into().ok()?;
     matrix.iter().all(|v| v.abs() <= 1e6).then_some(matrix)
@@ -313,9 +433,9 @@ fn transfer_matrix(doc: &XmlDoc, node: &XmlNode) -> ColorMatrix {
     matrix
 }
 
-/// The filter of the functions of a filter property: one that cannot be read
-/// left out, or None for none
-pub(crate) fn filter_functions(state: &State) -> Result<Option<Filter>, String> {
+/// The filter of the functions of a filter property, or None for none, or when
+/// one of them cannot be read
+pub(crate) fn filter_functions(state: &State) -> Option<Filter> {
     let mut filter = Filter { unbounded: true, ..Filter::default() };
     let lower = lower_each(&state.filter);
     let mut text = lower.as_str();
@@ -344,7 +464,7 @@ pub(crate) fn filter_functions(state: &State) -> Result<Option<Filter>, String> 
         match name {
             "blur" => {
                 step.name = "feGaussianBlur".into();
-                let length = svg_text_length(Some(value), state.font_size);
+                let length = svg_text_length(value, state);
                 if length > 0.0 {
                     (step.x, step.y) = (length, length);
                 }
@@ -352,11 +472,11 @@ pub(crate) fn filter_functions(state: &State) -> Result<Option<Filter>, String> 
             "drop-shadow" => {
                 let (mut lengths, mut paint) = (Vec::new(), Vec::new());
                 for part in shadow_parts(value) {
-                    let length = svg_text_length(Some(part), state.font_size);
+                    let length = svg_text_length(part, state);
                     if length.is_nan() { paint.push(part) } else { lengths.push(length) }
                 }
                 if lengths.len() < 2 || lengths.len() > 3 || paint.len() > 1 {
-                    continue;
+                    return None;
                 }
                 step.name = "feDropShadow".into();
                 (step.x, step.y) = (lengths[0], lengths[1]);
@@ -368,25 +488,26 @@ pub(crate) fn filter_functions(state: &State) -> Result<Option<Filter>, String> 
                 if let Some(&paint) = paint.first()
                     && paint != "currentcolor"
                 {
-                    let color = HashMap::from([("flood-color".to_string(), paint.to_string())]);
-                    (step.color, step.alpha) = flood_color(&state.paints, &color)?;
+                    let color = HashMap::from([("flood-color", paint.to_string())]);
+                    (step.color, step.alpha) = flood_color(&color);
                 }
             }
             "opacity" => {
-                let Some(opacity) = parse_svg_opacity(value) else { continue };
+                let opacity = parse_svg_opacity(value)?;
                 step.name = "feColorMatrix".into();
                 step.matrix = Some(fading_matrix(opacity));
             }
             _ => {
-                let Some(matrix) = color_function(name, value) else { continue };
+                let matrix = color_function(name, value)?;
                 step.name = "feColorMatrix".into();
                 step.recolor = ColorStep::new(&matrix, None, false);
                 step.matrix = Some(matrix);
             }
         }
+        step.pixels = Rc::new(PixelStep { matrix: step.matrix, ..PixelStep::default() });
         filter.steps.push(step);
     }
-    Ok((!filter.steps.is_empty()).then_some(filter))
+    (!filter.steps.is_empty()).then_some(filter)
 }
 
 /// Whether the function of a filter property, by its name, changes colors
@@ -487,15 +608,26 @@ fn cut(kind: Kind, layers: &[Layer], shape: Option<&Rc<Plane>>) -> Vec<Layer> {
     }
 }
 
+/// What a filter draws, as layers
+pub(crate) struct Layers {
+    pub(crate) drawn: Vec<Layer>,
+    /// The layers are all that the filter is
+    pub(crate) exact: bool,
+    /// It mixes their colors in linear RGB, which a PDF does not
+    pub(crate) mixes: bool,
+    /// Otherwise the element is drawn as it is
+    pub(crate) ok: bool,
+}
+
 impl Filter {
     /// What the filter draws of an element whose bounding box is of the width
-    /// and height, or None for a filter that is not drawn, whose element is
-    /// drawn as it is
-    pub(crate) fn layers(&self, width: f64, height: f64) -> Option<Vec<Layer>> {
+    /// and height; opaque is for an element that nothing shows through
+    pub(crate) fn layers(&self, width: f64, height: f64, opaque: bool) -> Layers {
         let source = plane_of(Kind::Source, None, None, [0.0; 4]);
         let flood = plane_of(Kind::Flood, None, None, [0.0; 4]);
         let mut results: Vec<Vec<Layer>> = Vec::with_capacity(self.steps.len());
         let mut partly = false; // Something of it is not drawn
+        let (mut exact, mut mixes) = (!self.exact, false);
         let (scale_x, scale_y) = if self.in_box { (width, height) } else { (1.0, 1.0) };
         for step in &self.steps {
             let of = |input: Option<&Input>| match input {
@@ -504,15 +636,23 @@ impl Filter {
                 }
                 Some(Input::Alpha) => vec![layer_of(source.clone(), 0)],
                 Some(&Input::Step(step)) => results[step].clone(),
-                Some(Input::Nothing) | None => Vec::new(),
+                None => Vec::new(),
             };
             let (input, input2) = (of(step.inputs.first()), of(step.inputs.get(1)));
             let (x, y) = (step.x * scale_x, step.y * scale_y);
+            exact &= !step.pixels.given;
             let result = match step.name.as_str() {
-                "feOffset" => each(&input, |a| moved(a, x, y)),
-                "feGaussianBlur" => each(&input, |a| blurred(a, x, y, step.linear)),
+                "feOffset" => {
+                    exact &= !has_flood(&input);
+                    each(&input, |a| moved(a, x, y))
+                }
+                "feGaussianBlur" => {
+                    exact &= !has_flood(&input) && input.len() < 2;
+                    each(&input, |a| blurred(a, x, y, step.linear))
+                }
                 "feMorphology" if x == 0.0 && y == 0.0 => input, // It does nothing
                 "feMorphology" => {
+                    exact &= !has_flood(&input);
                     let shrink = if step.operator == "dilate" { 0.0 } else { 1.0 };
                     each(&input, |a| {
                         Rc::new(Plane {
@@ -526,21 +666,46 @@ impl Filter {
                         })
                     })
                 }
-                "feFlood" => vec![layer_of(scaled(&flood, step.alpha, 0.0), step.color)],
+                "feFlood" => {
+                    exact &= self.steps.len() > 1;
+                    if step.alpha > 0.0 {
+                        vec![layer_of(scaled(&flood, step.alpha, 0.0), step.color)]
+                    } else {
+                        Vec::new()
+                    }
+                }
                 "feDropShadow" => {
                     let mut result = Vec::new();
                     if let Some(shape) = shape_of(&input) {
                         let shape = blurred(&shape, step.k[0] * scale_x, step.k[1] * scale_y, false);
                         result.push(layer_of(scaled(&moved(&shape, x, y), step.alpha, 0.0), step.color));
+                        mixes |= step.linear && !opaque;
                     }
                     result.extend(input);
                     result
                 }
-                "feMerge" => step.inputs.iter().flat_map(|input| of(Some(input))).collect(),
+                "feMerge" => {
+                    let mut result = Vec::new();
+                    for input in &step.inputs {
+                        let over = of(Some(input));
+                        mixes |= !result.is_empty() && step.linear && !(opaque && is_solid(&over));
+                        result.extend(over);
+                        if result.len() > MAX_LAYERS {
+                            break; // Drawn as pixels
+                        }
+                    }
+                    result
+                }
                 "feBlend" => {
                     let mut result = over(&input2, &input);
-                    for layer in result.iter_mut().skip(input2.len()).filter(|layer| layer.blend.is_empty()) {
-                        layer.blend = step.blend;
+                    let solid = step.blend.is_empty() && opaque && is_solid(&input);
+                    mixes |= !input2.is_empty() && step.linear && !solid;
+                    if !step.blend.is_empty() {
+                        // The input is blended as one, not each of its layers
+                        exact &= input.len() < 2 && input.iter().all(|layer| layer.blend.is_empty());
+                        for layer in result.iter_mut().skip(input2.len()).filter(|layer| layer.blend.is_empty()) {
+                            layer.blend = step.blend;
+                        }
                     }
                     result
                 }
@@ -551,6 +716,10 @@ impl Filter {
                     }
                     Some(matrix) => {
                         let fades = matrix[18] > 0.0 && matrix[18] < 1.0;
+                        let mixed = matrix[15] != 0.0 || matrix[16] != 0.0 || matrix[17] != 0.0;
+                        let alpha = step.pixels.transfer.as_ref().and_then(|transfer| transfer[0].as_ref());
+                        let bent = alpha.is_some_and(|alpha| !alpha.is_line());
+                        exact &= input.iter().all(|layer| !(layer.graphic && mixed || bent));
                         let recolored = |(k, layer): (usize, &Layer)| {
                             let mut layer = layer.clone();
                             // What is under another layer does not show through
@@ -565,12 +734,21 @@ impl Filter {
                 },
                 "feComposite" => {
                     let (shape, shape2) = (shape_of(&input), shape_of(&input2));
+                    exact &= input.len() < 2 && (step.operator != "xor" || input2.len() < 2);
+                    let mixed = !input2.is_empty() && step.linear && !(opaque && is_solid(&input));
                     match step.operator.as_str() {
                         "in" => cut(Kind::In, &input, shape2.as_ref()),
                         "out" => cut(Kind::Out, &input, shape2.as_ref()),
-                        "atop" => over(&input2, &cut(Kind::In, &input, shape2.as_ref())),
+                        "atop" => {
+                            mixes |= mixed;
+                            over(&input2, &cut(Kind::In, &input, shape2.as_ref()))
+                        }
                         "xor" => {
                             over(&cut(Kind::Out, &input2, shape.as_ref()), &cut(Kind::Out, &input, shape2.as_ref()))
+                        }
+                        "lighter" => {
+                            exact = false;
+                            input
                         }
                         "arithmetic" => {
                             let empty = scaled(&flood, 0.0, 0.0);
@@ -584,7 +762,10 @@ impl Filter {
                             };
                             vec![Layer { unknown: true, ..layer_of(plane, 0) }]
                         }
-                        _ => over(&input2, &input),
+                        _ => {
+                            mixes |= mixed;
+                            over(&input2, &input)
+                        }
                     }
                 }
                 "feDisplacementMap" | "feConvolveMatrix" => {
@@ -597,19 +778,47 @@ impl Filter {
                 }
             };
             if result.len() > MAX_LAYERS {
-                return None;
+                return Layers { drawn: Vec::new(), exact: false, mixes: false, ok: self.exact };
             }
             results.push(result);
         }
-        let mut layers = results.pop()?;
-        let count = layers.len();
-        layers.retain(|layer| !layer.unknown);
-        partly |= layers.len() < count;
-        for layer in &mut layers {
+        let mut drawn = results.pop().unwrap_or_default();
+        let count = drawn.len();
+        drawn.retain(|layer| !layer.unknown);
+        partly |= drawn.len() < count;
+        for layer in &mut drawn {
             layer.plane = ordered(&layer.plane);
         }
-        (layers.iter().any(|layer| layer.graphic) || !partly).then_some(layers)
+        let ok = drawn.iter().any(|layer| layer.graphic) || !partly;
+        Layers { drawn, exact: exact && !partly, mixes, ok }
     }
+}
+
+/// Whether one of the layers is of the region of the filter, whose edges are
+/// seen once it is moved or blurred
+fn has_flood(layers: &[Layer]) -> bool {
+    layers.iter().any(|layer| is_flooded(&layer.plane))
+}
+
+fn is_flooded(plane: &Rc<Plane>) -> bool {
+    let mut next = Some(plane);
+    while let Some(plane) = next {
+        match plane.kind {
+            Kind::Scale if plane.k[0] == 0.0 => return plane.k[1] > 0.0,
+            Kind::Flood => return true,
+            Kind::Scale if plane.k[1] > 0.0 => return true,
+            Kind::Arithmetic if plane.k[3] > 0.0 => return true,
+            Kind::In => return false,
+            _ => next = plane.a.as_ref(),
+        }
+    }
+    false
+}
+
+/// Whether the layers are the element as it is, or one made like it, whose edges
+/// alone are mixed with what is under them
+fn is_solid(layers: &[Layer]) -> bool {
+    layers.iter().all(|layer| layer.graphic && matches!(layer.plane.kind, Kind::Source | Kind::Offset))
 }
 
 /// The alpha of the layers together, or None for none

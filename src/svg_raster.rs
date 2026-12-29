@@ -8,25 +8,26 @@ use crate::characters::{is_ignorable, is_joiner_or_rlm};
 use crate::font::{Font, FontId};
 use crate::glyph_outline::GlyphOutline;
 use crate::image::{Deflater, ImageData, image_level};
-use crate::page::MITER_JOIN;
+use crate::otf::is_mark;
+use crate::page::{MITER_JOIN, mark_offsets};
 use crate::svg_filter::{Kind, LINEARIZED, Plane, from_linear};
-use crate::svg_filter_draw::Bounds;
-use crate::svg_gradient::{GradientFill, SPREAD_PAD, SPREAD_REFLECT, finite_inverse, max, min};
+use crate::svg_filter_draw::{Bounds, Filtering, nesting};
+use crate::svg_gradient::{GradientFill, SPREAD_PAD, SPREAD_REFLECT, Stop, finite_inverse, max, min};
 use crate::svg_image::{
-    Builder, Clip, IDENTITY, Matrix, NONE, SvgPath, SvgText, TextRun, dash_phase, multiply, run_clips, runes_of,
-    stroke_reach,
+    Builder, Clip, IDENTITY, LINE_THROUGH, Matrix, NONE, OVERLINE, SvgPath, SvgText, TextRun, UNDERLINE, dash_phase,
+    determinant, largest_scale, multiply, new_path, run_clips, runes_of, stroke_reach,
 };
 use crate::svg_path_data::{PathOp, new_path_op};
-use crate::svg_pattern::{Mean, PatternFill};
+use crate::svg_pattern::{Mean, PatternFill, Tile};
 use crate::svg_picture::Picture;
-use crate::svg_recolor::Recolorings;
+use crate::svg_pixels::{blend_planes, keep, over};
 use crate::svg_text_path::{Letter, clusters, cubic_at, distance};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 /// The whole of a channel or of a coverage in the pixels
-const ONE: u32 = 65535;
+pub(crate) const ONE: u32 = 65535;
 
 /// The most that is done for the filters of an image, about the pixels of all
 /// their planes and the edges that cross the rows of these: natively some
@@ -39,13 +40,13 @@ pub(crate) const MAX_FILTER_WORK: i64 = 100000000;
 /// The pixels of what a filter blurs: their alpha, or their alpha and, times
 /// it, their red, green and blue
 pub(crate) struct Pixels {
-    channels: Vec<Vec<u16>>,
+    pub(crate) channels: Vec<Vec<u16>>,
 }
 
 /// The outlines of the glyphs, in the units of their fonts
 type Glyphs = HashMap<(FontId, usize), Rc<Vec<PathOp>>>;
 
-type Point = [f64; 2];
+pub(crate) type Point = [f64; 2];
 
 /// The pixels an element is drawn as, for one layer of its filter
 pub(crate) struct Raster<'a> {
@@ -60,42 +61,99 @@ pub(crate) struct Raster<'a> {
     pub(crate) unit: [f64; 2],
     /// The clip paths the element is in, which clip what the filter draws
     pub(crate) outer_clips: usize,
-    /// What has been done for the filters of the image
-    pub(crate) work: i64,
-    /// What the filters of the image recolored
-    pub(crate) recolorings: Recolorings,
+    /// What the image has drawn of its filters
+    pub(crate) filtering: &'a mut Filtering,
     clips: HashMap<*const RefCell<SvgPath>, Rc<Vec<u16>>>,
     glyphs: Glyphs,
     drawn: HashMap<(*const Plane, bool), Rc<Pixels>>,
-    /// A picture is drawn in colors, which are not read
+    /// The most pixels across and down of the tile of a pattern, of one in
+    /// another
+    max_tile: Option<usize>,
+    /// How many filters it is in the raster of
+    nested: u32,
+    /// The paints of the patterns
+    tiles: Vec<TileUse>,
+    /// A picture is drawn in colors, which cannot be read
     pub(crate) unread: bool,
     /// The image has more to draw than MAX_FILTER_WORK
     pub(crate) spent: bool,
 }
 
 /// The product of two fractions of ONE
-fn times(a: u32, b: u32) -> u32 {
+pub(crate) fn times(a: u32, b: u32) -> u32 {
     (a * b + ONE / 2) / ONE
 }
 
 /// The fraction, from 0 to 1, as one of ONE
-fn fixed(value: f64) -> u32 {
-    (max(0.0, min(1.0, value)) * f64::from(ONE) + 0.5).floor() as u32
+pub(crate) fn fixed(value: f64) -> u32 {
+    if value > 0.0 { (min(1.0, value) * f64::from(ONE) + 0.5).floor() as u32 } else { 0 } // Or none
 }
 
 /// The color and the alpha of each pixel
 enum Paint {
     Solid(u32, i64),
     Gradient(Box<GradientPaint>),
-    Picture { alpha: u32, samples: Vec<u8>, width: usize, height: usize, inverse: Matrix },
+    Picture(Box<PicturePaint>),
+    Tile(TilePaint, u32),
 }
+
+/// The picture of an image element, as it is read for each pixel
+struct PicturePaint {
+    alpha: u32,
+    samples: Rc<PictureSamples>,
+    width: usize,
+    height: usize,
+    inverse: Matrix,
+    /// How many pixels of the picture are read for one, across and down
+    columns: usize,
+    rows: usize,
+    interpolated: bool,
+}
+
+/// The red, the green and the blue of each pixel of a picture, and their alpha,
+/// or None for one that has none
+pub(crate) struct PictureSamples {
+    pub(crate) colors: Vec<u8>,
+    pub(crate) alpha: Option<Vec<u8>>,
+}
+
+/// What a pattern fills with: the pixels of its tile, or the cells of it that
+/// are seen, in the pixels of the raster
+#[derive(Clone)]
+enum TilePaint {
+    /// The tile, its width and height, its cell in the pattern, and the matrix
+    /// from the pixels to that
+    Tile(Rc<Pixels>, usize, usize, [f64; 4], Matrix),
+    Cells(Rc<Pixels>, usize),
+}
+
+/// A pattern as it fills a shape: its tile, where it is and its matrix
+struct TileUse {
+    tile: Rc<Tile>,
+    cell: [f64; 4],
+    matrix: Matrix,
+    /// None for a tile so small that its mean is drawn
+    paint: Option<TilePaint>,
+}
+
+/// The most pixels across and down of a tile drawn here
+const MAX_TILE_PIXELS: usize = 1024;
+/// The most cells of a pattern that are drawn one by one
+const MAX_SHOWN_CELLS: f64 = 9.0;
+/// How many pixels of a picture that is made smaller are read for one, across
+/// and down
+const PICTURE_GRID: f64 = 8.0;
+/// How many clip paths, and tiles, are kept, drawn: a plane is as large as all
+/// that is drawn
+const MAX_CLIP_PLANES: usize = 8;
+/// The work of a glyph besides its points and pixels
+const GLYPH_COST: i64 = 2000;
 
 /// How many colors a gradient is drawn in here
 const GRADIENT_STEPS: usize = 1024;
 
 struct GradientPaint {
-    alphas: Vec<u32>,
-    colors: Vec<i64>,
+    table: Rc<GradientTable>,
     /// The gradient from 0 to 1, without its copies
     coords: Vec<f64>,
     inverse: Matrix,
@@ -103,7 +161,29 @@ struct GradientPaint {
     spread: u8,
 }
 
+/// The alpha and the color of each step of a gradient, and before it
+pub(crate) struct GradientTable {
+    before: (u32, i64),
+    steps: Vec<(u32, i64)>,
+}
+
+/// The tables of the gradients of an image, by their stops, which are kept with
+/// them, and by how they are faded
+pub(crate) type GradientTables = HashMap<(*const Stop, u64), (Rc<[Stop]>, Rc<GradientTable>)>;
+
+/// How many of them are kept
+const MAX_GRADIENT_TABLES: usize = 256;
+
 impl Paint {
+    /// The work of a pixel
+    fn cost(&self) -> i64 {
+        match self {
+            Paint::Solid(..) | Paint::Picture(_) => 4,
+            Paint::Gradient(gradient) => 20 + 20 * i64::from(gradient.radial),
+            Paint::Tile(..) => 20,
+        }
+    }
+
     fn solid(color: i64, alpha: f64) -> Self {
         Paint::Solid(fixed(alpha), color)
     }
@@ -120,13 +200,96 @@ impl Paint {
                 let (x, y) = from(&gradient.inverse);
                 gradient.at(x, y)
             }
-            Paint::Picture { alpha, samples, width, height, inverse } => {
-                let (x, y) = from(inverse);
-                let part = |v: f64, size: usize| max(0.0, min((size - 1) as f64, (v * size as f64).floor())) as usize;
-                let (column, row) = (part(x, *width), part(y, *height));
-                (times(*alpha, u32::from(samples[row * width + column]) * 257), 0)
+            Paint::Picture(picture) => picture.at(px, py),
+            Paint::Tile(tile, faded) => {
+                let (alpha, color) = match tile {
+                    TilePaint::Cells(plane, width) => plane.color_at(py * width + px),
+                    TilePaint::Tile(plane, w, h, cell, inverse) => {
+                        let (x, y) = from(inverse);
+                        let (x, y) = ((x - cell[0]) / cell[2], (y - cell[1]) / cell[3]);
+                        let part = |v: f64, size: usize| (((v - v.floor()) * size as f64) as usize).min(size - 1);
+                        plane.color_at(part(y, *h) * w + part(x, *w))
+                    }
+                };
+                (times(alpha, *faded), color)
             }
         }
+    }
+}
+
+impl Pixels {
+    /// The alpha and the color of a pixel
+    fn color_at(&self, i: usize) -> (u32, i64) {
+        let alpha = u64::from(self.channels[0][i]);
+        if alpha == 0 {
+            return (0, 0);
+        }
+        let color = self.channels[1..]
+            .iter()
+            .fold(0, |color, channel| color << 8 | ((u64::from(channel[i]) * 255 + alpha / 2) / alpha).min(255) as i64);
+        (alpha as u32, color)
+    }
+}
+
+impl PicturePaint {
+    fn at(&self, px: usize, py: usize) -> (u32, i64) {
+        let m = &self.inverse;
+        let (w, h) = (self.width as f64, self.height as f64);
+        let mut sum = PictureSum { paint: self, colors: [0.0; 3], alpha: 0.0, weight: 0.0 };
+        for row in 0..self.rows {
+            for column in 0..self.columns {
+                let dx = px as f64 + (column as f64 + 0.5) / self.columns as f64;
+                let dy = py as f64 + (row as f64 + 0.5) / self.rows as f64;
+                let x = (m[0] * dx + m[2] * dy + m[4]) * w;
+                let y = (m[1] * dx + m[3] * dy + m[5]) * h;
+                if self.columns * self.rows > 1 || !self.interpolated {
+                    // Or as it is
+                    sum.add(max(0.0, min(w, x)).floor(), max(0.0, min(h, y)).floor(), 1.0);
+                    continue;
+                }
+                let (x, y) = (max(0.0, min(w, x) - 0.5), max(0.0, min(h, y) - 0.5));
+                let (left, top) = (x.floor(), y.floor());
+                let (x, y) = (x - left, y - top);
+                sum.add(left, top, (1.0 - x) * (1.0 - y));
+                sum.add(left + 1.0, top, x * (1.0 - y));
+                sum.add(left, top + 1.0, (1.0 - x) * y);
+                sum.add(left + 1.0, top + 1.0, x * y);
+            }
+        }
+        let (alpha, color) = sum.mean();
+        (times(self.alpha, alpha), color)
+    }
+}
+
+/// Adds up pixels of a picture
+struct PictureSum<'a> {
+    paint: &'a PicturePaint,
+    /// Times their alpha
+    colors: [f64; 3],
+    alpha: f64,
+    weight: f64,
+}
+
+impl PictureSum<'_> {
+    fn add(&mut self, x: f64, y: f64, weight: f64) {
+        let paint = self.paint;
+        let at = (y as usize).min(paint.height - 1) * paint.width + (x as usize).min(paint.width - 1);
+        self.weight += weight;
+        let weight = weight * paint.samples.alpha.as_ref().map_or(255.0, |alpha| f64::from(alpha[at]));
+        self.alpha += weight;
+        for (sum, &value) in self.colors.iter_mut().zip(&paint.samples.colors[3 * at..]) {
+            *sum += weight * f64::from(value);
+        }
+    }
+
+    /// The alpha and the color of what was added
+    fn mean(&self) -> (u32, i64) {
+        if self.alpha.is_nan() || self.alpha <= 0.0 {
+            return (0, 0);
+        }
+        let color =
+            self.colors.iter().fold(0, |color, v| color << 8 | min(255.0, (v / self.alpha + 0.5).floor()) as i64);
+        (fixed(self.alpha / self.weight / 255.0), color)
     }
 }
 
@@ -149,8 +312,10 @@ impl GradientPaint {
                 if self.spread == SPREAD_REFLECT { t = 2.0 - t } else { t -= 1.0 }
             }
         }
-        let i = (max(0.0, min(1.0, t)) * GRADIENT_STEPS as f64 + 0.5).floor() as usize;
-        (self.alphas[i], self.colors[i])
+        if t < 0.0 {
+            return self.table.before; // Several stops can be at 0, the first of them for what is before it
+        }
+        self.table.steps[(min(1.0, t) * GRADIENT_STEPS as f64 + 0.5).floor() as usize]
     }
 }
 
@@ -206,6 +371,22 @@ struct Pen {
     phase: f64,
 }
 
+impl Pen {
+    /// The sum of the dashes, the one a subpath starts in and what is left of it
+    fn start(&self, scale: f64) -> (f64, usize, f64) {
+        let sum = self.dashes.iter().fold(0.0, |sum, length| sum + length);
+        if self.dashes.is_empty() || (sum * scale).is_nan() || sum * scale < 0.5 {
+            return (sum, 0, 0.0);
+        }
+        let (mut index, mut left) = (0, self.phase - (self.phase / sum).floor() * sum);
+        while left > self.dashes[index] || left > 0.0 && left == self.dashes[index] {
+            left -= self.dashes[index];
+            index = (index + 1) % self.dashes.len();
+        }
+        (sum, index, self.dashes[index] - left)
+    }
+}
+
 const ROUND: i64 = 1;
 const SQUARE_CAP: i64 = 2;
 
@@ -226,15 +407,33 @@ struct Edge {
 }
 
 /// How much of each pixel something covers, in the box of pixels it is in
-struct Cover {
-    cover: Vec<u16>,
-    left: usize,
-    top: usize,
-    width: usize,
+pub(crate) struct Cover {
+    pub(crate) cover: Vec<u16>,
+    pub(crate) left: usize,
+    pub(crate) top: usize,
+    pub(crate) width: usize,
+}
+
+/// Where what is drawn for a while is in the pixels, in place of what the raster
+/// has
+struct Placing {
+    matrix: Matrix,
+    scale: f64,
+    outer_clips: usize,
+    clips: HashMap<*const RefCell<SvgPath>, Rc<Vec<u16>>>,
+    tiles: Vec<TileUse>,
+    max_tile: Option<usize>,
 }
 
 impl<'a> Raster<'a> {
-    pub(crate) fn new(fonts: &'a [Font], width: usize, height: usize, matrix: Matrix, scale: f64) -> Raster<'a> {
+    pub(crate) fn new(
+        fonts: &'a [Font],
+        filtering: &'a mut Filtering,
+        width: usize,
+        height: usize,
+        matrix: Matrix,
+        scale: f64,
+    ) -> Raster<'a> {
         Raster {
             fonts,
             width,
@@ -243,37 +442,71 @@ impl<'a> Raster<'a> {
             scale,
             unit: [0.0; 2],
             outer_clips: 0,
-            work: 0,
-            recolorings: Recolorings::default(),
+            filtering,
             clips: HashMap::new(),
             glyphs: HashMap::new(),
             drawn: HashMap::new(),
+            max_tile: None,
+            nested: 0,
+            tiles: Vec::new(),
             unread: false,
             spent: false,
         }
     }
 
     /// Counts the work, and tells whether it can be done
-    fn spend(&mut self, work: usize) -> bool {
-        self.work = self.work.saturating_add(work as i64);
-        if self.work > MAX_FILTER_WORK {
+    pub(crate) fn spend(&mut self, work: i64) -> bool {
+        self.filtering.work = self.filtering.work.saturating_add(work);
+        if self.filtering.work > MAX_FILTER_WORK {
             self.spent = true;
         }
         !self.spent
     }
 
+    /// How many pixels it has
+    pub(crate) fn size(&self) -> i64 {
+        (self.width * self.height) as i64
+    }
+
     /// An empty plane, of its alpha or in colors
-    fn new_pixels(&mut self, colored: bool) -> Pixels {
+    pub(crate) fn new_pixels(&mut self, colored: bool) -> Pixels {
         let count = if colored { 4 } else { 1 };
         let mut size = self.width * self.height;
-        if !self.spend(size * count) {
+        if !self.spend(size as i64 * count as i64) {
             size = 0;
         }
         Pixels { channels: vec![vec![0; size]; count] }
     }
 
+    fn placed(&mut self, mut placing: Placing, draw: impl FnOnce(&mut Self)) {
+        let mut swap = |raster: &mut Self| {
+            std::mem::swap(&mut raster.matrix, &mut placing.matrix);
+            std::mem::swap(&mut raster.scale, &mut placing.scale);
+            std::mem::swap(&mut raster.outer_clips, &mut placing.outer_clips);
+            std::mem::swap(&mut raster.clips, &mut placing.clips);
+            std::mem::swap(&mut raster.tiles, &mut placing.tiles);
+            std::mem::swap(&mut raster.max_tile, &mut placing.max_tile);
+        };
+        swap(self);
+        draw(self);
+        swap(self);
+    }
+
+    /// Draws the paths by another matrix, in the same pixels
+    pub(crate) fn draw_by(&mut self, plane: &mut Pixels, paths: &[Clip], matrix: Matrix, max_tile: Option<usize>) {
+        let placing = Placing {
+            matrix,
+            scale: determinant(&matrix).abs().sqrt(),
+            outer_clips: 0,
+            clips: HashMap::new(),
+            tiles: Vec::new(),
+            max_tile,
+        };
+        self.placed(placing, |raster| raster.draw(plane, paths));
+    }
+
     /// Draws the paths in the plane, over what is in it
-    fn draw(&mut self, plane: &mut Pixels, paths: &[Clip]) {
+    pub(crate) fn draw(&mut self, plane: &mut Pixels, paths: &[Clip]) {
         for path in paths {
             if self.spent {
                 return;
@@ -282,60 +515,173 @@ impl<'a> Raster<'a> {
             if !path.is_chosen() {
                 continue;
             }
-            if path.group.is_some() {
-                self.draw_group(plane, &path);
-            } else if let Some(text) = &path.text {
-                self.draw_text(plane, &text.borrow(), &path.clips);
-            } else if let Some(picture) = &path.picture {
-                self.draw_picture(plane, &path, picture);
-            } else {
-                self.draw_path(plane, &path);
+            if path.blend.is_empty() || plane.channels.len() < 2 {
+                self.draw_unblended(plane, &path);
+                continue;
             }
+            // Mixed with what is in the plane by its blend mode
+            let (mut own, mut mixed) = (self.new_pixels(true), self.new_pixels(true));
+            self.draw_unblended(&mut own, &path);
+            if self.spent || self.unread {
+                continue;
+            }
+            blend_planes(&mut mixed, &own, plane, path.blend);
+            *plane = mixed;
         }
     }
 
-    /// Draws a group, faded by its opacity and its mask. A filter in what a
-    /// filter blurs is left out.
+    fn draw_unblended(&mut self, plane: &mut Pixels, path: &SvgPath) {
+        if self.spent {
+        } else if path.group.is_some() {
+            self.draw_group(plane, path);
+        } else if let Some(text) = &path.text {
+            self.draw_text(plane, &text.borrow(), &path.clips);
+        } else if let Some(picture) = &path.picture {
+            self.draw_picture(plane, path, picture);
+        } else if path.knocks && path.fill_alpha < 1.0 {
+            // One group, of the fill and the stroke over it
+            let whole = SvgPath { fill_alpha: 1.0, stroke_alpha: 1.0, knocks: false, ..path.clone() };
+            let mut group = self.new_pixels(plane.channels.len() > 1);
+            self.draw_path(&mut group, &whole);
+            if !self.spent {
+                fade_into(plane, &group, fixed(path.fill_alpha), None);
+            }
+        } else {
+            self.draw_path(plane, path);
+        }
+    }
+
+    /// Draws a group, faded by its opacity and its mask, or what its filter
+    /// draws of it
     fn draw_group(&mut self, plane: &mut Pixels, path: &SvgPath) {
         let Some(of) = &path.group else { return };
-        let mut group = self.new_pixels(plane.channels.len() > 1);
-        let steps = path.filter.as_ref().map_or(&[][..], |filter| &filter.recolor);
-        let paths = self.recolorings.paths(steps, &of.paths, &mut self.work);
-        self.draw(&mut group, &paths);
+        let group = if path.filter.is_some() {
+            let Some(group) = self.draw_filtered(path) else { return };
+            group
+        } else {
+            let mut group = self.new_pixels(plane.channels.len() > 1);
+            self.draw(&mut group, &of.paths);
+            group
+        };
         let mut mask = None;
         if let Some(paths) = &of.mask {
             let mut pixels = self.new_pixels(!of.mask_alpha);
+            let paths = self.filtering.mask_of(of, paths);
             // The paths of a mask have its clip paths alone
             let outer = std::mem::take(&mut self.outer_clips);
-            self.draw(&mut pixels, paths);
+            self.draw(&mut pixels, &paths);
             self.outer_clips = outer;
             mask = Some(pixels);
         }
-        if self.spent {
-            return;
+        if !self.spent {
+            fade_into(plane, &group, fixed(of.opacity), mask.as_ref());
         }
-        let opacity = fixed(of.opacity);
-        for i in 0..group.channels[0].len() {
-            let alpha = u32::from(group.channels[0][i]);
-            if alpha == 0 {
+    }
+
+    /// What the filter of the path draws, or None for nothing
+    fn draw_filtered(&mut self, path: &SvgPath) -> Option<Pixels> {
+        let (element, of) = (path.filter.as_ref()?, path.group.as_ref()?);
+        let filter = element.filter.clone();
+        let inverse = finite_inverse(&element.matrix).filter(|_| !filter.steps.is_empty())?;
+        let bounds = self.filtering.bounds_of(self.fonts, element, &of.paths, &inverse)?;
+        let mut region = filter.region_of(element, bounds);
+        let to_pixels = multiply(&self.matrix, &element.matrix);
+        let all = Bounds([0.0, 0.0, self.width as f64, self.height as f64]);
+        if filter.unbounded {
+            // Farther than a filter in it can bring it back from
+            let to_element = finite_inverse(&to_pixels).unwrap_or(IDENTITY);
+            region = Some(all.wider(all.0[2], all.0[3]).around(&to_element));
+        }
+        let outer = self.outer_clips;
+        self.outer_clips = outer.max(path.clips.len()); // They clip what the filter draws
+        let group = region.and_then(|region| {
+            let m = &to_pixels;
+            if m[1] == 0.0 && m[2] == 0.0 && m[0] > 0.0 && m[3] > 0.0 && self.shows(region.around(m)) {
+                self.filtered(element, &of.paths, bounds, region)
+            } else {
+                self.filtered_apart(path, bounds, region)
+            }
+        });
+        self.outer_clips = outer;
+        let mut group = group.filter(|_| !self.spent)?;
+        for clip in path.clips.iter().skip(outer) {
+            let cover = self.clip_cover(clip);
+            if self.spent {
+                return None;
+            }
+            keep(&mut group, &cover);
+        }
+        Some(group)
+    }
+
+    /// Whether the box, of its pixels, is in the raster
+    fn shows(&self, bx: Bounds) -> bool {
+        let b = bx.0;
+        b[0] >= -0.01 && b[1] >= -0.01 && b[2] <= self.width as f64 + 0.01 && b[3] <= self.height as f64 + 0.01
+    }
+
+    /// What the filter of the path draws, as filtered does, of an element that
+    /// is turned, whose filter works along the axes of the element, or that is
+    /// not all in the raster, where the filter can move what is outside it:
+    /// drawn in a raster of its own, upright, and the pixels taken from there
+    fn filtered_apart(&mut self, path: &SvgPath, bounds: Bounds, region: Bounds) -> Option<Pixels> {
+        let (element, of) = (path.filter.as_ref()?, path.group.as_ref()?);
+        let filter = &element.filter;
+        let m = multiply(&self.matrix, &element.matrix);
+        let (inverse, to_image) = (finite_inverse(&m)?, finite_inverse(&element.matrix)?);
+        if self.scale.is_nan() || self.scale <= 0.0 {
+            return None;
+        }
+        // What is farther out than the raster is large is not seen
+        let all = Bounds([0.0, 0.0, self.width as f64, self.height as f64]);
+        let mut bx = region.within(all.wider(all.0[2], all.0[3]).around(&inverse));
+        let source = self.filtering.extent(self.fonts, &of.paths, &to_image, true);
+        let pixel = [1.0 / distance(m[0], m[1]), 1.0 / distance(m[2], m[3])];
+        bx = bx.within(filter.drawn_box(element, bounds, source, pixel));
+        if bx.is_empty() {
+            return None;
+        }
+        let planes = (4 * (3 + filter.steps.len() as i64 + nesting(&of.paths))) << 8.min(self.nested + 1);
+        let place = self.filtering.place_of(element, bx, 1.0 / self.scale, 64 * planes + filter.cost(), planes)?;
+        let glyphs = std::mem::take(&mut self.glyphs);
+        let mut own = place.raster(self.fonts, self.filtering, path.clips.len());
+        (own.nested, own.glyphs, own.max_tile) = (self.nested + 1, glyphs, self.max_tile);
+        let whole = if filter.unbounded { bx } else { region };
+        let drawn = own.filtered(element, &of.paths, bounds, whole);
+        let (width, height, own_matrix) = (own.width, own.height, own.matrix);
+        let (spent, unread) = (own.spent, own.unread);
+        self.glyphs = std::mem::take(&mut own.glyphs);
+        self.spent |= spent;
+        self.unread |= unread;
+        let drawn = drawn.filter(|_| !self.spent && !self.unread)?;
+        let mut plane = self.new_pixels(true);
+        let to = finite_inverse(&self.matrix)?;
+        if !self.spend(20 * self.size()) {
+            return None;
+        }
+        let to = multiply(&own_matrix, &to);
+        for i in 0..plane.channels[0].len() {
+            let (dx, dy) = ((i % self.width) as f64 + 0.5, (i / self.width) as f64 + 0.5);
+            let x = to[0] * dx + to[2] * dy + to[4] - 0.5;
+            let y = to[1] * dx + to[3] * dy + to[5] - 0.5;
+            if !(x > -1.0 && y > -1.0 && x < width as f64 && y < height as f64) {
                 continue;
             }
-            let mut fade = opacity;
-            if let Some(mask) = &mask {
-                let channel = |k: usize| u32::from(mask.channels[k][i]);
-                let by = if of.mask_alpha {
-                    channel(0)
-                } else {
-                    // The luminosity, on black
-                    (30 * channel(1) + 59 * channel(2) + 11 * channel(3) + 50) / 100
-                };
-                fade = times(fade, by);
-            }
-            let rest = ONE - times(alpha, fade);
-            for (channel, over) in plane.channels.iter_mut().zip(&group.channels) {
-                channel[i] = ONE.min(times(channel[i].into(), rest) + times(over[i].into(), fade)) as u16;
+            let (left, top) = (x.floor(), y.floor());
+            let (x, y) = (x - left, y - top);
+            let weights = [(1.0 - x) * (1.0 - y), x * (1.0 - y), (1.0 - x) * y, x * y];
+            for (to, channel) in plane.channels.iter_mut().zip(&drawn.channels) {
+                let mut value = 0.0;
+                for (corner, weight) in weights.iter().enumerate() {
+                    let (column, row) = (left as i64 + (corner as i64 & 1), top as i64 + (corner as i64 >> 1));
+                    if column >= 0 && row >= 0 && column < width as i64 && row < height as i64 {
+                        value += weight * f64::from(channel[row as usize * width + column as usize]);
+                    }
+                }
+                to[i] = (value + 0.5).floor() as u16;
             }
         }
+        Some(plane)
     }
 
     /// Draws the fill and the stroke of a path
@@ -352,7 +698,7 @@ impl<'a> Raster<'a> {
             } else if path.stroke != NONE {
                 let gradient = path.stroke_gradient.as_ref();
                 let paint = self.paint_of(path.stroke, path.stroke_alpha, gradient, path.stroke_pattern.as_ref());
-                let dashes = path.dash_array.clone().unwrap_or_default();
+                let dashes = path.dash_array.as_ref().map_or(Vec::new(), |dashes| dashes.to_vec());
                 let pen = Pen {
                     width: path.stroke_width,
                     line_cap: path.line_cap,
@@ -361,14 +707,27 @@ impl<'a> Raster<'a> {
                     phase: if dashes.is_empty() { 0.0 } else { dash_phase(path) },
                     dashes,
                 };
-                let polygons = self.strokes(&path.operations, &IDENTITY, &pen);
+                // The path goes through the inverse of the pen's matrix, and the
+                // stroke back
+                let own = path.pen.map(|p| [p[0], p[1], p[2], p[3], 0.0, 0.0]);
+                let polygons = match own.and_then(|m| Some((m, finite_inverse(&m)?))) {
+                    Some((m, inverse)) => {
+                        let (matrix, scale) = (self.matrix, self.scale);
+                        self.matrix = multiply(&matrix, &m);
+                        self.scale = scale * largest_scale(&m);
+                        let polygons = self.strokes(&path.operations, &inverse, &pen);
+                        (self.matrix, self.scale) = (matrix, scale);
+                        polygons
+                    }
+                    None => self.strokes(&path.operations, &IDENTITY, &pen),
+                };
                 self.fill(plane, &polygons, false, &path.clips, &paint);
             }
         }
     }
 
-    /// The paint of a fill or a stroke: its color, its gradient, or the mean of
-    /// what its pattern draws
+    /// The paint of a fill or a stroke: its color, its gradient, or the tile of
+    /// its pattern, or the mean of what that draws
     fn paint_of(
         &mut self,
         color: i64,
@@ -377,6 +736,9 @@ impl<'a> Raster<'a> {
         pattern: Option<&PatternFill>,
     ) -> Paint {
         if let Some(pattern) = pattern {
+            if let Some(tile) = self.tile_paint(pattern) {
+                return Paint::Tile(tile, fixed(alpha));
+            }
             let (mean, mean_alpha) = self.mean_of(pattern);
             return Paint::solid(mean, alpha * mean_alpha);
         }
@@ -386,13 +748,116 @@ impl<'a> Raster<'a> {
         }
     }
 
+    /// The paint of a pattern: the pixels of its tile, or None for one so small
+    /// that its mean is drawn
+    fn tile_paint(&mut self, fill: &PatternFill) -> Option<TilePaint> {
+        let same = |used: &&TileUse| {
+            Rc::ptr_eq(&used.tile, &fill.tile) && used.cell == fill.cell && used.matrix == fill.matrix
+        };
+        if let Some(used) = self.tiles.iter().find(same) {
+            return used.paint.clone();
+        }
+        if self.tiles.len() == MAX_CLIP_PLANES {
+            self.tiles.clear();
+        }
+        let paint = self.drawn_tile(fill);
+        self.tiles.push(TileUse {
+            tile: fill.tile.clone(),
+            cell: fill.cell,
+            matrix: fill.matrix,
+            paint: paint.clone(),
+        });
+        paint
+    }
+
+    /// Draws the tile of a pattern
+    fn drawn_tile(&mut self, fill: &PatternFill) -> Option<TilePaint> {
+        let m = multiply(&self.matrix, &fill.matrix);
+        let inverse = finite_inverse(&m)?;
+        let (cell, t) = (fill.cell, fill.tile.matrix.get());
+        let (across, down) = (cell[2] * distance(m[0], m[1]), cell[3] * distance(m[2], m[3]));
+        if !(across >= 2.0 && down >= 2.0 && across < 1e9 && down < 1e9) {
+            return None;
+        }
+        let most = self.max_tile.unwrap_or(MAX_TILE_PIXELS);
+        let limit = most as f64;
+        if self.max_tile.is_none() && (across > limit || down > limit) {
+            // Larger than its pixels here: the cells that are seen, as large as
+            // they are. In a tile they would be kept for each level.
+            let shown = Bounds([0.0, 0.0, self.width as f64, self.height as f64]).around(&inverse);
+            let (x0, y0) = (((shown.0[0] - cell[0]) / cell[2]).floor(), ((shown.0[1] - cell[1]) / cell[3]).floor());
+            let (x1, y1) = (((shown.0[2] - cell[0]) / cell[2]).ceil(), ((shown.0[3] - cell[1]) / cell[3]).ceil());
+            if (x1 - x0) * (y1 - y0) <= MAX_SHOWN_CELLS {
+                let cells = [x0, y0, x1 - x0, y1 - y0];
+                return self.drawn_cells(fill, &m, cells, shown.wider(cell[2] / across, cell[3] / down));
+            }
+        }
+        let size = |v: f64| (min(v, limit).ceil() as usize).max(1);
+        let (w, h) = (size(across), size(down));
+        let (sx, sy) = (w as f64 / (t[0] * cell[2]), h as f64 / (t[3] * cell[3]));
+        let matrix = [sx, 0.0, 0.0, sy, -((t[0] * cell[0] + t[4]) * sx), -((t[3] * cell[1] + t[5]) * sy)];
+        let mut plane = Pixels { channels: Vec::new() };
+        self.part(w, h, matrix, (sx * sy).sqrt(), |part| {
+            part.max_tile = Some(64.max(most / 2)); // Of those in it
+            plane = part.new_pixels(true);
+            part.draw(&mut plane, &fill.tile.paths);
+        });
+        (!self.spent && !self.unread).then(|| TilePaint::Tile(Rc::new(plane), w, h, cell, inverse))
+    }
+
+    /// Draws in a raster of its own, with the glyphs of this one
+    fn part(&mut self, width: usize, height: usize, matrix: Matrix, scale: f64, draw: impl FnOnce(&mut Raster)) {
+        let glyphs = std::mem::take(&mut self.glyphs);
+        let mut part = Raster::new(self.fonts, &mut *self.filtering, width, height, matrix, scale);
+        (part.glyphs, part.nested) = (glyphs, self.nested);
+        draw(&mut part);
+        let (spent, unread) = (part.spent, part.unread);
+        self.glyphs = std::mem::take(&mut part.glyphs);
+        self.spent |= spent;
+        self.unread |= unread;
+    }
+
+    /// Draws the cells of the pattern, from the column and the row, that many
+    /// across and down, in the box that is shown, in the pixels of the raster
+    fn drawn_cells(&mut self, fill: &PatternFill, m: &Matrix, cells: [f64; 4], shown: Bounds) -> Option<TilePaint> {
+        let to_tile = finite_inverse(&fill.tile.matrix.get())?;
+        let mut plane = self.new_pixels(true);
+        let [column, row, columns, rows] = cells;
+        let columns = columns as usize;
+        for i in 0..columns * rows as usize {
+            if self.spent {
+                break;
+            }
+            let x = (column + (i % columns) as f64) * fill.cell[2];
+            let y = (row + (i / columns) as f64) * fill.cell[3];
+            let matrix = multiply(&multiply(m, &[1.0, 0.0, 0.0, 1.0, x, y]), &to_tile);
+            let max_tile = 64.max(self.max_tile.unwrap_or(MAX_TILE_PIXELS) / 2);
+            let mut drawn = self.new_pixels(true);
+            self.draw_by(&mut drawn, &fill.tile.paths, matrix, Some(max_tile));
+            if self.spent || self.unread {
+                return None;
+            }
+            let (left, top) = (fill.cell[0] + x, fill.cell[1] + y);
+            let bx = Bounds([left, top, left + fill.cell[2], top + fill.cell[3]]).within(shown);
+            if bx.is_empty() {
+                continue;
+            }
+            let cover = self.cover_of(&new_path(bx.operations(&fill.matrix)));
+            if self.spent {
+                break;
+            }
+            keep(&mut drawn, &cover);
+            over(&mut plane, &drawn);
+        }
+        (!self.spent).then(|| TilePaint::Cells(Rc::new(plane), self.width))
+    }
+
     /// The mean color of what a tile draws, and its alpha
     fn mean_of(&mut self, fill: &PatternFill) -> (i64, f64) {
         if let Some(mean) = fill.mean.get() {
             self.unread |= mean.unread;
             return (mean.color, mean.alpha);
         }
-        fill.mean.set(Some(Mean::default()));
         let cell = fill.cell;
         let t = fill.tile.matrix.get();
         let size = MEAN_SIZE as f64;
@@ -402,134 +867,143 @@ impl<'a> Raster<'a> {
         }
         let matrix =
             [1.0 / across, 0.0, 0.0, 1.0 / down, -(t[0] * cell[0] + t[4]) / across, -(t[3] * cell[1] + t[5]) / down];
-        let mut part = Raster::new(self.fonts, MEAN_SIZE, MEAN_SIZE, matrix, (matrix[0] * matrix[3]).sqrt());
-        part.work = self.work;
-        part.glyphs = std::mem::take(&mut self.glyphs);
-        part.recolorings = std::mem::take(&mut self.recolorings);
-        let mut plane = part.new_pixels(true);
-        part.draw(&mut plane, &fill.tile.paths);
-        self.work = part.work;
-        self.glyphs = part.glyphs;
-        self.recolorings = part.recolorings;
-        self.spent |= part.spent;
-        self.unread |= part.unread;
-        let mut mean = Mean { unread: part.unread, ..Mean::default() };
-        fill.mean.set(Some(mean));
-        if part.spent {
+        let mut plane = Pixels { channels: Vec::new() };
+        let (mut spent, mut unread) = (false, false);
+        self.part(MEAN_SIZE, MEAN_SIZE, matrix, (matrix[0] * matrix[3]).sqrt(), |part| {
+            plane = part.new_pixels(true);
+            part.draw(&mut plane, &fill.tile.paths);
+            (spent, unread) = (part.spent, part.unread);
+        });
+        let mut mean = Mean { unread, ..Mean::default() };
+        if spent {
             return (0, 0.0);
         }
         let sums: Vec<i64> = plane.channels.iter().map(|channel| channel.iter().map(|&v| i64::from(v)).sum()).collect();
         if sums[0] > 0 {
             mean.color = sums[1..].iter().fold(0, |color, sum| (color << 8) | ((sum * 255 + sums[0] / 2) / sums[0]));
             mean.alpha = sums[0] as f64 / (size * size * f64::from(ONE));
-            fill.mean.set(Some(mean));
         }
+        fill.mean.set(Some(mean));
         (mean.color, mean.alpha)
     }
 
     /// The paint of a gradient
-    fn gradient_paint(&self, fill: &GradientFill, alpha: f64) -> Paint {
+    fn gradient_paint(&mut self, fill: &GradientFill, alpha: f64) -> Paint {
         let (Some(ramp), Some(inverse)) = (&fill.ramp, finite_inverse(&multiply(&self.matrix, &fill.matrix))) else {
             return Paint::solid(0, 0.0);
         };
-        let stops = &ramp.stops;
-        let mut paint = GradientPaint {
-            alphas: Vec::with_capacity(GRADIENT_STEPS + 1),
-            colors: Vec::with_capacity(GRADIENT_STEPS + 1),
-            coords: ramp.coords.clone(),
-            inverse,
-            radial: ramp.radial,
-            spread: ramp.spread,
-        };
-        let mut next = 0; // The first stop after the step
-        for i in 0..=GRADIENT_STEPS {
-            let t = i as f64 / GRADIENT_STEPS as f64;
-            while next < stops.len() && stops[next].offset <= t {
-                next += 1;
+        let key = (ramp.stops.as_ptr(), alpha.to_bits());
+        let table = match self.filtering.gradient_tables.get(&key) {
+            Some((_, table)) => table.clone(),
+            None => {
+                self.spend(20 * GRADIENT_STEPS as i64);
+                let table = Rc::new(gradient_table(&ramp.stops, alpha));
+                let tables = &mut self.filtering.gradient_tables;
+                if tables.len() >= MAX_GRADIENT_TABLES {
+                    tables.clear();
+                }
+                tables.insert(key, (ramp.stops.clone(), table.clone()));
+                table
             }
-            let (a, b) = (&stops[next.saturating_sub(1)], &stops[next.min(stops.len() - 1)]);
-            let part = if b.offset > a.offset { (t - a.offset) / (b.offset - a.offset) } else { 0.0 };
-            let mix = |from: f64, to: f64| from + part * (to - from);
-            paint.alphas.push(fixed(alpha * mix(a.opacity, b.opacity)));
-            paint.colors.push([16, 8, 0].iter().fold(0, |color, shift| {
-                let value = mix((a.color >> shift & 0xFF) as f64, (b.color >> shift & 0xFF) as f64);
-                color << 8 | (value + 0.5).floor() as i64
-            }));
-        }
-        Paint::Gradient(Box::new(paint))
+        };
+        let coords = ramp.coords.clone();
+        Paint::Gradient(Box::new(GradientPaint { table, coords, inverse, radial: ramp.radial, spread: ramp.spread }))
     }
 
-    /// Draws the picture of an image element. Its colors are not read, only its
-    /// alpha.
-    fn draw_picture(&mut self, plane: &mut Pixels, path: &SvgPath, picture: &Picture) {
-        if plane.channels.len() > 1 {
-            self.unread = true;
-            return;
-        }
+    /// Draws the picture of an image element. The colors of a JPEG are not read.
+    pub(crate) fn draw_picture(&mut self, plane: &mut Pixels, path: &SvgPath, picture: &Picture) {
+        let colored = plane.channels.len() > 1;
         let mut paint = Paint::solid(0, path.fill_alpha);
-        let image = &picture.data.image;
-        if let Some(alpha) = &image.alpha {
-            let (width, height) = (image.pixel_width as usize, image.pixel_height as usize);
-            if !self.spend(width * height) {
-                return;
-            }
-            let samples = crate::inflate::zlib_inflate(alpha, width * height, &String::new);
-            let (Ok(samples), Some(inverse)) = (samples, finite_inverse(&multiply(&self.matrix, &picture.matrix)))
-            else {
+        let data = &picture.data;
+        let image = &data.image;
+        if colored || image.alpha.is_some() || image.color_key_mask.is_some() {
+            let Some(samples) = self.samples_of(data) else {
+                self.unread |= colored;
                 return;
             };
-            if samples.len() != width * height || samples.is_empty() {
+            let m = multiply(&self.matrix, &picture.matrix);
+            let Some(inverse) = finite_inverse(&m) else { return };
+            let (width, height) = (image.pixel_width as usize, image.pixel_height as usize);
+            // The pixels of the picture in one of these, across and down
+            let across = max(inverse[0].abs(), inverse[2].abs()) * width as f64;
+            let down = max(inverse[1].abs(), inverse[3].abs()) * height as f64;
+            let count = |v: f64| max(1.0, min(PICTURE_GRID, (v - 0.001).ceil())) as usize;
+            let (columns, rows) = (count(across), count(down));
+            let area = determinant(&m).abs();
+            if !self.spend(8 * (columns * rows + 3) as i64 * min(area, self.size() as f64) as i64) {
                 return;
             }
-            paint = Paint::Picture { alpha: fixed(path.fill_alpha), samples, width, height, inverse };
+            paint = Paint::Picture(Box::new(PicturePaint {
+                alpha: fixed(path.fill_alpha),
+                samples,
+                width,
+                height,
+                inverse,
+                columns,
+                rows,
+                interpolated: data.interpolated,
+            }));
         }
         let polygons = self.polygons(&path.operations, &IDENTITY);
         self.fill(plane, &polygons, false, &path.clips, &paint);
     }
 
-    /// Draws the glyphs of a text, as their outlines
+    /// Draws the glyphs of a text, as their outlines, and its lines
     fn draw_text(&mut self, plane: &mut Pixels, text: &SvgText, clips: &[Clip]) {
-        let m = &text.matrix;
-        let scale = (m[0] * m[3] - m[1] * m[2]).abs().sqrt();
+        let scale = determinant(&text.matrix).abs().sqrt();
         for run in &text.runs {
-            if !run_clips(run) {
+            if !run_clips(run) || run.invisible {
                 continue;
             }
+            self.fill_lines(plane, text, run, UNDERLINE | OVERLINE, clips);
             for pass in 0..2 {
-                if (pass == 0) != run.stroke_first {
-                    if run.fill == NONE {
+                let fills = (pass == 0) != run.stroke_first;
+                let (mut color, mut alpha, of, pattern) = if fills {
+                    (run.fill, run.fill_alpha, &run.fill_gradient, &run.fill_pattern)
+                } else {
+                    (run.stroke, run.stroke_alpha, &run.stroke_gradient, &run.stroke_pattern)
+                };
+                if color == NONE {
+                    continue;
+                }
+                let mut gradient = None;
+                if let Some(of) = of {
+                    let reach = if fills { 0.0 } else { stroke_reach(run.stroke_width, run.miter_limit) };
+                    (color, alpha, gradient) = text.gradient(of, color, alpha, reach, &mut 0);
+                }
+                let mut own = None;
+                if let Some(pattern) = pattern {
+                    own = text.pattern(pattern);
+                    if own.is_none() {
                         continue;
                     }
-                    let (mut color, mut alpha, mut gradient) = (run.fill, run.fill_alpha, None);
-                    if let Some(of) = &run.fill_gradient {
-                        (color, alpha, gradient) = text.gradient(self.fonts, of, color, alpha, 0.0, &mut 0);
-                    }
-                    let paint = self.paint_of(color, alpha, gradient.as_ref(), run.fill_pattern.as_ref());
-                    self.fill_glyphs(plane, text, run, None, clips, &paint);
-                } else if run.stroke != NONE {
-                    let pen = Pen {
-                        width: run.stroke_width * scale,
-                        line_cap: 0,
-                        line_join: run.line_join,
-                        miter_limit: run.miter_limit,
-                        dashes: Vec::new(),
-                        phase: 0.0,
-                    };
-                    let (mut color, mut alpha, mut gradient) = (run.stroke, run.stroke_alpha, None);
-                    if let Some(of) = &run.stroke_gradient {
-                        let reach = stroke_reach(run.stroke_width, run.miter_limit);
-                        (color, alpha, gradient) = text.gradient(self.fonts, of, color, alpha, reach, &mut 0);
-                    }
-                    let paint = self.paint_of(color, alpha, gradient.as_ref(), run.stroke_pattern.as_ref());
-                    self.fill_glyphs(plane, text, run, Some(&pen), clips, &paint);
                 }
+                let pen = (!fills).then(|| Pen {
+                    width: run.stroke_width * scale,
+                    line_cap: 0,
+                    line_join: run.line_join,
+                    miter_limit: run.miter_limit,
+                    dashes: Vec::new(),
+                    phase: 0.0,
+                });
+                let paint = self.paint_of(color, alpha, gradient.as_ref(), own.as_ref());
+                self.fill_glyphs(plane, text, run, pen.as_ref(), clips, &paint);
             }
+            self.fill_lines(plane, text, run, LINE_THROUGH, clips);
         }
     }
 
-    /// Fills the glyphs of a run, or strokes them with the pen: each from its
-    /// outline by the matrix to the space of the image. A font whose outlines
-    /// cannot be read draws nothing here.
+    /// Fills the lines of the kinds that are in another color than the run
+    fn fill_lines(&mut self, plane: &mut Pixels, text: &SvgText, run: &TextRun, kinds: u8, clips: &[Clip]) {
+        for line in run.lines.iter().filter(|line| !line.own && line.kinds & kinds != 0 && line.fill != NONE) {
+            let polygons = self.polygons(&run.lines_of(self.fonts, line, kinds), &text.matrix);
+            self.fill(plane, &polygons, false, clips, &Paint::solid(line.fill, line.alpha));
+        }
+    }
+
+    /// Fills the glyphs of a run and its lines, or strokes them with the pen: each
+    /// from its outline by the matrix to the space of the image. A font whose
+    /// outlines cannot be read draws nothing here.
     fn fill_glyphs(
         &mut self,
         plane: &mut Pixels,
@@ -539,44 +1013,54 @@ impl<'a> Raster<'a> {
         clips: &[Clip],
         paint: &Paint,
     ) {
+        let mut draw = |raster: &mut Self, operations: &[PathOp], m: &Matrix| {
+            if operations.is_empty() {
+                return;
+            }
+            let polygons = match pen {
+                Some(pen) => raster.strokes(operations, m, pen),
+                None => raster.polygons(operations, m),
+            };
+            raster.fill(plane, &polygons, false, clips, paint);
+        };
+        draw(self, &run.own_lines(self.fonts), &text.matrix);
         let Some(id) = run.font else { return };
         let font = &self.fonts[id];
         let Some(outline) = font.program.borrow().outlines() else { return };
-        let letters = if run.curve.is_some() {
-            std::borrow::Cow::Borrowed(&run.letters)
-        } else {
-            let runes = runes_of(&run.text);
-            let clusters = clusters(&runes);
-            let mut x = run.px;
-            let letters: Vec<Letter> = clusters
-                .iter()
-                .enumerate()
-                .map(|(i, cluster)| {
-                    let letter = Letter { text: cluster.to_vec(), x, y: run.py, cos: 1.0, sin: 0.0, width: 0.0 };
+        let letters = match &run.letters {
+            Some(letters) => std::borrow::Cow::Borrowed(letters),
+            None => {
+                let runes = runes_of(run.drawn());
+                let clusters = clusters(&runes);
+                let mut x = run.px;
+                let place = |(i, cluster): (usize, &&[u32])| {
+                    let letter = Letter::at(cluster.to_vec(), x, run.py);
                     x = crate::font::f(x + run.advance(font, &clusters, i));
                     letter
-                })
-                .collect();
-            std::borrow::Cow::Owned(letters)
+                };
+                std::borrow::Cow::Owned(clusters.iter().enumerate().map(place).collect::<Vec<Letter>>())
+            }
         };
         let size = run.font_size;
+        let unit = size / font.units_per_em;
         for letter in letters.iter() {
-            let at = multiply(&text.matrix, &[letter.cos, letter.sin, -letter.sin, letter.cos, letter.x, letter.y]);
+            let at = multiply(&text.matrix, &letter.matrix());
+            let drawn = |c: &&u32| !is_joiner_or_rlm(**c) && **c != 0xFEFF && !is_ignorable(**c);
+            let runes: Vec<u32> = letter.text.iter().filter(drawn).copied().collect();
+            let gids: Vec<i64> = runes.iter().map(|&c| font.glyph_of(c)).collect();
+            let offsets = runes.iter().any(|&c| is_mark(c)).then(|| mark_offsets(font, &runes, &gids));
             let mut along = 0.0;
-            for &c in &letter.text {
-                if is_joiner_or_rlm(c) || c == 0xFEFF || is_ignorable(c) {
-                    continue;
+            for (k, (&c, &gid)) in runes.iter().zip(&gids).enumerate() {
+                let (mut dx, mut dy) = (along, 0.0);
+                if let Some(offsets) = &offsets {
+                    dx += offsets[2 * k] as f64 * unit;
+                    dy = -(offsets[2 * k + 1] as f64 * unit);
                 }
-                let gid = font.glyph_of(c).max(0) as usize;
-                let m = multiply(&at, &multiply(&[size, 0.0, 0.0, -size, along, 0.0], &outline.matrix_of(gid)));
+                let gid = gid.max(0) as usize;
+                let m = multiply(&at, &multiply(&[size, 0.0, 0.0, -size, dx, dy], &outline.matrix_of(gid)));
+                self.spend(GLYPH_COST);
                 let operations = self.glyph(id, &outline, gid);
-                if !operations.is_empty() {
-                    let polygons = match pen {
-                        Some(pen) => self.strokes(&operations, &m, pen),
-                        None => self.polygons(&operations, &m),
-                    };
-                    self.fill(plane, &polygons, false, clips, paint);
-                }
+                draw(self, &operations, &m);
                 along += font.advance_width_of(c) as f64 * size / font.units_per_em;
             }
         }
@@ -671,7 +1155,7 @@ impl<'a> Raster<'a> {
     }
 
     /// The polygons that a fill of the operations is, in pixels
-    fn polygons(&mut self, operations: &[PathOp], m: &Matrix) -> Vec<Vec<Point>> {
+    pub(crate) fn polygons(&mut self, operations: &[PathOp], m: &Matrix) -> Vec<Vec<Point>> {
         let subpaths = self.flatten(operations, m);
         subpaths.into_iter().map(|subpath| self.to_pixels(subpath.points)).collect()
     }
@@ -693,9 +1177,10 @@ impl<'a> Raster<'a> {
         if !half.is_finite() || half <= 0.0 {
             return polygons;
         }
+        let start = pen.start(self.scale); // Once, for all the subpaths
         for subpath in self.flatten(operations, m) {
-            for line in self.dashed(pen, subpath) {
-                if !self.spend(16 * line.points.len()) {
+            for line in self.dashed(pen, start, subpath) {
+                if !self.spend(16 * line.points.len() as i64) {
                     return polygons;
                 }
                 self.stroke_line(&mut polygons, pen, half, line);
@@ -766,7 +1251,7 @@ impl<'a> Raster<'a> {
     /// Adds the polygon of the points, in pixels, the same way round as the
     /// others
     fn add_polygon(&mut self, polygons: &mut Vec<Vec<Point>>, points: Vec<Point>) {
-        if !self.spend(64 * points.len()) {
+        if !self.spend(64 * points.len() as i64) {
             return; // For its edges too
         }
         let mut points = self.to_pixels(points);
@@ -825,8 +1310,7 @@ impl<'a> Raster<'a> {
 
     /// The dashes of the subpath, or the subpath itself without dashes, or with
     /// ones too short to be seen
-    fn dashed(&mut self, pen: &Pen, subpath: Subpath) -> Vec<Subpath> {
-        let sum = pen.dashes.iter().fold(0.0, |sum, length| sum + length);
+    fn dashed(&mut self, pen: &Pen, (sum, first, rest): (f64, usize, f64), subpath: Subpath) -> Vec<Subpath> {
         if pen.dashes.is_empty() || (sum * self.scale).is_nan() || sum * self.scale < 0.5 {
             return vec![subpath];
         }
@@ -835,8 +1319,7 @@ impl<'a> Raster<'a> {
             points.push(points[0]);
             corner.push(true);
         }
-        let mut dasher = Dasher { dashes: &pen.dashes, sum, index: 0, left: 0.0, drawn: Vec::new() };
-        dasher.start(pen.phase - (pen.phase / sum).floor() * sum);
+        let mut dasher = Dasher { dashes: &pen.dashes, sum, index: first, left: rest, drawn: Vec::new() };
         dasher.begin(points[0]);
         let mut near = Bounds([0.0, 0.0, self.width as f64, self.height as f64]);
         if let Some(inverse) = finite_inverse(&self.matrix) {
@@ -880,7 +1363,7 @@ impl<'a> Raster<'a> {
     }
 
     /// How much of each pixel the polygons cover, or None for none
-    fn coverage(&mut self, polygons: &[Vec<Point>], even_odd: bool) -> Option<Cover> {
+    pub(crate) fn coverage(&mut self, polygons: &[Vec<Point>], even_odd: bool) -> Option<Cover> {
         if self.spent {
             return None;
         }
@@ -907,7 +1390,7 @@ impl<'a> Raster<'a> {
                 let x = p[0] + ((from as f64 + 0.5) / ROWS as f64 - p[1]) * step;
                 edges.push(Edge { from, to, x, step: step / ROWS as f64, winding });
                 (top, bottom) = (top.min(from), bottom.max(to));
-                work += to - from;
+                work += (to - from) as i64;
             }
         }
         if edges.is_empty() {
@@ -916,7 +1399,7 @@ impl<'a> Raster<'a> {
         let column = |x: f64| max(0.0, min(self.width as f64, x)) as usize;
         let (x0, x1) = (column(left.floor()), column(right.ceil()));
         let (y0, y1) = (top / ROWS, bottom.div_ceil(ROWS));
-        if x0 >= x1 || !self.spend(work + (x1 - x0) * (y1 - y0)) {
+        if x0 >= x1 || !self.spend(work + ((x1 - x0) * (y1 - y0)) as i64) {
             return None;
         }
         let width = x1 - x0;
@@ -948,7 +1431,7 @@ impl<'a> Raster<'a> {
                 }
             }
             if moves > 8 * active.len() {
-                if !self.spend(32 * active.len()) {
+                if !self.spend(32 * active.len() as i64) {
                     return None;
                 }
                 // 0 added, as -0 is no less than 0
@@ -972,7 +1455,7 @@ impl<'a> Raster<'a> {
         let Some(mut covered) = self.coverage(polygons, even_odd) else { return };
         for clip in clips.iter().skip(self.outer_clips) {
             let inside = self.clip_cover(clip);
-            if !self.spend(covered.cover.len()) {
+            if !self.spend(covered.cover.len() as i64) {
                 return;
             }
             for (y, row) in covered.cover.chunks_exact_mut(covered.width).enumerate() {
@@ -981,6 +1464,9 @@ impl<'a> Raster<'a> {
                     *value = times((*value).into(), by.into()) as u16;
                 }
             }
+        }
+        if !self.spend(paint.cost() * covered.cover.len() as i64) {
+            return;
         }
         let [alphas, colors @ ..] = plane.channels.as_mut_slice() else { return };
         for (row, line) in covered.cover.chunks_exact(covered.width).enumerate() {
@@ -1008,9 +1494,17 @@ impl<'a> Raster<'a> {
         if let Some(inside) = self.clips.get(&Rc::as_ptr(clip)) {
             return inside.clone();
         }
+        if self.clips.len() >= MAX_CLIP_PLANES {
+            self.clips.clear();
+        }
+        let inside = Rc::new(self.cover_of(&clip.borrow()));
+        self.clips.insert(Rc::as_ptr(clip), inside.clone());
+        inside
+    }
+
+    fn cover_of(&mut self, path: &SvgPath) -> Vec<u16> {
         let mut plane = self.new_pixels(false);
         let paint = Paint::solid(0, 1.0);
-        let path = clip.borrow();
         if path.parts.is_empty() {
             let polygons = self.polygons(&path.operations, &IDENTITY);
             self.fill(&mut plane, &polygons, path.even_odd, &[], &paint);
@@ -1022,9 +1516,7 @@ impl<'a> Raster<'a> {
                 self.fill_glyphs(&mut plane, &text, run, None, &[], &paint);
             }
         }
-        let inside = Rc::new(plane.channels.swap_remove(0));
-        self.clips.insert(Rc::as_ptr(clip), inside.clone());
-        inside
+        plane.channels.swap_remove(0)
     }
 
     /// The pixels of the plane, drawn once
@@ -1119,36 +1611,51 @@ impl<'a> Raster<'a> {
     /// Blurs the channel by a standard deviation of so many pixels across and
     /// down: the mean of a box of pixels around each, three times, as SVG says
     /// a blur is near enough (Filter Effects, 9.12)
-    fn blur(&mut self, channel: &mut [u16], across: f64, down: f64) {
-        let (width, height) = (self.width, self.height);
-        let mut line = vec![0; width.max(height)];
-        for bx in boxes(across, width) {
-            if !self.spend(channel.len()) {
-                return;
-            }
-            for row in channel.chunks_exact_mut(width) {
-                box_blur(&mut line[..width], row, 1, bx);
-                row.copy_from_slice(&line[..width]);
-            }
+    pub(crate) fn blur(&mut self, channel: &mut [u16], across: f64, down: f64) {
+        if channel.is_empty() {
+            return;
         }
-        for bx in boxes(down, height) {
-            if !self.spend(channel.len()) {
-                return;
+        let (width, height) = (self.width, self.height);
+        self.blur_lines(channel, &boxes(across, width), [height, width], [width, 1]);
+        self.blur_lines(channel, &boxes(down, height), [width, 1], [height, width]);
+    }
+
+    /// Blurs so many lines of the channel, each a step after the one before, of
+    /// so many pixels, each a stride after the one before
+    fn blur_lines(
+        &mut self,
+        channel: &mut [u16],
+        boxes: &[[usize; 2]],
+        [count, step]: [usize; 2],
+        [size, stride]: [usize; 2],
+    ) {
+        if boxes.is_empty() || !self.spend((boxes.len() * (channel.len() + count * boxes[0][0])) as i64) {
+            return;
+        }
+        // What a box spreads past the ends comes back in the next one
+        let (before, after) = boxes.iter().fold((0, 0), |(before, after), bx| (before + bx[1], after + bx[0]));
+        let mut line = vec![0; before + size + after];
+        let mut next = line.clone();
+        for i in 0..count {
+            line.fill(0);
+            for (to, &value) in line[before..][..size].iter_mut().zip(channel[i * step..].iter().step_by(stride)) {
+                *to = value;
             }
-            for x in 0..width {
-                box_blur(&mut line[..height], &channel[x..], width, bx);
-                for (to, &value) in channel[x..].iter_mut().step_by(width).zip(&line[..height]) {
-                    *to = value;
-                }
+            for &bx in boxes {
+                box_blur(&mut next, &line, bx);
+                std::mem::swap(&mut line, &mut next);
+            }
+            for (to, &value) in channel[i * step..].iter_mut().step_by(stride).zip(&line[before..][..size]) {
+                *to = value;
             }
         }
     }
 
     /// Sets each pixel to the most of those so many pixels around it, or, to
     /// shrink what is drawn, to the least
-    fn spread(&mut self, channel: &mut [u16], across: f64, down: f64, shrink: bool) {
+    pub(crate) fn spread(&mut self, channel: &mut [u16], across: f64, down: f64, shrink: bool) {
         let mut line = vec![0; self.width.max(self.height)];
-        if !self.spend(4 * channel.len()) {
+        if !self.spend(4 * channel.len() as i64) {
             return;
         }
         let mut one = |offset: usize, stride: usize, size: usize, radius: f64| {
@@ -1255,15 +1762,6 @@ struct Dasher<'a> {
 }
 
 impl Dasher<'_> {
-    /// Goes to the phase of the dashes
-    fn start(&mut self, mut phase: f64) {
-        while phase >= self.dashes[self.index] {
-            phase -= self.dashes[self.index];
-            self.index = (self.index + 1) % self.dashes.len();
-        }
-        self.left = self.dashes[self.index] - phase;
-    }
-
     fn next(&mut self) {
         self.index = (self.index + 1) % self.dashes.len();
         self.left = self.dashes[self.index];
@@ -1326,8 +1824,53 @@ fn cover_line(line: &mut [i32], from: f64, to: f64) {
     }
 }
 
+/// Draws the group over what is in the plane, faded by the opacity and by the
+/// mask, its luminosity on black or, of one with its alpha alone, that
+fn fade_into(plane: &mut Pixels, group: &Pixels, opacity: u32, mask: Option<&Pixels>) {
+    for (i, &alpha) in group.channels[0].iter().enumerate() {
+        if alpha == 0 {
+            continue;
+        }
+        let mut fade = opacity;
+        if let Some(mask) = mask {
+            let channel = |k: usize| u32::from(mask.channels[k][i]);
+            let by = if mask.channels.len() == 1 {
+                channel(0)
+            } else {
+                (30 * channel(1) + 59 * channel(2) + 11 * channel(3) + 50) / 100
+            };
+            fade = times(fade, by);
+        }
+        let rest = ONE - times(alpha.into(), fade);
+        for (channel, over) in plane.channels.iter_mut().zip(&group.channels) {
+            channel[i] = ONE.min(times(channel[i].into(), rest) + times(over[i].into(), fade)) as u16;
+        }
+    }
+}
+
+/// The steps of a gradient
+fn gradient_table(stops: &[Stop], alpha: f64) -> GradientTable {
+    let mut steps = Vec::with_capacity(GRADIENT_STEPS + 1);
+    let mut next = 0; // The first stop after the step
+    for i in 0..=GRADIENT_STEPS {
+        let t = i as f64 / GRADIENT_STEPS as f64;
+        while next < stops.len() && stops[next].offset <= t {
+            next += 1;
+        }
+        let (a, b) = (&stops[next.saturating_sub(1)], &stops[next.min(stops.len() - 1)]);
+        let part = if b.offset > a.offset { (t - a.offset) / (b.offset - a.offset) } else { 0.0 };
+        let mix = |from: f64, to: f64| from + part * (to - from);
+        let color = [16, 8, 0].iter().fold(0, |color, shift| {
+            let value = mix((a.color >> shift & 0xFF) as f64, (b.color >> shift & 0xFF) as f64);
+            color << 8 | (value + 0.5).floor() as i64
+        });
+        steps.push((fixed(alpha * mix(a.opacity, b.opacity)), color));
+    }
+    GradientTable { before: (fixed(alpha * stops[0].opacity), stops[0].color & 0xFFFFFF), steps }
+}
+
 /// Copies the plane moved by whole pixels
-fn shift(to: &mut Pixels, from: &Pixels, width: usize, height: usize, dx: f64, dy: f64) {
+pub(crate) fn shift(to: &mut Pixels, from: &Pixels, width: usize, height: usize, dx: f64, dy: f64) {
     let whole = |v: f64| (max(-1e6, min(1e6, v)) + 0.5).floor() as i64;
     let (move_x, move_y) = (whole(dx), whole(dy));
     let (w, h) = (width as i64, height as i64);
@@ -1346,7 +1889,7 @@ fn shift(to: &mut Pixels, from: &Pixels, width: usize, height: usize, dx: f64, d
 }
 
 /// Takes the colors of the plane from sRGB to linear RGB, or back
-fn convert(plane: &mut Pixels, linear: bool) {
+pub(crate) fn convert(plane: &mut Pixels, linear: bool) {
     let one = u64::from(ONE);
     let [alphas, colors @ ..] = plane.channels.as_mut_slice() else { return };
     for (i, &alpha) in alphas.iter().enumerate() {
@@ -1383,16 +1926,16 @@ fn boxes(deviation: f64, size: usize) -> Vec<[usize; 2]> {
 
 /// Sets each pixel to the mean of those in the box around it, those past the
 /// ends being none
-fn box_blur(to: &mut [u16], from: &[u16], stride: usize, [before, after]: [usize; 2]) {
+fn box_blur(to: &mut [u16], from: &[u16], [before, after]: [usize; 2]) {
     let size = (before + after + 1) as u64;
-    let mut sum: u64 = from.iter().step_by(stride).take(after.min(to.len())).map(|&v| u64::from(v)).sum();
+    let mut sum: u64 = from.iter().take(after.min(to.len())).map(|&v| u64::from(v)).sum();
     let count = to.len();
     for (i, to) in to.iter_mut().enumerate() {
         if i + after < count {
-            sum += u64::from(from[(i + after) * stride]);
+            sum += u64::from(from[i + after]);
         }
         if i > before {
-            sum -= u64::from(from[(i - before - 1) * stride]);
+            sum -= u64::from(from[i - before - 1]);
         }
         *to = ((sum + size / 2) / size) as u16;
     }
@@ -1418,6 +1961,25 @@ fn extreme(to: &mut [u16], from: &[u16], stride: usize, reach: usize, least: boo
             && let Some(&(_, value)) = queue.front()
         {
             to[i - 2 * reach] = flip(value);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::svg_image::SvgImage;
+
+    #[test]
+    fn dashes_too_short_to_be_seen_are_a_line_in_each_subpath() {
+        let image = SvgImage::new("<svg/>").unwrap();
+        let mut filtering = Filtering::new(&image, &[], &[], 0);
+        let mut raster = Raster::new(&[], &mut filtering, 100, 100, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], 1.0);
+        let pen = Pen { width: 1.0, line_cap: 0, line_join: 0, miter_limit: 4.0, dashes: vec![0.1, 0.1], phase: 0.0 };
+        let start = pen.start(raster.scale);
+        for _ in 0..5 {
+            let line = Subpath { points: vec![[0.0, 5.0], [50.0, 5.0]], corner: vec![true, true], closed: false };
+            assert_eq!(raster.dashed(&pen, start, line).len(), 1);
         }
     }
 }

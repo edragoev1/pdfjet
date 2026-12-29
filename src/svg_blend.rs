@@ -5,7 +5,7 @@
 //! is blended is mixed with what is under it up to the element it is in that
 //! isolates it, whose group is isolated then, or else the whole image.
 
-use crate::svg_image::{Group, NONE, Reader, SvgPath, new_path, shared};
+use crate::svg_image::{Group, NONE, Output, SvgClip, SvgPath, new_path, shared};
 
 /// The name of a blend mode in the PDF, or "" for the normal one, which needs
 /// none
@@ -44,6 +44,9 @@ pub(crate) struct Compositing {
     pub(crate) blend: BlendMode,
     /// What is blended in it is mixed with what is in it alone
     pub(crate) isolates: bool,
+    /// Its clip path waits until it is drawn, and is that of a mask or None
+    pub(crate) clips: bool,
+    pub(crate) clip: Option<SvgClip>,
 }
 
 /// The color space of a transparency group, and whether what is in it is
@@ -52,7 +55,7 @@ pub(crate) fn group_space(isolated: bool) -> &'static str {
     if isolated { "/DeviceRGB /I true" } else { "/DeviceRGB" }
 }
 
-impl Reader<'_> {
+impl Output {
     /// How many of the paths since before paint something, and where the last
     /// one that does is
     pub(crate) fn painted_since(&self, before: usize) -> (usize, usize) {
@@ -74,7 +77,7 @@ impl Reader<'_> {
         let paths = shared(self.paths.split_off(before));
         self.clip_shapes.extend(paths.iter().cloned());
         let mut path = new_path(Vec::new());
-        path.group = Some(Group { paths, opacity: 1.0, mask: None, mask_alpha: false });
+        path.group = Some(Group { paths, opacity: 1.0, mask: None, mask_alpha: false, mask_linear: false });
         self.paths.push(path);
         &mut self.paths[before]
     }

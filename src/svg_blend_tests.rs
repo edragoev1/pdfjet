@@ -161,7 +161,7 @@ fn a_step_of_a_filter_blends_its_layers() {
     const FLOOD: &str = r##"<feFlood flood-color="#e08020" result="a"/>"##;
     const SHAPE: &str = r##"<rect x="20" y="20" width="60" height="60" fill="#3080c0" filter="url(#f)"/>"##;
     const MULTIPLY: &str = r#"<feBlend in="SourceGraphic" in2="a" mode="multiply"/>"#;
-    let filter = |steps: &str| format!(r#"<filter id="f">{steps}</filter>{SHAPE}"#);
+    let filter = |steps: &str| format!(r#"<filter id="f" color-interpolation-filters="sRGB">{steps}</filter>{SHAPE}"#);
     for (steps, want) in [
         (format!("{FLOOD}{MULTIPLY}"), &["", "Multiply"][..]),
         (format!(r#"{FLOOD}<feBlend in="SourceGraphic" in2="a"/>"#), &["", ""]),
@@ -188,7 +188,8 @@ fn a_step_of_a_filter_blends_its_layers() {
 fn a_shadow_under_a_blended_element_is_not_cut_by_it() {
     // The shadow shows through the element that is multiplied with it
     let parts = filter_parts(concat!(
-        r#"<filter id="f"><feFlood flood-color="red" result="a"/><feComposite in="a" in2="SourceAlpha" "#,
+        r#"<filter id="f" color-interpolation-filters="sRGB">"#,
+        r#"<feFlood flood-color="red" result="a"/><feComposite in="a" in2="SourceAlpha" "#,
         r#"operator="out" result="b"/><feBlend in="SourceGraphic" in2="b" mode="multiply"/></filter>"#,
         r#"<rect x="20" y="20" width="60" height="60" filter="url(#f)"/>"#
     ));

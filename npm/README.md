@@ -561,9 +561,9 @@ million pixels, and BMP that is not compressed. A CMYK JPEG is refused, since th
 save it as RGB.
 
 The pictures inside an SVG are drawn when they are in the file itself, as
-`data:` URLs in base64: PNG and BMP of up to 5 million pixels in all, and JPEG
-in gray or RGB; one in CMYK is left out. PDFjet does not open the files and
-addresses an SVG names.
+`data:` URLs: PNG and BMP of up to 5 million pixels in all, JPEG in gray or
+RGB, and another SVG; a JPEG in CMYK is left out. PDFjet does not open the files
+and addresses an SVG names.
 
 The shadows and blurs of an SVG, a `<filter>` or the `drop-shadow()` and
 `blur()` of a `filter` property, are drawn as small pictures, once in the PDF
@@ -575,6 +575,11 @@ The changes of color of an SVG, the `grayscale()`, `sepia()`, `saturate()`,
 property and the `<feColorMatrix>` and `<feComponentTransfer>` of a `<filter>`,
 change the colors of its shapes, texts and pictures: the shapes stay shapes, the
 text stays text, and a JPEG stays in the PDF as it is.
+
+The other steps of a `<filter>`, such as `<feTurbulence>`,
+`<feDiffuseLighting>` and `<feDisplacementMap>`, make a picture of what the
+element draws, of 72 to 360 pixels to the inch. A JPEG is not drawn in such a
+picture: an element that needs one there is drawn without its filter.
 
 The blend modes of an SVG, the `mix-blend-mode` of a style and the `mode` of an
 `<feBlend>`, mix an element with what is under it in the image, not with what

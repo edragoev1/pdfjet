@@ -6,7 +6,8 @@
 //! stops of its gradient for a stroke or a text of a gradient, and two forms
 //! more for the stroke of a text, two forms for
 //! a fill or a stroke of a pattern, those two more for the stroke of a text too,
-//! and what is in its tile for each size it is read at, the pixels and the bytes of a picture, a form for a group with
+//! and what is in its tile for each size it is read at, the pixels and the bytes of a picture, what is in
+//! an SVG file in it each time that is drawn, a form for a group with
 //! an opacity or a filter, two for an element with a blend mode, the steps of
 //! the filter and its blurs, and what is in it again, as it is drawn as pixels,
 //! all that is in an element once for each of the colors its filter draws it in,
@@ -19,16 +20,15 @@
 
 use crate::strings::trim_space;
 use crate::svg_blend::blend_mode;
-use crate::svg_filter::{is_color_function, read_filter};
+use crate::svg_filter::is_color_function;
 use crate::svg_image::{
-    MAX_SVG_PROPERTY, attribute, determinant, is_gradient, parse_svg_declarations, parse_svg_opacity, parse_svg_paint,
+    MAX_SVG_PROPERTY, Reader, attribute, determinant, is_gradient, parse_svg_opacity, parse_svg_paint,
     parse_svg_transform, svg_href, svg_href_value, svg_url_id,
 };
-use crate::svg_pattern::{Pattern, Shared};
-use crate::svg_picture::{data_of, pixels_of};
+use crate::svg_picture::{data_of, is_svg_url, pixels_of};
 use crate::svg_recolor::{STOPS_BETWEEN, ids_of};
-use crate::svg_style::StyleSheet;
-use crate::xml_parser::{NodeId, XmlDoc, decode_xml, parse_xml_skipping_doctype};
+use crate::svg_style::{StyleSheet, SvgVariables};
+use crate::xml_parser::{NodeId, XmlDoc, decode_xml_or_latin, parse_xml_skipping_doctype};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -87,13 +87,15 @@ const PIXELS: i64 = 50;
 const PICTURE_BYTES: i64 = 100;
 /// The numbers of the four points of a picture
 const PICTURE_POINTS: i64 = 8;
-/// The gradients the href of a gradient is followed to, as the engine does
+/// The gradients the href of a gradient is followed to, and the patterns that
+/// of a pattern, as the engine does
 const HREFS: usize = 10;
 
 /// The cost of the SVG, past the room room + 1
 pub fn svg_cost(bytes: &[u8], room: i64) -> i64 {
-    let Ok(text) = decode_xml(bytes) else { return 0 };
+    let Ok(text) = decode_xml_or_latin(bytes) else { return 0 };
     let Ok(doc) = parse_xml_skipping_doctype(&text) else { return 0 };
+    let doc = Rc::new(doc);
     let n = doc.nodes.len();
     let mut c = Cost {
         doc: &doc,
@@ -105,7 +107,9 @@ pub fn svg_cost(bytes: &[u8], room: i64) -> i64 {
         own: vec![None; n],
         clips: vec![None; n],
         patterns: HashMap::new(),
-        shared: Shared::default(),
+        parents: vec![None; n],
+        reader: RefCell::default(),
+        embedded: HashMap::new(),
         tiles: HashSet::new(),
         pictures: HashSet::new(),
         pictured: HashSet::new(),
@@ -135,6 +139,7 @@ struct Declared {
     recolor: Recolor,
     scale: Option<f64>,
     styling: i64,
+    variables: Option<Rc<SvgVariables>>,
 }
 
 /// How a filter changes the colors of the element: in how many colors it is
@@ -183,10 +188,10 @@ impl Space {
 /// each clip path's, the elements being drawn and those drawn again, as the
 /// engine's reader keeps them, and what is left of the limit
 struct Cost<'a> {
-    doc: &'a XmlDoc,
+    doc: &'a Rc<XmlDoc>,
     room: i64,
     ids: HashMap<&'a str, NodeId>,
-    rules: StyleSheet<'a>,
+    rules: StyleSheet,
     past: bool,
     decls: Vec<Option<Rc<Declared>>>,
     own: Vec<Option<(i64, i64)>>,
@@ -195,8 +200,13 @@ struct Cost<'a> {
     /// in them and where they are read, the pictures counted, by their hrefs
     /// and by their elements, as an href is long,
     /// and how many spaces there are
-    patterns: HashMap<NodeId, Option<Rc<Pattern>>>,
-    shared: Shared,
+    patterns: HashMap<NodeId, Option<(NodeId, bool)>>,
+    /// The element each is in
+    parents: Vec<Option<NodeId>>,
+    /// What reads the filter elements that change colors, once one is asked for
+    reader: RefCell<Option<Option<Box<Reader>>>>,
+    /// What the SVG files in it cost each time they are drawn, by their hrefs
+    embedded: HashMap<&'a str, i64>,
     tiles: HashSet<(NodeId, Space, u64)>,
     pictures: HashSet<(&'a str, u64)>,
     pictured: HashSet<(NodeId, u64)>,
@@ -230,6 +240,9 @@ impl<'a> Cost<'a> {
             {
                 self.ids.insert(id, node);
             }
+            for &child in &n.children {
+                self.parents[child] = Some(node);
+            }
             elements.extend(n.children.iter().rev());
         }
     }
@@ -257,12 +270,27 @@ impl<'a> Cost<'a> {
     /// What the element declares, as elementState sets it: its attributes, the
     /// rules for it, and its style attribute
     fn decls_of(&mut self, node: NodeId) -> Rc<Declared> {
-        if let Some(d) = &self.decls[node] {
-            return d.clone();
+        // Those it is in first, whose variables it inherits: a loop, not recursion
+        let mut elements = Vec::new();
+        let mut next = Some(node);
+        while let Some(element) = next.filter(|&element| self.decls[element].is_none()) {
+            elements.push(element);
+            next = self.parents[element];
         }
-        let mut d = Declared::default();
-        let n = &self.doc.nodes[node];
-        let transform = attribute(&n.attributes, "transform").and_then(parse_svg_transform);
+        let mut d = next.and_then(|element| self.decls[element].clone());
+        while let Some(element) = elements.pop() {
+            let own = Rc::new(self.read_decls(element, d.and_then(|d| d.variables.clone())));
+            self.decls[element] = Some(own.clone());
+            d = Some(own);
+        }
+        d.unwrap_or_default()
+    }
+
+    fn read_decls(&mut self, node: NodeId, variables: Option<Rc<SvgVariables>>) -> Declared {
+        let mut d = Declared { variables, ..Declared::default() };
+        let doc = self.doc;
+        let n = &doc.nodes[node];
+        let transform = attribute(&n.attributes, "transform").and_then(|value| parse_svg_transform(value, None));
         d.scale = transform.map(|m| determinant(&m).abs().sqrt());
         let mut style = None;
         for (name, value) in &n.attributes {
@@ -276,22 +304,26 @@ impl<'a> Cost<'a> {
             }
         }
         let work = self.rules.work();
-        let rules = self.rules.for_element(node).unwrap_or_else(|_| {
+        let mut variables = d.variables.take();
+        let declarations = self.rules.declarations_for(node, style.unwrap_or(""), &mut variables);
+        let mut values = Vec::new();
+        for declaration in declarations.unwrap_or_else(|_| {
             self.past = true;
             Vec::new()
-        });
+        }) {
+            match self.rules.value(&declaration.value, variables.as_deref()) {
+                Ok(value) => values.extend(value.map(|value| (declaration.name.clone(), value.into_owned()))),
+                Err(_) => self.past = true,
+            }
+        }
+        d.variables = variables;
         d.styling = (self.rules.work() - work) / STYLE_WORK;
         if n.local_name() == "stop" {
             d.styling *= STOP_READS;
         }
-        for (property, value) in rules.iter().flat_map(|declarations| declarations.iter()) {
+        for (property, value) in &values {
             self.declare(&mut d, property, value);
         }
-        for (property, value) in parse_svg_declarations(style.unwrap_or("")) {
-            self.declare(&mut d, &property, &value);
-        }
-        let d = Rc::new(d);
-        self.decls[node] = Some(d.clone());
         d
     }
 
@@ -337,11 +369,7 @@ impl<'a> Cost<'a> {
             if let Some(t) = target {
                 let n = &self.doc.nodes[t];
                 let named = match slot {
-                    CLIP => {
-                        n.local_name() == "clipPath"
-                            && trim_space(attribute(&n.attributes, "clipPathUnits").unwrap_or(""))
-                                != "objectBoundingBox"
-                    }
+                    CLIP => n.local_name() == "clipPath",
                     MASK => n.local_name() == "mask",
                     FILL | STROKE => is_gradient(n) || n.local_name() == "pattern",
                     _ => n.local_name() == "marker",
@@ -350,9 +378,7 @@ impl<'a> Cost<'a> {
                     target = None;
                 }
             }
-            if target.is_none()
-                && (slot == FILL || slot == STROKE)
-                && !matches!(parse_svg_paint(&HashMap::new(), value), Ok(Some(_)))
+            if target.is_none() && (slot == FILL || slot == STROKE) && parse_svg_paint(&HashMap::new(), value).is_none()
             {
                 continue;
             }
@@ -363,6 +389,21 @@ impl<'a> Cost<'a> {
     /// What the filter of the value costs an element: a form, its steps, and
     /// its blurs; and how it changes its colors
     fn filter_cost(&self, value: &str) -> (i64, Recolor) {
+        let after = value.find(')').map_or("", |end| &value[end + 1..]);
+        if !trim_space(after).is_empty() && value.to_ascii_lowercase().contains("url(") {
+            // A list of filters, one after the other: the color of each layer
+            // of one is changed by the next
+            let (mut cost, mut recolor) = (0, Recolor { draws: 1, number: 0 });
+            for one in value.split_inclusive(')') {
+                let (own, colors) = self.filter_cost(trim_space(one));
+                cost += own;
+                if colors.number != 0 {
+                    recolor.draws = (recolor.draws * colors.draws).min(self.room + 1);
+                    recolor.number = self.function_number(value);
+                }
+            }
+            return (cost, if recolor.number == 0 { Recolor::default() } else { recolor });
+        }
         let (steps, blurs, mut recolor);
         let id = svg_url_id(value);
         if id.is_empty() {
@@ -371,11 +412,8 @@ impl<'a> Cost<'a> {
             (steps, blurs) = (count("("), count("blur") + count("drop-shadow"));
             recolor = Recolor::default();
             if lower.split('(').any(|before| is_color_function(before.rsplit(')').next().unwrap_or(""))) {
-                let mut functions = self.functions.borrow_mut();
-                let next = functions.len() as u64 + 1;
-                // One after the other, so in one color. The number is even, as those
-                // of the filter elements are odd.
-                recolor = Recolor { draws: 1, number: 2 * *functions.entry(lower).or_insert(next) };
+                // One after the other, so in one color
+                recolor = Recolor { draws: 1, number: self.function_number(&lower) };
             }
         } else {
             let Some(&node) = self.ids.get(id.as_str()) else { return Default::default() };
@@ -388,17 +426,32 @@ impl<'a> Cost<'a> {
                 let names = filter.children.iter().map(|&child| self.doc.nodes[child].local_name());
                 let names: Vec<&str> = names.filter(|name| name.starts_with("fe")).collect();
                 let is_blur = |name: &&&str| matches!(**name, "feGaussianBlur" | "feDropShadow");
-                (names.len() as i64, names.iter().filter(is_blur).count() as i64, self.recolor_of(node))
+                (names.len() as i64, names.iter().filter(is_blur).count() as i64, self.recolor_of(&id))
             });
         }
         if steps == 0 { Default::default() } else { (GROUP_COST + steps + blurs * BLUR_COST, recolor) }
     }
 
+    /// The number of a filter property that changes colors. It is even, as those
+    /// of the filter elements are odd.
+    fn function_number(&self, value: &str) -> u64 {
+        let mut functions = self.functions.borrow_mut();
+        let next = functions.len() as u64 + 1;
+        2 * *functions.entry(value.to_string()).or_insert(next)
+    }
+
     /// How the filter element changes colors: its layers as they are drawn, but
     /// for their floods, whose colors are of no matter here
-    fn recolor_of(&self, node: NodeId) -> Recolor {
-        let filter = read_filter(self.doc, node, &Default::default(), |_, _| Ok(HashMap::new()));
-        let layers = filter.ok().flatten().and_then(|filter| filter.layers(1.0, 1.0)).unwrap_or_default();
+    fn recolor_of(&self, id: &str) -> Recolor {
+        let node = self.ids.get(id).copied().unwrap_or_default();
+        let changes = |name: &str| matches!(name, "feColorMatrix" | "feComponentTransfer");
+        if !self.doc.nodes[node].children.iter().any(|&child| changes(self.doc.nodes[child].local_name())) {
+            return Recolor::default();
+        }
+        let mut reader = self.reader.borrow_mut();
+        let reader = reader.get_or_insert_with(|| Reader::of(self.doc.clone(), false).ok().map(Box::new));
+        let filter = reader.as_mut().and_then(|reader| reader.filter_named(id).ok().flatten());
+        let layers = filter.map(|filter| filter.layers(1.0, 1.0, false).drawn).unwrap_or_default();
         let colors: HashSet<Vec<u64>> = layers.iter().map(|layer| ids_of(&layer.recolor)).collect();
         if colors.iter().all(Vec::is_empty) {
             return Recolor::default();
@@ -450,31 +503,51 @@ impl<'a> Cost<'a> {
         0
     }
 
+    /// The element whose children the pattern draws, and whether the scale of its
+    /// tile is that of the bounding box of each shape, or None for one of none
+    fn pattern_of(&self, node: NodeId) -> Option<(NodeId, bool)> {
+        let names = ["patternUnits", "patternContentUnits", "viewBox"];
+        let mut given = [None; 3];
+        let (mut content, mut next) = (None, Some(node));
+        for _ in 0..HREFS {
+            let Some(chain) = next.filter(|&n| self.doc.nodes[n].local_name() == "pattern") else { break };
+            let element = &self.doc.nodes[chain];
+            for (value, name) in given.iter_mut().zip(names) {
+                *value = value.or_else(|| attribute(&element.attributes, name).map(trim_space));
+            }
+            if content.is_none() && !element.children.is_empty() {
+                content = Some(chain);
+            }
+            next = self.ids.get(svg_href(&element.attributes).as_str()).copied();
+        }
+        let [units, content_units, view_box] = given;
+        let scaled = match view_box {
+            Some(_) => units != Some("userSpaceOnUse"),
+            None => content_units == Some("objectBoundingBox"),
+        };
+        Some((content?, scaled))
+    }
+
     /// What the fills or the strokes of a pattern cost, the times: their forms,
     /// and what is in the tile, once for the shapes in the same space, or for
     /// each when its scale is that of the shape
     fn pattern_cost(&mut self, paint: Option<NodeId>, times: i64, within: &Within, depth: usize) -> i64 {
         let Some(node) = paint.filter(|&n| self.doc.nodes[n].local_name() == "pattern") else { return 0 };
         let pattern = match self.patterns.get(&node) {
-            Some(pattern) => pattern.clone(),
+            Some(pattern) => *pattern,
             None => {
-                let pattern =
-                    Pattern::of(self.doc, &|id| self.ids.get(id).copied(), node, &mut self.shared).map(Rc::new);
-                self.patterns.insert(node, pattern.clone());
+                let pattern = self.pattern_of(node);
+                self.patterns.insert(node, pattern);
                 pattern
             }
         };
-        let Some(pattern) = pattern else { return 0 };
-        let content = pattern.node;
+        let Some((content, scaled_by_shape)) = pattern else { return 0 };
         if self.reusing.contains(&content) || self.drawing.contains(&content) {
             return 0;
         }
         let forms = times * TILING_COST;
-        let tiles = if pattern.is_scaled_by_shape() {
-            times
-        } else {
-            self.tiles.insert((content, within.space, within.colors)) as i64
-        };
+        let tiles =
+            if scaled_by_shape { times } else { self.tiles.insert((content, within.space, within.colors)) as i64 };
         if tiles == 0 || forms > self.room {
             return forms;
         }
@@ -488,10 +561,19 @@ impl<'a> Cost<'a> {
     /// its pixels, read and compressed again, or the function that recolors a
     /// JPEG, and its bytes
     fn picture_cost(&mut self, node: NodeId, colors: u64) -> i64 {
+        let href = svg_href_value(&self.doc.nodes[node].attributes);
+        if is_svg_url(href) {
+            // The elements of the file in it, each time it is drawn
+            if let Some(&cost) = self.embedded.get(href) {
+                return cost;
+            }
+            let cost = data_of(href).map_or(0, |buf| svg_cost(&buf, self.room));
+            self.embedded.insert(href, cost);
+            return cost;
+        }
         if !self.pictured.insert((node, colors)) {
             return 0;
         }
-        let href = svg_href_value(&self.doc.nodes[node].attributes);
         if !self.pictures.insert((href, colors)) {
             return 0;
         }

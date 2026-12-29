@@ -4,8 +4,17 @@
 //! The numbers are those of Go's svgtextpath.go, each operation in its order.
 
 use crate::font::{Font, f};
-use crate::svg_image::{Matrix, SvgImage, SvgText, TextRun, multiply, runes_of, transform_point};
-use crate::svg_path_data::PathOp;
+use crate::strings::trim_space;
+use crate::svg_image::{
+    Attributes, Matrix, R, Reader, State, SvgImage, SvgText, TextRun, multiply, new_state, parse_svg_length,
+    parse_svg_transform, reversed, runes_of, shape_operations, svg_href, svg_text_length, transform_all,
+    transform_point,
+};
+use crate::svg_path_data::{PathOp, parse_go_float};
+use crate::svg_pattern::short;
+use crate::trig;
+use crate::xml_parser::NodeId;
+use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
 /// The path of a textPath element, in the user space of its text: its lines
@@ -48,6 +57,21 @@ pub(crate) struct Letter {
     pub(crate) cos: f64,
     pub(crate) sin: f64,
     pub(crate) width: f64,
+    /// How much wider than it is it is drawn
+    pub(crate) stretch: f64,
+}
+
+impl Letter {
+    /// The characters where they start at the point, as wide as they are
+    pub(crate) fn at(text: Vec<u32>, x: f64, y: f64) -> Letter {
+        Letter { text, x, y, cos: 1.0, sin: 0.0, width: 0.0, stretch: 1.0 }
+    }
+
+    /// The matrix from the space of the letter, where it starts at 0,0, to that
+    /// of the text
+    pub(crate) fn matrix(&self) -> Matrix {
+        [self.cos * self.stretch, self.sin * self.stretch, -self.sin, self.cos, self.x, self.y]
+    }
 }
 
 /// A string of a text and the text matrix it is drawn with
@@ -179,31 +203,37 @@ impl Curve {
 }
 
 impl TextRun {
-    /// Places the letters of the run on its path, once the run is placed as if
-    /// the path were a line: each has the middle of its width on the path, and
-    /// is turned the way the path goes there. One whose middle is before the
+    /// Places the letters of the run, once the run is placed: on its path, as if
+    /// that were a line, each with the middle of its width on the path and turned
+    /// the way the path goes there, or in a line. One whose middle is before the
     /// start of the path or past its end is not drawn.
-    pub(crate) fn place_on_curve(&mut self, font: &Font) {
-        let Some(text_curve) = self.curve.clone() else { return };
-        self.letters.clear();
-        let text = runes_of(&self.text);
+    pub(crate) fn place_letters(&mut self, font: &Font) {
+        let text = runes_of(self.drawn());
         let clusters = clusters(&text);
+        let mut letters = Vec::with_capacity(clusters.len());
         let mut along = self.px;
+        let angle = self.turn * std::f64::consts::PI / 180.0;
+        let (turn_cos, turn_sin) = (trig::cos(angle), trig::sin(angle));
         for (i, &cluster) in clusters.iter().enumerate() {
             let width = font.string_width(self.font_size, cluster);
-            let half = width / 2.0;
-            let at = text_curve.curve.at(along + half);
-            along += self.advance(font, &clusters, i);
-            let Some([x, y, cos, sin]) = at.filter(|_| cluster != [0x20]) else { continue };
-            self.letters.push(Letter {
-                text: cluster.to_vec(),
-                x: x - cos * half - sin * self.py,
-                y: y - sin * half + cos * self.py,
-                cos,
-                sin,
-                width,
-            });
+            let mut letter = Letter { width, stretch: self.stretch, ..Letter::at(cluster.to_vec(), along, self.py) };
+            let half = width * self.stretch / 2.0;
+            let middle = along + half;
+            along += self.spaced(font, &clusters, i);
+            if let Some(curve) = &self.curve {
+                let Some([x, y, cos, sin]) = curve.curve.at(middle).filter(|_| cluster != [0x20]) else { continue };
+                (letter.cos, letter.sin) = (cos, sin);
+                letter.x = x - cos * half - sin * self.py;
+                letter.y = y - sin * half + cos * self.py;
+            }
+            if self.turn != 0.0 {
+                let (cos, sin) = (letter.cos, letter.sin);
+                letter.cos = cos * turn_cos - sin * turn_sin;
+                letter.sin = sin * turn_cos + cos * turn_sin;
+            }
+            letters.push(letter);
         }
+        self.letters = Some(letters);
     }
 
     /// How far the next of the characters is from one of them, the kerning
@@ -215,15 +245,15 @@ impl TextRun {
     }
 
     /// The corners of the run, from above its baseline to below it, or those of
-    /// each of its letters on a path, in the user space of the text
+    /// each of its letters placed one by one, in the user space of the text
     pub(crate) fn corners(&self, above: f64, below: f64) -> Vec<(f64, f64)> {
-        if self.curve.is_none() {
+        let Some(letters) = &self.letters else {
             let (top, bottom, right) = (f(self.py - above), f(self.py + below), f(self.px + self.width));
             return vec![(self.px, top), (right, top), (self.px, bottom), (right, bottom)];
-        }
-        let mut corners = Vec::with_capacity(4 * self.letters.len());
-        for letter in &self.letters {
-            let m = [letter.cos, letter.sin, -letter.sin, letter.cos, letter.x, letter.y];
+        };
+        let mut corners = Vec::with_capacity(4 * letters.len());
+        for letter in letters {
+            let m = letter.matrix();
             for (x, y) in [(0.0, -above), (letter.width, -above), (0.0, below), (letter.width, below)] {
                 corners.push(transform_point(&m, x, y));
             }
@@ -232,14 +262,20 @@ impl TextRun {
     }
 }
 
+/// Whether the character is one with that before it: a mark, a joiner or one that
+/// is not drawn
+pub(crate) fn is_continued(c: u32) -> bool {
+    use crate::characters::{is_ignorable, is_joiner_or_rlm};
+    crate::otf::is_mark(c) || is_joiner_or_rlm(c) || is_ignorable(c)
+}
+
 /// The characters of the text, each with the marks, the joiners and what else
 /// is not drawn after it
 pub(crate) fn clusters(text: &[u32]) -> Vec<&[u32]> {
-    use crate::characters::{is_ignorable, is_joiner_or_rlm};
     let mut clusters = Vec::with_capacity(text.len());
     let mut start = 0;
     for (i, &c) in text.iter().enumerate() {
-        if i > start && !crate::otf::is_mark(c) && !is_joiner_or_rlm(c) && !is_ignorable(c) {
+        if i > start && !is_continued(c) {
             clusters.push(&text[start..i]);
             start = i;
         }
@@ -270,13 +306,13 @@ impl SvgImage {
     }
 
     /// What is drawn of the run on the page: its characters, or each of its
-    /// letters on a path
+    /// letters placed one by one
     pub(crate) fn text_pieces(&self, text: &SvgText, run: &TextRun, page_height: f64) -> Vec<TextPiece> {
-        if run.curve.is_none() {
-            return vec![TextPiece { text: runes_of(&run.text), matrix: self.text_matrix(text, run, page_height) }];
-        }
+        let Some(letters) = &run.letters else {
+            return vec![TextPiece { text: runes_of(run.drawn()), matrix: self.text_matrix(text, run, page_height) }];
+        };
         let piece = |letter: &Letter| {
-            let mut m = multiply(&text.matrix, &[letter.cos, letter.sin, -letter.sin, letter.cos, 0.0, 0.0]);
+            let mut m = multiply(&text.matrix, &letter.matrix());
             (m[4], m[5]) = (0.0, 0.0);
             let mut matrix = self.matrix_at(&m, 0.0, 0.0, page_height);
             // Where it starts, as a run that is not on a path
@@ -284,11 +320,67 @@ impl SvgImage {
             (matrix[4], matrix[5]) = (at[4], at[5]);
             TextPiece { text: letter.text.clone(), matrix }
         };
-        run.letters.iter().map(piece).collect()
+        letters.iter().map(piece).collect()
     }
 }
 
 /// Whether a PDF can hold the matrices of the text
 pub(crate) fn pieces_are_writable(pieces: &[TextPiece]) -> bool {
     pieces.iter().all(|piece| piece.matrix.iter().all(|&v| crate::fastfloat::is_writable(v)))
+}
+
+impl Reader {
+    /// The path of a textPath element and where its text starts on it, or None
+    /// for one with no path, whose text is not drawn: its path attribute, or the
+    /// shape its href names, with the transform of the shape
+    pub(crate) fn text_curve(&mut self, node: NodeId, state: &State) -> R<Option<Rc<TextCurve>>> {
+        let doc = self.doc.clone();
+        let element = &doc.nodes[node];
+        let value = |name: &str| crate::svg_image::attribute(&element.attributes, name).unwrap_or("");
+        let reversed_path = trim_space(value("side")) == "right";
+        let data = element.attribute("path");
+        let source = match data {
+            Some(_) => node,
+            None => match self.ids.get(&svg_href(&element.attributes)) {
+                Some(&source) => source,
+                None => return Ok(None),
+            },
+        };
+        let key = (source, reversed_path);
+        if let Entry::Vacant(entry) = self.curves.entry(key) {
+            let (mut name, mut attributes) = ("path", Attributes::default());
+            match data {
+                Some(data) => attributes.set("d", data.to_string()),
+                None => (name, attributes) = (doc.nodes[source].local_name(), Attributes::of(&doc.nodes[source])),
+            }
+            let mut path = new_state();
+            path.viewport = state.viewport;
+            let mut operations = shape_operations(name, &attributes, &path);
+            if let Some(matrix) = parse_svg_transform(attributes.or_empty("transform"), None) {
+                transform_all(&matrix, &mut operations);
+            }
+            if reversed_path {
+                operations = reversed(&operations);
+            }
+            let mut curve = Curve::new(&operations);
+            if let Some(curve) = &mut curve {
+                curve.given = parse_svg_length(attributes.or_empty("pathLength")).filter(|&l| l > 0.0).unwrap_or(0.0);
+            }
+            entry.insert(curve.map(Rc::new));
+        }
+        let Some(curve) = self.curves[&key].clone() else { return Ok(None) };
+        let mut start = 0.0;
+        let offset = trim_space(short(value("startOffset")));
+        if let Some(percent) = offset.strip_suffix('%') {
+            if let Some(value) = parse_go_float(percent, false) {
+                start = value / 100.0 * curve.length;
+            }
+        } else {
+            let value = svg_text_length(offset, state);
+            if !value.is_nan() {
+                start = if curve.given > 0.0 { value * curve.length / curve.given } else { value };
+            }
+        }
+        Ok(Some(Rc::new(TextCurve { curve, start: if start.is_finite() { start } else { 0.0 } })))
+    }
 }

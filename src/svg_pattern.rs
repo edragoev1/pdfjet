@@ -2,20 +2,20 @@
 //! a shape is filled or stroked with them.
 
 use crate::strings::trim_space;
-use crate::svg_gradient::{bounds, fraction};
+use crate::svg_gradient::{Link, Links, bounds, fraction, transformed};
 use crate::svg_image::{
-    Clip, IDENTITY, Matrix, attribute, determinant, fit, hypot, multiply, parse_svg_numbers, parse_svg_transform,
-    svg_href, translate, viewport_length,
+    Clip, IDENTITY, Matrix, R, Reader, State, SvgContext, determinant, fit, hypot, multiply, new_state,
+    parse_svg_numbers, parse_svg_transform, translate, viewport_length,
 };
 use crate::svg_path_data::PathOp;
-use crate::xml_parser::{NodeId, XmlDoc};
+use crate::xml_parser::NodeId;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 /// The least width and height of a tile that is drawn, in points: a page of
 /// smaller ones would have a viewer draw hundreds of millions
-const MIN_TILE: f64 = 0.1;
+const MIN_TILE: f64 = 0.0999999999; // Not 0.1, which the last bit of a sine would decide on
 /// The patterns the href of a pattern is followed to
 const HREFS: usize = 10;
 
@@ -29,7 +29,9 @@ pub struct Pattern {
     y: String,
     w: String,
     h: String,
-    pub(crate) transform: Matrix,
+    transform: Matrix,
+    /// Its transform-origin, or ""
+    origin: String,
     view_box: Option<Vec<f64>>,
     aspect: String,
 }
@@ -67,38 +69,15 @@ pub(crate) struct Mean {
     pub(crate) unread: bool,
 }
 
-/// The patterns of the file, by their ids. A pattern of no children is none,
-/// and is left out.
-pub(crate) fn read_patterns(doc: &XmlDoc, ids: &HashMap<String, NodeId>) -> HashMap<String, Rc<Pattern>> {
-    let mut patterns = HashMap::new();
-    let mut shared = Shared::default();
-    for (id, &node) in ids {
-        if let Some(pattern) = Pattern::of(doc, &|id| ids.get(id).copied(), node, &mut shared) {
-            patterns.insert(id.clone(), Rc::new(pattern));
-        }
-    }
-    patterns
-}
+/// The transforms of the gradients and the patterns, each read once
+pub(crate) type Transforms = HashMap<NodeId, Option<Matrix>>;
 
-/// What the gradient and pattern elements give those that name them, read once
-/// however many take it by href: N of them that name one of N transforms were
+/// The transform of a gradient or a pattern element, or None for none or for
+/// one that is an error, which leaves it to the one it names, read once however
+/// many of them take it by href: N of them that name one of N transforms were
 /// N x N read
-#[derive(Default)]
-pub(crate) struct Shared {
-    transforms: HashMap<NodeId, Matrix>,
-    boxes: HashMap<NodeId, Option<Vec<f64>>>,
-}
-
-impl Shared {
-    /// The transform of the element, whose attribute has the value
-    pub(crate) fn transform_of(&mut self, node: NodeId, value: &str) -> Matrix {
-        *self.transforms.entry(node).or_insert_with(|| parse_svg_transform(value).unwrap_or(IDENTITY))
-    }
-
-    /// The viewBox of the element, or None for one that is not four numbers
-    fn box_of(&mut self, node: NodeId, value: &str) -> Option<Vec<f64>> {
-        self.boxes.entry(node).or_insert_with(|| parse_svg_numbers(value).filter(|b| b.len() == 4)).clone()
-    }
+pub(crate) fn transform_of(read: &mut Transforms, node: NodeId, value: &str) -> Option<Matrix> {
+    *read.entry(node).or_insert_with(|| parse_svg_transform(value, None).filter(|_| !trim_space(value).is_empty()))
 }
 
 /// The value of an attribute that is a number or a word or two, or "" for one
@@ -108,65 +87,6 @@ pub(crate) fn short(value: &str) -> &str {
 }
 
 impl Pattern {
-    /// The pattern of the element, with the attributes it does not have, and
-    /// the children when it has none, of the patterns its href names, up to ten
-    /// of them, which may go round in a circle; None for another element or for
-    /// a pattern of no children
-    pub(crate) fn of(
-        doc: &XmlDoc,
-        ids: &dyn Fn(&str) -> Option<NodeId>,
-        node: NodeId,
-        shared: &mut Shared,
-    ) -> Option<Pattern> {
-        const NAMES: [&str; 7] =
-            ["x", "y", "width", "height", "patternUnits", "patternContentUnits", "preserveAspectRatio"];
-        let mut given: [Option<&str>; NAMES.len()] = Default::default();
-        let (mut content, mut transform, mut view_box) = (None, None, None);
-        let mut next = Some(node);
-        for _ in 0..HREFS {
-            let Some(chain) = next.filter(|&n| doc.nodes[n].local_name() == "pattern") else { break };
-            let element = &doc.nodes[chain];
-            for (value, name) in given.iter_mut().zip(NAMES) {
-                *value = value.or_else(|| attribute(&element.attributes, name).map(short));
-            }
-            if transform.is_none()
-                && let Some(value) = attribute(&element.attributes, "patternTransform")
-            {
-                transform = Some(shared.transform_of(chain, value));
-            }
-            if view_box.is_none()
-                && let Some(value) = attribute(&element.attributes, "viewBox")
-            {
-                view_box = Some(shared.box_of(chain, value));
-            }
-            if content.is_none() && !element.children.is_empty() {
-                content = Some(chain);
-            }
-            next = ids(&svg_href(&element.attributes));
-        }
-        let [x, y, w, h, units, content_units, aspect] = given.map(|v| v.unwrap_or(""));
-        Some(Pattern {
-            node: content?,
-            user_space: trim_space(units) == "userSpaceOnUse",
-            content_in_box: trim_space(content_units) == "objectBoundingBox",
-            x: x.into(),
-            y: y.into(),
-            w: w.into(),
-            h: h.into(),
-            transform: transform.unwrap_or(IDENTITY),
-            view_box: view_box.flatten(),
-            aspect: aspect.into(),
-        })
-    }
-
-    /// Whether the scale of its tile is that of the bounding box of each shape
-    pub(crate) fn is_scaled_by_shape(&self) -> bool {
-        match self.view_box {
-            Some(_) => !self.user_space,
-            None => self.content_in_box,
-        }
-    }
-
     /// The viewport of what is in it, for a shape in that given
     pub(crate) fn viewport(&self, given: [f64; 2]) -> [f64; 2] {
         match &self.view_box {
@@ -213,7 +133,8 @@ impl Pattern {
             return None;
         }
         // The content starts at the corner of the tile, whatever its x and y
-        let mut m = multiply(&multiply(matrix, &self.transform), &translate(x, y));
+        let transform = transformed(&self.transform, &self.origin, viewport, new_state);
+        let mut m = multiply(&multiply(matrix, &transform), &translate(x, y));
         let mut cell = [0.0, 0.0, w, h];
         if let Some(b) = &self.view_box {
             if !(b[2] > 0.0 && b[3] > 0.0) {
@@ -249,6 +170,114 @@ pub(crate) fn tile_scale(size: f64) -> f64 {
         scale /= 2.0;
     }
     scale
+}
+
+impl Reader {
+    /// The patterns of the file, by their ids: each with the attributes it does
+    /// not have, and the children when it has none, of the patterns its href
+    /// names, up to ten of them, which may go round in a circle. A pattern of no
+    /// children is none, and is left out.
+    pub(crate) fn read_patterns(&mut self) -> R<HashMap<String, Rc<Pattern>>> {
+        const NAMES: [&str; 7] =
+            ["x", "y", "width", "height", "patternUnits", "patternContentUnits", "preserveAspectRatio"];
+        let doc = self.doc.clone();
+        let mut patterns = HashMap::new();
+        let (mut links, mut transforms) = (Links::new(), Transforms::new());
+        let mut boxes: HashMap<NodeId, Option<Vec<f64>>> = HashMap::new();
+        for (id, node) in self.ids_in_order() {
+            let mut given: [Option<&str>; NAMES.len()] = Default::default();
+            let (mut content, mut transform, mut view_box) = (None, None, None);
+            let mut next = Some(node);
+            for _ in 0..HREFS {
+                let Some(chain) = next.filter(|&n| doc.nodes[n].local_name() == "pattern") else { break };
+                let link = Link::of(&mut links, &doc, &self.ids, chain);
+                for (value, name) in given.iter_mut().zip(NAMES) {
+                    *value = value.or_else(|| link.value(&doc, chain, name).map(short));
+                }
+                if transform.is_none()
+                    && let Some(value) = link.value(&doc, chain, "patternTransform")
+                {
+                    transform = transform_of(&mut transforms, chain, value);
+                }
+                if view_box.is_none()
+                    && let Some(value) = link.value(&doc, chain, "viewBox")
+                {
+                    let read = || parse_svg_numbers(value).filter(|numbers| numbers.len() == 4);
+                    view_box = Some(boxes.entry(chain).or_insert_with(read).clone());
+                }
+                if content.is_none() && !doc.nodes[chain].children.is_empty() {
+                    content = Some(chain);
+                }
+                next = link.next;
+            }
+            let Some(content) = content else { continue };
+            let transform = transform.unwrap_or(IDENTITY);
+            let mut origin = String::new();
+            if transform != IDENTITY {
+                let properties = self.properties(node, &["transform-origin"])?;
+                origin = short(properties.get("transform-origin").map_or("", |value| value)).to_string();
+            }
+            let [x, y, w, h, units, content_units, aspect] = given.map(|v| v.unwrap_or("").to_string());
+            let pattern = Pattern {
+                node: content,
+                user_space: trim_space(&units) == "userSpaceOnUse",
+                content_in_box: trim_space(&content_units) == "objectBoundingBox",
+                x,
+                y,
+                w,
+                h,
+                transform,
+                origin,
+                view_box: view_box.flatten(),
+                aspect,
+            };
+            patterns.insert(id, Rc::new(pattern));
+        }
+        Ok(patterns)
+    }
+
+    /// How a shape is filled with the pattern, or None when it is not drawn with
+    /// it, as one that is being drawn is not in itself
+    pub(crate) fn pattern_fill(
+        &mut self,
+        pattern: &Rc<Pattern>,
+        state: &State,
+        context: Option<&SvgContext>,
+        operations: &[PathOp],
+    ) -> R<Option<PatternFill>> {
+        if let Some(context) = context
+            && let Some(bx) = context.bx.borrow().clone()
+        {
+            return self.pattern_fill(pattern, &context.state, None, &bx);
+        }
+        if self.reusing.contains(&pattern.node) || self.drawing.contains(&pattern.node) {
+            return Ok(None);
+        }
+        let Some((cell, matrix)) = pattern.place(&state.matrix, state.viewport, operations) else { return Ok(None) };
+        let tile = self.read_tile(pattern, scale_of(&matrix), pattern.viewport(state.viewport), state)?;
+        Ok(Some(PatternFill { pattern: pattern.clone(), tile, cell, matrix, mean: Cell::new(None) }))
+    }
+
+    /// What the pattern draws in a tile, read once for each scale and viewport
+    fn read_tile(&mut self, pattern: &Pattern, size: f64, viewport: [f64; 2], state: &State) -> R<Rc<Tile>> {
+        let scale = tile_scale(size);
+        let key = (pattern.node, scale.to_bits(), viewport.map(f64::to_bits));
+        if let Some(tile) = self.tiles.get(&key) {
+            return Ok(tile.clone());
+        }
+        let doc = self.doc.clone();
+        let (mut base, _) = self.state_of(&doc, pattern.node, state)?;
+        base.matrix = [scale, 0.0, 0.0, scale, 0.0, 0.0];
+        base.viewport = viewport;
+        base.choices = Vec::new();
+        let matrix = Cell::new(base.matrix);
+        let paths = self.draw_apart(pattern.node, base)?;
+        self.out.clip_shapes.extend(paths.iter().cloned());
+        let tile = Rc::new(Tile { paths, matrix });
+        self.out.tiles.push(tile.clone());
+        self.tiles.insert(key, tile.clone());
+        Ok(tile)
+    }
 }
 
 impl PatternFill {
