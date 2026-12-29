@@ -42,7 +42,8 @@ func TestSVGTheSameIsDrawnForTheSame(t *testing.T) {
 		{"nested", `<svg x="5" width="40" height="30" style="x:20px;width:9px">` + rect + `</svg>`,
 			`<svg x="5" width="40" height="30">` + rect + `</svg>`},
 		// What is not inherited is not taken from the element around it
-		{"unset", `<g opacity=".5"><rect width="40" height="30" style="opacity:unset"/></g>`, `<g opacity=".5">` + rect + `</g>`},
+		{"unset", `<g opacity=".5"><rect width="40" height="30" style="opacity:unset"/>` +
+			`</g>`, `<g opacity=".5">` + rect + `</g>`},
 		{"no variable", `<g opacity=".5"><rect width="40" height="30" style="opacity:var(--none)"/></g>`,
 			`<g opacity=".5">` + rect + `</g>`},
 		{"inherit", `<g opacity=".5"><rect width="40" height="30" style="opacity:inherit"/></g>`,
@@ -69,8 +70,10 @@ func TestSVGTheSameIsDrawnForTheSame(t *testing.T) {
 				`<rect width="40" height="30" fill="url(#g)"/>`},
 		// The fill-box of a group and a use is that of what is in it
 		{"fill-box", `<g style="transform-box:fill-box;transform-origin:center;transform:scale(2)">` +
-			`<rect x="20" y="20" width="10" height="10"/><g transform="translate(20 20)"><rect x="20" y="20" width="10" height="10"/>` +
-			`</g></g>`, `<g transform="translate(35 35) scale(2) translate(-35 -35)"><rect x="20" y="20" width="10" height="10"/>` +
+			`<rect x="20" y="20" width="10" height="10"/><g transform="translate(20 20)">` +
+			`<rect x="20" y="20" width="10" height="10"/>` +
+			`</g></g>`, `<g transform="translate(35 35) scale(2) translate(-35 -35)">` +
+			`<rect x="20" y="20" width="10" height="10"/>` +
 			`<g transform="translate(20 20)"><rect x="20" y="20" width="10" height="10"/></g></g>`},
 		{"fill-box use", `<defs><rect id="r" x="20" y="20" width="10" height="10"/></defs><use href="#r" x="10" ` +
 			`style="transform-box:fill-box;transform-origin:0 0;transform:scale(2)"/>`,
@@ -83,7 +86,8 @@ func TestSVGTheSameIsDrawnForTheSame(t *testing.T) {
 			testHalf + `<svg width="40" height="40"><g style="transform-box:fill-box;transform-origin:center;` +
 				`transform:rotate(45deg)"><rect width="50%" height="10"/></g></svg>`},
 		{"fill-box around", `<g style="transform-box:fill-box;transform-origin:0 0;transform:scale(2)">` +
-			`<g style="transform-box:fill-box;transform-origin:0 0;transform:scale(3)"><rect x="20" y="20" width="10" height="10"/>` +
+			`<g style="transform-box:fill-box;transform-origin:0 0;transform:scale(3)">` +
+			`<rect x="20" y="20" width="10" height="10"/>` +
 			`</g></g>`, `<g transform="translate(20 20) scale(6)"><rect width="10" height="10"/></g>`},
 	} {
 		got := testDrawSVGAsItIs(t, `<svg width="100" height="100">`+pair[1]+`</svg>`)
@@ -116,7 +120,8 @@ func TestSVGTheRegionOfAFilterInTheFontSize(t *testing.T) {
 	const flood = `color-interpolation-filters="sRGB"><feFlood flood-color="blue" `
 	for _, filter := range []string{
 		`<filter id="f" font-size="10" ` + flood + `x="6em" y="6em" width="2em" height="1em"/></filter>`,
-		`<filter id="f" font-size="10" filterUnits="userSpaceOnUse" x="6em" y="6em" width="2em" height="1em" ` + flood + `/>` +
+		`<filter id="f" font-size="10" filterUnits="userSpaceOnUse" x="6em" y="6em" ` +
+			`width="2em" height="1em" ` + flood + `/>` +
 			`<feTile/></filter>`,
 	} {
 		at := testFilterPixels(t, filter+rect)
@@ -135,7 +140,8 @@ func TestSVGTheVariablesOfAFlood(t *testing.T) {
 
 func TestSVGTheBiasOfAConvolution(t *testing.T) {
 	// The bias is of what is there: none is added around the shape
-	at := testFilterPixels(t, `<filter id="f" color-interpolation-filters="sRGB"><feConvolveMatrix order="1" kernelMatrix="0" `+
+	at := testFilterPixels(t, `<filter id="f" color-interpolation-filters="sRGB">`+
+		`<feConvolveMatrix order="1" kernelMatrix="0" `+
 		`divisor="1" bias=".5"/></filter><rect x="50" y="50" width="60" height="40" fill-opacity=".4" filter="url(#f)"/>`)
 	if _, alpha := 0, at(75, 65)[3]; alpha < 48 || alpha > 54 {
 		t.Error(alpha)
@@ -238,8 +244,9 @@ func TestSVGSinesAreSteady(t *testing.T) {
 // The tile of a pattern is drawn once for all the runs of a text.
 func TestSVGTheTileOfTheRunsOfATextIsDrawnOnce(t *testing.T) {
 	work := func(text string) int64 {
-		image := testNewSVG(t, `<svg width="300" height="300"><pattern id="p" width="90" height="90" patternUnits="userSpaceOnUse">`+
-			`<rect width="50" height="90"/></pattern><filter id="f"><feGaussianBlur stdDeviation="1"/></filter>`+
+		image := testNewSVG(t, `<svg width="300" height="300"><pattern id="p" width="90" height="90" `+
+			`patternUnits="userSpaceOnUse"><rect width="50" height="90"/></pattern>`+
+			`<filter id="f"><feGaussianBlur stdDeviation="1"/></filter>`+
 			`<g filter="url(#f)"><text y="50" fill="url(#p)" font-size="20">`+text+`</text></g></svg>`)
 		image.DrawOn(NewPage(testNewPDF(), letter.Portrait()))
 		return image.filterWork
