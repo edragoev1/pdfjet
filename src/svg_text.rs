@@ -14,6 +14,7 @@ use crate::svg_state::{Baseline, LINE_THROUGH, OVERLINE, State, TextLine, UNDERL
 use crate::svg_text_path::{Letter, TextCurve, clusters, is_continued};
 use crate::xml_parser::{Content, NodeId};
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// What a run counts for as operations, as it is as large as some
@@ -38,6 +39,22 @@ pub(crate) struct TextFit {
     length: f64,
     /// The lengthAdjust: the glyphs are stretched too
     glyphs: bool,
+    /// That of an element around it, or None
+    outer: Option<Rc<TextFit>>,
+}
+
+/// The runs that a textLength is of, and whether they are fitted to it
+struct TextFitted {
+    fit: Rc<TextFit>,
+    first: usize,
+    end: usize,
+    depth: usize,
+    fitted: bool,
+}
+
+/// The textLengths of a run, that of the closest element first
+fn fits_of(run: &TextRun) -> impl Iterator<Item = &Rc<TextFit>> {
+    std::iter::successors(run.fit.as_ref(), |fit| fit.outer.as_ref())
 }
 
 /// The characters of a text or a tspan element between the elements in it
@@ -397,53 +414,109 @@ impl SvgText {
     }
 
     /// Measures the runs in their fonts, with the spacing of their characters,
-    /// and spreads or stretches those of an element with a textLength to it: n
-    /// characters have n - 1 spaces between them. One whose characters start
-    /// again at an x of their own is left as it is.
+    /// and spreads or stretches those of an element with a textLength to it, those
+    /// of an element in another first
     fn measure(&mut self, fonts: &[Font]) {
         for run in &mut self.runs {
             run.letters = None;
             (run.spacing, run.stretch) = (run.letter_spacing, 1.0);
             run.width = run.measured(fonts);
         }
-        for i in 0..self.runs.len() {
-            let Some(fit) = self.runs[i].fit.clone() else { continue };
-            let is_of = |run: &TextRun| run.fit.as_ref().is_some_and(|other| Rc::ptr_eq(other, &fit));
-            if i > 0 && is_of(&self.runs[i - 1]) {
-                continue;
+        let mut all: Vec<TextFitted> = Vec::new();
+        let mut index: HashMap<*const TextFit, usize> = HashMap::new();
+        for (i, run) in self.runs.iter().enumerate() {
+            for fit in fits_of(run) {
+                let of = *index.entry(Rc::as_ptr(fit)).or_insert_with(|| {
+                    let depth = std::iter::successors(fit.outer.as_ref(), |fit| fit.outer.as_ref()).count();
+                    all.push(TextFitted { fit: fit.clone(), first: i, end: i, depth, fitted: false });
+                    all.len() - 1
+                });
+                all[of].end = i + 1;
             }
-            let (mut length, mut count, mut last) = (0.0, 0, i);
-            let of_fit = self.runs.iter().enumerate().skip(i).take_while(|(_, run)| is_of(run));
-            for (k, run) in of_fit.filter(|(_, run)| !run.text.is_empty()) {
-                if count > 0 {
+        }
+        let mut order: Vec<usize> = (0..all.len()).collect();
+        order.sort_by_key(|&of| std::cmp::Reverse(all[of].depth));
+        for of in order {
+            self.fit_runs(fonts, of, &mut all, &index);
+        }
+    }
+
+    /// Fits the runs of an element with a textLength to it: n characters have n - 1
+    /// spaces between them, those of an element in it that are fitted to a length of
+    /// their own being one. One whose characters start again at an x of their own is
+    /// left as it is.
+    fn fit_runs(&mut self, fonts: &[Font], of: usize, all: &mut [TextFitted], index: &HashMap<*const TextFit, usize>) {
+        let (fit, first, last_end) = (all[of].fit.clone(), all[of].first, all[of].end);
+        // The end of the runs from k that are one, and whether they are fitted
+        let unit = |runs: &[TextRun], k: usize| {
+            let inner = fits_of(&runs[k]).take_while(|inner| !Rc::ptr_eq(inner, &fit));
+            let fitted = inner.map(|inner| &all[index[&Rc::as_ptr(inner)]]).filter(|inner| inner.fitted).last();
+            fitted.map_or((k + 1, false), |inner| (inner.end, true))
+        };
+        let (mut length, mut count) = (0.0, 0);
+        let mut last = None; // The last run with a text
+        let mut k = first;
+        while k < last_end {
+            let (end, fitted) = unit(&self.runs, k);
+            let mut drawn = false;
+            for (k, run) in self.runs.iter().enumerate().take(end).skip(k).filter(|(_, run)| !run.text.is_empty()) {
+                if last.is_some() {
                     if !run.x.is_nan() || !run.y.is_nan() {
-                        count = 0;
-                        break;
+                        return;
                     }
                     length += run.dx;
                 }
                 length += run.width;
-                count += clusters(&runes_of(run.drawn())).len();
-                last = k;
+                if !fitted {
+                    count += clusters(&runes_of(run.drawn())).len();
+                }
+                drawn = true;
+                last = Some(k);
             }
-            if count == 0 || length.is_nan() || length <= 0.0 || !fit.glyphs && count == 1 {
+            count += usize::from(fitted && drawn);
+            k = end;
+        }
+        let Some(last) = last else { return };
+        if count == 0 || length.is_nan() || length <= 0.0 || !fit.glyphs && count == 1 {
+            return;
+        }
+        let stretch = fit.length / length;
+        let extra = (fit.length - length) / (count as f64 - 1.0);
+        let mut k = first;
+        while k <= last {
+            let (end, fitted) = unit(&self.runs, k);
+            if fitted {
+                // It keeps its length, and what is after it is moved
+                let (mut width, mut at) = (0.0, None);
+                for (k, run) in self.runs.iter().enumerate().take(end).skip(k).filter(|(_, run)| !run.text.is_empty()) {
+                    width += run.width;
+                    at = Some(k);
+                }
+                if let Some(at) = at {
+                    let run = &mut self.runs[at];
+                    if fit.glyphs {
+                        run.width = f(run.width + f(width * (stretch - 1.0)));
+                    } else if at != last {
+                        run.width = f(run.width + f(extra));
+                    }
+                }
+                k = end;
                 continue;
             }
-            let stretch = fit.length / length;
-            let extra = (fit.length - length) / (count as f64 - 1.0);
-            for (k, run) in self.runs.iter_mut().enumerate().take(last + 1).skip(i) {
-                if fit.glyphs {
-                    run.stretch = stretch;
-                    run.width = f(run.width * stretch);
-                    continue;
-                }
+            let run = &mut self.runs[k];
+            if fit.glyphs {
+                run.stretch = stretch;
+                run.width = f(run.width * stretch);
+            } else {
                 run.spacing += extra;
                 run.width = run.measured(fonts);
                 if k == last {
                     run.width = f(run.width - f(extra));
                 }
             }
+            k += 1;
         }
+        all[of].fitted = true;
     }
 
     /// Moves the runs of a chunk by its width as the text-anchor of its first
@@ -866,7 +939,7 @@ impl Reader {
         }
         if let Some(length) = state.length(attributes.or_empty("textLength"), w).filter(|&length| length > 0.0) {
             let glyphs = trim_space(attributes.or_empty("lengthAdjust")) == "spacingAndGlyphs";
-            text.fit = Some(Rc::new(TextFit { length, glyphs }));
+            text.fit = Some(Rc::new(TextFit { length, glyphs, outer: text.fit.take() }));
         }
         self.count_operations(count as i64)
     }

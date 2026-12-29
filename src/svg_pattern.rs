@@ -24,6 +24,8 @@ const HREFS: usize = 10;
 pub struct Pattern {
     pub(crate) node: NodeId,
     user_space: bool,
+    /// Of the pattern element, when its x, y, width or height is in its units
+    font_size: f64,
     content_in_box: bool,
     x: String,
     y: String,
@@ -116,10 +118,10 @@ impl Pattern {
         }
         let [x, y, w, h] = if self.user_space {
             [
-                viewport_length(Some(&self.x), viewport[0], 0.0),
-                viewport_length(Some(&self.y), viewport[1], 0.0),
-                viewport_length(Some(&self.w), viewport[0], 0.0),
-                viewport_length(Some(&self.h), viewport[1], 0.0),
+                viewport_length(Some(&self.x), viewport[0], 0.0, self.font_size),
+                viewport_length(Some(&self.y), viewport[1], 0.0, self.font_size),
+                viewport_length(Some(&self.w), viewport[0], 0.0, self.font_size),
+                viewport_length(Some(&self.h), viewport[1], 0.0, self.font_size),
             ]
         } else {
             [
@@ -211,16 +213,18 @@ impl Reader {
                 next = link.next;
             }
             let Some(content) = content else { continue };
+            let [x, y, w, h, units, content_units, aspect] = given.map(|v| v.unwrap_or("").to_string());
+            let font_size = self.font_size_of(node, &[&x, &y, &w, &h])?;
             let transform = transform.unwrap_or(IDENTITY);
             let mut origin = String::new();
             if transform != IDENTITY {
                 let properties = self.properties(node, &["transform-origin"])?;
                 origin = short(properties.get("transform-origin").map_or("", |value| value)).to_string();
             }
-            let [x, y, w, h, units, content_units, aspect] = given.map(|v| v.unwrap_or("").to_string());
             let pattern = Pattern {
                 node: content,
                 user_space: trim_space(&units) == "userSpaceOnUse",
+                font_size,
                 content_in_box: trim_space(&content_units) == "objectBoundingBox",
                 x,
                 y,

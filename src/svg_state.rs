@@ -6,7 +6,7 @@ use crate::font::f;
 use crate::strings::{fields, trim_space};
 use crate::svg_blend::blend_mode;
 use crate::svg_gradient::{Gradient, fraction};
-use crate::svg_image::{Choice, Clip, viewport_length};
+use crate::svg_image::{Choice, Clip, parse_length, viewport_length};
 use crate::svg_path_data::{PathOp, is_svg_space, parse_go_float, svg_points};
 use crate::svg_pattern::Pattern;
 use crate::svg_style::SvgVariables;
@@ -756,20 +756,7 @@ impl State {
     /// an em, an ex and a rem are of the font size. None for one it cannot read,
     /// or that is not finite as a float32.
     pub(crate) fn length(&self, value: &str, whole: f64) -> Option<f64> {
-        let value = trim_space(value);
-        let (number, unit) = if let Some(number) = value.strip_suffix('%') {
-            (number, whole / 100.0)
-        } else if let Some(number) = value.strip_suffix("rem") {
-            (number, 16.0)
-        } else if let Some(number) = value.strip_suffix("em") {
-            (number, self.font_size)
-        } else if let Some(number) = value.strip_suffix("ex") {
-            (number, self.font_size / 2.0)
-        } else {
-            return parse_svg_length(value).filter(|length| !value.is_empty() && !length.is_infinite());
-        };
-        let length = parse_float64(trim_space(number))? * unit;
-        (length.abs() <= f64::from(f32::MAX)).then_some(length)
+        svg_length(value, whole, self.font_size)
     }
 
     /// What a percentage that is neither of a width nor of a height is of: the
@@ -779,15 +766,36 @@ impl State {
         (w * w + h * h).sqrt() / std::f64::consts::SQRT_2
     }
 
-    /// An x, a y, a width or a height of a viewport, which may be a percentage of
-    /// the size of the one it is in, the given one if it has none, or in the units
-    /// of the font size of the element
+    /// viewport_length for the font size of the element
     pub(crate) fn viewport_length(&self, value: &str, whole: f64, given: f64) -> f64 {
-        let unit = trim_space(value);
-        if unit.ends_with("em") || unit.ends_with("ex") {
-            return self.length(unit, whole).unwrap_or(0.0);
+        viewport_length(Some(value), whole, given, self.font_size)
+    }
+
+    /// The width or the height of the svg element in points, which may be in the
+    /// units of its font size too
+    pub(crate) fn root_length(&self, value: &str) -> f64 {
+        if is_in_font_units(value) {
+            return f(self.length(value, 0.0).unwrap_or(0.0));
         }
-        viewport_length(Some(value), whole, given)
+        parse_length(value)
+    }
+
+    /// Whether the value of a property that is an attribute too is one to use for
+    /// it: a length that can be read, and auto for the sizes that have it. The
+    /// attribute stays for any other, such as a calc(). An svg element in another
+    /// has the sizes of its attributes alone, as in a browser, and that of the file
+    /// those of its style unless they are of the page around it.
+    pub(crate) fn gives_geometry(&self, name: &str, value: &str, is_svg: bool, is_root: bool) -> bool {
+        let value = trim_space(value);
+        let size = matches!(name, "width" | "height");
+        if is_svg && (!is_root || !size || value == "auto" || value.ends_with('%')) {
+            return false;
+        }
+        if value == "auto" {
+            return size || matches!(name, "rx" | "ry");
+        }
+        let may_be_negative = matches!(name, "x" | "y" | "cx" | "cy");
+        self.length(value, 100.0).is_some_and(|length| length >= 0.0 || may_be_negative)
     }
 
     /// The transform of the element around its transform-origin
@@ -1125,6 +1133,30 @@ pub(crate) fn parse_svg_length(value: &str) -> Option<f64> {
     number.is_finite().then(|| f(number * scale))
 }
 
+/// State::length for a font size
+pub(crate) fn svg_length(value: &str, whole: f64, font_size: f64) -> Option<f64> {
+    let value = trim_space(value);
+    let (number, unit) = if let Some(number) = value.strip_suffix('%') {
+        (number, whole / 100.0)
+    } else if let Some(number) = value.strip_suffix("rem") {
+        (number, 16.0)
+    } else if let Some(number) = value.strip_suffix("em") {
+        (number, font_size)
+    } else if let Some(number) = value.strip_suffix("ex") {
+        (number, font_size / 2.0)
+    } else {
+        return parse_svg_length(value).filter(|length| !value.is_empty() && !length.is_infinite());
+    };
+    let length = parse_float64(trim_space(number))? * unit;
+    (length.abs() <= f64::from(f32::MAX)).then_some(length)
+}
+
+/// Whether the length is in the units of a font size
+pub(crate) fn is_in_font_units(value: &str) -> bool {
+    let value = trim_space(value);
+    value.ends_with("em") || value.ends_with("ex")
+}
+
 /// A coordinate or a size of a shape, 0 for one it cannot read, a percentage
 /// among them
 pub(crate) fn parse_svg_coordinate(value: Option<&str>) -> f64 {
@@ -1205,6 +1237,13 @@ pub(crate) fn determinant(m: &Matrix) -> f64 {
     m[0] * m[3] - m[1] * m[2]
 }
 
+/// A sine, a cosine or a tangent to 14 decimals: the last bits are not the same in
+/// every language and on every computer, and may say whether what a transform
+/// makes flat has a size at all
+pub(crate) fn steady(value: f64) -> f64 {
+    (value * 1e14 + 0.5).floor() / 1e14
+}
+
 /// The radians of an angle of a transform
 pub(crate) fn radians(degrees: f64) -> f64 {
     (degrees * PI) / 180.0
@@ -1239,7 +1278,7 @@ pub(crate) fn parse_svg_transform(text: &str, viewport: Option<&[f64; 2]>) -> Op
             return None;
         }
         let flat = |angle: f64| angle.abs() % 180.0 == 90.0;
-        let tan = |angle: f64| trig::tan(radians(angle));
+        let tan = |angle: f64| steady(trig::tan(radians(angle)));
         let m = match (name, &args[..]) {
             ("matrix", &[a, b, c, d, e, f]) => [a, b, c, d, e, f],
             ("translate" | "translateX", &[x]) => translate(x, 0.0),
@@ -1250,7 +1289,7 @@ pub(crate) fn parse_svg_transform(text: &str, viewport: Option<&[f64; 2]>) -> Op
             ("scaleY", &[y]) => [1.0, 0.0, 0.0, y, 0.0, 0.0],
             ("scale", &[x, y]) => [x, 0.0, 0.0, y, 0.0, 0.0],
             ("rotate", &[angle] | &[angle, _, _]) => {
-                let (cos, sin) = (trig::cos(radians(angle)), trig::sin(radians(angle)));
+                let (cos, sin) = (steady(trig::cos(radians(angle))), steady(trig::sin(radians(angle))));
                 let m = [cos, sin, -sin, cos, 0.0, 0.0];
                 if let &[_, x, y] = &args[..] {
                     multiply(&translate(x, y), &multiply(&m, &translate(-x, -y)))

@@ -9,11 +9,14 @@
 //! and what is in its tile for each size it is read at, the pixels and the bytes of a picture, what is in
 //! an SVG file in it each time that is drawn, a form for a group with
 //! an opacity or a filter, two for an element with a blend mode, the steps of
-//! the filter and its blurs, and what is in it again, as it is drawn as pixels,
+//! the filter, its blurs and the others that work on pixels, and what is in it
+//! again, as it is drawn as pixels,
 //! all that is in an element once for each of the colors its filter draws it in,
 //! and what is copied in new colors again, with the parts of its gradients, its
 //! tiles and its pictures, a JPEG as the function that recolors it,
-//! a matrix for each letter of a text on a path, and what the rules of the style sheet for an element take to
+//! a matrix for each letter of a text on a path, or that is turned, spaced or
+//! placed by a list, the lines of its decoration, for each letter so placed or
+//! for each of its runs, and what the rules of the style sheet for an element take to
 //! find and to apply; an SVG that cannot be read costs nothing here, and is
 //! refused where it is drawn, but one past the limits of the style sheet is
 //! past the room.
@@ -64,10 +67,25 @@ const GROUP_COST: i64 = 20;
 const BLEND_COST: i64 = 40;
 /// A step of a filter that blurs: a picture, of up to 2,000,000 pixels
 const BLUR_COST: i64 = 100;
+/// The least of a step that makes noise, and of each of its octaves: from 1.6 to
+/// 4 times the time of a blur
+const NOISE_COST: i64 = 200;
+const OCTAVE_COST: i64 = 25;
+const MAX_OCTAVES: f64 = 9.0;
+/// Each number of the kernel of a convolution, beside a blur, and the most of
+/// them: from there the pixels are fewer, as the work of an image is limited
+const KERNEL_COST: i64 = 4;
+const MAX_KERNEL_COST: i64 = 1300;
+/// A step that lights, spreads or displaces: up to 1.5 times the time of a blur
+const PIXEL_STEP_COST: i64 = 150;
 /// The colors of the function that recolors a JPEG, counted as pixels
 const JPEG_COLORS: i64 = 17 * 17 * 17;
-/// The matrix of a letter on a path
+/// The matrix of a letter on a path, or of one placed by itself in a line
 const LETTER_COST: i64 = 2;
+/// A line of the decoration of such a letter, which takes half its time, and one
+/// of a run: a rectangle, as an element and its four points
+const LETTER_LINE_COST: i64 = 1;
+const LINE_COST: i64 = 9;
 /// The comparisons of the parts of selectors with elements, and the
 /// declarations applied to them, that cost 1
 const STYLE_WORK: i64 = 10;
@@ -139,6 +157,11 @@ struct Declared {
     recolor: Recolor,
     scale: Option<f64>,
     styling: i64,
+    /// Whether its letters, and its words, are spaced, or None for what it is
+    /// in says
+    spaced: [Option<bool>; 2],
+    /// The lines of its decoration: those of what it is in are drawn too
+    lines: i64,
     variables: Option<Rc<SvgVariables>>,
 }
 
@@ -164,9 +187,54 @@ struct Within {
     filters: i64,
     /// A number of the filters it is in that change colors, all together, or 0
     colors: u64,
-    /// In a textPath
-    on_path: bool,
+    /// In a textPath, or an element with a rotate or a textLength: each letter
+    /// is placed by itself
+    by_letter: bool,
+    /// Whether the letters, and the words, are spaced, which places each letter
+    /// by itself too
+    spaced: [bool; 2],
+    /// The most letters that the lists of x, y, dx and dy of what it is in place
+    places: i64,
+    /// The lines of the decorations of what it is in
+    lines: i64,
     space: Space,
+}
+
+impl Within {
+    /// Takes in what the element says of how the text in it is placed and
+    /// decorated
+    fn place(&mut self, name: &str, attributes: &[(String, String)], d: &Declared) {
+        for (spaced, own) in self.spaced.iter_mut().zip(d.spaced) {
+            *spaced = own.unwrap_or(*spaced);
+        }
+        self.lines += d.lines;
+        if !TEXTS.contains(&name) {
+            return;
+        }
+        self.by_letter |= name == "textPath";
+        for (name, value) in attributes {
+            match name.as_str() {
+                "textLength" => self.by_letter = true,
+                "rotate" => self.by_letter |= value.bytes().any(|b| (b'1'..=b'9').contains(&b)),
+                "x" | "y" | "dx" | "dy" => {
+                    let places = svg_numbers(value);
+                    if places > 1 {
+                        self.places = self.places.max(places);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The matrices of the letters of a text of that many, in that many runs, and
+    /// the lines of its decoration
+    fn letters_cost(&self, letters: i64, runs: i64) -> i64 {
+        let all = self.by_letter || self.spaced.contains(&true);
+        let placed = if all { letters } else { letters.min(self.places) };
+        let lines = if letters > 0 { runs * LINE_COST } else { 0 };
+        placed * LETTER_COST + self.lines * (placed * LETTER_LINE_COST + lines)
+    }
 }
 
 /// Where the tile of a pattern is read once for all the shapes of it: a number
@@ -210,8 +278,8 @@ struct Cost<'a> {
     tiles: HashSet<(NodeId, Space, u64)>,
     pictures: HashSet<(&'a str, u64)>,
     pictured: HashSet<(NodeId, u64)>,
-    /// The steps of the filters asked for, those that blur, and what they do to
-    /// the colors
+    /// The steps of the filters asked for, what those that work on pixels cost,
+    /// and what they do to the colors
     filters: RefCell<HashMap<NodeId, (i64, i64, Recolor)>>,
     /// The numbers of the filter properties that change colors, by their values,
     /// and of the filters in others, by the number of these and their own
@@ -353,6 +421,22 @@ impl<'a> Cost<'a> {
             (d.filter, d.recolor) = self.filter_cost(value);
             return;
         }
+        let spacing = ["letter-spacing", "word-spacing"].iter().position(|&spacing| spacing == name);
+        if let Some(spacing) = spacing {
+            // A length that is not 0
+            let number = value.split(|c: char| c.is_ascii_alphabetic() || c == '%').next().unwrap_or("");
+            if value == "normal" || value == "initial" {
+                d.spaced[spacing] = Some(false);
+            } else if let Ok(number) = number.parse::<f64>() {
+                d.spaced[spacing] = Some(number != 0.0);
+            }
+            return;
+        }
+        if name == "text-decoration" || name == "text-decoration-line" {
+            let is_line = |line: &&str| value.split_whitespace().any(|field| field == *line);
+            d.lines = ["underline", "overline", "line-through"].iter().filter(|line| is_line(line)).count() as i64;
+            return;
+        }
         let slots: &[usize] = match name {
             "marker" => &[0, 1, 2],
             "marker-start" => &[0],
@@ -386,8 +470,28 @@ impl<'a> Cost<'a> {
         }
     }
 
+    /// What a step of a filter costs beside itself: what it takes to work on up to
+    /// 2,000,000 pixels, to a blur
+    fn step_cost(&self, node: NodeId) -> i64 {
+        let n = &self.doc.nodes[node];
+        match n.local_name() {
+            "feGaussianBlur" | "feDropShadow" => BLUR_COST,
+            "feTurbulence" => {
+                let octaves: Option<f64> =
+                    attribute(&n.attributes, "numOctaves").and_then(|value| trim_space(value).parse().ok());
+                NOISE_COST + OCTAVE_COST * octaves.unwrap_or(1.0).clamp(1.0, MAX_OCTAVES) as i64
+            }
+            "feConvolveMatrix" => {
+                let numbers = attribute(&n.attributes, "kernelMatrix").map_or(0, svg_numbers);
+                BLUR_COST + (KERNEL_COST * numbers).min(MAX_KERNEL_COST)
+            }
+            "feDiffuseLighting" | "feSpecularLighting" | "feMorphology" | "feDisplacementMap" => PIXEL_STEP_COST,
+            _ => 0,
+        }
+    }
+
     /// What the filter of the value costs an element: a form, its steps, and
-    /// its blurs; and how it changes its colors
+    /// what those that work on pixels take; and how it changes its colors
     fn filter_cost(&self, value: &str) -> (i64, Recolor) {
         let after = value.find(')').map_or("", |end| &value[end + 1..]);
         if !trim_space(after).is_empty() && value.to_ascii_lowercase().contains("url(") {
@@ -404,12 +508,12 @@ impl<'a> Cost<'a> {
             }
             return (cost, if recolor.number == 0 { Recolor::default() } else { recolor });
         }
-        let (steps, blurs, mut recolor);
+        let (steps, pixels, mut recolor);
         let id = svg_url_id(value);
         if id.is_empty() {
             let lower = value.to_ascii_lowercase();
             let count = |name: &str| lower.matches(name).count() as i64;
-            (steps, blurs) = (count("("), count("blur") + count("drop-shadow"));
+            (steps, pixels) = (count("("), BLUR_COST * (count("blur") + count("drop-shadow")));
             recolor = Recolor::default();
             if lower.split('(').any(|before| is_color_function(before.rsplit(')').next().unwrap_or(""))) {
                 // One after the other, so in one color
@@ -422,14 +526,14 @@ impl<'a> Cost<'a> {
                 return Default::default();
             }
             // Counted once however many elements have it
-            (steps, blurs, recolor) = *self.filters.borrow_mut().entry(node).or_insert_with(|| {
-                let names = filter.children.iter().map(|&child| self.doc.nodes[child].local_name());
-                let names: Vec<&str> = names.filter(|name| name.starts_with("fe")).collect();
-                let is_blur = |name: &&&str| matches!(**name, "feGaussianBlur" | "feDropShadow");
-                (names.len() as i64, names.iter().filter(is_blur).count() as i64, self.recolor_of(&id))
+            (steps, pixels, recolor) = *self.filters.borrow_mut().entry(node).or_insert_with(|| {
+                let is_step = |child: &&NodeId| self.doc.nodes[**child].local_name().starts_with("fe");
+                let steps: Vec<i64> =
+                    filter.children.iter().filter(is_step).map(|&step| self.step_cost(step)).collect();
+                (steps.len() as i64, steps.iter().sum(), self.recolor_of(&id))
             });
         }
-        if steps == 0 { Default::default() } else { (GROUP_COST + steps + blurs * BLUR_COST, recolor) }
+        if steps == 0 { Default::default() } else { (GROUP_COST + steps + pixels, recolor) }
     }
 
     /// The number of a filter property that changes colors. It is even, as those
@@ -592,13 +696,15 @@ impl<'a> Cost<'a> {
         elements.pop(); // The element itself
         let mut inherited = Inherited::default();
         let mut cost = elements.len() as i64;
+        let mut within = Within { clip, colors, ..Within::default() };
         for &e in &elements {
             let d = self.decls_of(e);
+            within.place("", &[], &d);
             inherited = inherit(&inherited, &d);
             cost += d.styling;
         }
         self.spaces += 1;
-        let within = Within { clip, colors, space: Space::new(self.spaces), ..Within::default() };
+        within.space = Space::new(self.spaces);
         cost + self.of(node, within, &inherited, true, depth)
     }
 
@@ -637,7 +743,7 @@ impl<'a> Cost<'a> {
         if masked {
             within.masks += 1;
         }
-        within.on_path |= name == "textPath";
+        within.place(name, &n.attributes, &d);
         let mut draws = 1;
         if !hidden {
             if !apart {
@@ -696,10 +802,8 @@ impl<'a> Cost<'a> {
                 if stroke > 0 {
                     cost += stroke + runs * TEXT_STROKE_COST;
                 }
-                let each = again + if within.on_path { LETTER_COST } else { 0 };
-                if each > 0 {
-                    cost += each * n.text.chars().count() as i64;
-                }
+                let letters = n.text.chars().count() as i64;
+                cost += again * letters + within.letters_cost(letters, runs);
             }
         }
         if name == "use"

@@ -6,6 +6,7 @@
 
 use crate::pdf::{Pdf, PdfOptions, joined};
 use crate::svg::draw_svg_on;
+use crate::svg_cost::svg_cost;
 use crate::svg_filter::Kind;
 use crate::svg_filter_draw::FilterPart;
 use crate::svg_gradient::finite_inverse;
@@ -650,7 +651,7 @@ fn text_paths_read_a_path_once() {
 
 #[test]
 fn what_filters_and_texts_on_a_path_cost() {
-    let cost = |svg: &str| crate::svg_cost::svg_cost(format!("<svg>{svg}</svg>").as_bytes(), 1_000_000);
+    let cost = |svg: &str| svg_cost(format!("<svg>{svg}</svg>").as_bytes(), 1_000_000);
     let blur = |steps: usize, elements: &str| {
         cost(&format!(r#"<filter id="f">{}</filter>{elements}"#, "<feGaussianBlur/>".repeat(steps)))
     };
@@ -670,6 +671,84 @@ fn what_filters_and_texts_on_a_path_cost() {
     // The letters on a path, a matrix each, and the numbers of its own path
     assert_eq!(cost("<text><textPath>abcd</textPath></text>"), 60 + 8);
     assert_eq!(cost(r#"<text><textPath path="M0 0 9 9">a<tspan>b</tspan></textPath></text>"#), 80 + 4 + 4);
+}
+
+#[test]
+fn what_letters_placed_one_by_one_and_lines_cost() {
+    let cost = |svg: &str| svg_cost(format!("<svg>{svg}</svg>").as_bytes(), 1_000_000);
+    let text = |attributes: &str| cost(&format!("<text {attributes}>abcdefgh</text>"));
+    let plain = text("");
+    // A matrix for each letter
+    for placed in [
+        r#"rotate="5""#, r#"rotate="0 5""#, r#"letter-spacing="1""#, r#"letter-spacing="-.1em""#,
+        r#"style="letter-spacing:2px""#, r#"word-spacing="1""#, r#"textLength="40""#, r#"x="1 2 3 4 5 6 7 8 9 10""#,
+        r#"dy="0,1,0,1,0,1,0,1""#,
+    ] {
+        assert_eq!(text(placed) - plain, 8 * 2, "{placed}");
+    }
+    // For those that a list places
+    assert_eq!(text(r#"x="1 2 3" dx="1 2 3 4 5""#) - plain, 5 * 2);
+    for none in
+        [r#"rotate="0""#, r#"letter-spacing="0""#, r#"letter-spacing="normal""#, r#"word-spacing="0em""#, r#"x="12""#]
+    {
+        assert_eq!(text(none), plain, "{none}");
+    }
+    // Of the elements around it, unless it has its own
+    let inner = |group: &str, own: &str| cost(&format!("<g {group}><text><tspan {own}>abcdefgh</tspan></text></g>"));
+    let plain_inner = inner("", "");
+    assert_eq!(inner(r#"letter-spacing="1""#, "") - plain_inner, 8 * 2);
+    assert_eq!(inner(r#"letter-spacing="1""#, r#"letter-spacing="0""#), plain_inner);
+    let rule = r#"<style>g{word-spacing:1px}</style>"#;
+    let ruled = |group: &str| cost(&format!("{rule}<{group}><text>abcdefgh</text></{group}>"));
+    assert_eq!(ruled("g") - ruled("a"), 8 * 2);
+    let around = |attributes: &str| cost(&format!("<text {attributes}><tspan>abcdefgh</tspan></text>"));
+    for placed in [r#"rotate="5""#, r#"textLength="40""#, r#"y="1 2 3 4 5 6 7 8""#] {
+        assert_eq!(around(placed) - around(""), 8 * 2, "{placed}");
+    }
+    // The lines of a run, and of each letter placed by itself
+    let lines = r#"text-decoration="underline overline line-through""#;
+    assert_eq!(text(r#"text-decoration="underline""#) - plain, 9);
+    assert_eq!(text(r#"text-decoration="none""#), plain);
+    assert_eq!(text(lines) - plain, 3 * 9);
+    assert_eq!(text(&format!(r#"{lines} rotate="5""#)) - plain, 8 * 2 + 3 * (8 + 9));
+    // Those of the elements around it are drawn too
+    assert_eq!(inner(lines, r#"text-decoration="underline""#) - plain_inner, 4 * 9);
+    // 250 KB of such letters are past the limit of a document
+    let letters = "abcdefgh ".repeat(27_000);
+    for attributes in [r#"rotate="5""#, r#"letter-spacing="1""#, r#"textLength="400""#] {
+        let svg = format!("<svg><text {attributes}>{letters}</text></svg>");
+        assert_eq!(svg_cost(svg.as_bytes(), 15_000), 15_001, "{attributes}");
+    }
+}
+
+#[test]
+fn what_the_steps_that_work_on_pixels_cost() {
+    let cost = |step: &str| {
+        svg_cost(
+            format!(r#"<svg><filter id="f">{step}</filter><path filter="url(#f)" d="M0 0 9 9"/></svg>"#).as_bytes(),
+            1_000_000,
+        )
+    };
+    // Beside a step that only moves the picture
+    let step = |step: &str| cost(step) - cost("<feOffset/>");
+    let blur = step("<feGaussianBlur/>");
+    assert_eq!(blur, 100);
+    for name in ["feMorphology", "feDisplacementMap"] {
+        assert_eq!(step(&format!("<{name}/>")), 150, "{name}");
+    }
+    for name in ["feDiffuseLighting", "feSpecularLighting"] {
+        // The light in it is an element
+        assert_eq!(step(&format!("<{name}><feDistantLight/></{name}>")), 150 + 20, "{name}");
+    }
+    // By its octaves, of which 9 are drawn
+    let noise = |octaves: &str| step(&format!(r#"<feTurbulence numOctaves="{octaves}"/>"#));
+    assert_eq!(step("<feTurbulence/>"), 225);
+    assert_eq!(["1", "2", "9", "99", "1e9", "-1", "x"].map(noise), [225, 250, 425, 425, 425, 225, 225]);
+    // By its kernel
+    let convolve = |order: usize| {
+        step(&format!(r#"<feConvolveMatrix order="{order}" kernelMatrix="{}"/>"#, "1 ".repeat(order * order)))
+    };
+    assert_eq!([1, 3, 5, 15, 32].map(convolve), [104, 136, 200, 1000, 1400]);
 }
 
 /// Each way of drawing an SVG again and again draws what is blurred once for

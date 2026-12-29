@@ -6,8 +6,7 @@ use crate::strings::trim_space;
 use crate::svg_filter_draw::Bounds;
 use crate::svg_image::{
     Attributes, Builder, IDENTITY, Matrix, R, Reader, State, clip_operations, decode_svg, determinant, fit,
-    is_none_aspect, multiply, new_path, parse_svg_numbers, svg_href_value, svg_without_text, transform_all,
-    viewport_length,
+    is_none_aspect, multiply, new_path, new_state, parse_svg_numbers, svg_href_value, svg_without_text, transform_all,
 };
 use crate::xml_parser::{NodeId, parse_xml_skipping_doctype};
 use std::cell::RefCell;
@@ -199,10 +198,13 @@ impl SvgFile {
         let mut file = SvgFile { reader, natural: [0.0; 2], sized: false };
         let Some(reader) = &file.reader else { return file };
         let doc = reader.borrow().doc.clone();
-        let given = Attributes::of(&doc.nodes[doc.root]);
+        let mut given = Attributes::of(&doc.nodes[doc.root]);
+        let Ok(state) = reader.borrow_mut().element_state(&new_state(), doc.root, &mut given) else {
+            return file; // Drawing it says so
+        };
         let (width, height) = (given.get("width"), given.get("height"));
         file.sized = !given_length(width).is_empty() || !given_length(height).is_empty();
-        let mut natural = [viewport_length(width, 0.0, 0.0), viewport_length(height, 0.0, 0.0)];
+        let mut natural = [width, height].map(|value| state.viewport_length(value.unwrap_or(""), 0.0, 0.0));
         if let Some([_, _, w, h]) = parse_svg_numbers(given.or_empty("viewBox")).as_deref()
             && *w > 0.0
             && *h > 0.0
@@ -365,6 +367,7 @@ impl Reader {
         inner.tspans = self.stack.len() + self.tspans;
         inner.reusing.insert(EMBEDDED);
         inner.blended = false;
+        inner.embedded_root = true;
         self.lend(&mut inner);
         let root = inner.doc.root;
         let read = inner.draw(root, false);

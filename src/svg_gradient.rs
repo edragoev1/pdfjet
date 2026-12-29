@@ -18,8 +18,8 @@ use crate::fastfloat::append_precise;
 use crate::font::f;
 use crate::strings::trim_space;
 use crate::svg_image::{
-    IDENTITY, Matrix, NONE, R, Reader, State, SvgContext, attribute, determinant, hypot, is_gradient, multiply,
-    parse_svg_color, parse_svg_length, svg_href,
+    IDENTITY, Matrix, NONE, R, Reader, State, SvgContext, attribute, determinant, hypot, is_gradient, is_in_font_units,
+    multiply, parse_svg_color, parse_svg_length, svg_href, svg_length,
 };
 use crate::svg_path_data::{PathOp, parse_go_float};
 use crate::svg_pattern::{Transforms, short, transform_of};
@@ -66,6 +66,8 @@ pub struct Gradient {
     radial: bool,
     /// gradientUnits="userSpaceOnUse"
     user_space: bool,
+    /// Of its element, for a geometry in the units of it
+    font_size: f64,
     /// x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
     geometry: HashMap<&'static str, String>,
     transform: Matrix,
@@ -235,7 +237,9 @@ impl Reader {
                 let properties = self.properties(node, &["transform-origin"])?;
                 origin = short(properties.get("transform-origin").map_or("", |value| value)).to_string();
             }
-            if self.inherited(node)?.linear {
+            let state = self.inherited(node)?;
+            let font_size = state.font_size;
+            if state.linear {
                 stops = linear_stops(&stops).into();
             } else {
                 // Its own, as it is recolored alone
@@ -247,7 +251,8 @@ impl Reader {
                 _ => SPREAD_PAD,
             };
             let user_space = trim_space(units.unwrap_or("")) == "userSpaceOnUse";
-            gradients.insert(id, Rc::new(Gradient { radial, user_space, geometry, transform, origin, spread, stops }));
+            let gradient = Gradient { radial, user_space, font_size, geometry, transform, origin, spread, stops };
+            gradients.insert(id, Rc::new(gradient));
         }
         Ok(gradients)
     }
@@ -289,6 +294,7 @@ impl Reader {
                     None => {}
                 }
             }
+            stop_opacity = self.value_of(child, &stop_opacity)?;
             if !stop_opacity.is_empty() {
                 stop.opacity *= min(1.0, max(0.0, fraction(&stop_opacity, 1.0)));
             }
@@ -455,6 +461,11 @@ impl Gradient {
             }
             if text.ends_with('%') {
                 return fraction(text, 0.0) * whole;
+            }
+            if is_in_font_units(text)
+                && let Some(length) = svg_length(text, whole, self.font_size)
+            {
+                return length;
             }
             match parse_svg_length(text) {
                 Some(length) => length,

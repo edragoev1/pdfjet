@@ -28,6 +28,8 @@ pub struct Filter {
     pub(crate) steps: Vec<Step>,
     /// filterUnits="userSpaceOnUse"
     pub(crate) user_space: bool,
+    /// Of the filter element, when its x, y, width or height is in its units
+    pub(crate) font_size: f64,
     /// primitiveUnits="objectBoundingBox"
     pub(crate) in_box: bool,
     /// It is drawn as pixels whatever its layers are
@@ -262,6 +264,7 @@ impl Reader {
             h: value(element, "height"),
             ..Filter::default()
         };
+        filter.font_size = self.font_size_of(node, &[&filter.x, &filter.y, &filter.w, &filter.h])?;
         let given = self.properties(node, &NAMES)?;
         let mut named: HashMap<String, usize> = HashMap::new();
         for &id in &element.children {

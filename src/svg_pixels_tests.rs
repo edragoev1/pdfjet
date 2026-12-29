@@ -10,7 +10,7 @@ use std::time::Instant;
 /// The pixels of the picture that the filter of the element draws, their red,
 /// green, blue and alpha
 #[track_caller]
-fn pixels_of(svg: &str) -> impl Fn(f64, f64) -> [i32; 4] + use<> {
+pub(crate) fn pixels_of(svg: &str) -> impl Fn(f64, f64) -> [i32; 4] + use<> {
     let parts = filter_parts(svg);
     assert!(parts.len() == 1 && parts[0].picture.is_some(), "{svg:.200}: {parts:?}");
     move |x, y| {
@@ -20,15 +20,15 @@ fn pixels_of(svg: &str) -> impl Fn(f64, f64) -> [i32; 4] + use<> {
 }
 
 #[track_caller]
-fn pixel_is(name: &str, got: [i32; 4], want: [i32; 4]) {
+pub(crate) fn pixel_is(name: &str, got: [i32; 4], want: [i32; 4]) {
     let near = got.iter().zip(want).all(|(got, want)| (got - want).abs() <= 3);
     assert!(near || got[3] == 0 && want[3] == 0, "{name}: {got:?}, not {want:?}");
 }
 
-const NONE: [i32; 4] = [0; 4];
+pub(crate) const NONE: [i32; 4] = [0; 4];
 const RED: [i32; 4] = [255, 0, 0, 255];
 const LIME: [i32; 4] = [0, 255, 0, 255];
-const BLUE: [i32; 4] = [0, 0, 255, 255];
+pub(crate) const BLUE: [i32; 4] = [0, 0, 255, 255];
 const ORANGE: [i32; 4] = [255, 128, 0, 255];
 const BLACK: [i32; 4] = [0, 0, 0, 255];
 /// The start of a filter whose steps are in sRGB

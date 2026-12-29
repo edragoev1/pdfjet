@@ -3,7 +3,7 @@
 use crate::strings::trim_space;
 use crate::svg_image::{
     R, Reader, State, SvgContext, attribute, fit, hypot, multiply, new_state, parse_svg_angle, parse_svg_numbers,
-    radians, translate, viewport_length,
+    radians, steady, translate, viewport_length,
 };
 use crate::svg_path_data::PathOp;
 use crate::svg_pattern::short;
@@ -24,6 +24,8 @@ pub(crate) struct Marker {
     aspect: String,
     ref_x: String,
     ref_y: String,
+    /// Of the marker element, when one of these is in its units
+    font_size: f64,
     around: Rc<State>,
 }
 
@@ -109,21 +111,21 @@ fn angle_of(v: &[f64; 6]) -> f64 {
 
 /// The refX or the refY, which may be a word, for a part of the marker, or a
 /// percentage of the viewport it is in
-fn marker_point(value: &str, least: &str, most: &str, size: f64, whole: f64) -> f64 {
+fn marker_point(value: &str, least: &str, most: &str, size: f64, whole: f64, font_size: f64) -> f64 {
     match value {
         "center" => size / 2.0,
         _ if value == least => 0.0,
         _ if value == most => size,
-        _ => viewport_length(Some(value), whole, 0.0),
+        _ => viewport_length(Some(value), whole, 0.0, font_size),
     }
 }
 
 /// The markerWidth or the markerHeight: 3 unless given
-fn marker_size(value: &str, whole: f64) -> f64 {
+fn marker_size(value: &str, whole: f64, font_size: f64) -> f64 {
     if value.is_empty() {
         return 3.0;
     }
-    let size = viewport_length(Some(value), whole, 0.0);
+    let size = viewport_length(Some(value), whole, 0.0, font_size);
     if size > 0.0 { size } else { 0.0 }
 }
 
@@ -182,8 +184,8 @@ impl Reader {
             }
         }
         let units = if read.user_space { 1.0 } else { state.stroke_width };
-        let width = marker_size(&read.width, state.viewport[0]);
-        let height = marker_size(&read.height, state.viewport[1]);
+        let width = marker_size(&read.width, state.viewport[0], read.font_size);
+        let height = marker_size(&read.height, state.viewport[1], read.font_size);
         if width == 0.0 || height == 0.0 {
             return Ok(());
         }
@@ -197,11 +199,11 @@ impl Reader {
             (sx, sy, tx, ty) = fit(bx, width, height, &read.aspect);
             viewport = [bx[0] - tx / sx, bx[1] - ty / sy, width / sx, height / sy];
         }
-        let (cos, sin) = (trig::cos(radians(angle)), trig::sin(radians(angle)));
+        let (cos, sin) = (steady(trig::cos(radians(angle))), steady(trig::sin(radians(angle))));
         let mut m = multiply(&state.matrix, &[cos, sin, -sin, cos, vertex.0, vertex.1]);
         m = multiply(&m, &[units * sx, 0.0, 0.0, units * sy, 0.0, 0.0]);
-        let ref_x = marker_point(&read.ref_x, "left", "right", viewport[2], state.viewport[0]);
-        let ref_y = marker_point(&read.ref_y, "top", "bottom", viewport[3], state.viewport[1]);
+        let ref_x = marker_point(&read.ref_x, "left", "right", viewport[2], state.viewport[0], read.font_size);
+        let ref_y = marker_point(&read.ref_y, "top", "bottom", viewport[3], state.viewport[1], read.font_size);
         m = multiply(&m, &translate(-ref_x, -ref_y));
         // The marker inherits from the elements it is in, not from the path
         let base = State {
@@ -237,6 +239,8 @@ impl Reader {
         let orient = get("orient");
         let reversed = orient == "auto-start-reverse";
         let auto = orient == "auto" || reversed;
+        let [width, height, ref_x, ref_y] = ["markerWidth", "markerHeight", "refX", "refY"].map(get);
+        let font_size = self.font_size_of(node, &[&width, &height, &ref_x, &ref_y])?;
         let elements = self.rules.with_ancestors(node);
         let around = match elements.len().checked_sub(2) {
             Some(parent) => self.inherited(elements[parent])?,
@@ -248,12 +252,13 @@ impl Reader {
             reversed,
             angle: if auto { 0.0 } else { parse_svg_angle(&orient).unwrap_or(0.0) },
             user_space: get("markerUnits") == "userSpaceOnUse",
-            width: get("markerWidth"),
-            height: get("markerHeight"),
+            width,
+            height,
             view_box: numbers.filter(|numbers| numbers.len() == 4),
             aspect: get("preserveAspectRatio"),
-            ref_x: get("refX"),
-            ref_y: get("refY"),
+            ref_x,
+            ref_y,
+            font_size,
             around,
         });
         self.markers.insert(node, marker.clone());

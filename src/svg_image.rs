@@ -274,7 +274,7 @@ const SVG_UNITS: [(&str, f64); 6] = [
 /// The width or the height of the svg element in points, and 0 for a length that
 /// PDFjet cannot read, a percentage among them, which leaves the size to the
 /// viewBox
-fn parse_length(value: &str) -> f64 {
+pub(crate) fn parse_length(value: &str) -> f64 {
     let (text, scale) = unit_of(value, &SVG_UNITS);
     match parse_go_float(text, true) {
         Some(n) if n.is_finite() => f(n * scale),
@@ -566,11 +566,15 @@ fn align_offset(align: &[u8], space: f64) -> f64 {
 }
 
 /// An x, a y, a width or a height of a viewport, which may be a percentage of the
-/// size of the one it is in, the given one if it has none
-pub(crate) fn viewport_length(value: Option<&str>, whole: f64, given: f64) -> f64 {
+/// size of the one it is in, the given one if it has none, or in the units of the
+/// font size
+pub(crate) fn viewport_length(value: Option<&str>, whole: f64, given: f64, font_size: f64) -> f64 {
     let text = trim_space(value.unwrap_or(""));
     if text.is_empty() {
         return given;
+    }
+    if is_in_font_units(text) {
+        return svg_length(text, whole, font_size).unwrap_or(0.0);
     }
     if let Some(t) = text.strip_suffix('%') {
         return match parse_float64(t).filter(|n| n.is_finite()) {
@@ -975,6 +979,18 @@ fn extent(paths: &mut dyn Iterator<Item = &SvgPath>, m: &Matrix) -> Bounds {
     result
 }
 
+/// What the bounding box of an element is of: the element, and what the sizes in
+/// it depend on where it is used
+#[derive(PartialEq, Eq, Hash)]
+struct BoxKey {
+    node: NodeId,
+    /// A template is drawn, which is not where it stands
+    used: bool,
+    size: [String; 2],
+    /// The viewport and the font size, as their bits
+    around: [u64; 3],
+}
+
 /// What is needed while an SVG file is read: the elements by their ids, the
 /// states of the elements being drawn, and the elements drawn again by a use
 /// element or as a marker, which are not drawn inside themselves
@@ -993,6 +1009,12 @@ pub(crate) struct Reader {
     /// Whether something in the element being read is blended with what is
     /// outside it
     pub(crate) blended: bool,
+    /// The svg element of a file in an image element is about to be drawn
+    pub(crate) embedded_root: bool,
+    /// The element being measured, which is drawn without its transform
+    unmoved: Option<NodeId>,
+    /// The bounding boxes of elements, see box_of
+    boxes: HashMap<BoxKey, Bounds>,
     /// How many of the elements being drawn are in need of their bounding box
     measuring: usize,
     /// What is in those and is not painted, but is in their bounding boxes
@@ -1040,19 +1062,23 @@ pub(crate) struct Reader {
 
 /// Sets the property of the state to the value, its variables read
 fn set_value(rules: &mut StyleSheet, state: &mut State, parent: &State, name: &str, text: &str) -> R<()> {
-    let Some(value) = rules.value(text, state.variables.as_deref())? else {
-        if text.contains("var(") {
-            state.copy_property(parent, name); // As if it were not given at all
-        }
-        return Ok(());
+    let value = rules.value(text, state.variables.as_deref())?;
+    let mut keyword = match &value {
+        Some(value) => trim_space(value),
+        None if text.contains("var(") => "unset", // As if it were not given at all
+        None => return Ok(()),
     };
-    let copied = match trim_space(&value) {
-        "inherit" | "unset" => state.copy_property(parent, name),
+    if keyword == "unset" {
+        // Those two are not inherited
+        keyword = if matches!(name, "opacity" | "baseline-shift") { "initial" } else { "inherit" };
+    }
+    let copied = match keyword {
+        "inherit" => state.copy_property(parent, name),
         "initial" => state.copy_property(&new_state(), name),
         _ => false,
     };
-    if !copied {
-        set_property(state, name, &value);
+    if !copied && let Some(value) = &value {
+        set_property(state, name, value);
     }
     Ok(())
 }
@@ -1089,6 +1115,9 @@ impl Reader {
             reusing: HashSet::new(),
             drawing: HashSet::new(),
             blended: false,
+            embedded_root: false,
+            unmoved: None,
+            boxes: HashMap::new(),
             measuring: 0,
             unpainted: Vec::new(),
             reused: 0,
@@ -1209,6 +1238,9 @@ impl Reader {
             if name == "flood-color" {
                 let color = self.color_of(node, properties.get(name).map_or("", |value| value))?;
                 properties.insert(name, color);
+            } else if let Some(value) = properties.get(name) {
+                let value = self.value_of(node, value)?;
+                properties.insert(name, value);
             }
         }
         Ok(properties)
@@ -1231,6 +1263,26 @@ impl Reader {
             }
         }
         Ok(format!("#{:06x}{:02x}", state.color, (state.color_alpha * 255.0).round() as i64))
+    }
+
+    /// The value of another property of the element with its variables read, or ""
+    /// for one of a variable that has none
+    pub(crate) fn value_of(&mut self, node: NodeId, value: &str) -> R<String> {
+        if !value.contains("var(") {
+            return Ok(value.to_string());
+        }
+        let state = self.inherited(node)?;
+        let read = self.rules.value(value, state.variables.as_deref())?.unwrap_or_default();
+        Ok(trim_space(&read).to_string())
+    }
+
+    /// The font size that lengths of an element that is not drawn are of, such as
+    /// those of a filter, or 0 when none of them is in its units
+    pub(crate) fn font_size_of(&mut self, node: NodeId, values: &[&str]) -> R<f64> {
+        if !values.iter().any(|value| is_in_font_units(value)) {
+            return Ok(0.0);
+        }
+        Ok(self.inherited(node)?.font_size)
     }
 
     /// The state of an element that is not drawn, of what those it is in give it,
@@ -1430,7 +1482,9 @@ impl Reader {
             }
             set_value(rules, &mut state, parent, name, value)?;
         }
-        let geometry = !matches!(self.doc.nodes[node].local_name(), "text" | "tspan");
+        let element = self.doc.nodes[node].local_name();
+        let geometry = !matches!(element, "text" | "tspan");
+        let (is_svg, is_root) = (element == "svg", node == self.doc.root);
         for declaration in &declarations {
             let (name, value) = (&declaration.name, &declaration.value);
             if geometry && let Some(name) = GEOMETRY.iter().find(|given| **given == name.as_str()) {
@@ -1444,13 +1498,17 @@ impl Reader {
                         path.trim_matches(['"', '\'', ' ', '\t', '\r', '\n']).to_string()
                     });
                 }
-                if let Some(value) = value {
+                if let Some(value) = value
+                    && (*name == "d" || state.gives_geometry(name, &value, is_svg, is_root))
+                {
                     attributes.set(name, value);
                 }
                 continue;
             }
             if name != "font-size" {
+                let font_size = state.font_size;
                 set_value(rules, &mut state, parent, name, value)?;
+                state.font_size = font_size; // A font may be before the font-size that was read first
             }
         }
         state.hidden = state.hidden || state.undisplayed;
@@ -1548,19 +1606,30 @@ impl Reader {
         }
         let mut attributes = Attributes::of(&doc.nodes[node]);
         let mut state = self.element_state(&parent, node, &mut attributes)?;
-        if state.origin_in_box
-            && state.transform != IDENTITY
-            && let Some((x0, y0, x1, y1)) = bounds(&shape_operations(name, &attributes, &state))
-        {
+        if state.origin_in_box && state.transform != IDENTITY {
             // The transform-origin is in the bounding box of the shape, not in the
             // viewport
-            if state.origin.is_empty() {
-                state.origin = "0 0".into();
+            let mut bx = bounds(&shape_operations(name, &attributes, &state));
+            if bx.is_none()
+                && (CONTAINERS.contains(&name) && name != "svg" || matches!(name, "use" | "switch" | "image"))
+            {
+                if self.unmoved == Some(node) {
+                    state.transform = IDENTITY;
+                    state.matrix = parent.matrix;
+                } else {
+                    let own = self.box_of(&parent, node, used)?;
+                    bx = (!own.is_empty()).then(|| own.0.into());
+                }
             }
-            let viewport = std::mem::replace(&mut state.viewport, [x1 - x0, y1 - y0]);
-            let moved = multiply(&multiply(&parent.matrix, &translate(x0, y0)), &state.transformed());
-            state.matrix = multiply(&moved, &translate(-x0, -y0));
-            state.viewport = viewport;
+            if let Some((x0, y0, x1, y1)) = bx {
+                if state.origin.is_empty() {
+                    state.origin = "0 0".into();
+                }
+                let viewport = std::mem::replace(&mut state.viewport, [x1 - x0, y1 - y0]);
+                let moved = multiply(&multiply(&parent.matrix, &translate(x0, y0)), &state.transformed());
+                state.matrix = multiply(&moved, &translate(-x0, -y0));
+                state.viewport = viewport;
+            }
         }
         state.hidden = state.hidden || TEMPLATES.contains(&name) && !used;
         if name == "use" {
@@ -1605,6 +1674,9 @@ impl Reader {
             self.read_size(&attributes, &mut state);
             self.enter_root(&mut state)?;
         } else if name == "svg" || name == "symbol" && used {
+            if std::mem::take(&mut self.embedded_root) {
+                self.enter_embedded_root(&parent, &mut state)?;
+            }
             self.enter_viewport(&mut state, &attributes, &size)?;
         } else if let Some([x, y, w, h]) = marker {
             if state.overflow.is_empty() {
@@ -1705,7 +1777,7 @@ impl Reader {
     fn read_size(&mut self, attributes: &Attributes, state: &mut State) {
         let (width, height) = (attributes.or_empty("width"), attributes.or_empty("height"));
         let out = &mut self.out;
-        (out.w, out.h) = (parse_length(width), parse_length(height));
+        (out.w, out.h) = (state.root_length(width), state.root_length(height));
         // viewbox in lower case when there is no viewBox, as an HTML page's parser
         // reads an inline svg, whose files keep it
         out.view_box = attributes.get("viewBox").unwrap_or(attributes.or_empty("viewbox")).to_string();
@@ -1761,6 +1833,28 @@ impl Reader {
             self.add_path(&behind, Bounds([0.0, 0.0, w, h]).operations(&IDENTITY))?;
         }
         Ok(())
+    }
+
+    /// enter_root for a file in an image element, whose size is that of the viewport
+    /// it is in
+    fn enter_embedded_root(&mut self, around: &State, state: &mut State) -> R<()> {
+        if state.transform != IDENTITY && state.origin.is_empty() {
+            state.origin = "50% 50%".into();
+            state.matrix = multiply(&around.matrix, &state.transformed());
+        }
+        if state.background_alpha == 0.0 || state.hidden {
+            return Ok(());
+        }
+        let behind = State {
+            matrix: around.matrix,
+            fill: state.background,
+            fill_alpha: state.background_alpha,
+            clips: around.clips.clone(),
+            choices: around.choices.clone(),
+            ..new_state()
+        };
+        let [w, h] = around.viewport;
+        self.add_path(&behind, Bounds([0.0, 0.0, w, h]).operations(&IDENTITY))
     }
 
     /// Sets the user space of a nested svg element, or of a symbol a use element
@@ -1879,6 +1973,40 @@ impl Reader {
             self.add_path(last, operations)?;
         }
         Ok(())
+    }
+
+    /// The bounding box of what an element draws, in the user space it is in, by
+    /// drawing it once more without its transform, once for each place it has other
+    /// sizes in. The size of a text is not known yet, so it is in none.
+    fn box_of(&mut self, around: &State, node: NodeId, used: bool) -> R<Bounds> {
+        let key = BoxKey {
+            node,
+            used,
+            size: if used { self.use_size.clone() } else { Default::default() },
+            around: [around.viewport[0], around.viewport[1], around.font_size].map(f64::to_bits),
+        };
+        if let Some(bx) = self.boxes.get(&key) {
+            return Ok(*bx);
+        }
+        let Some(inverse) = finite_inverse(&around.matrix) else { return Ok(Bounds::NONE) };
+        let (before, blended, unpainted) = (self.out.paths.len(), self.blended, self.unpainted.len());
+        let (size, marker) = (self.use_size.clone(), self.marker);
+        let unmoved = self.unmoved.replace(node);
+        self.measuring += 1;
+        self.drawing.remove(&node);
+        self.draw(node, used)?;
+        self.drawing.insert(node);
+        self.measuring -= 1;
+        (self.use_size, self.marker, self.unmoved) = (size, marker, unmoved);
+        self.blended = blended;
+        let mut bx = extent(&mut self.out.paths[before..].iter(), &inverse);
+        for path in self.unpainted.get(unpainted..).unwrap_or(&[]) {
+            bx = bx.with(extent(&mut std::iter::once(&*path.borrow()), &inverse));
+        }
+        self.out.paths.truncate(before);
+        self.unpainted.truncate(unpainted);
+        self.boxes.insert(key, bx);
+        Ok(bx)
     }
 
     /// Finds the bounding box of the use whose gradient or pattern the state

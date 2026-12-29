@@ -379,10 +379,10 @@ impl Filter {
         let [x, y, w, h] = if self.user_space {
             let [vw, vh] = element.viewport;
             [
-                viewport_length(Some(&self.x), vw, -0.1 * vw),
-                viewport_length(Some(&self.y), vh, -0.1 * vh),
-                viewport_length(Some(&self.w), vw, 1.2 * vw),
-                viewport_length(Some(&self.h), vh, 1.2 * vh),
+                viewport_length(Some(&self.x), vw, -0.1 * vw, self.font_size),
+                viewport_length(Some(&self.y), vh, -0.1 * vh, self.font_size),
+                viewport_length(Some(&self.w), vw, 1.2 * vw, self.font_size),
+                viewport_length(Some(&self.h), vh, 1.2 * vh, self.font_size),
             ]
         } else {
             if !(width > 0.0 && height > 0.0) {

@@ -7,7 +7,7 @@ use crate::font::{Font, f};
 use crate::strings::trim_space;
 use crate::svg_image::{
     Attributes, Matrix, R, Reader, State, SvgImage, SvgText, TextRun, multiply, new_state, parse_svg_length,
-    parse_svg_transform, reversed, runes_of, shape_operations, svg_href, svg_text_length, transform_all,
+    parse_svg_transform, reversed, runes_of, shape_operations, steady, svg_href, svg_text_length, transform_all,
     transform_point,
 };
 use crate::svg_path_data::{PathOp, parse_go_float};
@@ -213,7 +213,7 @@ impl TextRun {
         let mut letters = Vec::with_capacity(clusters.len());
         let mut along = self.px;
         let angle = self.turn * std::f64::consts::PI / 180.0;
-        let (turn_cos, turn_sin) = (trig::cos(angle), trig::sin(angle));
+        let (turn_cos, turn_sin) = (steady(trig::cos(angle)), steady(trig::sin(angle)));
         for (i, &cluster) in clusters.iter().enumerate() {
             let width = font.string_width(self.font_size, cluster);
             let mut letter = Letter { width, stretch: self.stretch, ..Letter::at(cluster.to_vec(), along, self.py) };

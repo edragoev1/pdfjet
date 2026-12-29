@@ -34,6 +34,8 @@ pub(crate) struct PixelStep {
     pub(crate) bx: [String; 4],
     /// One of them is
     pub(crate) given: bool,
+    /// Of the element, when one of them is in its units
+    pub(crate) font_size: f64,
     /// Of feColorMatrix
     pub(crate) matrix: Option<ColorMatrix>,
     /// Of feComponentTransfer: the alpha, the red, the green and the blue, None
@@ -194,6 +196,7 @@ impl PixelStep {
         Some(PixelStep {
             bx: self.bx.clone(),
             given: self.given,
+            font_size: self.font_size,
             image: Some(FilterImage {
                 picture: None,
                 aspect: image.aspect.clone(),
@@ -224,6 +227,7 @@ impl Reader {
         let get = |name: &str| attribute(&node.attributes, name).unwrap_or("");
         let bx = ["x", "y", "width", "height"].map(|name| trim_space(short(get(name))).to_string());
         let mut p = PixelStep { given: bx.iter().any(|v| !v.is_empty()), bx, ..PixelStep::default() };
+        p.font_size = self.font_size_of(id, &p.bx.each_ref().map(String::as_str))?;
         match name {
             "feColorMatrix" => {
                 p.matrix = matrix;
@@ -463,6 +467,7 @@ impl<'a> Raster<'a> {
         }
         let result = f.results.pop()??;
         let drawn = f.of_kind(&result.plane, result.linear, false);
+        drop(result); // Its pixels are not copied when they are those drawn
         let mut drawn = Rc::try_unwrap(drawn).unwrap_or_else(|shared| f.copied(&shared));
         f.cut(&mut drawn, region);
         if !element.recolor.is_empty() && !self.spent {
@@ -684,7 +689,7 @@ impl PixelFilter<'_, '_> {
                 let part = crate::svg_gradient::fraction(value, 0.0) * size[k];
                 if i < 2 { part + b[k] } else { part }
             } else {
-                viewport_length(Some(value), self.element.viewport[k], 0.0)
+                viewport_length(Some(value), self.element.viewport[k], 0.0, step.pixels.font_size)
             };
         }
         if !(given[2] > 0.0 && given[3] > 0.0) {
@@ -911,15 +916,16 @@ impl PixelFilter<'_, '_> {
                 }
             }
             let mut alpha = f64::from(alphas[at]) / one;
+            let bias = c.bias * alpha; // None where there is nothing
             if !c.keeps_alpha {
-                alpha = max(0.0, min(1.0, sums[0] + c.bias));
+                alpha = max(0.0, min(1.0, sums[0] + bias));
             }
             out.channels[0][at] = fixed(alpha) as u16;
             for (channel, sum) in out.channels[1..].iter_mut().zip(&sums[1..]) {
                 channel[at] = if c.keeps_alpha {
                     fixed(max(0.0, min(1.0, sum + c.bias)) * alpha)
                 } else {
-                    fixed(min(alpha, sum + c.bias * alpha))
+                    fixed(min(alpha, sum + bias))
                 } as u16;
             }
         }

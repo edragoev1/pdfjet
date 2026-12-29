@@ -101,6 +101,8 @@ mod svg_raster;
 mod svg_recolor;
 #[cfg(test)]
 mod svg_recolor_tests;
+#[cfg(test)]
+mod svg_review_tests;
 mod svg_state;
 mod svg_style;
 mod svg_text;

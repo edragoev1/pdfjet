@@ -12,17 +12,17 @@ use crate::svg_path_data::{path_operations, svg_points};
 use crate::svg_recolor_tests::base64;
 use std::time::Instant;
 
-fn new_svg(svg: &str) -> SvgImage {
+pub(crate) fn new_svg(svg: &str) -> SvgImage {
     SvgImage::new_with_text(svg).unwrap_or_else(|error| panic!("{svg:.300}: {error}"))
 }
 
 /// The content of the image and the PDF
-fn draws(svg: &str) -> (String, String) {
+pub(crate) fn draws(svg: &str) -> (String, String) {
     let (content, pdf) = draw(&new_svg(svg), 1);
     (content, pdf.unwrap())
 }
 
-fn sized(svg: &str) -> String {
+pub(crate) fn sized(svg: &str) -> String {
     format!(r#"<svg width="100" height="100">{svg}</svg>"#)
 }
 
