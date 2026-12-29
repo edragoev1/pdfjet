@@ -153,9 +153,8 @@ class ReviewPageTest {
         line.setHighlightColors(colors);
         line.setLocation(100f, 100f);
         line.drawOn(page);
-        // The mark is drawn with its letter, in the color of the word; a core
-        // font has no mark, and draws a space for it.
-        assertEquals("1 0 0 rg", TestSupport.fillColorBefore(TestSupport.content(page), "cafe "),
+        // The mark is drawn with its letter, in the color of the word.
+        assertEquals("1 0 0 rg", TestSupport.fillColorBefore(TestSupport.content(page), "cafe"),
                 TestSupport.content(page));
     }
 
@@ -483,7 +482,7 @@ class ReviewPageTest {
         line.setHighlightColors(colors);
         line.setLocation(100f, 100f);
         line.drawOn(page);
-        assertEquals("0 0 0 rg", TestSupport.fillColorBefore(TestSupport.content(page), "cafe "));
+        assertEquals("0 0 0 rg", TestSupport.fillColorBefore(TestSupport.content(page), "cafe"));
 
         // Nor is a description of the one the text of the other
         Page page2 = taggedPage();

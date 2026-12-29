@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -29,11 +28,6 @@ import org.junit.jupiter.api.function.Executable;
  * the metadata and the files a document carries.
  */
 class ReviewWriterTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     private interface Drawing {
         void draw(PDF pdf, Page page) throws Exception;
     }
@@ -69,7 +63,6 @@ class ReviewWriterTest {
     @Test
     @SuppressWarnings("deprecation")
     void aPDFAOfLevelBIsNotTagged() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         for (Compliance compliance : new Compliance[] {
                 Compliance.PDF_A_1B, Compliance.PDF_A_2B, Compliance.PDF_A_3B}) {
             String raw = document(compliance, null);
@@ -219,7 +212,6 @@ class ReviewWriterTest {
     @Test
     @SuppressWarnings("deprecation")
     void everyAnnotationIsPrintedAndHasAnAppearance() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         for (Compliance compliance : new Compliance[] {Compliance.PDF_1_7, Compliance.PDF_A_2B, Compliance.PDF_A_3A}) {
             String raw = document(compliance, ReviewWriterTest::annotations);
             int want = compliance == Compliance.PDF_1_7 ? 5 : 4;    // No file attached in PDF/A
@@ -279,7 +271,6 @@ class ReviewWriterTest {
 
     @Test
     void aPDFA1DrawsAShapeThatIsNotOpaqueOpaque() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // PDF/A-1 has no transparency: the opacity is ignored there, and kept
         // in the other levels.
         for (Compliance level : new Compliance[] {
@@ -306,7 +297,6 @@ class ReviewWriterTest {
 
     @Test
     void aPDFA1MapsTheElementOfAnAnnotationToASpan() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // PDF/A-1, of PDF 1.4, does not know the type Annot, of PDF 1.5: it is
         // role-mapped there (veraPDF, PDF/A-1 6.8.3.4), and not in PDF/A-2.
         for (Compliance level : new Compliance[] {Compliance.PDF_A_1A, Compliance.PDF_A_2A}) {
@@ -337,7 +327,6 @@ class ReviewWriterTest {
 
     @Test
     void theTypesOfPDF20AreMappedInTheRoleMap() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         assertFalse(document(Compliance.PDF_UA_1, null).contains("/RoleMap"));
         String raw = document(Compliance.PDF_UA_1, new Drawing() {
             public void draw(PDF pdf, Page page) throws Exception {
@@ -589,11 +578,13 @@ class ReviewWriterTest {
     void aCompliantDocumentRefusesWhatItCannotBe() throws Exception {
         for (Compliance compliance : new Compliance[] {
                 Compliance.PDF_UA_1, Compliance.PDF_A_1B, Compliance.PDF_A_3A}) {
-            Exception e = complete(compliance, text(TestSupport::helvetica));
-            assertTrue(e != null && e.getMessage().contains("The font Helvetica is not embedded"),
-                    compliance + ": Helvetica: " + e);
+            Exception e = complete(compliance, text(pdf -> new Font(pdf, CoreFont.SYMBOL)));
+            assertTrue(e != null && e.getMessage().contains("The font Symbol is not embedded"),
+                    compliance + ": Symbol: " + e);
             e = complete(compliance, text(TestSupport::plexSans));
             assertEquals(null, e, compliance + ": IBM Plex Sans");
+            e = complete(compliance, text(TestSupport::helvetica));
+            assertEquals(null, e, compliance + ": Helvetica");
         }
         Drawing attach = (pdf, page) -> {
             text(TestSupport::plexSans).draw(pdf, page);
@@ -701,7 +692,6 @@ class ReviewWriterTest {
     // 2026, #28).
     @Test
     void theXMPPacketHasItsBeginAttribute() throws Exception {
-        TestSupport.allowCoreFonts(true);
         String raw = document(Compliance.PDF_UA_1, null);
         // The byte order mark in UTF-8, EF BB BF, read as Latin-1.
         String header = "<?xpacket begin=\"\u00EF\u00BB\u00BF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>";
@@ -723,7 +713,6 @@ class ReviewWriterTest {
     // out of a container: Go panicked in complete and Swift trapped.
     @Test
     void aPolygonOfAnOddNumberOfValuesLeavesTheLastOut() throws Exception {
-        TestSupport.allowCoreFonts(true);
         String raw = document(Compliance.PDF_1_7, (pdf, page) -> {
             PolygonAnnotation polygon = new PolygonAnnotation().setVertices(new float[] {0f, 0f, 50f, 0f, 25f});
             polygon.setLocation(100f, 100f);
@@ -736,7 +725,6 @@ class ReviewWriterTest {
     // complete in Java and C#; it is an empty polygon, as in Go and Swift.
     @Test
     void aPolygonWithNoVerticesIsEmpty() throws Exception {
-        TestSupport.allowCoreFonts(true);
         String raw = document(Compliance.PDF_1_7, (pdf, page) -> {
             PolygonAnnotation polygon = new PolygonAnnotation();
             polygon.setLocation(100f, 100f);
@@ -771,7 +759,6 @@ class ReviewWriterTest {
     // written from its words, left out: no screen reader reached it.
     @Test
     void aFigureInAParagraphDrawnWordByWordIsInItsK() throws Exception {
-        TestSupport.allowCoreFonts(true);
         String raw = document(Compliance.PDF_UA_1, (pdf, page) -> {
             Font font = TestSupport.helvetica(pdf);
             CompositeTextLine line = new CompositeTextLine(50f, 100f);
@@ -807,7 +794,6 @@ class ReviewWriterTest {
     // reader read again for each.
     @Test
     void aFigureThatWrapsIsOneFigure() throws Exception {
-        TestSupport.allowCoreFonts(true);
         for (final String name : new String[] {"TextFrame", "TextColumn"}) {
             String raw = document(Compliance.PDF_UA_1, (pdf, page) -> {
                 Paragraph paragraph = wrappedFigureParagraph(TestSupport.helvetica(pdf));

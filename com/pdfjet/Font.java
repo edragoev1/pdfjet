@@ -58,6 +58,12 @@ final public class Font {
     // Font attributes
     /** The number of font units per em. */
     protected int unitsPerEm = 1000; // The default for core fonts.
+    /**
+     * The units per em of the ascent, the descent, the line gap and the
+     * underline: those of the font, or 1000 for one asked for by the name of a
+     * standard font, whose measures it has, see CoreFontFiles.
+     */
+    int verticalUnits = 1000;
     /** The ascent in font units. */
     protected int fontAscent;
     /** The descent in font units. */
@@ -121,7 +127,7 @@ final public class Font {
      * ligatures are turned on, or null.
      */
     Ligatures ligatureTables;
-    private boolean ligaturesOn = false;
+    boolean ligaturesOn = false;
     /** True if the glyph outlines are in CFF format. */
     protected boolean cff;
     /** The character metrics of a core font. */
@@ -135,15 +141,15 @@ final public class Font {
     // Don't change the following default values!
     /** The font size. */
     protected float size = 12.0f;
-    /** True if this is one of the 14 standard fonts. */
+    /** True if this is Symbol or ZapfDingbats, which are not embedded. */
     protected boolean isCoreFont = false;
     /** True if this is a Chinese, Japanese or Korean font. */
     protected boolean isCJK = false;
     /** True if kerning pairs are applied. */
     protected boolean kernPairs = false;
-    // True for Symbol and ZapfDingbats, whose characters are the codes of
-    // their own encodings, not WinAnsi.
-    private boolean symbolic = false;
+    // The name of the standard font, such as Helvetica, that this font of its
+    // widths was asked for by, or null, see CoreFontFiles.
+    String coreName;
 
     // These attributes depend on the font size.
     /** The ascent at the current font size. */
@@ -160,6 +166,14 @@ final public class Font {
     /**
      * Constructor for the 14 standard fonts.
      * Creates a font object and adds it to the PDF.
+     * <p>
+     * Helvetica, Times and Courier are drawn in Arimo, Tinos and Cousine, whose
+     * letters are as wide, embedded as a subset of the glyphs the document
+     * draws, so that the document looks the same everywhere and can be PDF/A or
+     * PDF/UA. PDFjet carries the three: new programs can name them, as
+     * Arimo.Regular of the constructor that takes a font path. Symbol and
+     * ZapfDingbats are not embedded.
+     * </p>
      *
      * <pre>
      *  Examples:
@@ -175,9 +189,24 @@ final public class Font {
      * @throws Exception If an input or output exception occurred
      */
     public Font(PDF pdf, int coreFont) throws Exception {
-        // The metrics, as for a core font of PDFobj, then the object
-        this(coreFont);
         this.pdf = pdf;
+        CoreFont metrics = new CoreFont(coreFont);
+        String file = CoreFontFiles.of(metrics);
+        if (file != null) {
+            Font same = CoreFontFiles.find(pdf.fonts, metrics);
+            if (same != null) {
+                share(same);
+                pdf.fonts.add(this);
+            } else {
+                try (InputStream stream = CoreFontFiles.open(metrics, file)) {
+                    OpenTypeFont.register(pdf, this, stream);
+                }
+                this.fontPath = file;
+            }
+            setCoreFont(metrics);
+            return;
+        }
+        setSymbolFont(metrics);
 
         pdf.newObj();
         pdf.append("<<\n");
@@ -186,9 +215,6 @@ final public class Font {
         pdf.append("/BaseFont /");
         pdf.append(this.name);
         pdf.append('\n');
-        if (!this.name.equals("Symbol") && !this.name.equals("ZapfDingbats")) {
-            pdf.append("/Encoding /WinAnsiEncoding\n");
-        }
         pdf.append(">>\n");
         pdf.endObj();
         objNumber = pdf.getObjNumber();
@@ -196,14 +222,32 @@ final public class Font {
         pdf.fonts.add(this);
     }
 
-    // Used by PDFobj
-    /**
-     * Creates a core font object without adding it to a PDF.
-     *
-     * @param coreFont the core font, one of the constants in CoreFont.
-     */
-    protected Font(int coreFont) {
-        CoreFont font = new CoreFont(coreFont);
+    // Creates the font Symbol or ZapfDingbats, not added to a PDF, for
+    // PDFobj.addResource.
+    Font(CoreFont coreFont) {
+        setSymbolFont(coreFont);
+    }
+
+    // Creates the font of the file for the standard font, and adds it to the
+    // objects of an existing PDF, once for all its pages, for PDFobj.addResource.
+    Font(List<PDFobj> objects, CoreFont coreFont, String file) {
+        Font same = CoreFontFiles.findInObjects(objects, coreFont);
+        if (same != null) {
+            share(same);
+        } else {
+            try (InputStream stream = CoreFontFiles.open(coreFont, file)) {
+                OpenTypeFont.register(objects, this, stream);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException("Reading the font " + file + ": " + e.getMessage(), e);
+            }
+            this.fontPath = file;
+        }
+        setCoreFont(coreFont);
+    }
+
+    private void setSymbolFont(CoreFont font) {
         this.isCoreFont = true;
         this.name = font.name;
         this.bBoxLLx = font.bBoxLLx;
@@ -211,11 +255,62 @@ final public class Font {
         this.bBoxURx = font.bBoxURx;
         this.bBoxURy = font.bBoxURy;
         this.metrics = font.metrics;
-        this.symbolic = font.name.equals("Symbol") || font.name.equals("ZapfDingbats");
         this.fontUnderlinePosition = font.underlinePosition;
         this.fontUnderlineThickness = font.underlineThickness;
         this.fontAscent = font.bBoxURy;
         this.fontDescent = font.bBoxLLy;
+        setSize(size);
+    }
+
+    // Shares what was read from the file and the font object of the PDF with
+    // another font of the same standard font: a program that makes a font for
+    // each cell of a table reads the file once. The size, the kerning and the
+    // ligatures of this font are its own.
+    private void share(Font font) {
+        this.pdf = font.pdf;
+        this.name = font.name;
+        this.info = font.info;
+        this.objNumber = font.objNumber;
+        this.fileObjNumber = font.fileObjNumber;
+        this.fontDescriptorObjNumber = font.fontDescriptorObjNumber;
+        this.cidFontDictObjNumber = font.cidFontDictObjNumber;
+        this.toUnicodeCMapObjNumber = font.toUnicodeCMapObjNumber;
+        this.program = font.program;
+        this.objects = font.objects;
+        this.fontPath = font.fontPath;
+        this.fontFile = font.fontFile;
+        this.unitsPerEm = font.unitsPerEm;
+        this.italicAngle = font.italicAngle;
+        this.bBoxLLx = font.bBoxLLx;
+        this.bBoxLLy = font.bBoxLLy;
+        this.bBoxURx = font.bBoxURx;
+        this.bBoxURy = font.bBoxURy;
+        this.firstChar = font.firstChar;
+        this.lastChar = font.lastChar;
+        this.capHeight = font.capHeight;
+        this.advanceWidth = font.advanceWidth;
+        this.unicodeToGID = font.unicodeToGID;
+        this.unicodeOf = font.unicodeOf;
+        System.arraycopy(font.asciiGID, 0, this.asciiGID, 0, asciiGID.length);
+        System.arraycopy(font.asciiAdvance, 0, this.asciiAdvance, 0, asciiAdvance.length);
+        this.gpos = font.gpos;
+        this.kernTables = font.kernTables;
+        this.ligatureTables = font.ligatureTables;
+        this.cff = font.cff;
+        this.checksum = font.checksum;
+    }
+
+    // Gives the font the ascent, the descent, the line gap and the underline
+    // of the standard font, so that the lines and boxes of a program that names
+    // it stay where they were.
+    private void setCoreFont(CoreFont font) {
+        this.coreName = font.name;
+        this.verticalUnits = 1000;
+        this.fontAscent = font.bBoxURy;
+        this.fontDescent = font.bBoxLLy;
+        this.fontLineGap = 0;   // The standard fonts have none
+        this.fontUnderlinePosition = font.underlinePosition;
+        this.fontUnderlineThickness = font.underlineThickness;
         setSize(size);
     }
 
@@ -525,11 +620,11 @@ final public class Font {
             this.bodyHeight = this.ascent + this.descent;
             return this;
         }
-        this.ascent = (float) fontAscent * size / (float) unitsPerEm;
-        this.descent = -(float) fontDescent * size / (float) unitsPerEm;
+        this.ascent = (float) fontAscent * size / (float) verticalUnits;
+        this.descent = -(float) fontDescent * size / (float) verticalUnits;
         this.bodyHeight = this.ascent + this.descent;
-        this.underlineThickness = ((float) fontUnderlineThickness * size / (float) unitsPerEm);
-        this.underlinePosition = -((float) fontUnderlinePosition * size / (float) unitsPerEm)
+        this.underlineThickness = ((float) fontUnderlineThickness * size / (float) verticalUnits);
+        this.underlinePosition = -((float) fontUnderlinePosition * size / (float) verticalUnits)
                 + underlineThickness / 2.0f;
         return this;
     }
@@ -572,9 +667,9 @@ final public class Font {
 
     /**
      * Turns the kerning of the font on or off: the pairs of letters that go
-     * closer together or further apart, as AV and To. A standard font kerns
-     * with the pairs of its metrics; an OpenType or TrueType font with the kern
-     * feature of its GPOS table. Off by default, as text that does not ask for
+     * closer together or further apart, as AV and To. The font kerns
+     * with the kern feature of its GPOS table; Symbol and ZapfDingbats have no
+     * pairs. Off by default, as text that does not ask for
      * it is as fast as it was. A kerned font measures its text as it draws it:
      * stringWidth, the wrapping and the alignment of TextLine, TextBlock and
      * the table cells count the pairs. Right to left text and marks are not
@@ -969,14 +1064,10 @@ final public class Font {
         }
 
         if (isCoreFont) {
-            str = withoutIgnorables(str);
             for (int i = 0; i < str.length(); ) {
-                int c1 = coreFontCode(str.codePointAt(i));
-                i += Character.charCount(str.codePointAt(i));
-                width += metrics[c1 - 32][1];
-                if (kernPairs && i < str.length()) {
-                    width += kerning(c1, coreFontCode(str.codePointAt(i)));
-                }
+                int cp = str.codePointAt(i);
+                width += metrics[coreFontCode(cp) - 32][1];
+                i += Character.charCount(cp);
             }
         } else if ((glyphs = ligatedText(str)) != null) {
             width = ligatedAdvance(glyphs);
@@ -1127,7 +1218,7 @@ final public class Font {
         if (isCJK) {
             return fontSize;
         }
-        return fontAscent * fontSize / unitsPerEm;
+        return fontAscent * fontSize / verticalUnits;
     }
 
     /**
@@ -1140,7 +1231,7 @@ final public class Font {
         if (isCJK) {
             return fontSize/4;
         }
-        return -fontDescent * fontSize / unitsPerEm;
+        return -fontDescent * fontSize / verticalUnits;
     }
 
     /**
@@ -1157,7 +1248,7 @@ final public class Font {
         if (isCJK) {
             return 0f;
         }
-        return fontLineGap * fontSize / unitsPerEm;
+        return fontLineGap * fontSize / verticalUnits;
     }
 
     /**
@@ -1177,7 +1268,7 @@ final public class Font {
      * @return the underline thickness.
      */
     public float getUnderlineThickness(float fontSize) {
-        return (fontUnderlineThickness * fontSize / unitsPerEm);
+        return (fontUnderlineThickness * fontSize / verticalUnits);
     }
 
     /**
@@ -1187,7 +1278,7 @@ final public class Font {
      * @return the underline position.
      */
     public float getUnderlinePosition(float fontSize) {
-        return -(fontUnderlinePosition * fontSize / unitsPerEm) + getUnderlineThickness(fontSize) / 2.0f;
+        return -(fontUnderlinePosition * fontSize / verticalUnits) + getUnderlineThickness(fontSize) / 2.0f;
     }
 
     /**
@@ -1308,59 +1399,19 @@ final public class Font {
 
     private int getCoreFontFitChars(String str, float width) {
         long units = 0;
-        int previous = -1;
-
-        int i = 0;
-        while (i < str.length()) {
+        for (int i = 0; i < str.length(); ) {
             int cp = str.codePointAt(i);
-            if (notDrawn(cp)) {
-                i += Character.charCount(cp);
-                continue;
-            }
-            int c1 = coreFontCode(cp);
-            int advance = metrics[c1 - 32][1];
-            // The kerning is with the character drawn before, as
-            // stringWidth's is, and takes its room only when this one is there.
-            if (kernPairs && previous >= 0) {
-                advance += kerning(previous, c1);
-            }
-            previous = c1;
-            units += advance;
+            units += metrics[coreFontCode(cp) - 32][1];
             if (wider(units, width)) {
                 return i;
             }
-
             i += Character.charCount(cp);
         }
-
-        return i;
+        return str.length();
     }
 
-    // Returns the text without the characters a core font of WinAnsi does not
-    // draw or measure, as no font does: the soft hyphen, as WinAnsi has a
-    // hyphen at its code, and a line broken at a soft hyphen ends with a hyphen
-    // of its own (review of 11 October 2026, #21), and the other characters not
-    // drawn, the marks of direction, the joiners, the byte order mark and those
-    // isIgnorable returns true for, which were drawn as spaces (review of 12
-    // October 2026, R14). Symbol and ZapfDingbats keep theirs, their codes
-    // being their characters.
-    String withoutIgnorables(String str) {
-        if (symbolic || str.codePoints().noneMatch(this::notDrawn)) {
-            return str;
-        }
-        StringBuilder sb = new StringBuilder(str.length());
-        str.codePoints().filter(cp -> !notDrawn(cp)).forEach(sb::appendCodePoint);
-        return sb.toString();
-    }
-
-    // Returns true for a character that a core font of WinAnsi does not draw
-    // or measure, see withoutIgnorables.
-    private boolean notDrawn(int cp) {
-        return !symbolic && isNotDrawn(cp);
-    }
-
-    // Returns true for a character a font that is not embedded, a core font of
-    // WinAnsi or a CJK font, does not draw or measure: the marks of direction,
+    // Returns true for a character a CJK font, which is not embedded, does not
+    // draw or measure: the marks of direction,
     // the joiners, the byte order mark and those isIgnorable returns true for, the
     // soft hyphen among them. A CJK font drew each 1 em wide (review of 12
     // October 2026, R20).
@@ -1368,80 +1419,10 @@ final public class Font {
         return isIgnorable(cp) || isJoinerOrRLM(cp) || cp == 0xFEFF;
     }
 
-    /**
-     * Returns the code of the character in the encoding of this core font:
-     * WinAnsi, which puts ’ at 146, “ and ” at 147 and 148, the dashes at 150
-     * and 151 and € at 128, or, for Symbol and ZapfDingbats, the character
-     * itself. A character that is not in the encoding is drawn as a space.
-     *
-     * @param cp the code point of the character.
-     * @return the code, from 32 to 255.
-     */
+    // Returns the code of the character in Symbol or ZapfDingbats, the
+    // character itself. A character past the codes is drawn as a space.
     int coreFontCode(int cp) {
-        if (!symbolic) {
-            cp = winAnsiCode(cp);
-        }
         return (cp < 32 || cp > 255) ? 32 : cp;
-    }
-
-    // The WinAnsi code of the character: the character itself below 127 and
-    // from 160 to 255, the code of the character WinAnsi puts from 128 to 159,
-    // and a space for any other character, the controls U+007F to U+009F too.
-    // WinAnsi draws a bullet at 127, ISO 32000, Annex D, where the widths of
-    // the core fonts have a space.
-    private static int winAnsiCode(int cp) {
-        if (cp < 0x7F || (cp >= 0xA0 && cp <= 0xFF)) {
-            return cp;
-        }
-        switch (cp) {
-            case 0x20AC: return 128;    // €
-            case 0x201A: return 130;    // ‚
-            case 0x0192: return 131;    // ƒ
-            case 0x201E: return 132;    // „
-            case 0x2026: return 133;    // …
-            case 0x2020: return 134;    // †
-            case 0x2021: return 135;    // ‡
-            case 0x02C6: return 136;    // ˆ
-            case 0x2030: return 137;    // ‰
-            case 0x0160: return 138;    // Š
-            case 0x2039: return 139;    // ‹
-            case 0x0152: return 140;    // Œ
-            case 0x017D: return 142;    // Ž
-            case 0x2018: return 145;    // ‘
-            case 0x2019: return 146;    // ’
-            case 0x201C: return 147;    // “
-            case 0x201D: return 148;    // ”
-            case 0x2022: return 149;    // •
-            case 0x2013: return 150;    // –
-            case 0x2014: return 151;    // —
-            case 0x02DC: return 152;    // ˜
-            case 0x2122: return 153;    // ™
-            case 0x0161: return 154;    // š
-            case 0x203A: return 155;    // ›
-            case 0x0153: return 156;    // œ
-            case 0x017E: return 158;    // ž
-            case 0x0178: return 159;    // Ÿ
-            default: return 32;
-        }
-    }
-
-    /**
-     * Returns the kerning of a pair of characters of this core font, in 1/1000
-     * of the font size: negative when the second character moves closer to the
-     * first, and 0 when the font has no kerning for the pair.
-     *
-     * @param c1 the code of the first character, from 32 to 255.
-     * @param c2 the code of the second character, from 32 to 255.
-     * @return the kerning.
-     */
-    int kerning(int c1, int c2) {
-        int[] row = metrics[c1 - 32];
-        for (int j = 2; j < row.length; j += 2) {
-            if (row[j] == c2) {
-                return row[j + 1];
-            }
-        }
-        return 0;
     }
 
     /**

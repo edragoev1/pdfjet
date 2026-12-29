@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayOutputStream;
 import java.util.*;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -19,11 +18,6 @@ import org.junit.jupiter.api.Test;
  */
 class Review919Test {
     private static final String CASCADIA = "tests/fonts/CascadiaMono-Regular.ttf";
-
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
 
     private static int u16(byte[] b, int at) {
         return (b[at] & 0xFF) << 8 | (b[at + 1] & 0xFF);
@@ -341,7 +335,6 @@ class Review919Test {
             words.append("word ");
         }
         String md = "# " + words + "\n\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
-        TestSupport.allowCoreFonts(true);
         MarkdownTest.Drawn drawn = MarkdownTest.draw(md, null);
         assertTrue(drawn.pages.size() >= 2 && drawn.text.contains("a"), drawn.pages.size() + " pages");
     }

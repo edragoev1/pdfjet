@@ -18,16 +18,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class BigTableTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     @TempDir
     File tempDir;
 
@@ -390,7 +384,6 @@ class BigTableTest {
 
     @Test
     void isTaggedAsATableInAPDFUADocument() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // The table is one Table element over all its pages: a TR for each
         // row, and a TH for each header field the first time the header is
         // drawn or a TD for each field of a row, each holding its own text.
@@ -442,10 +435,10 @@ class BigTableTest {
     private static List<float[]> textPositions(Page page) {
         List<float[]> list = new ArrayList<float[]>();
         java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                "([-0-9.]+) ([-0-9.]+) Td\\n(?:/F\\d+ [0-9.]+ Tf\\n)?\\[<([0-9A-Fa-f]*)>\\] TJ")
+                "([-0-9.]+) ([-0-9.]+) Td\\n(?:/F\\d+ [0-9.]+ Tf\\n)?<([0-9A-F]*)> Tj")
                 .matcher(TestSupport.latin1(page.getContent()));
         while (m.find()) {
-            list.add(new float[] {Float.parseFloat(m.group(1)), m.group(3).length() / 2f});
+            list.add(new float[] {Float.parseFloat(m.group(1)), m.group(3).length() / 4f});
         }
         return list;
     }
@@ -653,15 +646,10 @@ class BigTableTest {
     // The strings the page draws, in the order they are drawn.
     private static List<String> drawnText(Page page) {
         List<String> list = new ArrayList<String>();
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[<([0-9A-Fa-f]*)>\\] TJ")
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<([0-9A-F]*)> Tj")
                 .matcher(TestSupport.latin1(page.getContent()));
         while (m.find()) {
-            // A core font draws a character as the one byte of its code.
-            StringBuilder text = new StringBuilder();
-            for (int i = 0; i + 1 < m.group(1).length(); i += 2) {
-                text.append((char) Integer.parseInt(m.group(1).substring(i, i + 2), 16));
-            }
-            list.add(text.toString());
+            list.add(TestSupport.unhex(m.group(1)));
         }
         return list;
     }
@@ -709,7 +697,6 @@ class BigTableTest {
 
     @Test
     void theCellOfACutFieldKeepsTheWholeOfItsText() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // A field the page was too narrow for is drawn cut, but a reader is
         // read the whole of it: the cell of the structure tree keeps it.
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();

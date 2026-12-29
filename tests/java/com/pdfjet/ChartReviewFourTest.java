@@ -139,7 +139,7 @@ class ChartReviewFourTest {
         chart.addSeries("", new float[] {1f, 2f, 3f, 4f, 5f, 6f, 7f});
         chart.drawOn(page);
         String content = TestSupport.content(page);
-        assertTrue(endOf(content, font, "the last one") <= 350f, content);
+        assertTrue(endOf(content, font, "the last one") <= 350.01f, content);   // The place is written to 0.01
     }
 
     @Test

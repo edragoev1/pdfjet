@@ -18,16 +18,10 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Consumer;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 // The tests of setWrapText, as the Go port's bigtable_wrap_test.go has them.
 class BigTableWrapTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     private static final String[] HEADER = {"Name", "City", "Total"};
 
     // A hundred rows, with a delimiter inside a field, and a short row near
@@ -84,15 +78,10 @@ class BigTableWrapTest {
     // The strings the page draws, in the order they are drawn.
     private static List<String> drawnText(Page page) {
         List<String> list = new ArrayList<String>();
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[<([0-9A-Fa-f]*)>\\] TJ")
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<([0-9A-F]*)> Tj")
                 .matcher(TestSupport.content(page));
         while (m.find()) {
-            // A core font draws a character as the one byte of its code.
-            StringBuilder text = new StringBuilder();
-            for (int i = 0; i + 1 < m.group(1).length(); i += 2) {
-                text.append((char) Integer.parseInt(m.group(1).substring(i, i + 2), 16));
-            }
-            list.add(text.toString());
+            list.add(TestSupport.unhex(m.group(1)));
         }
         return list;
     }
@@ -233,7 +222,6 @@ class BigTableWrapTest {
     // whole of its text.
     @Test
     void aRowTallerThanAPageIsCutAndItsCellKeepsTheText() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
         pdf.objectStreamsOff = true; // Its elements read in its bytes

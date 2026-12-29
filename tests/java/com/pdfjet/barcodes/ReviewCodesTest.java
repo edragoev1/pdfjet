@@ -40,12 +40,10 @@ class ReviewCodesTest {
     // 2026, E4).
     @Test
     void theBarsAreSolidOnADashedPage() throws Exception {
-        TestSupport.allowCoreFonts(true);
         PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
         page.setStrokeDashPattern("[3 3] 0");
         new Barcode(Barcode.CODE_128, "A1").setFont(TestSupport.helvetica(pdf)).drawOn(page);
-        TestSupport.allowCoreFonts(false);
         String content = TestSupport.content(page);
         assertTrue(content.contains("q\n0 0 0 RG\n[] 0 d\n"), content.substring(0, 80));
     }
@@ -55,12 +53,10 @@ class ReviewCodesTest {
     // 32000, 8.4.3.3).
     @Test
     void theBarsHaveButtCapsOnAPageOfProjectingCaps() throws Exception {
-        TestSupport.allowCoreFonts(true);
         PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
         page.setLineCapStyle(CapStyle.PROJECTING_SQUARE);
         new Barcode(Barcode.CODE_128, "A1").setFont(TestSupport.helvetica(pdf)).drawOn(page);
-        TestSupport.allowCoreFonts(false);
         String content = TestSupport.content(page);
         assertTrue(content.contains("q\n0 0 0 RG\n[] 0 d\n0 J\n"), content.substring(0, 80));
     }

@@ -147,15 +147,10 @@ public class ObjectStreamsTest {
 
     @Test
     void noneInPDFA1NorUncompressed() throws Exception {
-        TestSupport.allowCoreFonts(true);
-        try {
-            for (byte[] pdf : new byte[][] {
-                    document(Compliance.PDF_A_1A, true, true), document(Compliance.PDF_UA_1, true, false)}) {
-                assertEquals(0, count(pdf, "/Type /ObjStm"));
-                assertEquals(1, count(pdf, "\nxref\n"));
-            }
-        } finally {
-            TestSupport.allowCoreFonts(false);
+        for (byte[] pdf : new byte[][] {
+                document(Compliance.PDF_A_1A, true, true), document(Compliance.PDF_UA_1, true, false)}) {
+            assertEquals(0, count(pdf, "/Type /ObjStm"));
+            assertEquals(1, count(pdf, "\nxref\n"));
         }
     }
 

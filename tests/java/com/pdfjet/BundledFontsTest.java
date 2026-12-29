@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
  */
 class BundledFontsTest {
     private static final String[] CLASSES = {
+        "Arimo", "Tinos", "Cousine",
         "IBMPlexMath", "IBMPlexMono", "IBMPlexSans", "IBMPlexSansArabic", "IBMPlexSansHebrew",
         "IBMPlexSansJP", "IBMPlexSansKR", "IBMPlexSansSC", "IBMPlexSansTC", "IBMPlexSansThai",
         "IBMPlexSerif", "JetBrainsMono", "CascadiaMono", "SourceSerif4", "NotoSans",
@@ -57,7 +58,7 @@ class BundledFontsTest {
                 }
             }
         }
-        assertEquals(97, carried.size());
+        assertEquals(109, carried.size());
         Set<String> constants = new TreeSet<String>();
         for (String name : CLASSES) {
             Class<?> c = Class.forName("com.pdfjet.fonts." + name);
