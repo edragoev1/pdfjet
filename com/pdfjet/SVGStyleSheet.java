@@ -39,7 +39,7 @@ class SVGStyleSheet {
     // and the parts of selectors compared with elements, MAX_COMPARED at most
     private long applied = 0;
     private long compared = 0;
-    private final XMLNode document;
+    final XMLNode document;
     private Map<XMLNode, XMLNode> parents = null;   // The element each is in, once it is asked for
     // The classes of the elements compared
     private final Map<XMLNode, Set<String>> classes = new HashMap<XMLNode, Set<String>>();

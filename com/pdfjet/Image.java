@@ -1006,10 +1006,6 @@ final public class Image implements Drawable {
         obj.dict.add("/XObject");
         obj.dict.add("/Subtype");
         obj.dict.add("/Image");
-        if (interpolated) {
-            obj.dict.add("/Interpolate");
-            obj.dict.add("true");
-        }
         if (imageType == ImageType.JPG) {
             obj.dict.add("/Filter");
             obj.dict.add("/DCTDecode");

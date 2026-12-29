@@ -52,6 +52,7 @@ class SVGGradient implements Cloneable {
 
     boolean radial = false;
     boolean userSpace = false;              // gradientUnits="userSpaceOnUse"
+    float fontSize = 0f;                    // Of its element, for a geometry in the units of it
     // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
     Map<String, String> geometry = new HashMap<String, String>();
     double[] transform = SVGState.IDENTITY;
@@ -219,7 +220,9 @@ class SVGGradient implements Cloneable {
             if (!SVGState.isIdentity(g.transform)) {
                 g.origin = SVGPattern.shortValue(r.property(node, "transform-origin"));
             }
-            if (r.inherited(node).linear) {
+            SVGState state = r.inherited(node);
+            g.fontSize = state.fontSize;
+            if (state.linear) {
                 g.stops = linearStops(g.stops);
             }
             gradients.put(entry.getKey(), g);
@@ -316,6 +319,7 @@ class SVGGradient implements Cloneable {
                     stop.opacity = 0.0;
                 }
             }
+            stopOpacity = r.valueOf(node, stopOpacity);
             if (!stopOpacity.isEmpty()) {
                 stop.opacity = stop.opacity*Math.min(1.0, Math.max(0.0, fraction(stopOpacity, 1.0)));
             }
@@ -627,6 +631,12 @@ class SVGGradient implements Cloneable {
         }
         if (text.endsWith("%")) {
             return fraction(text, 0.0)*whole;
+        }
+        if (SVGReader.isInFontUnits(text)) {
+            Double length = SVGState.length(text, whole, fontSize);
+            if (length != null) {
+                return length;
+            }
         }
         Float length = SVGState.parseLength(text);
         if (length == null) {

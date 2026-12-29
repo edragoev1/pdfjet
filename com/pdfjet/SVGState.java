@@ -1170,7 +1170,8 @@ class SVGState implements Cloneable {
         return length(value, whole, this.fontSize);
     }
 
-    private static Double length(String value, double whole, float fontSize) {
+    // The same for a font size.
+    static Double length(String value, double whole, float fontSize) {
         value = trim(value);
         double unit;
         int size;
