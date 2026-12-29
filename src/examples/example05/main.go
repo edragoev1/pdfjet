@@ -17,18 +17,18 @@ import (
 	"github.com/edragoev1/pdfjet/v9/src/letter"
 )
 
-// Example05 draws fonts that are not embedded: the twelve text faces of the
-// core fonts, and Chinese, Japanese and Korean in the CJK fonts.
+// Example05 draws the standard fonts, Helvetica, Times and Courier, and the CJK
+// fonts, which are not embedded.
 //
-// The PDF names each font and the viewer supplies it, so the document carries
-// no glyphs: it is a few kilobytes, where an embedded CJK font adds hundreds,
-// and it is written in a moment. The cost: the text takes the shapes of the
-// font the viewer has, so it does not look the same everywhere; the core fonts
-// draw only the characters of Western European languages; the CJK fonts need
-// the Adobe Asian font pack, and draw Latin letters and spaces full width; and
-// a document with a font that is not embedded cannot be PDF/A or PDF/UA. To
-// carry the glyphs with the document, use an embedded font, as Example_02 and
-// Example_03 do.
+// The standard fonts are drawn in Arimo, Tinos and Cousine, whose letters are as
+// wide, embedded as a subset of the glyphs drawn: a program that names Helvetica
+// makes a document that looks the same everywhere. The CJK fonts are deprecated:
+// the PDF names each font and the viewer supplies it, so the document carries no
+// glyphs of them, and does not look the same everywhere; they need the Adobe
+// Asian font pack, and draw Latin letters and spaces full width; and a document
+// with a font that is not embedded cannot be PDF/A or PDF/UA. To carry the
+// glyphs with the document, use an embedded font, as Example_02 and Example_03
+// do.
 //
 // See: pdfjet.NewCoreFont and pdfjet.NewCJKFont
 func Example05() {
@@ -46,21 +46,21 @@ func Example05() {
 
 	page := pdfjet.NewPage(pdf, letter.Portrait())
 
-	text := pdfjet.NewTextLine(title, "Fonts that are not embedded")
+	text := pdfjet.NewTextLine(title, "The standard fonts")
 	text.SetLocation(50.0, 60.0)
 	text.DrawOn(page)
 
 	block := pdfjet.NewTextBlock(body,
-		"None of the fonts of this document is embedded: the PDF names each font, "+
-			"and the viewer supplies it. That keeps the file very small, a few kilobytes, "+
-			"where an embedded Chinese, Japanese or Korean font adds hundreds, and it is "+
-			"written in a moment. What it costs is at the bottom of the page.")
+		"Helvetica, Times and Courier are drawn in Arimo, Tinos and Cousine, whose "+
+			"letters are as wide, so the lines of a text break in the same places. They are "+
+			"embedded, with the letters the document draws, and look the same everywhere: "+
+			"in every viewer and in print.")
 	block.SetLocation(50.0, 75.0)
 	block.SetWidth(512.0)
 	end := block.DrawOn(page)
 
-	// The twelve text faces of the core fonts, each drawn in itself
-	text = pdfjet.NewTextLine(heading, "The core fonts")
+	// The twelve faces, each named in the font it is drawn in
+	text = pdfjet.NewTextLine(heading, "The twelve faces")
 	text.SetLocation(50.0, end[1]+30.0)
 	text.DrawOn(page)
 	coreFonts := []*corefont.CoreFont{
@@ -89,7 +89,7 @@ func Example05() {
 	}
 
 	// A greeting in each of the four CJK fonts
-	text = pdfjet.NewTextLine(heading, "The CJK fonts")
+	text = pdfjet.NewTextLine(heading, "The CJK fonts, which are not embedded")
 	text.SetLocation(50.0, y+20.0)
 	text.DrawOn(page)
 	cjkFonts := []cjkfont.Font{
@@ -130,13 +130,12 @@ func Example05() {
 	text.DrawOn(page)
 	mark := pdfjet.NewCoreFont(pdf, corefont.HelveticaBold())
 	mark.SetSize(10.0)
-	marks := []string{"+", "–", "–", "–", "–"}
+	marks := []string{"+", "–", "–", "–"}
 	items := []string{
-		"Very small and fast: the document carries no glyphs, where one CJK font holds " +
+		"Very small and fast: the document carries no glyphs of them, where one CJK font holds " +
 			"tens of thousands.",
 		"The text takes the shapes and widths of the font the viewer has, so the document " +
 			"does not look the same everywhere.",
-		"The core fonts draw only the characters of Western European languages.",
 		"The CJK fonts need the Adobe Asian font pack, which Acrobat and Reader offer to " +
 			"download, and draw Latin letters and spaces full width.",
 		"A document with a font that is not embedded cannot be PDF/A or PDF/UA, so it is " +
@@ -153,7 +152,7 @@ func Example05() {
 		end = block.DrawOn(page)
 		y = end[1] + 6.0
 	}
-	block = pdfjet.NewTextBlock(body, "To carry its glyphs with the document, use an embedded "+
+	block = pdfjet.NewTextBlock(body, "To carry the glyphs with the document, use an embedded "+
 		"font, as Example_02 and Example_03 do.")
 	block.SetLocation(50.0, y+6.0)
 	block.SetWidth(512.0)
