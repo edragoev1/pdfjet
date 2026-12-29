@@ -291,9 +291,13 @@ func (file *svgFile) measure() {
 	if file.reader == nil {
 		return
 	}
-	given, _ := svgAttributes(file.reader.document)
+	given, order := svgAttributes(file.reader.document)
+	state, err := elementState(newSVGState(), file.reader.colorMap, file.reader.rules, file.reader.document, given, order)
+	if err != nil {
+		return // Drawing it says so
+	}
 	file.sized = svgGivenLength(given["width"]) != "" || svgGivenLength(given["height"]) != ""
-	natural := [2]float64{svgViewportLength(given["width"], 0.0, 0.0), svgViewportLength(given["height"], 0.0, 0.0)}
+	natural := [2]float64{state.viewportLength(given["width"], 0.0, 0.0), state.viewportLength(given["height"], 0.0, 0.0)}
 	if box, err := parseSVGNumbers(given["viewBox"]); err == nil && len(box) == 4 && box[2] > 0.0 && box[3] > 0.0 {
 		switch {
 		case !(natural[0] > 0.0) && !(natural[1] > 0.0):
@@ -363,6 +367,7 @@ func (r *svgReader) addEmbedded(state *svgState, attributes map[string]string, f
 	inner.counted, inner.attrText, inner.reused, inner.pixels = r.counted, r.attrText, r.reused, r.pixels
 	inner.reusing[nil] = true
 	inner.blended = false
+	inner.embeddedRoot = true
 	err := inner.draw(inner.document, false)
 	inner.tspans = 0
 	r.counted, r.attrText, r.reused, r.pixels = inner.counted, inner.attrText, inner.reused, inner.pixels

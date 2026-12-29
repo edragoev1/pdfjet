@@ -387,10 +387,10 @@ func (filter *svgFilter) regionOf(element *svgElementFilter, bounds svgBox) (svg
 	var x, y, w, h float64
 	if filter.userSpace {
 		view := element.viewport
-		x = svgViewportLength(filter.x, view[0], float64(-0.1*view[0]))
-		y = svgViewportLength(filter.y, view[1], float64(-0.1*view[1]))
-		w = svgViewportLength(filter.w, view[0], float64(1.2*view[0]))
-		h = svgViewportLength(filter.h, view[1], float64(1.2*view[1]))
+		x = svgViewportLength(filter.x, view[0], float64(-0.1*view[0]), filter.fontSize)
+		y = svgViewportLength(filter.y, view[1], float64(-0.1*view[1]), filter.fontSize)
+		w = svgViewportLength(filter.w, view[0], float64(1.2*view[0]), filter.fontSize)
+		h = svgViewportLength(filter.h, view[1], float64(1.2*view[1]), filter.fontSize)
 	} else {
 		if !(width > 0.0 && height > 0.0) {
 			return svgBox{}, false

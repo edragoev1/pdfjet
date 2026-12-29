@@ -13,6 +13,7 @@ package pdfjet
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -57,7 +58,16 @@ type svgTextPlaces struct {
 // stretched to.
 type svgTextFit struct {
 	length float64
-	glyphs bool // The lengthAdjust: the glyphs are stretched too
+	glyphs bool        // The lengthAdjust: the glyphs are stretched too
+	outer  *svgTextFit // That of an element around it, or nil
+}
+
+// svgTextFitted is the runs that a textLength is of, and whether they are fitted to
+// it.
+type svgTextFitted struct {
+	first, end int
+	depth      int
+	fitted     bool
 }
 
 // svgTextLine is a text-decoration of a run: its lines, in the paint of the run,
@@ -374,58 +384,114 @@ func (text *svgText) place() {
 
 // measure measures the runs in their fonts, with the spacing of their
 // characters, and spreads or stretches those of an element with a textLength to
-// it: n characters have n - 1 spaces between them. One whose characters start
-// again at an x of their own is left as it is.
+// it, those of an element in another first.
 func (text *svgText) measure() {
-	for _, run := range text.runs {
+	fits := make([]*svgTextFit, 0)
+	all := make(map[*svgTextFit]*svgTextFitted)
+	for i, run := range text.runs {
 		run.letters = nil
 		run.spacing = run.letterSpacing
 		run.stretch = 1.0
 		run.width = run.measured()
-	}
-	for i := 0; i < len(text.runs); i++ {
-		fit := text.runs[i].fit
-		if fit == nil || i > 0 && text.runs[i-1].fit == fit {
-			continue
+		for fit := run.fit; fit != nil; fit = fit.outer {
+			of := all[fit]
+			if of == nil {
+				of = &svgTextFitted{first: i}
+				for around := fit.outer; around != nil; around = around.outer {
+					of.depth++
+				}
+				all[fit] = of
+				fits = append(fits, fit)
+			}
+			of.end = i + 1
 		}
-		length := 0.0
-		count := 0
-		last := -1
-		end := i
-		for ; end < len(text.runs) && text.runs[end].fit == fit; end++ {
-			run := text.runs[end]
+	}
+	slices.SortStableFunc(fits, func(a, b *svgTextFit) int { return all[b].depth - all[a].depth })
+	for _, fit := range fits {
+		text.fitRuns(fit, all)
+	}
+}
+
+// fitRuns fits the runs of an element with a textLength to it: n characters have
+// n - 1 spaces between them, those of an element in it that are fitted to a length
+// of their own being one. One whose characters start again at an x of their own is
+// left as it is.
+func (text *svgText) fitRuns(fit *svgTextFit, all map[*svgTextFit]*svgTextFitted) {
+	of := all[fit]
+	// The end of the runs from k that are one, and whether they are fitted
+	unit := func(k int) (int, bool) {
+		end, fitted := k+1, false
+		for inner := text.runs[k].fit; inner != fit; inner = inner.outer {
+			if all[inner].fitted {
+				end, fitted = all[inner].end, true
+			}
+		}
+		return end, fitted
+	}
+	length := 0.0
+	count := 0
+	last := -1 // The last run with a text
+	for k := of.first; k < of.end; {
+		end, fitted := unit(k)
+		drawn := false
+		for ; k < end; k++ {
+			run := text.runs[k]
 			if run.text == "" {
 				continue
 			}
-			if count > 0 {
+			if last >= 0 {
 				if !math.IsNaN(run.x) || !math.IsNaN(run.y) {
-					count = 0
-					break
+					return
 				}
 				length += run.dx
 			}
 			length += float64(run.width)
-			count += len(svgClusters(run.drawn()))
-			last = end
+			if !fitted {
+				count += len(svgClusters(run.drawn()))
+			}
+			drawn = true
+			last = k
 		}
-		if count == 0 || !(length > 0.0) || !fit.glyphs && count == 1 {
+		if fitted && drawn {
+			count++
+		}
+	}
+	if count == 0 || !(length > 0.0) || !fit.glyphs && count == 1 {
+		return
+	}
+	of.fitted = true
+	stretch := fit.length / length
+	extra := (fit.length - length) / float64(count-1)
+	for k := of.first; k <= last; {
+		end, fitted := unit(k)
+		if fitted { // It keeps its length, and what is after it is moved
+			width := 0.0
+			final := -1
+			for ; k < end; k++ {
+				if text.runs[k].text != "" {
+					width += float64(text.runs[k].width)
+					final = k
+				}
+			}
+			if final >= 0 && fit.glyphs {
+				text.runs[final].width += float32(float64(width * (stretch - 1.0)))
+			} else if final >= 0 && final != last {
+				text.runs[final].width += float32(extra)
+			}
 			continue
 		}
-		stretch := fit.length / length
-		extra := (fit.length - length) / float64(count-1)
-		for k := i; k <= last; k++ {
-			run := text.runs[k]
-			if fit.glyphs {
-				run.stretch = stretch
-				run.width = float32(float64(run.width) * stretch)
-				continue
-			}
+		run := text.runs[k]
+		if fit.glyphs {
+			run.stretch = stretch
+			run.width = float32(float64(run.width) * stretch)
+		} else {
 			run.spacing += extra
 			run.width = run.measured()
 			if k == last {
 				run.width -= float32(extra)
 			}
 		}
+		k++
 	}
 }
 

@@ -22,11 +22,12 @@ import (
 // steps, in their order, the last of which is what is drawn.
 type svgFilter struct {
 	steps     []svgFilterStep
-	userSpace bool // filterUnits="userSpaceOnUse"
-	inBox     bool // primitiveUnits="objectBoundingBox"
-	exact     bool // It is drawn as pixels whatever its layers are
-	blends    bool // A feBlend of it has a mode that is not normal
-	unbounded bool // Functions, which have no x, y, width and height
+	userSpace bool    // filterUnits="userSpaceOnUse"
+	fontSize  float32 // Of the filter element, when its x, y, width or height is in its units
+	inBox     bool    // primitiveUnits="objectBoundingBox"
+	exact     bool    // It is drawn as pixels whatever its layers are
+	blends    bool    // A feBlend of it has a mode that is not normal
+	unbounded bool    // Functions, which have no x, y, width and height
 	x, y      string
 	w, h      string
 }
@@ -231,6 +232,11 @@ func (r *svgReader) readFilter(node *xmlparser.XMLNode) (*svgFilter, error) {
 		x:         attribute(node, "x"), y: attribute(node, "y"),
 		w: attribute(node, "width"), h: attribute(node, "height"),
 	}
+	fontSize, err := r.fontSizeOf(node, filter.x, filter.y, filter.w, filter.h)
+	if err != nil {
+		return nil, err
+	}
+	filter.fontSize = fontSize
 	const space = "color-interpolation-filters"
 	given, err := r.properties(node, space, "flood-color", "flood-opacity")
 	if err != nil {
@@ -357,6 +363,8 @@ func (r *svgReader) properties(node *xmlparser.XMLNode, names ...string) (map[st
 			if properties[name], err = r.colorOf(node, properties[name]); err != nil {
 				return nil, err
 			}
+		} else if properties[name], err = r.valueOf(node, properties[name]); err != nil {
+			return nil, err
 		}
 	}
 	return properties, nil

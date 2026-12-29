@@ -927,9 +927,6 @@ func (image *Image) addImageToObjects(
 	obj.dict = append(obj.dict, "/XObject")
 	obj.dict = append(obj.dict, "/Subtype")
 	obj.dict = append(obj.dict, "/Image")
-	if image.interpolated {
-		obj.dict = append(obj.dict, "/Interpolate", "true")
-	}
 	switch imageType {
 	case imagetype.JPG:
 		obj.dict = append(obj.dict, "/Filter")

@@ -1082,6 +1082,11 @@ func parseSVGLength(value string) (float32, error) {
 // whole, and an em, an ex and a rem are of the font size. ok is false for one it
 // cannot read, or that is not finite as a float32.
 func (state *svgState) length(value string, whole float64) (float64, bool) {
+	return svgLength(value, whole, state.fontSize)
+}
+
+// svgLength is length for a font size.
+func svgLength(value string, whole float64, fontSize float32) (float64, bool) {
 	value = strings.TrimSpace(value)
 	unit := 0.0
 	size := 0
@@ -1091,9 +1096,9 @@ func (state *svgState) length(value string, whole float64) (float64, bool) {
 	case strings.HasSuffix(value, "rem"):
 		unit, size = 16.0, 3
 	case strings.HasSuffix(value, "em"):
-		unit, size = float64(state.fontSize), 2
+		unit, size = float64(fontSize), 2
 	case strings.HasSuffix(value, "ex"):
-		unit, size = float64(state.fontSize)/2.0, 2
+		unit, size = float64(fontSize)/2.0, 2
 	default:
 		length, err := parseSVGLength(value)
 		return float64(length), err == nil && value != "" && !math.IsInf(float64(length), 0)

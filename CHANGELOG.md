@@ -45,9 +45,12 @@ This is the first entry in this file; earlier releases were not tracked here.
   there, where half of it was drawn outside. A transform attribute with units, or
   a list of points with an error, is read as SVG says, and a `<use>` of a marker
   draws nothing. A rule with a `var()` of no value leaves the property as it is
-  inherited, and a selector is for the copy that a `<use>` draws only by what is
+  when it is not given, and a selector is for the copy that a `<use>` draws only by what is
   in the copy.
   Behavior change: an element with more than 1,000 attributes is an error.
+  Behavior change: em, ex and rem are read in the size of the image and in the
+  places and sizes of patterns, gradients, markers and filters too, where they
+  were nothing. The size of a file in an `<image>` is read as that of any other.
 
 - **SVG: patterns on the outlines of text, in every port.** The stroke of a
   text is drawn in its `<pattern>`, on a path or not, in a soft mask of the
