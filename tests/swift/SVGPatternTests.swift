@@ -56,7 +56,7 @@ import Testing
         return text.components(separatedBy: of).count - 1
     }
 
-    private func picture(_ attributes: String) -> String {
+    func picture(_ attributes: String) -> String {
         return "<image " + attributes + " href=\"data:image/png;base64," + SVGPatternTests.pictureData + "\"/>"
     }
 

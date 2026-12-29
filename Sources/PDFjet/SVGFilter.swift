@@ -49,6 +49,7 @@ final class SVGFilter {
 
     var steps = [Step]()
     var userSpace = false       // filterUnits="userSpaceOnUse"
+    var fontSize: Float = 0.0   // Of the filter element, when its x, y, width or height is in its units
     var inBox = false           // primitiveUnits="objectBoundingBox"
     var exact = false           // It is drawn as pixels whatever its layers are
     var blends = false          // A feBlend of it has a mode that is not normal
@@ -909,6 +910,7 @@ extension SVGReader {
         filter.y = SVGFilter.attribute(node, "y")
         filter.width = SVGFilter.attribute(node, "width")
         filter.height = SVGFilter.attribute(node, "height")
+        filter.fontSize = try fontSizeOf(node, [filter.x, filter.y, filter.width, filter.height])
         let space = "color-interpolation-filters"
         let given = try properties(node, space, "flood-color", "flood-opacity")
         var named = [[UInt8]: Int]()
@@ -952,6 +954,8 @@ extension SVGReader {
             }
             if name == "flood-color" {
                 properties[name] = try colorOf(node, properties[name] ?? "")
+            } else if let value = properties[name] {
+                properties[name] = try valueOf(node, value)
             }
         }
         return properties

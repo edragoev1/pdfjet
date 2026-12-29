@@ -930,9 +930,6 @@ public class Image : Drawable {
         obj.dict.append("/XObject")
         obj.dict.append("/Subtype")
         obj.dict.append("/Image")
-        if interpolated {
-            obj.dict.append(contentsOf: ["/Interpolate", "true"])
-        }
         if imageType == ImageType.JPG {
             obj.dict.append("/Filter")
             obj.dict.append("/DCTDecode")

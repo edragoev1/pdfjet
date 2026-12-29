@@ -15,6 +15,7 @@ final class SVGPattern {
 
     var node: PDFjetXMLNode?    // While the file is read
     var userSpace = false       // patternUnits="userSpaceOnUse"
+    var fontSize: Float = 0.0   // Of the pattern element, when its x, y, width or height is in its units
     var contentInBox = false    // patternContentUnits="objectBoundingBox"
     var x = ""
     var y = ""
@@ -49,10 +50,10 @@ final class SVGPattern {
         var w: Double
         var h: Double
         if userSpace {
-            x = SVGReader.viewportLength(self.x, viewport[0], 0.0)
-            y = SVGReader.viewportLength(self.y, viewport[1], 0.0)
-            w = SVGReader.viewportLength(width, viewport[0], 0.0)
-            h = SVGReader.viewportLength(height, viewport[1], 0.0)
+            x = SVGReader.viewportLength(self.x, viewport[0], 0.0, fontSize)
+            y = SVGReader.viewportLength(self.y, viewport[1], 0.0, fontSize)
+            w = SVGReader.viewportLength(width, viewport[0], 0.0, fontSize)
+            h = SVGReader.viewportLength(height, viewport[1], 0.0, fontSize)
         } else {
             x = SVGGradient.fraction(self.x, 0.0)*bw
             x = bx + x
@@ -187,6 +188,7 @@ extension SVGReader {
             p.y = given["y"] ?? ""
             p.width = given["width"] ?? ""
             p.height = given["height"] ?? ""
+            p.fontSize = try fontSizeOf(node, [p.x, p.y, p.width, p.height])
             p.userSpace = SVGState.trimSpace(given["patternUnits"] ?? "") == "userSpaceOnUse"
             p.contentInBox = SVGState.trimSpace(given["patternContentUnits"] ?? "") == "objectBoundingBox"
             p.aspect = given["preserveAspectRatio"] ?? ""
