@@ -66,10 +66,32 @@ class SVGText {
     final class Fit {
         let length: Double
         let glyphs: Bool        // The lengthAdjust: the glyphs are stretched too
+        let outer: Fit?         // That of an element around it, or nil
 
-        init(_ length: Double, _ glyphs: Bool) {
+        init(_ length: Double, _ glyphs: Bool, _ outer: Fit?) {
             self.length = length
             self.glyphs = glyphs
+            self.outer = outer
+        }
+    }
+
+    // The runs that a textLength is of, and whether they are fitted to it.
+    private final class Fitted {
+        let fit: Fit
+        let first: Int
+        var end: Int
+        var depth = 0
+        var fitted = false
+
+        init(_ fit: Fit, _ first: Int) {
+            self.fit = fit
+            self.first = first
+            end = first
+            var around = fit.outer
+            while let next = around {
+                depth += 1
+                around = next.outer
+            }
         }
     }
 
@@ -446,59 +468,123 @@ class SVGText {
     }
 
     // Measures the runs in their fonts, with the spacing of their characters, and
-    // spreads or stretches those of an element with a textLength to it: n
-    // characters have n - 1 spaces between them. One whose characters start again
-    // at an x of their own is left as it is.
+    // spreads or stretches those of an element with a textLength to it, those of an
+    // element in another first.
     private func measure() {
-        for run in runs {
+        var fits = [Fitted]()
+        var all = [ObjectIdentifier: Fitted]()
+        for (i, run) in runs.enumerated() {
             run.letters = nil
             run.spacing = run.letterSpacing
             run.stretch = 1.0
             run.width = run.measured()
-        }
-        for i in runs.indices {
-            guard let fit = runs[i].fit, i == 0 || runs[i - 1].fit !== fit else {
-                continue
+            var next = run.fit
+            while let fit = next {
+                let id = ObjectIdentifier(fit)
+                if all[id] == nil {
+                    let of = Fitted(fit, i)
+                    all[id] = of
+                    fits.append(of)
+                }
+                all[id]!.end = i + 1
+                next = fit.outer
             }
-            var length = 0.0
-            var count = 0
-            var last = -1
-            var end = i
-            while end < runs.count && runs[end].fit === fit {
-                let run = runs[end]
-                end += 1
+        }
+        // The deepest first, those as deep in their order
+        let order = fits.indices.sorted { (fits[$1].depth, $0) < (fits[$0].depth, $1) }
+        for i in order {
+            fitRuns(fits[i], all)
+        }
+    }
+
+    // Fits the runs of an element with a textLength to it: n characters have n - 1
+    // spaces between them, those of an element in it that are fitted to a length of
+    // their own being one. One whose characters start again at an x of their own is
+    // left as it is.
+    private func fitRuns(_ of: Fitted, _ all: [ObjectIdentifier: Fitted]) {
+        let fit = of.fit
+        // The end of the runs from k that are one, and whether they are fitted
+        func unit(_ k: Int) -> (Int, Bool) {
+            var end = k + 1
+            var fitted = false
+            var next = runs[k].fit
+            while let inner = next, inner !== fit {
+                if let within = all[ObjectIdentifier(inner)], within.fitted {
+                    end = within.end
+                    fitted = true
+                }
+                next = inner.outer
+            }
+            return (end, fitted)
+        }
+        var length = 0.0
+        var count = 0
+        var last = -1       // The last run with a text
+        var k = of.first
+        while k < of.end {
+            let (end, fitted) = unit(k)
+            var drawn = false
+            while k < end {
+                let run = runs[k]
+                k += 1
                 if run.text.isEmpty {
                     continue
                 }
-                if count > 0 {
+                if last >= 0 {
                     if !run.x.isNaN || !run.y.isNaN {
-                        count = 0
-                        break
+                        return
                     }
                     length += run.dx
                 }
                 length += Double(run.width)
-                count += SVGText.clusters(run.drawn()).count
-                last = end - 1
+                if !fitted {
+                    count += SVGText.clusters(run.drawn()).count
+                }
+                drawn = true
+                last = k - 1
             }
-            if count == 0 || !(length > 0.0) || !fit.glyphs && count == 1 {
+            if fitted && drawn {
+                count += 1
+            }
+        }
+        if count == 0 || !(length > 0.0) || !fit.glyphs && count == 1 {
+            return
+        }
+        of.fitted = true
+        let stretch = fit.length / length
+        let extra = (fit.length - length) / Double(count - 1)
+        k = of.first
+        while k <= last {
+            let (end, fitted) = unit(k)
+            if fitted {     // It keeps its length, and what is after it is moved
+                var width = 0.0
+                var final = -1
+                while k < end {
+                    if !runs[k].text.isEmpty {
+                        width += Double(runs[k].width)
+                        final = k
+                    }
+                    k += 1
+                }
+                if final >= 0 && fit.glyphs {
+                    runs[final].width += Float(width * (stretch - 1.0))
+                } else if final >= 0 && final != last {
+                    runs[final].width += Float(extra)
+                }
                 continue
             }
-            let stretch = fit.length / length
-            let extra = (fit.length - length) / Double(count - 1)
-            for k in i...last {
-                let run = runs[k]
-                if fit.glyphs {
-                    run.stretch = stretch
-                    run.width = Float(Double(run.width) * stretch)
-                    continue
-                }
+            let run = runs[k]
+            if fit.glyphs {
+                run.stretch = stretch
+                run.width = Float(Double(run.width) * stretch)
+            } else {
                 run.spacing += extra
                 run.width = run.measured()
                 if k == last {
                     run.width -= Float(extra)
                 }
             }
+            k += 1
         }
     }
 

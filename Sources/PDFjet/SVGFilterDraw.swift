@@ -1095,10 +1095,10 @@ extension SVGFilter {
         let h: Double
         if userSpace {
             let view = element.viewport
-            left = SVGReader.viewportLength(x, view[0], -0.1*view[0])
-            top = SVGReader.viewportLength(y, view[1], -0.1*view[1])
-            w = SVGReader.viewportLength(width, view[0], 1.2*view[0])
-            h = SVGReader.viewportLength(height, view[1], 1.2*view[1])
+            left = SVGReader.viewportLength(x, view[0], -0.1*view[0], fontSize)
+            top = SVGReader.viewportLength(y, view[1], -0.1*view[1], fontSize)
+            w = SVGReader.viewportLength(width, view[0], 1.2*view[0], fontSize)
+            h = SVGReader.viewportLength(height, view[1], 1.2*view[1], fontSize)
         } else {
             let across = bounds.x1 - bounds.x0
             let down = bounds.y1 - bounds.y0

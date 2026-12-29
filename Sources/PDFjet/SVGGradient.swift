@@ -49,6 +49,7 @@ final class SVGGradient {
 
     var radial = false
     var userSpace = false                   // gradientUnits="userSpaceOnUse"
+    var fontSize: Float = 0.0               // Of its element, for a geometry in the units of it
     var geometry = [String: String]()       // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
     var transform = SVGState.identity
     var origin = ""                         // Its transform-origin, or ""
@@ -59,6 +60,7 @@ final class SVGGradient {
         let copy = SVGGradient()
         copy.radial = radial
         copy.userSpace = userSpace
+        copy.fontSize = fontSize
         copy.geometry = geometry
         copy.transform = transform
         copy.origin = origin
@@ -170,6 +172,12 @@ final class SVGGradient {
             }
             if SVGState.hasSuffix(text, "%") {
                 return SVGGradient.fraction(text, 0.0) * whole
+            }
+            if SVGReader.isInFontUnits(text) {
+                let (length, ok) = SVGState.length(text, whole, fontSize)
+                if ok {
+                    return length
+                }
             }
             guard let length = SVGState.parseLength(text) else {
                 return SVGGradient.fraction(given, 0.0) * whole
@@ -746,7 +754,9 @@ extension SVGReader {
             if g.transform != SVGState.identity {
                 g.origin = SVGReader.short(try properties(node, "transform-origin")["transform-origin"] ?? "")
             }
-            if try inherited(node).linear {
+            let state = try inherited(node)
+            g.fontSize = state.fontSize
+            if state.linear {
                 g.stops = SVGReader.linearStops(g.stops)
             }
             gradients[id] = g
@@ -794,6 +804,7 @@ extension SVGReader {
                     }
                 }
             }
+            stopOpacity = try valueOf(node, stopOpacity)
             if !stopOpacity.isEmpty {
                 stop.opacity = stop.opacity
                         * SVGState.goMin(1.0, SVGState.goMax(0.0, SVGGradient.fraction(stopOpacity, 1.0)))

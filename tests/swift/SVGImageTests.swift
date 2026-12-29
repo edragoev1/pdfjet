@@ -325,7 +325,7 @@ import Testing
         let svgs = [
             "<svg viewBox=\"0 0 100 50\"><path d=\"M10 10 L90 40\"/></svg>",
             "<svg width=\"100%\" height=\"100%\" viewBox=\"0 0 100 50\"><path d=\"M10 10 L90 40\"/></svg>",
-            "<svg width=\"10em\" height=\"5em\" viewBox=\"0 0 100 50\"><path d=\"M10 10 L90 40\"/></svg>",
+            "<svg width=\"10vw\" height=\"5vw\" viewBox=\"0 0 100 50\"><path d=\"M10 10 L90 40\"/></svg>",
         ]
         for svg in svgs {
             #expect(try image(svg).getWidth() == 100, "\(svg)")
@@ -922,6 +922,8 @@ import Testing
                 nested("<g>", "</g>", "<text><textPath path=\"M0 0C1 1 2 2 9 9\">a</textPath></text>", 44),
                 nested("<g filter=\"blur(1px)\">", "</g>",
                         "<rect width=\"1\" height=\"1\" filter=\"drop-shadow(1px 1px)\"/>", 46),
+                nested("<g style=\"transform-box:fill-box;transform:scale(.99)\">", "</g>",
+                        "<rect width=\"1\" height=\"1\"/>", 46),
                 tspans(43)]
         let refused = [useChain(23), useChain(2000), markerChain(15), maskChain(46), patternChain(23),
                 patternTexts(15, 0), patternTexts(1, 21), patternTexts(9, 40), tspans(44),

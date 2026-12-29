@@ -1147,6 +1147,13 @@ final class SVGState {
         ]
     }
 
+    /// Returns a sine, a cosine or a tangent to 14 decimals: the last bits are not the
+    /// same in every language and on every computer, and may say whether what a transform
+    /// makes flat has a size at all.
+    static func steady(_ value: Double) -> Double {
+        return (value*1e14 + 0.5).rounded(.down) / 1e14
+    }
+
     /// Returns the matrix of a transform, the list of its matrix, translate,
     /// scale, rotate, skewX and skewY, applied from the last to the first, and
     /// those of CSS alone: translateX and Y, scaleX and Y, and skew, lengths in px
@@ -1206,8 +1213,8 @@ final class SVGState {
             return [args[0], 0.0, 0.0, args[1], 0.0, 0.0]
         case ("rotate", 1), ("rotate", 3):
             let angle = turn(args[0])
-            let cosine = cos(angle)
-            let sine = sin(angle)
+            let cosine = steady(cos(angle))
+            let sine = steady(sin(angle))
             let m = [cosine, sine, -sine, cosine, 0.0, 0.0]
             if args.count == 1 {
                 return m
@@ -1219,9 +1226,10 @@ final class SVGState {
                 return nil      // A skew of 90 degrees flattens everything: not a transform
             }
             if name == "skewY" {
-                return [1.0, tan(turn(args[0])), 0.0, 1.0, 0.0, 0.0]
+                return [1.0, steady(tan(turn(args[0]))), 0.0, 1.0, 0.0, 0.0]
             }
-            return [1.0, (args.count == 2) ? tan(turn(args[1])) : 0.0, tan(turn(args[0])), 1.0, 0.0, 0.0]
+            return [1.0, (args.count == 2) ? steady(tan(turn(args[1]))) : 0.0, steady(tan(turn(args[0]))),
+                    1.0, 0.0, 0.0]
         default:
             return nil
         }

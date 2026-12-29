@@ -226,11 +226,14 @@ final class SVGFile {
             return
         }
         var order = [String]()
-        let given = SVGReader.attributes(reader.document, &order)
+        var given = SVGReader.attributes(reader.document, &order)
+        guard let state = try? reader.elementState(SVGState(), reader.document, &given, order) else {
+            return      // Drawing it says so
+        }
         let width = given["width"] ?? ""
         let height = given["height"] ?? ""
         sized = !SVGPicture.givenLength(width).isEmpty || !SVGPicture.givenLength(height).isEmpty
-        natural = [SVGReader.viewportLength(width, 0.0, 0.0), SVGReader.viewportLength(height, 0.0, 0.0)]
+        natural = [state.viewportLength(width, 0.0, 0.0), state.viewportLength(height, 0.0, 0.0)]
         if let box = SVGState.parseNumbers(given["viewBox"] ?? ""), box.count == 4, box[2] > 0.0, box[3] > 0.0 {
             if !(natural[0] > 0.0) && !(natural[1] > 0.0) {
                 natural = [box[2], box[3]]
@@ -388,6 +391,7 @@ extension SVGReader {
         inner.takeCounts(self)
         inner.reusing.insert(ObjectIdentifier(inner))
         inner.blended = false
+        inner.embeddedRoot = true
         defer {
             inner.tspans = 0
             takeCounts(inner)

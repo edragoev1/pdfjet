@@ -237,9 +237,9 @@ public class SVGImage : Drawable {
     }
 
     // Takes the size and the viewBox of the svg element of the document.
-    func setSize(_ values: [String: String]) {
-        w = SVGImage.size(values["width"] ?? "")
-        h = SVGImage.size(values["height"] ?? "")
+    func setSize(_ values: [String: String], _ state: SVGState) {
+        w = SVGImage.size(values["width"] ?? "", state)
+        h = SVGImage.size(values["height"] ?? "", state)
         // viewbox in lower case when there is no viewBox, as an HTML page's parser
         // reads an inline svg, whose files keep it
         viewBox = values["viewBox"] ?? values["viewbox"] ?? ""
@@ -250,8 +250,11 @@ public class SVGImage : Drawable {
 
     // Returns the width or the height of the svg element in points, and 0 for a
     // length that PDFjet cannot read, a percentage among them, which leaves the
-    // size to the viewBox.
-    private static func size(_ value: String) -> Float {
+    // size to the viewBox. One in the units of the font size is of that of the state.
+    private static func size(_ value: String, _ state: SVGState) -> Float {
+        if SVGReader.isInFontUnits(value) {
+            return Float(state.length(value, 0.0).0)
+        }
         let (text, scale) = SVGState.unitOf(value, SVGImage.units)
         guard let number = SVGState.parseFloat(text), number.isFinite else {
             return 0.0
@@ -989,7 +992,10 @@ public class SVGImage : Drawable {
         }
         flats += 1
         page.saveGraphicsState()
+        let outer = outerClips
+        outerClips = 0      // It is none of the clip paths of what a filter draws
         clip([flat], page)
+        outerClips = outer
         drawContent(path, page)
         page.restoreGraphicsState()
         flats -= 1
