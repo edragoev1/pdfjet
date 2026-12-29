@@ -16,6 +16,9 @@ import (
 	"github.com/edragoev1/pdfjet/v9/src/compliance"
 )
 
+const testHalf = `<g id="h" style="transform-box:fill-box;transform-origin:center;transform:rotate(45deg)">` +
+	`<rect width="50%" height="10"/></g>`
+
 // Each pair is drawn the same: what a browser draws for the first is plain in
 // the second.
 func TestSVGTheSameIsDrawnForTheSame(t *testing.T) {
@@ -71,6 +74,13 @@ func TestSVGTheSameIsDrawnForTheSame(t *testing.T) {
 		{"fill-box use", `<defs><rect id="r" x="20" y="20" width="10" height="10"/></defs><use href="#r" x="10" ` +
 			`style="transform-box:fill-box;transform-origin:0 0;transform:scale(2)"/>`,
 			`<g transform="translate(30 20) scale(2)"><rect width="10" height="10"/></g>`},
+		{"fill-box symbol", `<symbol id="s" style="transform-box:fill-box;transform-origin:0 0;transform:scale(2)">` +
+			`<rect x="20" y="20" width="10" height="10"/></symbol><use href="#s" width="50" height="50"/>`,
+			`<defs><symbol id="s" style="transform-box:fill-box;transform-origin:0 0;transform:scale(2)">` +
+				`<rect x="20" y="20" width="10" height="10"/></symbol></defs><use href="#s" width="50" height="50"/>`},
+		{"fill-box in two viewports", testHalf + `<svg width="40" height="40"><use href="#h"/></svg>`,
+			testHalf + `<svg width="40" height="40"><g style="transform-box:fill-box;transform-origin:center;` +
+				`transform:rotate(45deg)"><rect width="50%" height="10"/></g></svg>`},
 		{"fill-box around", `<g style="transform-box:fill-box;transform-origin:0 0;transform:scale(2)">` +
 			`<g style="transform-box:fill-box;transform-origin:0 0;transform:scale(3)"><rect x="20" y="20" width="10" height="10"/>` +
 			`</g></g>`, `<g transform="translate(20 20) scale(6)"><rect width="10" height="10"/></g>`},

@@ -122,10 +122,10 @@ const maxSVGAttributes = 1000
 type svgReader struct {
 	// The svg element of a file in an image element is about to be drawn
 	embeddedRoot bool
-	unmoved      *xmlparser.XMLNode            // The element being measured, which is drawn without its transform
-	boxes        map[*xmlparser.XMLNode]svgBox // The bounding boxes of elements, see boxOf
-	measuring    int                           // How many of the elements being drawn are in need of their bounding box
-	unpainted    []*svgPath                    // What is in those and is not painted, but is in their bounding boxes
+	unmoved      *xmlparser.XMLNode   // The element being measured, which is drawn without its transform
+	boxes        map[svgBoxKey]svgBox // The bounding boxes of elements, see boxOf
+	measuring    int                  // How many of the elements being drawn are in need of their bounding box
+	unpainted    []*svgPath           // What is in those and is not painted, but is in their bounding boxes
 	// The states of the elements that are not drawn, and of those they are in,
 	// once a color of theirs is read from them
 	states    map[*xmlparser.XMLNode]*svgState
@@ -303,7 +303,7 @@ func newSVGReader(document *xmlparser.XMLNode, image *SVGImage) (*svgReader, err
 		functions: make(map[svgFunctionsKey]*svgFilter),
 		curves:    make(map[svgCurveKey]*svgCurve),
 		states:    make(map[*xmlparser.XMLNode]*svgState),
-		boxes:     make(map[*xmlparser.XMLNode]svgBox),
+		boxes:     make(map[svgBoxKey]svgBox),
 		markers:   make(map[*xmlparser.XMLNode]*svgMarker),
 	}
 	// The first element of an id, in the order of the document, is the one
@@ -1584,14 +1584,29 @@ func (r *svgReader) addMarkedPath(state *svgState, operations []*svgPathOp, vert
 	return nil
 }
 
+// svgBoxKey is what the bounding box of an element is of: the element, and what
+// the sizes in it depend on where it is used.
+type svgBoxKey struct {
+	node     *xmlparser.XMLNode
+	used     bool // A template is drawn, which is not where it stands
+	size     [2]string
+	viewport [2]float64
+	fontSize float32
+}
+
 // boxOf returns the bounding box of what an element draws, in the user space it is
-// in, by drawing it once more without its transform, once however often it is used.
+// in, by drawing it once more without its transform, once for each place it has other sizes in.
 // The size of a text is not known yet, so it is in none.
 func (r *svgReader) boxOf(node *xmlparser.XMLNode, used bool) (svgBox, error) {
-	if box, read := r.boxes[node]; read {
+	around := &r.stack[len(r.stack)-1]
+	key := svgBoxKey{node: node, used: used, viewport: around.viewport, fontSize: around.fontSize}
+	if used {
+		key.size = r.useSize
+	}
+	if box, read := r.boxes[key]; read {
 		return box, nil
 	}
-	inverse, ok := svgFiniteInverse(r.stack[len(r.stack)-1].matrix)
+	inverse, ok := svgFiniteInverse(around.matrix)
 	if !ok {
 		return svgNoBox(), nil
 	}
@@ -1613,7 +1628,7 @@ func (r *svgReader) boxOf(node *xmlparser.XMLNode, used bool) (svgBox, error) {
 	box = box.with(image.extent(r.unpainted[min(unpainted, len(r.unpainted)):], inverse, false))
 	image.paths = image.paths[:before]
 	r.unpainted = r.unpainted[:min(unpainted, len(r.unpainted))]
-	r.boxes[node] = box
+	r.boxes[key] = box
 	return box, nil
 }
 
