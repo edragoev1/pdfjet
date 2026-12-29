@@ -153,6 +153,14 @@ example PDFs as its check.
 
 ## Open
 
+- **A font or an image added to a page that already has one of its name (29
+  December 2026).** addFontResource and addImageResource name what they add by
+  its object number, /F12, and leave the page as it is when it has a /F12: the
+  text is then drawn in the font of the page. PDFjet's own files do not have it,
+  as a new object has a higher number than any of theirs; a file whose objects were
+  numbered again by another program may. The fix is a name that is free, in the
+  four ports and in the forms of a stamp and an SVG image.
+
 - **Later, not planned yet: fill in the form of an existing PDF (the
   owner, 14 December 2026).** Set the values of the AcroForm text fields
   and check boxes of a PDF that was read, such as a government or tax form,
