@@ -196,7 +196,6 @@ public class MarkdownAdditionsTest {
 
     [Fact]
     public void ATextFrameStartsARowAtABreak() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = TestSupport.NewPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
         Markup markup = NewMarkup(pdf);
@@ -230,7 +229,6 @@ public class MarkdownAdditionsTest {
 
     [Fact]
     public void ABrInATableCellBreaksItsLine() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = TestSupport.NewPDF();
         Font font = TestSupport.Helvetica(pdf);
         List<Page> pages = new List<Page>();
@@ -246,7 +244,6 @@ public class MarkdownAdditionsTest {
 
     [Fact]
     public void TheParagraphOfAMarkdownTextKeepsItsBreaks() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = TestSupport.NewPDF();
         Font font = TestSupport.Helvetica(pdf);
         List<Page> pages = new List<Page>();
@@ -263,7 +260,6 @@ public class MarkdownAdditionsTest {
 
     // The PDF of the text drawn as Markdown, in a document that is not tagged.
     private static String PdfOf(String text) {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         MemoryStream bos = new MemoryStream();
         PDF pdf = new PDF(bos);
         Font font = TestSupport.Helvetica(pdf);
@@ -284,7 +280,6 @@ public class MarkdownAdditionsTest {
 
     [Fact]
     public void ADocumentWithBookmarksOfItsOwnKeepsThem() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         MemoryStream bos = new MemoryStream();
         PDF pdf = new PDF(bos);
         Font font = TestSupport.Helvetica(pdf);

@@ -256,21 +256,19 @@ public class DrawGlyphsTest {
 
     [Fact]
     public void MisuseIsReported() {
-        using (TestSupport.AllowCoreFonts()) {
-            PDF pdf = new PDF(new MemoryStream());
-            Font plex = TestSupport.PlexSans(pdf);
-            Font core = TestSupport.Helvetica(pdf);
-            Page page = new Page(pdf, Letter.PORTRAIT);
-            int a = plex.unicodeToGID.Get('A');
-            Assert.Throws<ArgumentException>(
-                    () => page.DrawGlyphs(core, new int[] {1}, new float[] {0f, 0f}, "A", null));
-            Assert.Throws<ArgumentException>(
-                    () => page.DrawGlyphs(plex, new int[] {a}, new float[] {0f}, "A", null));
-            Assert.Throws<ArgumentException>(
-                    () => page.DrawGlyphs(plex, new int[] {plex.advanceWidth.Length}, new float[] {0f, 0f}, "A", null));
-            Assert.Throws<ArgumentException>(
-                    () => page.DrawGlyphs(plex, new int[] {-1}, new float[] {0f, 0f}, "A", null));
-        }
+        PDF pdf = new PDF(new MemoryStream());
+        Font plex = TestSupport.PlexSans(pdf);
+        Font core = new Font(pdf, CoreFont.SYMBOL);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        int a = plex.unicodeToGID.Get('A');
+        Assert.Throws<ArgumentException>(
+                () => page.DrawGlyphs(core, new int[] {1}, new float[] {0f, 0f}, "A", null));
+        Assert.Throws<ArgumentException>(
+                () => page.DrawGlyphs(plex, new int[] {a}, new float[] {0f}, "A", null));
+        Assert.Throws<ArgumentException>(
+                () => page.DrawGlyphs(plex, new int[] {plex.advanceWidth.Length}, new float[] {0f, 0f}, "A", null));
+        Assert.Throws<ArgumentException>(
+                () => page.DrawGlyphs(plex, new int[] {-1}, new float[] {0f, 0f}, "A", null));
     }
 
     [Fact]

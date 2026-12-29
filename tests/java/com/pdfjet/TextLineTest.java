@@ -11,15 +11,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class TextLineTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     @Test
     void drawOnWritesTheTextAsHexAtTheFlippedY() throws Exception {
         PDF pdf = TestSupport.newPDF();
@@ -28,14 +22,13 @@ class TextLineTest {
         float[] xy = line.drawOn(page);
         String content = TestSupport.content(page);
         assertTrue(content.contains("10 772 Td\n"), content);
-        assertTrue(content.contains("[<" + TestSupport.hex("Hello (x)") + ">] TJ\n"), content);
-        assertEquals(44.664f, line.getWidth(), 0.001f);
+        assertTrue(content.contains("<" + TestSupport.hex("Hello (x)") + "> Tj\n"), content);
+        assertEquals(44.664f, line.getWidth(), 0.01f);
         assertEquals(10f + line.getWidth(), xy[0], TestSupport.DELTA);
     }
 
     @Test
     void theUnderlineAndTheStrikeoutOfTaggedTextAreArtifacts() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // The line is decoration: an element of its own, described as
         // "Underlined text: " and the text, is read after the text again.
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();

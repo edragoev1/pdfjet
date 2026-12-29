@@ -376,7 +376,7 @@ public class TextBlockShapedTest {
         Font font = new Font(pdf, TestSupport.RepoPath(DEVANAGARI));
         CountingShaper shaper = new CountingShaper(font);
         Page page = new Page(pdf, Letter.PORTRAIT);
-        new TextBlock(font, "कख").SetFallbackFont(new Font(pdf, CoreFont.HELVETICA)).SetShaper(shaper)
+        new TextBlock(font, "कख").SetFallbackFont(new Font(pdf, CoreFont.SYMBOL)).SetShaper(shaper)
                 .SetWidth(200f).DrawOn(page);
         Assert.Single(shaper.files);
         Assert.Equal(2, Count(TestSupport.Content(page), " cm /Fm"));

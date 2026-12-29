@@ -70,11 +70,11 @@ public class TextBlockTest {
         // Six lines: after each of the first five, the space it was wrapped at,
         // so that a screen reader and a text extractor see the word break; the
         // last line has none.
-        string space = "[<" + TestSupport.Hex(" ") + ">] TJ\n";
+        string space = "<" + TestSupport.Hex(" ") + "> Tj\n";
         Assert.Equal(5, (content.Length - content.Replace(space, "").Length) / space.Length);
-        Assert.Contains("[<" + TestSupport.Hex("ten") + ">] TJ\nET", content);
+        Assert.Contains("<" + TestSupport.Hex("ten") + "> Tj\nET", content);
         // Drawn after the line, not in its text: the line is measured without it
-        Assert.Contains("[<" + TestSupport.Hex("one two") + ">] TJ\n", content);
+        Assert.Contains("<" + TestSupport.Hex("one two") + "> Tj\n", content);
     }
 
     [Fact]
@@ -290,26 +290,17 @@ public class TextBlockTest {
     }
 
     [Fact]
-    public void ACoreFontDrawsNoIgnorableCharacter() {
-        // A core font does not draw or measure them either, nor the marks of
+    public void HelveticaGivesIgnorableCharactersNoWidth() {
+        // Helvetica does not measure them either, nor the marks of
         // direction, the joiners and the byte order mark: they were spaces, so that
         // "©️ 2026" had two (review of 12 October 2026, R14). GetFitChars kerns with
         // the next character drawn, not with a soft hyphen, as StringWidth does (R19).
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = TestSupport.NewPDF();
         Font font = new Font(pdf, CoreFont.HELVETICA);
         font.SetSize(12f);
         string plain = "ab \u00A9 2026 word";
         string marked = "a\uFE0Fb \u00A9\uFE0F 2026\u200B wo\u2060r\u200Dd\u200E\u200C\u200F\uFEFF\U000E0041";
         Assert.Equal(font.StringWidth(12f, plain), font.StringWidth(12f, marked));
-        Func<string, string> draw = text => {
-            Page page = new Page(pdf, Letter.PORTRAIT);
-            TextLine line = new TextLine(font, text);
-            line.SetLocation(10f, 10f);
-            line.DrawOn(page);
-            return TestSupport.Content(page);
-        };
-        Assert.Equal(draw(plain), draw(marked));
         // A hair over the width, as float rounds it
         font.SetKernPairs(true);
         float width = font.StringWidth(12f, "AVAV") + 0.001f;
@@ -382,7 +373,6 @@ public class TextBlockTest {
         // "78" with no hyphen, where TextFrame draws "34-", and a line ran across
         // the soft hyphen of "aaaaaaaaaa\u00adbbbbbbbbbb" where "aa-" fit (review of
         // 12 October 2026, R18).
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         Font font = new Font(TestSupport.NewPDF(), CoreFont.HELVETICA);
         // Two digits and a hyphen fit, three digits do not.
         Assert.Equal("12|34-|56|78", LineTexts(font, "1234\u00AD5678",

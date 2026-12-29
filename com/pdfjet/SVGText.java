@@ -129,7 +129,7 @@ class SVGText implements Cloneable {
         float fontSize;
         int weight;                 // The font-weight, 400 normal and 700 bold
         boolean italic;
-        int family;                 // BundledFonts.SANS, SERIF or MONO
+        int family;                 // BundledFonts.SANS and the like
         int anchor;                 // 0 start, 1 middle, 2 end
         int baseline;               // BASELINE_MIDDLE and the like
         double shift = 0.0;         // The baseline-shift, upwards

@@ -325,7 +325,6 @@ public class ReviewNineOneNineTest {
             words.Append("word ");
         }
         string md = "# " + words + "\n\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = new PDF(new MemoryStream(), Compliance.PDF_UA_1).SetTitle("Markdown");
         Markdown markdown = new Markdown(
                 new Font(pdf, CoreFont.HELVETICA),

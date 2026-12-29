@@ -2,7 +2,8 @@
 # Makes the Maven Central bundle of a release: com.pdfjet:pdfjet, from the
 # PDFjet.jar and the API reference of its PDFjet-ForJava-Core zip, as
 # released, not built again, the fonts PDFjet carries for the European
-# languages, IBM Plex Sans and Serif and Cascadia Mono, and the Java sources
+# languages, IBM Plex Sans and Serif, Cascadia Mono, Arimo, Tinos and
+# Cousine, and the Java sources
 # of its tag, with the guide for AI coding assistants of the tag,
 # llms-java.txt, at the root of the jar and of the sources jar; and
 # com.pdfjet:pdfjet-fonts-world, the fonts of the other

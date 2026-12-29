@@ -14,7 +14,9 @@ namespace PDFjet.NET {
 /// The fonts PDFjet carries in itself, in resources/fonts, each family in a
 /// folder of its name, with its license: IBM Plex Sans and Serif, from Thin
 /// to Bold, and Cascadia Mono, from Light to Bold, as .otf, upright
-/// and italic, for every European language, in Latin, Greek and Cyrillic; and, in
+/// and italic, and Arimo, Tinos and Cousine, Regular and Bold, upright and
+/// italic, as wide as Helvetica, Times and Courier, for every European
+/// language, in Latin, Greek and Cyrillic; and, in
 /// resources/fonts/world, IBM Plex Sans Arabic, Hebrew and Thai, Thin to Bold,
 /// IBM Plex Sans JP, KR, SC and TC, Regular, SemiBold and Bold, and Noto Sans
 /// of the scripts TextBlock shapes, Regular and Bold, as .otf.
@@ -27,8 +29,8 @@ namespace PDFjet.NET {
 /// carries the European fonts; the others are in the assembly
 /// PDFjet.Fonts.World of the NuGet package of that name, loaded by its name
 /// when one of them is asked for, without a reference to it. The PDFjet.dll
-/// of the releases on GitHub carries none, and is small, its package having
-/// them in resources/fonts.
+/// of the releases on GitHub carries Arimo, Tinos and Cousine alone, and is
+/// small, its package having the others in resources/fonts.
 /// </summary>
 internal static class BundledFonts {
     // Where the fonts are: the folder resources/fonts of the working
@@ -254,7 +256,11 @@ internal static class BundledFonts {
     internal const int SANS = 0;
     internal const int SERIF = 1;
     internal const int MONO = 2;
-    private static readonly String[] FAMILIES = {"IBMPlexSans", "IBMPlexSerif", "CascadiaMono"};
+    internal const int ARIMO = 3;       // For Helvetica and Arial, as wide
+    internal const int TINOS = 4;       // For Times and Times New Roman
+    internal const int COUSINE = 5;     // For Courier and Courier New
+    private static readonly String[] FAMILIES = {"IBMPlexSans", "IBMPlexSerif", "CascadiaMono",
+            "Arimo", "Tinos", "Cousine"};
     // The CSS weights the faces of each family stand for, and their styles.
     // Cascadia Mono's strokes are heavier than IBM Plex Sans's at the same
     // weight: its SemiLight is as thick as Plex Sans Regular, so it stands
@@ -264,11 +270,17 @@ internal static class BundledFonts {
         new int[] {100, 300, 400, 450, 500, 600, 700},
         new int[] {100, 300, 400, 450, 500, 600, 700},
         new int[] {300, 400, 500, 600, 700},
+        new int[] {400, 700},
+        new int[] {400, 700},
+        new int[] {400, 700},
     };
     private static readonly String[][] STYLES = {
         new String[] {"Thin", "Light", "Regular", "Text", "Medium", "SemiBold", "Bold"},
         new String[] {"Thin", "Light", "Regular", "Text", "Medium", "SemiBold", "Bold"},
         new String[] {"Light", "SemiLight", "Regular", "SemiBold", "Bold"},
+        new String[] {"Regular", "Bold"},
+        new String[] {"Regular", "Bold"},
+        new String[] {"Regular", "Bold"},
     };
 
     // Returns the name of a face of an SVG family, Family/File: the weight
@@ -361,18 +373,22 @@ internal static class BundledFonts {
         return SANS;
     }
 
-    // The names of the fonts of each family, in lower case: the generic one,
-    // the core fonts and those that systems and charts name most.
+    // The names of the fonts of each family, in lower case: the generic one and
+    // those that systems and charts name most, and the fonts that Arimo, Tinos
+    // and Cousine are as wide as.
     private static readonly String[][] NAMES = {
-        new String[] {"sans-serif", "helvetica", "arial", "system-ui", "-apple-system", "blinkmacsystemfont",
+        new String[] {"sans-serif", "system-ui", "-apple-system", "blinkmacsystemfont",
                 "segoe ui", "roboto", "verdana", "tahoma", "trebuchet ms", "open sans", "noto sans",
-                "liberation sans", "dejavu sans", "ibm plex sans", "inter"},
-        new String[] {"serif", "times", "times new roman", "georgia", "garamond", "cambria", "palatino",
-                "book antiqua", "liberation serif", "dejavu serif", "noto serif", "source serif 4",
+                "dejavu sans", "ibm plex sans", "inter"},
+        new String[] {"serif", "georgia", "garamond", "cambria", "palatino",
+                "book antiqua", "dejavu serif", "noto serif", "source serif 4",
                 "source serif pro", "ibm plex serif"},
-        new String[] {"monospace", "courier", "courier new", "consolas", "menlo", "monaco", "ui-monospace",
-                "sfmono-regular", "lucida console", "liberation mono", "dejavu sans mono",
+        new String[] {"monospace", "consolas", "menlo", "monaco", "ui-monospace",
+                "sfmono-regular", "lucida console", "dejavu sans mono",
                 "jetbrains mono", "ibm plex mono", "source code pro", "cascadia mono", "cascadia code"},
+        new String[] {"helvetica", "arial", "liberation sans", "arimo"},
+        new String[] {"times", "times new roman", "liberation serif", "tinos"},
+        new String[] {"courier", "courier new", "liberation mono", "cousine"},
     };
 }   // End of BundledFonts.cs
 }   // End of PDFjet.NET namespace

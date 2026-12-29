@@ -131,10 +131,10 @@ public class SimpleBarChartTest {
         string content = TestSupport.Content(page);
         Assert.DoesNotContain(TestSupport.Hex(name), content);
         string shortened = ChartScale.Shorten(font, font.GetSize(), name, 0.4f * (200f - 2f * font.GetSize()));
-        // The ellipsis is 85 in WinAnsi, the encoding of a core font
+        // The ellipsis is the glyph 170 of the font
         string start = shortened.Substring(0, shortened.Length - 1);
         Assert.EndsWith("\u2026", shortened);
-        Assert.Contains(TestSupport.Hex(start) + "85>", content);
+        Assert.Contains(TestSupport.Hex(start) + "00AA>", content);
         Assert.Contains(name, chart.AltDescription());
         Assert.Equal("A n\u2026", ChartScale.Shorten(font, 10f, "A name", font.StringWidth(10f, "A n\u2026")));
         Assert.Equal("A name", ChartScale.Shorten(font, 10f, "A name", 100f));

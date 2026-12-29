@@ -265,24 +265,19 @@ class DrawGlyphsTest {
 
     @Test
     void misuseIsReported() throws Exception {
-        TestSupport.allowCoreFonts(true);
-        try {
-            final PDF pdf = new PDF(new ByteArrayOutputStream());
-            final Font plex = TestSupport.plexSans(pdf);
-            final Font core = TestSupport.helvetica(pdf);
-            final Page page = new Page(pdf, Letter.PORTRAIT);
-            final int a = plex.unicodeToGID.get('A');
-            assertThrows(IllegalArgumentException.class,
-                    () -> page.drawGlyphs(core, new int[] {1}, new float[] {0f, 0f}, "A", null));
-            assertThrows(IllegalArgumentException.class,
-                    () -> page.drawGlyphs(plex, new int[] {a}, new float[] {0f}, "A", null));
-            assertThrows(IllegalArgumentException.class,
-                    () -> page.drawGlyphs(plex, new int[] {plex.advanceWidth.length}, new float[] {0f, 0f}, "A", null));
-            assertThrows(IllegalArgumentException.class,
-                    () -> page.drawGlyphs(plex, new int[] {-1}, new float[] {0f, 0f}, "A", null));
-        } finally {
-            TestSupport.allowCoreFonts(false);
-        }
+        final PDF pdf = new PDF(new ByteArrayOutputStream());
+        final Font plex = TestSupport.plexSans(pdf);
+        final Font core = new Font(pdf, CoreFont.SYMBOL);
+        final Page page = new Page(pdf, Letter.PORTRAIT);
+        final int a = plex.unicodeToGID.get('A');
+        assertThrows(IllegalArgumentException.class,
+                () -> page.drawGlyphs(core, new int[] {1}, new float[] {0f, 0f}, "A", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> page.drawGlyphs(plex, new int[] {a}, new float[] {0f}, "A", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> page.drawGlyphs(plex, new int[] {plex.advanceWidth.length}, new float[] {0f, 0f}, "A", null));
+        assertThrows(IllegalArgumentException.class,
+                () -> page.drawGlyphs(plex, new int[] {-1}, new float[] {0f, 0f}, "A", null));
     }
 
     @Test

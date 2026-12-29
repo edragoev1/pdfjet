@@ -13,7 +13,6 @@ import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /** TextFrame's setWordProcessorLayout; the same tests are in every port. */
@@ -21,11 +20,6 @@ class WordProcessorLayoutTest {
     private final List<String> texts = new ArrayList<>();   // Of each row drawn
     private final List<Float> ys = new ArrayList<>();       // The baseline of each
     private final List<Float> labels = new ArrayList<>();   // The x of each label
-
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
 
     private static Paragraph text(Font font, float size, String text) {
         TextLine line = new TextLine(font, text);
@@ -119,7 +113,6 @@ class WordProcessorLayoutTest {
 
     @Test
     void listsHangAndTheNumberedAreTaggedSo() throws Exception {
-        TestSupport.allowCoreFonts(true);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Test");
         pdf.objectStreamsOff = true;    // Its elements read in its bytes

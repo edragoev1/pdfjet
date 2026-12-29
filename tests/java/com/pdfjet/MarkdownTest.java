@@ -19,15 +19,9 @@ import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class MarkdownTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     // A Markdown text drawn in a PDF/UA document: its pages and the whole PDF.
     static final class Drawn {
         List<Page> pages = new ArrayList<Page>();
@@ -85,7 +79,6 @@ class MarkdownTest {
 
     @Test
     void everyBlockIsTaggedForPDFUA() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         Drawn drawn = draw("# Title\n\nText with **bold**.\n\n- one\n- two\n\n> quoted\n\n"
                 + "```\ncode\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n---\n\n## Next", null);
         assertEquals(1, drawn.pages.size());
@@ -102,7 +95,6 @@ class MarkdownTest {
 
     @Test
     void tasksAreLabeledByTheirBoxes() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         Drawn drawn = draw("- [x] done\n- [ ] open\n- plain", null);
         assertEquals(1, count(drawn.pdf, "L"));
         assertEquals(3, count(drawn.pdf, "LI"));
@@ -120,7 +112,6 @@ class MarkdownTest {
     // the box with the color last set, black (review of 15 October 2026).
     @Test
     void aTransparentCheckColorKeepsTheGreen() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         String[] contents = new String[2];
         for (int i = 0; i < contents.length; i++) {
             PDF pdf = TestSupport.newPDF();
@@ -138,7 +129,6 @@ class MarkdownTest {
 
     @Test
     void headingLevelsSkipNone() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // A text that starts at ### and goes on to ##### is H1, then H2.
         Drawn drawn = draw("### Three\n\n##### Five\n\n# One", null);
         assertEquals(2, count(drawn.pdf, "H1"));
@@ -148,7 +138,6 @@ class MarkdownTest {
 
     @Test
     void theTextFlowsOntoAsManyPagesAsItNeeds() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         StringBuilder text = new StringBuilder("# A long text\n\n");
         for (int i = 0; i < 150; i++) {
             text.append("Paragraph p").append(1000 + i)
@@ -169,7 +158,6 @@ class MarkdownTest {
 
     @Test
     void aListOverPagesIsOneList() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 80; i++) {
             text.append("- item ").append(i).append('\n');
@@ -184,7 +172,6 @@ class MarkdownTest {
     // (PDF/UA-1, 7.2-19: md2pdf's footer was a P inside the L).
     @Test
     void aPageTheListGoesOnFromIsLeftOutsideIt() throws Exception {
-        TestSupport.allowCoreFonts(true);
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 80; i++) {
             text.append("- item ").append(i).append('\n');
@@ -210,7 +197,6 @@ class MarkdownTest {
 
     @Test
     void aTableCellInOneEmphasisIsDrawnInItsFont() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // A whole cell in bold is drawn in the bold font, as the header is, so
         // that a table can mark a value; a cell of mixed emphasis stays regular.
         Drawn drawn = draw("| N | V |\n|---|---:|\n| a | 15 |\n| b | **25** |\n| c | **7** 8 |", null);
@@ -228,7 +214,6 @@ class MarkdownTest {
     // letter a line (the PDF of a script, 11 December 2026).
     @Test
     void aNarrowColumnOfAWideTableKeepsItsWords() throws Exception {
-        TestSupport.allowCoreFonts(true);
         String line = "You run a workshop, and you need a sign-up form. Here's how to make one in two minutes.";
         String text = "| # | Time | Line |\n|---|---|---|\n| 1 | 0:00 | " + line + " " + line + " " + line + " |";
         String content = draw(text, null).contents.get(0);
@@ -239,7 +224,6 @@ class MarkdownTest {
 
     @Test
     void aTableIsAsWideAsTheTextWhenSet() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // The right-aligned header of the last column is drawn at the right
         // end of the table: near the text's right margin, 72 pt from the edge
         // of the page, only when the tables are as wide as the text.
@@ -253,7 +237,6 @@ class MarkdownTest {
 
     @Test
     void aTableGoesOnOnTheNextPageWithItsHeaderRow() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // Letters of the core fonts that are kerned are drawn apart, so the
         // header is one letter a column.
         StringBuilder text = new StringBuilder("Some text first.\n\n| N | S |\n|---:|---:|\n");
@@ -271,7 +254,6 @@ class MarkdownTest {
 
     @Test
     void aTableCellThatStartsWithACheckMarkIsInTheCheckColor() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // A cell that starts with a check mark is green, as a table of
         // features marks what each has; a header and other cells are not.
         String green = TestSupport.content(fillOf(0x1A7F37));
@@ -326,7 +308,6 @@ class MarkdownTest {
 
     @Test
     void aTableThatFitsOnAPageIsNotSplit() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // Whatever the text before it, the table of eight rows is on one
         // page, its first row and its last; at some length of the text it is
         // moved to the next page, which shows the rule at work.
@@ -344,7 +325,6 @@ class MarkdownTest {
 
     @Test
     void aParagraphThatEndsInAColonStaysWithItsTable() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         boolean moved = false;
         for (int k = 0; k <= 60; k++) {
             Drawn drawn = draw(fillerAndTable(k, "555:", 8), null);
@@ -362,7 +342,6 @@ class MarkdownTest {
     // report of the fair test, 26 October 2026).
     @Test
     void aHeadingStaysWithALeadInAndItsTable() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         boolean moved = false;
         for (int k = 0; k <= 60; k++) {
             Drawn drawn = draw(fillerAndTable(k, "## H7\n\n555:", 8), null);
@@ -382,7 +361,6 @@ class MarkdownTest {
     // table moved to the next (14 November 2026).
     @Test
     void aHeadingStaysWithItsTableWithAShortParagraphOrNone() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         for (String leadIn : new String[] {"## H7", "## H7\n\n555", "## H7\n\n555:"}) {
             for (int k = 0; k <= 60; k++) {
                 Drawn drawn = draw(fillerAndTable(k, leadIn, 8), null);
@@ -395,7 +373,6 @@ class MarkdownTest {
 
     @Test
     void aTableLongerThanAPageStillStartsWhereItIs() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         Drawn drawn = draw(fillerAndTable(3, null, 120), null);
         assertEquals(Arrays.asList(0), pagesOf(drawn, "p2"));
         assertEquals(0, (int) pagesOf(drawn, "r1").get(0), "the long table starts after the text");
@@ -404,12 +381,11 @@ class MarkdownTest {
 
     @Test
     void imagesAreReadOnlyFromTheImageDirectory() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         String text = "![Circles](circles.png)";
         // With no directory, the image's text is drawn instead.
         Drawn drawn = draw(text, null);
         assertEquals(0, count(drawn.pdf, "Figure"));
-        assertTrue(drawn.text.contains(TestSupport.hex("Circles")));
+        assertTrue(drawn.text.contains(TestSupport.hexItalic("Circles")));
         // From the directory, the image is a figure.
         String images = TestSupport.file("resources/images").getPath();
         drawn = draw(text, images);
@@ -423,7 +399,7 @@ class MarkdownTest {
                 "missing.png"}) {
             drawn = draw("![Not read](" + source + ")", images);
             assertEquals(0, count(drawn.pdf, "Figure"), source);
-            assertTrue(drawn.text.contains(TestSupport.hex("Not read")), source);
+            assertTrue(drawn.text.contains(TestSupport.hexItalic("Not read")), source);
         }
     }
 
@@ -432,7 +408,6 @@ class MarkdownTest {
     // was drawn in the regular and bold ones, upright and proportional.
     @Test
     void svgTextKeepsItsStyleInTheDocumentsFonts() throws Exception {
-        TestSupport.allowCoreFonts(true);
         PDF pdf = new PDF(new ByteArrayOutputStream());
         Font regular = new Font(pdf, CoreFont.HELVETICA);
         Font bold = new Font(pdf, CoreFont.HELVETICA_BOLD);
@@ -450,6 +425,7 @@ class MarkdownTest {
             {BundledFonts.SANS, 400, true, italic, "italic"},
             {BundledFonts.SERIF, 700, true, boldItalic, "bold italic"},
             {BundledFonts.MONO, 400, false, code, "monospace"},
+            {BundledFonts.COUSINE, 400, false, code, "Courier"},
             {BundledFonts.MONO, 700, true, code, "bold italic monospace"},
         };
         for (Object[] c : cases) {
@@ -467,7 +443,6 @@ class MarkdownTest {
     // (pdfjet.com's Markdown to PDF, 21 November 2026).
     @Test
     void svgTextInTheDocumentsFonts() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         java.nio.file.Path directory = java.nio.file.Files.createTempDirectory("pdfjet-markdown-svg");
         try {
             String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"100\">"
@@ -480,7 +455,7 @@ class MarkdownTest {
             assertTrue(drawn.text.contains(TestSupport.hex("Label")) && drawn.text.contains(TestSupport.hex("Strong")),
                     "the text of the SVG is drawn");
             assertFalse(drawn.pdf.contains("IBMPlexSans"), "the text of the SVG is in the document's fonts");
-            assertTrue(drawn.pdf.contains("/BaseFont /Helvetica-Bold"), "the bold text of the SVG is in the bold font");
+            assertTrue(drawn.pdf.contains("+Arimo-Bold\n"), "the bold text of the SVG is in the bold font");
         } finally {
             java.nio.file.Files.deleteIfExists(directory.resolve("diagram.svg"));
             java.nio.file.Files.deleteIfExists(directory);
@@ -489,7 +464,6 @@ class MarkdownTest {
 
     @Test
     void codeKeepsItsLinesAndGoesOnOnTheNextPage() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         StringBuilder text = new StringBuilder("```\n");
         for (int i = 0; i < 90; i++) {
             text.append("  line ").append(i).append(" *not emphasis*\n");
@@ -504,7 +478,6 @@ class MarkdownTest {
 
     @Test
     void numberedListsStartAtTheirFirstNumber() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         Drawn drawn = draw("3. three\n4. four", null);
         assertTrue(drawn.text.contains(TestSupport.hex("3.")));
         assertTrue(drawn.text.contains(TestSupport.hex("4.")));
@@ -513,14 +486,12 @@ class MarkdownTest {
 
     @Test
     void htmlIsDrawnAsText() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         Drawn drawn = draw("<b>not bold</b>", null);
         assertTrue(drawn.text.contains(TestSupport.hex("<b>not")));
     }
 
     @Test
     void longCodeLinesAreCutInLinearTime() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         StringBuilder line = new StringBuilder();
         for (int i = 0; i < 200000; i++) {
             line.append((char) ('a' + i % 26));
@@ -536,7 +507,6 @@ class MarkdownTest {
     // overflowed the stack (the review of 28 October 2026).
     @Test
     void aRunOfHeadingsIsLaidOutInLinearTime() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 5000; i++) {
             text.append("# h\n");
@@ -599,12 +569,7 @@ class MarkdownTest {
     // bottom margin, with nothing after it (review of 12 October 2026, F16).
     @Test
     void aHeadingThatStartsAnItemStaysAboveTheMargin() throws Exception {
-        TestSupport.allowCoreFonts(true);
-        try {
-            headingsStayAboveTheMargin();
-        } finally {
-            TestSupport.allowCoreFonts(false);
-        }
+        headingsStayAboveTheMargin();
     }
 
     private static void headingsStayAboveTheMargin() throws Exception {
@@ -635,7 +600,6 @@ class MarkdownTest {
     // right under it.
     @Test
     void blocksKeepTheRoomTheyNeed() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         for (int k = 0; k <= 60; k++) {
             String filler = fillerAndTable(k, null, 0);
             filler = filler.substring(0, filler.indexOf("| N |"));
@@ -659,7 +623,6 @@ class MarkdownTest {
     // text after it; it was kept by its first line.
     @Test
     void aHeadingOfTwoLinesIsKeptWhole() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         StringBuilder heading = new StringBuilder("# Alpha");
         for (int i = 0; i < 12; i++) {
             heading.append(" word");
@@ -679,7 +642,6 @@ class MarkdownTest {
     // is drawn as nothing.
     @Test
     void anEmptyHeadingATableAfterALineAndEmptyCode() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         Drawn drawn = draw("#\n\n## Intro\n\nText.\n", null);
         assertEquals(1, count(drawn.pdf, "H1"));
         assertEquals(0, count(drawn.pdf, "H2"));
@@ -700,7 +662,6 @@ class MarkdownTest {
     // the bar stopped where it started, and the pages between had none.
     @Test
     void aSplitTableInAQuoteHasItsBarOnEveryPage() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         StringBuilder text = new StringBuilder("> | N | V |\n> |---|---|\n");
         for (int r = 1; r <= 160; r++) {
             text.append("> | r").append(r).append(" | v").append(r).append(" |\n");

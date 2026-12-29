@@ -1082,43 +1082,67 @@ func (obj *PDFobj) ownResources() {
 
 // AddCoreFontResource adds a core font to the resources of this page and returns it.
 func (obj *PDFobj) AddCoreFontResource(coreFont *corefont.CoreFont, objects *[]*PDFobj) *Font {
+	var font *Font
 	if file, ok := coreFontFiles[coreFont.Name]; ok {
-		font := newEmbeddedCoreFontForObjects(objects, coreFont, file)
-		obj.AddFontResource(font, objects)
-		return font
+		font = newEmbeddedCoreFontForObjects(objects, coreFont, file)
+		font.referenced = true
+	} else {
+		font = newSymbolFont(coreFont)
+		obj2 := newPDFobj()
+		obj2.dict = append(obj2.dict, "<<")
+		obj2.dict = append(obj2.dict, "/Type")
+		obj2.dict = append(obj2.dict, "/Font")
+		obj2.dict = append(obj2.dict, "/Subtype")
+		obj2.dict = append(obj2.dict, "/Type1")
+		obj2.dict = append(obj2.dict, "/BaseFont")
+		obj2.dict = append(obj2.dict, "/"+font.name)
+		obj2.dict = append(obj2.dict, ">>")
+		obj2.number = len(*objects) + 1
+		font.objNumber = obj2.number // For a form of an SVG image that draws with it
+		*objects = append(*objects, obj2)
 	}
 	obj.ownResources()
-	font := newSymbolFont(coreFont)
-	font.fontID = strings.ToUpper(strings.ReplaceAll(font.name, "-", "_"))
-	obj2 := newPDFobj()
-	obj2.dict = append(obj2.dict, "<<")
-	obj2.dict = append(obj2.dict, "/Type")
-	obj2.dict = append(obj2.dict, "/Font")
-	obj2.dict = append(obj2.dict, "/Subtype")
-	obj2.dict = append(obj2.dict, "/Type1")
-	obj2.dict = append(obj2.dict, "/BaseFont")
-	obj2.dict = append(obj2.dict, "/"+font.name)
-	obj2.dict = append(obj2.dict, ">>")
-	obj2.number = len(*objects) + 1
-	font.objNumber = obj2.number // For a form of an SVG image that draws with it
-	*objects = append(*objects, obj2)
+	font.fontID = strings.ToUpper(strings.ReplaceAll(coreFont.Name, "-", "_"))
+	obj.addNamedFont(font, objects, true)
+	return font
+}
 
+// addNamedFont adds the font to the resources of this page by its fontID, once.
+// With rename, the fontID becomes one that no other font of the page has: a file
+// PDFjet added a font to before has a /HELVETICA of its own.
+func (obj *PDFobj) addNamedFont(font *Font, objects *[]*PDFobj, rename bool) {
 	// The first /Resources of the page is the one, and the font is added to
 	// it once: adding it to the page again, after a resources object that
 	// names the page itself has grown the page dictionary, never ended.
-	for i := 0; i < len(obj.dict); i++ {
-		if obj.dict[i] == "/Resources" {
-			token := tokenAt(obj.dict, i+1)
-			if token == "<<" { // Direct resources object
-				obj.addFontResource(obj, objects, font.fontID, obj2.number)
-			} else if resources := objectAt(*objects, token); resources != nil {
-				obj.addFontResource(resources, objects, font.fontID, obj2.number) // Indirect
-			}
-			break
+	i := slices.Index(obj.dict, "/Resources")
+	if i == -1 {
+		return
+	}
+	resources := obj // Direct resources object
+	if token := tokenAt(obj.dict, i+1); token != "<<" {
+		if resources = objectAt(*objects, token); resources == nil {
+			return
 		}
 	}
-
-	return font
+	fonts := resources
+	if j := slices.Index(resources.dict, "/Font"); j != -1 {
+		if named := objectAt(*objects, tokenAt(resources.dict, j+1)); named != nil {
+			fonts = named
+		}
+	}
+	number := strconv.Itoa(font.objNumber)
+	name := font.fontID
+	for n := 2; ; n++ {
+		j := slices.Index(fonts.dict, "/"+font.fontID)
+		if j == -1 {
+			break
+		}
+		if !rename || tokenAt(fonts.dict, j+1) == number {
+			return
+		}
+		font.fontID = name + "_" + strconv.Itoa(n)
+	}
+	obj.addFontResource(resources, objects, font.fontID, font.objNumber)
 }
 
 // addFontResource adds font resource.
@@ -1238,6 +1262,10 @@ func (obj *PDFobj) AddImageResource(image *Image, objects *[]*PDFobj) {
 func (obj *PDFobj) AddFontResource(font *Font, objects *[]*PDFobj) {
 	obj.ownResources()
 	font.referenced = true
+	if font.fontID != "" { // A core font, which the content names so
+		obj.addNamedFont(font, objects, false)
+		return
+	}
 	for i, token := range obj.dict {
 		if token == "/Resources" {
 			token = tokenAt(obj.dict, i+1)

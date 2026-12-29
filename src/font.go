@@ -16,7 +16,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -533,9 +532,9 @@ func (font *Font) GetName() string {
 }
 
 // SetKernPairs turns the kerning of the font on or off: the pairs of letters
-// that go closer together or further apart, as AV and To. A standard font
-// kerns with the pairs of its metrics; an OpenType or TrueType font with the
-// kern feature of its GPOS table. Off by default, as text that does not ask
+// that go closer together or further apart, as AV and To. The font kerns
+// with the kern feature of its GPOS table; Symbol and ZapfDingbats have no
+// pairs. Off by default, as text that does not ask
 // for it is as fast as it was. A kerned font measures its text as it draws it:
 // StringWidth, the wrapping and the alignment of TextLine, TextBlock and the
 // table cells count the pairs. Right to left text and marks are not kerned.
@@ -895,36 +894,8 @@ func (font *Font) getCoreFontFitChars(text string, width float32) int {
 	return len(runes)
 }
 
-// withoutIgnorables returns the characters without those a core font of
-// WinAnsi does not draw or measure, as no font does: the soft hyphen, as
-// WinAnsi has a hyphen at its code, and a line broken at a soft hyphen ends
-// with a hyphen of its own (review of 11 October 2026, #21), and the other
-// characters not drawn, the marks of direction, the joiners, the byte order
-// mark and those isIgnorable returns true for, which were drawn as spaces
-// (review of 12 October 2026, R14). Symbol and ZapfDingbats keep theirs,
-// their codes being their characters.
-func (font *Font) withoutIgnorables(runes []rune) []rune {
-	if !slices.ContainsFunc(runes, font.notDrawn) {
-		return runes
-	}
-	kept := make([]rune, 0, len(runes))
-	for _, c := range runes {
-		if !font.notDrawn(c) {
-			kept = append(kept, c)
-		}
-	}
-	return kept
-}
-
-// notDrawn returns true for a character that a core font of WinAnsi does not
-// draw or measure, see withoutIgnorables.
-func (font *Font) notDrawn(c rune) bool {
-	return !font.isCoreFont && isNotDrawn(c)
-}
-
-// isNotDrawn returns true for a character a font that is not embedded, a
-// core font of WinAnsi or a CJK font, does not draw or measure: the marks of
-// direction, the joiners, the byte order mark and those isIgnorable returns
+// isNotDrawn returns true for a character a CJK font, which is not embedded,
+// does not draw or measure: the marks of direction, the joiners, the byte order mark and those isIgnorable returns
 // true for, the soft hyphen among them. A CJK font drew each 1 em wide
 // (review of 12 October 2026, R20).
 func isNotDrawn(c rune) bool {
@@ -961,7 +932,7 @@ func (font *Font) StringWidth(fontSize float32, str string) float32 {
 	}
 
 	if font.isCoreFont {
-		runes := font.withoutIgnorables([]rune(str))
+		runes := []rune(str)
 		for _, cp := range runes {
 			width += float32(font.metrics[font.coreFontCode(cp)-32][1])
 		}

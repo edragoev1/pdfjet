@@ -10,15 +10,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayOutputStream;
 import java.util.Arrays;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class SimpleScatterChartTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     private static SimpleScatterChart chart(PDF pdf) throws Exception {
         Font font = TestSupport.helvetica(pdf);
         return new SimpleScatterChart(font, font).setSize(400f, 300f).setLocation(50f, 50f)
@@ -78,7 +72,6 @@ class SimpleScatterChartTest {
     @Test
     void theDotsAreTransparentButInPDFA1() throws Exception {
         for (Compliance level : new Compliance[] {Compliance.PDF_UA_1, Compliance.PDF_A_1B}) {
-            TestSupport.allowCoreFonts(true);
             PDF pdf = new PDF(new ByteArrayOutputStream(), level);
             Page page = new Page(pdf, Letter.PORTRAIT);
             chart(pdf).drawOn(page);
@@ -138,7 +131,6 @@ class SimpleScatterChartTest {
     // not name it.
     @Test
     void aLinkedDotIsADotWithADescription() throws Exception {
-        TestSupport.allowCoreFonts(true);
         for (boolean withSeries : new boolean[] {false, true}) {
             String[] plain = drawDot(withSeries, false);
             String[] dot = drawDot(withSeries, true);
@@ -146,7 +138,7 @@ class SimpleScatterChartTest {
             assertEquals(plain[1], dot[1], "not described as a plain point");
             assertEquals(1, dot[2].split("/Subtype /Link", -1).length - 1);
             assertTrue(dot[2].contains("/Contents " + TestSupport.textString("Andorra: 84.0 years")), "the name");
-            assertTrue(dot[2].contains("/URI <" + TestSupport.hex("https://pdfjet.com/a").toLowerCase() + ">"),
+            assertTrue(dot[2].contains("/URI <" + TestSupport.byteHex("https://pdfjet.com/a") + ">"),
                     "the URI");
         }
     }
@@ -259,7 +251,6 @@ class SimpleScatterChartTest {
     // page as written, and inside the page, in a corner too.
     @Test
     void theLinkOfADotCanBeHit() throws Exception {
-        TestSupport.allowCoreFonts(true);
         for (float size : new float[] {2f, 9f, 30f}) {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             PDF pdf = new PDF(bos);
@@ -302,7 +293,6 @@ class SimpleScatterChartTest {
     // its dot and its name the link, and no elements are made.
     @Test
     void aLinkedPointOfADocumentNotTaggedIsDrawnInTheChart() throws Exception {
-        TestSupport.allowCoreFonts(true);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos);
         Font font = TestSupport.helvetica(pdf);
@@ -312,7 +302,7 @@ class SimpleScatterChartTest {
         String raw = TestSupport.latin1(bos.toByteArray());
         assertFalse(raw.contains("/StructElem"));
         assertEquals(1, raw.split("/Subtype /Link", -1).length - 1);
-        assertTrue(raw.contains("/URI <" + TestSupport.hex("https://pdfjet.com/a").toLowerCase() + ">"), "the URI");
+        assertTrue(raw.contains("/URI <" + TestSupport.byteHex("https://pdfjet.com/a") + ">"), "the URI");
     }
 
     // A point outside a range that is set is not drawn; a point far past it,

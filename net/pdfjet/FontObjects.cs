@@ -213,10 +213,10 @@ class FontObjects {
         obj.dict.Add(OpenTypeFont.ToGlyphSpace(font.bBoxURy, font.unitsPerEm).ToString(CultureInfo.InvariantCulture));
         obj.dict.Add("]");
         obj.dict.Add("/Ascent");
-        obj.dict.Add(OpenTypeFont.ToGlyphSpace(font.fontAscent, font.unitsPerEm).ToString(
+        obj.dict.Add(OpenTypeFont.ToGlyphSpace(font.fontAscent, font.verticalUnits).ToString(
                 CultureInfo.InvariantCulture));
         obj.dict.Add("/Descent");
-        obj.dict.Add(OpenTypeFont.ToGlyphSpace(font.fontDescent, font.unitsPerEm).ToString(
+        obj.dict.Add(OpenTypeFont.ToGlyphSpace(font.fontDescent, font.verticalUnits).ToString(
                 CultureInfo.InvariantCulture));
         obj.dict.Add("/ItalicAngle");
         obj.dict.Add(OpenTypeFont.ItalicAngleOf(font.italicAngle));

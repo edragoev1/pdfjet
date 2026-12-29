@@ -6,6 +6,7 @@
 package pdfjet
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -124,5 +125,41 @@ func TestCoreFontAddedToThePagesOfAnExistingPDFIsEmbeddedOnce(t *testing.T) {
 	}
 	if fonts != 1 {
 		t.Errorf("%d fonts of Helvetica, not 1", fonts)
+	}
+}
+
+func TestAStandardFontIsAddedToAPageThatHasOneOfItsName(t *testing.T) {
+	for _, coreFont := range []*corefont.CoreFont{corefont.Helvetica(), corefont.Symbol()} {
+		id := strings.ToUpper(coreFont.Name)
+		for _, fonts := range []string{"<< /" + id + " 4 0 R >>", "5 0 R"} {
+			objects := testRead(t, testPDFWithObjects("<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font "+fonts+" >> >>",
+				"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+				"<< /"+id+" 4 0 R >>"))
+			doc := testNewDoc()
+			pageObj := doc.pdf.GetPageObjects(objects)[0]
+			page := NewPageFromObject(doc.pdf, pageObj)
+			font := page.AddCoreFontResource(coreFont, &objects)
+			page.AddFontResource(font, &objects)
+			NewTextLine(font, "abc").SetLocation(50, 50).DrawOn(page)
+			if content := testContent(page); !strings.Contains(content, "/"+id+"_2 12 Tf") {
+				t.Errorf("%s %s: content %q", id, fonts, content)
+			}
+			dict := strings.Join(pageObj.dict, " ")
+			if fonts == "5 0 R" {
+				dict = strings.Join(objects[4].dict, " ")
+			}
+			if strings.Count(dict, "/"+id+"_2 "+strconv.Itoa(font.objNumber)+" 0 R") != 1 ||
+				strings.Count(dict, "/"+id+" 4 0 R") != 1 {
+				t.Errorf("%s: %q", id, dict)
+			}
+			// Helvetica again is the same font, with the same name
+			again := page.AddCoreFontResource(coreFont, &objects)
+			if coreFont.Name == "Helvetica" && (again.fontID != font.fontID || again.objNumber != font.objNumber) ||
+				coreFont.Name == "Symbol" && again.fontID != "SYMBOL_3" {
+				t.Errorf("%s: again %s", id, again.fontID)
+			}
+		}
 	}
 }

@@ -29,7 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,11 +36,6 @@ import org.junit.jupiter.api.io.TempDir;
  * The tests of the text, table and Markdown layout, from a review of them.
  */
 class ReviewLayoutTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     @TempDir
     File tempDir;
 
@@ -132,7 +126,7 @@ class ReviewLayoutTest {
     // square of the word.
     @Test
     void aWordBrokenAcrossFramesIsDrawnWhole() throws Exception {
-        Pattern tj = Pattern.compile("\\[<([0-9A-F]*)>\\] TJ");
+        Pattern tj = Pattern.compile("<([0-9A-F]*)> Tj");
         for (String word : new String[] {repeat("abcdefghi", 300), repeat("abcdefgh\u00AD", 300)}) {
             PDF pdf = TestSupport.newPDF();
             Font font = TestSupport.helvetica(pdf);
@@ -146,10 +140,7 @@ class ReviewLayoutTest {
                 frame.drawOn(page);
                 Matcher m = tj.matcher(TestSupport.content(page));
                 while (m.find()) {
-                    String hex = m.group(1);
-                    for (int i = 0; i + 2 <= hex.length(); i += 2) {
-                        drawn.append((char) Integer.parseInt(hex.substring(i, i + 2), 16));
-                    }
+                    drawn.append(TestSupport.unhex(m.group(1)));
                 }
             }
             // The hyphens of the rows broken at a soft hyphen, and the space
@@ -228,7 +219,6 @@ class ReviewLayoutTest {
 
     @Test
     void aRowSpanCountsTheRowsOfTheTable() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // The span of a cell over a row that wraps to four lines was written
         // as the five rows of the drawing, and not as the two rows of the table.
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -374,7 +364,6 @@ class ReviewLayoutTest {
 
     @Test
     void aListItemGoesOnInTheNextFrameWithoutItsLabel() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // The label of an item was drawn again, as a new item, in every frame
         // the item went on into.
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -422,7 +411,6 @@ class ReviewLayoutTest {
 
     @Test
     void aTextColumnDrawsTheLabelOfAListItem() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // The label that Paragraph.setListLabel sets was left out by TextColumn.
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = taggedPDF(bos);

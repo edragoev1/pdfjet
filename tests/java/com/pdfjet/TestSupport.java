@@ -31,8 +31,6 @@ public final class TestSupport {
     /** The tolerance for coordinates and widths, a hundredth of a point. */
     public static final float DELTA = 0.01f;
 
-    private static final char[] HEX = "0123456789ABCDEF".toCharArray();
-
     private TestSupport() {
     }
 
@@ -114,16 +112,6 @@ public final class TestSupport {
         return new Font(pdf, open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
     }
 
-    /**
-     * Lets the test draw in a core font in a document of PDF/A or PDF/UA,
-     * which complete() refuses: for the tests of what such a document tags,
-     * which find the text of a core font by its encoding. A test that sets it
-     * sets it back to false when it ends, in a finally.
-     */
-    public static void allowCoreFonts(boolean allow) {
-        PDF.coreFontsInCompliance = allow;
-    }
-
     public static String latin1(byte[] bytes) {
         return new String(bytes, StandardCharsets.ISO_8859_1);
     }
@@ -133,11 +121,46 @@ public final class TestSupport {
         return latin1(page.getContent());
     }
 
-    /** Returns the text as a core font draws it: a byte per character in upper case hexadecimal. */
+    /**
+     * Returns ASCII text as Helvetica, Times or Courier draws it: the numbers
+     * of its glyphs in Arimo, Tinos or Cousine, upper case hexadecimal, which
+     * are 29 less than the characters in all but the italics of Arimo.
+     */
     public static String hex(String text) {
         StringBuilder sb = new StringBuilder();
+        for (char c : text.toCharArray()) {
+            sb.append(String.format("%04X", c - 29));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Returns what hex does for letters and spaces in the italics of Helvetica:
+     * the glyphs of the italics of Arimo are the space, 1, then A to Z and a to z.
+     */
+    public static String hexItalic(String text) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : text.toCharArray()) {
+            sb.append(String.format("%04X", c >= 'a' ? c - 'a' + 28 : c >= 'A' ? c - 'A' + 2 : 1));
+        }
+        return sb.toString();
+    }
+
+    /** Returns the text of the glyphs that hex gives, and of the ellipsis, the glyph 170. */
+    public static String unhex(String glyphs) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i + 4 <= glyphs.length(); i += 4) {
+            int gid = Integer.parseInt(glyphs.substring(i, i + 4), 16);
+            sb.append(gid == 170 ? '\u2026' : (char) (gid + 29));
+        }
+        return sb.toString();
+    }
+
+    /** Returns the bytes of the text, each a character, in lower case hexadecimal, as a PDF writes a URI. */
+    public static String byteHex(String text) {
+        StringBuilder sb = new StringBuilder();
         for (byte b : text.getBytes(StandardCharsets.ISO_8859_1)) {
-            sb.append(HEX[(b >> 4) & 0x0F]).append(HEX[b & 0x0F]);
+            sb.append(String.format("%02x", b & 0xFF));
         }
         return sb.toString();
     }

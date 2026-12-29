@@ -352,7 +352,6 @@ public class TextFrameTest {
     }
     [Fact]
     public void ParagraphsWithALabelAreAList() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // The label of an item is drawn where the item begins, so that it
         // reads before the text of the item and not after all of the text.
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
@@ -808,27 +807,20 @@ public class TextFrameTest {
                 "no row of Donaudampf-: " + content);
         foreach (System.Text.RegularExpressions.Match match in
                 System.Text.RegularExpressions.Regex.Matches(content, "<([0-9A-F]+)>")) {
-            string hex = match.Groups[1].Value;
-            for (int i = 0; i + 2 <= hex.Length; i += 2) {
-                Assert.False(hex.Substring(i, 2) == "AD", "a soft hyphen is drawn: " + content);
-            }
+            Assert.False(TestSupport.Unhex(match.Groups[1].Value).Contains('\u00AD'),
+                    "a soft hyphen is drawn: " + content);
         }
     }
 
-    // Returns the rows of text that a core font drew on the page, one text line
+    // Returns the rows of text that Helvetica drew on the page, one text line
     // each, in the order they were drawn: the baseline of each, from the top
     // of the page, and its text.
     private static List<(float y, string text)> RowsOf(Page page) {
         List<(float y, string text)> rows = new List<(float y, string text)>();
         foreach (Match m in Regex.Matches(TestSupport.Content(page),
-                "([0-9.]+) ([0-9.]+) Td\n\\[<([0-9A-F]*)>\\] TJ")) {
-            System.Text.StringBuilder text = new System.Text.StringBuilder();
-            string hex = m.Groups[3].Value;
-            for (int i = 0; i + 2 <= hex.Length; i += 2) {
-                text.Append((char) Convert.ToInt32(hex.Substring(i, 2), 16));
-            }
+                "([0-9.]+) ([0-9.]+) Td\n<([0-9A-F]*)> Tj")) {
             rows.Add((page.GetHeight() - float.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture),
-                    text.ToString()));
+                    TestSupport.Unhex(m.Groups[3].Value)));
         }
         return rows;
     }

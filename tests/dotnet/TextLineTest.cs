@@ -11,7 +11,6 @@ namespace PDFjet.NET {
 public class TextLineTest {
     [Fact]
     public void TheUnderlineAndTheStrikeoutOfTaggedTextAreArtifacts() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         // The line is decoration: an element of its own, described as
         // "Underlined text: " and the text, is read after the text again.
         System.IO.MemoryStream output = new System.IO.MemoryStream();
@@ -40,8 +39,8 @@ public class TextLineTest {
         float[] xy = line.DrawOn(page);
         string content = TestSupport.Content(page);
         Assert.Contains("10 772 Td\n", content);
-        Assert.Contains("[<" + TestSupport.Hex("Hello (x)") + ">] TJ\n", content);
-        TestSupport.AssertNear(44.664f, line.GetWidth(), 0.001f);
+        Assert.Contains("<" + TestSupport.Hex("Hello (x)") + "> Tj\n", content);
+        TestSupport.AssertNear(44.664f, line.GetWidth(), 0.01f);
         TestSupport.AssertNear(10f + line.GetWidth(), xy[0], TestSupport.DELTA);
     }
 

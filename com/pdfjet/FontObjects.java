@@ -212,9 +212,9 @@ class FontObjects {
         obj.dict.add(String.valueOf(OpenTypeFont.toGlyphSpace(font.bBoxURy, font.unitsPerEm)));
         obj.dict.add("]");
         obj.dict.add("/Ascent");
-        obj.dict.add(String.valueOf(OpenTypeFont.toGlyphSpace(font.fontAscent, font.unitsPerEm)));
+        obj.dict.add(String.valueOf(OpenTypeFont.toGlyphSpace(font.fontAscent, font.verticalUnits)));
         obj.dict.add("/Descent");
-        obj.dict.add(String.valueOf(OpenTypeFont.toGlyphSpace(font.fontDescent, font.unitsPerEm)));
+        obj.dict.add(String.valueOf(OpenTypeFont.toGlyphSpace(font.fontDescent, font.verticalUnits)));
         obj.dict.add("/ItalicAngle");
         obj.dict.add(OpenTypeFont.italicAngleOf(font.italicAngle));
         obj.dict.add("/CapHeight");

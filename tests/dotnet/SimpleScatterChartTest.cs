@@ -72,12 +72,10 @@ public class SimpleScatterChartTest {
     [InlineData(Compliance.PDF_UA_1)]
     [InlineData(Compliance.PDF_A_1B)]
     public void TheDotsAreTransparentButInPDFA1(Compliance level) {
-        using (TestSupport.AllowCoreFonts()) {
-            PDF pdf = new PDF(new MemoryStream(), level);
-            Page page = new Page(pdf, Letter.PORTRAIT);
-            NewChart(pdf).DrawOn(page);
-            Assert.Equal(level != Compliance.PDF_A_1B, TestSupport.Content(page).Contains(" gs"));
-        }
+        PDF pdf = new PDF(new MemoryStream(), level);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        NewChart(pdf).DrawOn(page);
+        Assert.Equal(level != Compliance.PDF_A_1B, TestSupport.Content(page).Contains(" gs"));
     }
 
     [Fact]
@@ -134,15 +132,13 @@ public class SimpleScatterChartTest {
     [InlineData(false)]
     [InlineData(true)]
     public void ALinkedDotIsADotWithADescription(bool withSeries) {
-        using (TestSupport.AllowCoreFonts()) {
-            string[] plain = DrawDot(withSeries, false);
-            string[] dot = DrawDot(withSeries, true);
-            Assert.Equal(plain[0], dot[0]);
-            Assert.Equal(plain[1], dot[1]);
-            Assert.Equal(1, dot[2].Split("/Subtype /Link").Length - 1);
-            Assert.Contains("/Contents " + TestSupport.TextString("Andorra: 84.0 years"), dot[2]);
-            Assert.Contains("/URI <" + TestSupport.Hex("https://pdfjet.com/a").ToLowerInvariant() + ">", dot[2]);
-        }
+        string[] plain = DrawDot(withSeries, false);
+        string[] dot = DrawDot(withSeries, true);
+        Assert.Equal(plain[0], dot[0]);
+        Assert.Equal(plain[1], dot[1]);
+        Assert.Equal(1, dot[2].Split("/Subtype /Link").Length - 1);
+        Assert.Contains("/Contents " + TestSupport.TextString("Andorra: 84.0 years"), dot[2]);
+        Assert.Contains("/URI <" + TestSupport.AsciiHex("https://pdfjet.com/a") + ">", dot[2]);
     }
 
     // The content, the description and the bytes of a chart with a third point
@@ -260,33 +256,31 @@ public class SimpleScatterChartTest {
     [InlineData(9f)]
     [InlineData(30f)]
     public void TheLinkOfADotCanBeHit(float size) {
-        using (TestSupport.AllowCoreFonts()) {
-            MemoryStream output = new MemoryStream();
-            PDF pdf = new PDF(output);
-            Font font = TestSupport.Helvetica(pdf);
-            font.SetSize(size);
-            Page page = new Page(pdf, Letter.PORTRAIT);
-            new SimpleScatterChart(font, font).SetSize(612f, 792f).SetLocation(0f, 0f)
-                    .SetXAxisRange(0f, 4f).SetYAxisRange(0f, 4f)
-                    .AddLinkedDot("Middle", 2f, 2f, "https://pdfjet.com/m")
-                    .AddLinkedDot("Left", 0f, 2f, "https://pdfjet.com/l").DrawOn(page);
-            // Past the corners of the page, as a chart that hangs over it
-            page.AddAnnotation(Corner(-1f, -1f, 0f, 0f));
-            page.AddAnnotation(Corner(612f, 792f, 613f, 793f));
-            pdf.Complete();
-            string[] rects = TestSupport.Latin1(output.ToArray()).Split("/Rect [");
-            Assert.Equal(5, rects.Length);
-            for (int i = 1; i < rects.Length; i++) {
-                string rect = rects[i].Substring(0, rects[i].IndexOf(']'));
-                string[] box = rect.Split(' ');
-                float x1 = float.Parse(box[0], System.Globalization.CultureInfo.InvariantCulture);
-                float y1 = float.Parse(box[1], System.Globalization.CultureInfo.InvariantCulture);
-                float x2 = float.Parse(box[2], System.Globalization.CultureInfo.InvariantCulture);
-                float y2 = float.Parse(box[3], System.Globalization.CultureInfo.InvariantCulture);
-                Assert.True(x2 - x1 >= 7.999f && Math.Abs(y2 - y1) >= 7.999f, rect);
-                Assert.True(i > 2 || x2 - x1 >= 0.9f * size, rect);
-                Assert.True(x1 >= 0f && x2 <= 612f && Math.Min(y1, y2) >= 0f && Math.Max(y1, y2) <= 792f, rect);
-            }
+        MemoryStream output = new MemoryStream();
+        PDF pdf = new PDF(output);
+        Font font = TestSupport.Helvetica(pdf);
+        font.SetSize(size);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        new SimpleScatterChart(font, font).SetSize(612f, 792f).SetLocation(0f, 0f)
+                .SetXAxisRange(0f, 4f).SetYAxisRange(0f, 4f)
+                .AddLinkedDot("Middle", 2f, 2f, "https://pdfjet.com/m")
+                .AddLinkedDot("Left", 0f, 2f, "https://pdfjet.com/l").DrawOn(page);
+        // Past the corners of the page, as a chart that hangs over it
+        page.AddAnnotation(Corner(-1f, -1f, 0f, 0f));
+        page.AddAnnotation(Corner(612f, 792f, 613f, 793f));
+        pdf.Complete();
+        string[] rects = TestSupport.Latin1(output.ToArray()).Split("/Rect [");
+        Assert.Equal(5, rects.Length);
+        for (int i = 1; i < rects.Length; i++) {
+            string rect = rects[i].Substring(0, rects[i].IndexOf(']'));
+            string[] box = rect.Split(' ');
+            float x1 = float.Parse(box[0], System.Globalization.CultureInfo.InvariantCulture);
+            float y1 = float.Parse(box[1], System.Globalization.CultureInfo.InvariantCulture);
+            float x2 = float.Parse(box[2], System.Globalization.CultureInfo.InvariantCulture);
+            float y2 = float.Parse(box[3], System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(x2 - x1 >= 7.999f && Math.Abs(y2 - y1) >= 7.999f, rect);
+            Assert.True(i > 2 || x2 - x1 >= 0.9f * size, rect);
+            Assert.True(x1 >= 0f && x2 <= 612f && Math.Min(y1, y2) >= 0f && Math.Max(y1, y2) <= 792f, rect);
         }
     }
 
@@ -302,18 +296,16 @@ public class SimpleScatterChartTest {
     // its dot and its name the link, and no elements are made.
     [Fact]
     public void ALinkedPointOfADocumentNotTaggedIsDrawnInTheChart() {
-        using (TestSupport.AllowCoreFonts()) {
-            MemoryStream output = new MemoryStream();
-            PDF pdf = new PDF(output);
-            Font font = TestSupport.Helvetica(pdf);
-            Page page = new Page(pdf, Letter.PORTRAIT);
-            new SimpleScatterChart(font, font).Add(1f, 1f).Add("Andorra", 2f, 2f, "https://pdfjet.com/a").DrawOn(page);
-            pdf.Complete();
-            string raw = TestSupport.Latin1(output.ToArray());
-            Assert.DoesNotContain("/StructElem", raw);
-            Assert.Equal(1, raw.Split("/Subtype /Link").Length - 1);
-            Assert.Contains("/URI <" + TestSupport.Hex("https://pdfjet.com/a").ToLowerInvariant() + ">", raw);
-        }
+        MemoryStream output = new MemoryStream();
+        PDF pdf = new PDF(output);
+        Font font = TestSupport.Helvetica(pdf);
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        new SimpleScatterChart(font, font).Add(1f, 1f).Add("Andorra", 2f, 2f, "https://pdfjet.com/a").DrawOn(page);
+        pdf.Complete();
+        string raw = TestSupport.Latin1(output.ToArray());
+        Assert.DoesNotContain("/StructElem", raw);
+        Assert.Equal(1, raw.Split("/Subtype /Link").Length - 1);
+        Assert.Contains("/URI <" + TestSupport.AsciiHex("https://pdfjet.com/a") + ">", raw);
     }
 
     // A point outside a range that is set is not drawn; a point far past it,

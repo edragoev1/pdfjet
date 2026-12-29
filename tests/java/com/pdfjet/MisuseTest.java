@@ -289,7 +289,7 @@ class MisuseTest {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         final PDF pdf = new PDF(bos);
         Font font = new Font(pdf, TestSupport.open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
-        final Font core = TestSupport.helvetica(pdf);
+        final Font core = new Font(pdf, CoreFont.SYMBOL);
         final Stamp stamp = new Stamp(pdf).setSize(100f, 50f);
         assertEquals("A stamp draws text with an embedded font, not a core or CJK font.",
                 fails(IllegalArgumentException.class, new Executable() {

@@ -203,10 +203,10 @@ public class BarChartTest {
         Assert.DoesNotContain(TestSupport.Hex(name), content);
         string shortened = ChartScale.Shorten(TestSupport.Helvetica(pdf), TestSupport.Helvetica(pdf).GetSize(), name,
                 0.4f * 200f);
-        // The ellipsis is 85 in WinAnsi, the encoding of a core font
+        // The ellipsis is the glyph 170 of the font
         string start = shortened.Substring(0, shortened.Length - 1);
         Assert.EndsWith("\u2026", shortened);
-        Assert.Contains(TestSupport.Hex(start) + "85>", content);
+        Assert.Contains(TestSupport.Hex(start) + "00AA>", content);
         // Too small for its plot: an error, since 4 November 2026, nothing drawn
         Page small = new Page(pdf, Letter.PORTRAIT);
         string message = Assert.Throws<ArgumentException>(() => NewChart(pdf).SetSize(20f, 20f)

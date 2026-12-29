@@ -97,8 +97,7 @@ type Page struct {
 	textRise     float32
 	// The font of the string of glyphs being drawn when it kerns, and the
 	// glyph drawn last, or -1: appendGlyph puts the kerning of each pair
-	// between the two glyphs. For a core font, the code of the character
-	// drawn last.
+	// between the two glyphs.
 	kernFont     *Font
 	kernPrevious int
 	// kernChain is true while colored text is drawn, word by word: the
@@ -733,7 +732,7 @@ func (page *Page) drawASCIIString(font *Font, text string) {
 	if traceText != nil {
 		traceText(page, font, text)
 	}
-	runes := font.withoutIgnorables([]rune(text))
+	runes := []rune(text)
 	if len(runes) == 0 {
 		return
 	}

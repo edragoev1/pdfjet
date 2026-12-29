@@ -12,15 +12,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class SimpleBarChartTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     private static SimpleBarChart chart(PDF pdf) throws Exception {
         Font font = TestSupport.helvetica(pdf);
         return new SimpleBarChart(font, font).setWidth(330f).setLocation(50f, 50f)
@@ -141,9 +135,9 @@ class SimpleBarChartTest {
         String content = TestSupport.content(page);
         assertFalse(content.contains(TestSupport.hex(name)), content);
         String shortened = ChartScale.shorten(font, font.getSize(), name, 0.4f * (200f - 2f * font.getSize()));
-        // The ellipsis is 85 in WinAnsi, the encoding of a core font
+        // The ellipsis is the glyph 170 of the font
         String start = shortened.substring(0, shortened.length() - 1);
-        assertTrue(shortened.endsWith("\u2026") && content.contains(TestSupport.hex(start) + "85>"), content);
+        assertTrue(shortened.endsWith("\u2026") && content.contains(TestSupport.hex(start) + "00AA>"), content);
         assertTrue(chart.altDescription().contains(name));
         assertEquals("A n\u2026", ChartScale.shorten(font, 10f, "A name", font.stringWidth(10f, "A n\u2026")));
         assertEquals("A name", ChartScale.shorten(font, 10f, "A name", 100f));

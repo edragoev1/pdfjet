@@ -9,6 +9,7 @@ package com.pdfjet;
 /**
  * The metrics of Helvetica-Oblique, one of the 14 standard PDF fonts.
  * The values are in thousandths of the font size.
+ * Its text is drawn in a font as wide, see CoreFontFiles, so it has no widths here.
  */
 final class Helvetica_Oblique {
     private Helvetica_Oblique() {
@@ -30,6 +31,4 @@ final class Helvetica_Oblique {
     public static final int underlineThickness = 50;
     /** The copyright notice of the font */
     public static final String notice = "Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All Rights Reserved. Helvetica is a trademark of Linotype-Hell AG and/or its subsidiaries.";
-    /** The same widths and kerning as Helvetica: one row for each character from 32 to 255 */
-    public static final int[][] metrics = Helvetica.metrics;
 }

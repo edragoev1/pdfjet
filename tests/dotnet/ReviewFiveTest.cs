@@ -36,7 +36,6 @@ public class ReviewFiveTest {
 
     [Fact]
     public void TheBookmarkOfAHeadingHasItsText() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream);
         Font font = TestSupport.Helvetica(pdf);
@@ -58,7 +57,6 @@ public class ReviewFiveTest {
 
     [Fact]
     public void TheAltTextOfAnImageIsItsText() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = TestSupport.NewPDF();
         Font font = TestSupport.Helvetica(pdf);
         List<Page> pages = new List<Page>();
@@ -92,7 +90,6 @@ public class ReviewFiveTest {
 
     [Fact]
     public void AHeadingOnAPageThatIsNotAddedHasNoBookmark() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream);
         Font font = TestSupport.Helvetica(pdf);
@@ -118,7 +115,6 @@ public class ReviewFiveTest {
 
     [Fact]
     public void TwoBreaksLeaveAnEmptyRow() {
-        using IDisposable coreFonts = TestSupport.AllowCoreFonts();
         PDF pdf = TestSupport.NewPDF();
         Markup markup = NewMarkup(pdf);
         Assert.Equal(2, markup.Paragraph("p1<br><br>p2").lines[0].lineBreaks);

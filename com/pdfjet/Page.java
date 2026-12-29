@@ -77,8 +77,7 @@ final public class Page {
     private float textRise = 0f;
     // The font of the string of glyphs being drawn when it kerns, and the
     // glyph drawn last, or -1: appendGlyph puts the kerning of each pair
-    // between the two glyphs. For a core font, the code of the character
-    // drawn last.
+    // between the two glyphs.
     private Font kernFont;
     private int kernPrevious = -1;
     // True while colored text is drawn, word by word: the kerning goes on
@@ -902,8 +901,8 @@ final public class Page {
         append("ET\n");
     }
 
-    // Shows the string in the font: in a TJ array for a core font, which
-    // the kerning needs, or with Tj for an embedded one.
+    // Shows the string in the font: in a TJ array for Symbol and ZapfDingbats,
+    // or with Tj for an embedded font.
     private void showText(Font font, String str) {
         if (font.isCoreFont) {
             append("[<");
@@ -976,29 +975,10 @@ final public class Page {
     }
 
     private void drawASCIIString(Font font, String str) {
-        str = font.withoutIgnorables(str);
-        if (str.isEmpty()) {
-            return;
-        }
-        // The code of each character is looked up once, as the next one of the
-        // kerning pair before it is the first one of the pair after it.
-        int c1 = font.coreFontCode(str.codePointAt(0));
         for (int i = 0; i < str.length(); ) {
-            appendByteAsHex(c1);
-            i += Character.charCount(str.codePointAt(i));
-            if (i == str.length()) {
-                break;
-            }
-            int c2 = font.coreFontCode(str.codePointAt(i));
-            if (font.kernPairs) {
-                int kerning = font.kerning(c1, c2);
-                if (kerning != 0) {
-                    append(">");
-                    append(-kerning);
-                    append("<");
-                }
-            }
-            c1 = c2;
+            int cp = str.codePointAt(i);
+            appendByteAsHex(font.coreFontCode(cp));
+            i += Character.charCount(cp);
         }
     }
 
@@ -3469,42 +3449,10 @@ final public class Page {
                 setBrushColor(color);
             }
 
-            if (font.isCoreFont) {
-                drawASCIIWord(font, str);
-            } else {
-                append("<");
-                drawUnicodeString(font, str);
-                append("> Tj\n");
-            }
+            showText(font, str);
 
             buf.setLength(0);
         }
-    }
-
-    // Draws a word of colored text in a core font in a TJ array of its own,
-    // moved first by the kerning of the pair it starts with the last character
-    // of the word before it: stringWidth measures the whole text, and "Y."
-    // with a colored "Y" was drawn wider than it measured, as each word was
-    // kerned on its own (the review of 28 October 2026).
-    private void drawASCIIWord(Font font, String str) {
-        append("[");
-        if (font.kernPairs) {
-            String drawn = font.withoutIgnorables(str);
-            if (!drawn.isEmpty()) {
-                int c1 = font.coreFontCode(drawn.codePointAt(0));
-                if (kernFont == font && kernPrevious >= 0) {
-                    int kerning = font.kerning(kernPrevious, c1);
-                    if (kerning != 0) {
-                        append(-kerning);
-                    }
-                }
-                kernFont = font;
-                kernPrevious = font.coreFontCode(drawn.codePointBefore(drawn.length()));
-            }
-        }
-        append("<");
-        drawASCIIString(font, str);
-        append(">] TJ\n");
     }
 
     private void drawColoredString(

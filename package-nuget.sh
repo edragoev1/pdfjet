@@ -2,8 +2,8 @@
 # Makes the NuGet packages of a release: PDFjet, its PDFjet.dll for .NET 8 and
 # for .NET Framework 4.8, built from the tag of the release with the fonts
 # PDFjet carries for the European languages inside them, IBM Plex Sans and
-# Serif and Cascadia Mono (-p:PDFjetFonts=true), so that the package works
-# out of the box (the owner, 29 October 2026), with the licenses of the
+# Serif, Cascadia Mono, and Arimo, Tinos and Cousine (-p:PDFjetFonts=true),
+# so that the package works out of the box (the owner, 29 October 2026), with the licenses of the
 # fonts beside them; and PDFjet.Fonts.World, the fonts of the other scripts,
 # IBM Plex Sans JP, KR, SC and TC and IBM Plex Sans Arabic, Devanagari, Hebrew and Thai,
 # in one assembly for .NET Standard 2.0, PDFjet.Fonts.World.dll, which serves
@@ -11,8 +11,9 @@
 # loads it by its name when one of its fonts is asked for. The System.Memory
 # of the .NET Framework 4.8 PDFjet.dll is a dependency of the package rather
 # than a file in it. The PDFjet.dll of the release zips on GitHub is the same
-# library without the fonts, small, which reads them from the folder
-# resources/fonts of its package, and the others from resources/fonts/world.
+# library with Arimo, Tinos and Cousine alone, small, which reads
+# the other European ones from the folder resources/fonts of its package, and
+# those of the other scripts from resources/fonts/world.
 #
 # The three DLLs are strong-named with the key of package-dotnet.sh, which is
 # not in the repository but in the owner's private files, given by PDFJET_SNK,
@@ -88,10 +89,12 @@ dotnet build "$build/PDFjet.csproj" -c release -p:TreatWarningsAsErrors=true "${
 cp "$build/bin/release/net8.0/PDFjet.dll" "$stage/lib/net8.0/"
 cp "$build/net48/bin/release/net48/PDFjet.dll" "$stage/lib/net48/"
 for dll in "$stage"/lib/*/PDFjet.dll; do
-    if ! grep -q -a "PDFjet.Fonts/IBMPlexSans/IBMPlexSans-Regular.otf" "$dll"; then
-        echo "$dll does not carry the fonts" >&2
-        exit 1
-    fi
+    for font in IBMPlexSans Arimo Tinos Cousine; do
+        if ! grep -q -a "PDFjet.Fonts/$font/$font-Regular.otf" "$dll"; then
+            echo "$dll does not carry $font" >&2
+            exit 1
+        fi
+    done
     if grep -q -a "PDFjet.Fonts/world/" "$dll"; then
         echo "$dll carries the fonts of PDFjet.Fonts.World" >&2
         exit 1

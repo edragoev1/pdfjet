@@ -19,15 +19,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class TextFrameTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     // Draws two paragraphs of one line and returns how far below the first the second starts.
     private static float paragraphDistance() throws Exception {
         PDF pdf = TestSupport.newPDF();
@@ -370,7 +364,6 @@ class TextFrameTest {
     }
     @Test
     void paragraphsWithALabelAreAList() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         // The label of an item is drawn where the item begins, so that it
         // reads before the text of the item and not after all of the text.
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
@@ -832,26 +825,19 @@ class TextFrameTest {
         assertTrue(content.contains(TestSupport.hex("Donaudampf-")), "no row of Donaudampf-: " + content);
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("<([0-9A-F]+)>").matcher(content);
         while (m.find()) {
-            String drawn = m.group(1);
-            for (int i = 0; i + 2 <= drawn.length(); i += 2) {
-                assertFalse(drawn.substring(i, i + 2).equals("AD"), "a soft hyphen is drawn: " + content);
-            }
+            assertFalse(TestSupport.unhex(m.group(1)).contains("\u00AD"), "a soft hyphen is drawn: " + content);
         }
     }
 
-    // Returns the rows of text that a core font drew on the page, one text line
+    // Returns the rows of text that Helvetica drew on the page, one text line
     // each, in the order they were drawn: the baseline of each, from the top
     // of the page, and its text.
     private static List<Object[]> rowsOf(Page page) {
         List<Object[]> rows = new ArrayList<>();
-        Matcher m = Pattern.compile("([0-9.]+) ([0-9.]+) Td\n\\[<([0-9A-F]*)>\\] TJ").matcher(TestSupport.content(
+        Matcher m = Pattern.compile("([0-9.]+) ([0-9.]+) Td\n<([0-9A-F]*)> Tj").matcher(TestSupport.content(
                 page));
         while (m.find()) {
-            StringBuilder text = new StringBuilder();
-            for (int i = 0; i + 2 <= m.group(3).length(); i += 2) {
-                text.append((char) Integer.parseInt(m.group(3).substring(i, i + 2), 16));
-            }
-            rows.add(new Object[] {page.getHeight() - Float.parseFloat(m.group(2)), text.toString()});
+            rows.add(new Object[] {page.getHeight() - Float.parseFloat(m.group(2)), TestSupport.unhex(m.group(3))});
         }
         return rows;
     }

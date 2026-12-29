@@ -739,7 +739,7 @@ func softHyphenLineEnd(
 // made into a line in the time of its length. Its parts are parts of one
 // word, shaped as one: the letter a line ends on keeps the form it has in the
 // word. The width of a part is the sum of the widths of its characters, so it
-// leaves out the kerning of a core font.
+// leaves out the kerning.
 type shapedWord struct {
 	chars  []rune    // The word in visual order, shaped
 	order  []int     // The indexes of chars, in the order of the byte index each came from
