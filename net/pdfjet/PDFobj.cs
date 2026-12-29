@@ -1037,48 +1037,72 @@ public class PDFobj {
     /// <summary>Adds a core font to the resources of this page and returns the font.</summary>
     public Font AddResource(int coreFont, List<PDFobj> objects) {
         CoreFont standard = new CoreFont(coreFont);
-        if (CoreFontFiles.FileOf(standard.name) != null) {
-            Font embedded = new Font(objects, standard);
-            AddResource(embedded, objects);
-            return embedded;
+        String file = CoreFontFiles.FileOf(standard.name);
+        Font font;
+        if (file != null) {
+            font = new Font(objects, standard);
+            font.referenced = true;
+        } else {
+            font = new Font(standard);
+            PDFobj obj = new PDFobj();
+            obj.dict.Add("<<");
+            obj.dict.Add("/Type");
+            obj.dict.Add("/Font");
+            obj.dict.Add("/Subtype");
+            obj.dict.Add("/Type1");
+            obj.dict.Add("/BaseFont");
+            obj.dict.Add("/" + font.name);
+            obj.dict.Add(">>");
+            obj.number = objects.Count + 1;
+            font.objNumber = obj.number;    // For a form of an SVG image that draws with it
+            objects.Add(obj);
         }
         OwnResources();
-        Font font = new Font(standard);
-        font.fontID = font.name.Replace('-', '_').ToUpperInvariant();
+        font.fontID = standard.name.Replace('-', '_').ToUpperInvariant();
+        AddNamedFont(font, objects, true);
+        return font;
+    }
 
-        PDFobj obj = new PDFobj();
-        obj.dict.Add("<<");
-        obj.dict.Add("/Type");
-        obj.dict.Add("/Font");
-        obj.dict.Add("/Subtype");
-        obj.dict.Add("/Type1");
-        obj.dict.Add("/BaseFont");
-        obj.dict.Add("/" + font.name);
-        obj.dict.Add(">>");
-        obj.number = objects.Count + 1;
-        font.objNumber = obj.number;    // For a form of an SVG image that draws with it
-        objects.Add(obj);
-
+    // Adds the font to the resources of this page by its fontID, once. With
+    // rename, the fontID becomes one that no other font of the page has: a file
+    // PDFjet added a font to before has a /HELVETICA of its own.
+    private void AddNamedFont(Font font, List<PDFobj> objects, bool rename) {
         // The first /Resources of the page is the one, and the font is added
         // to it once: adding it to the page again, after a resources object
         // that names the page itself has grown the page dictionary, never
         // ended.
-        for (int i = 0; i < dict.Count; i++) {
-            if (dict[i].Equals("/Resources")) {
-                String token = TokenAt(dict, i + 1);
-                if (token.Equals("<<")) {           // Direct resources object
-                    AddFontResource(this, objects, font.fontID, obj.number);
-                } else {                            // Indirect resources object
-                    PDFobj resources = ObjectAt(objects, token);
-                    if (resources != null) {
-                        AddFontResource(resources, objects, font.fontID, obj.number);
-                    }
-                }
-                break;
+        int i = dict.IndexOf("/Resources");
+        if (i == -1) {
+            return;
+        }
+        PDFobj resources = this;                    // Direct resources object
+        if (!TokenAt(dict, i + 1).Equals("<<")) {   // Indirect resources object
+            resources = ObjectAt(objects, TokenAt(dict, i + 1));
+            if (resources == null) {
+                return;
             }
         }
-
-        return font;
+        PDFobj fonts = resources;
+        int j = resources.dict.IndexOf("/Font");
+        if (j != -1) {
+            PDFobj named = ObjectAt(objects, TokenAt(resources.dict, j + 1));
+            if (named != null) {
+                fonts = named;
+            }
+        }
+        String number = font.objNumber.ToString(CultureInfo.InvariantCulture);
+        String name = font.fontID;
+        for (int n = 2; ; n++) {
+            j = fonts.dict.IndexOf("/" + font.fontID);
+            if (j == -1) {
+                break;
+            }
+            if (!rename || TokenAt(fonts.dict, j + 1).Equals(number)) {
+                return;
+            }
+            font.fontID = name + "_" + n.ToString(CultureInfo.InvariantCulture);
+        }
+        AddFontResource(resources, objects, font.fontID, font.objNumber);
     }
 
     private void AddFontResource(
@@ -1202,6 +1226,10 @@ public class PDFobj {
     public void AddResource(Font font, List<PDFobj> objects) {
         OwnResources();
         font.referenced = true;
+        if (font.fontID != null) {  // A core font, which the content names so
+            AddNamedFont(font, objects, false);
+            return;
+        }
         for (int i = 0; i < dict.Count; i++) {
             if (dict[i].Equals("/Resources")) {
                 String token = TokenAt(dict, i + 1);

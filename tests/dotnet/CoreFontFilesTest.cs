@@ -121,5 +121,45 @@ public class CoreFontFilesTest {
         }
         Assert.Equal(1, fonts);
     }
+
+    // A page that has another font of the name gets the font by a free one.
+    [Fact]
+    public void ACoreFontAddedToAPageThatHasOneOfItsName() {
+        foreach (int coreFont in new int[] {CoreFont.HELVETICA, CoreFont.SYMBOL}) {
+            String id = coreFont == CoreFont.HELVETICA ? "HELVETICA" : "SYMBOL";
+            foreach (bool indirect in new bool[] {false, true}) {
+                MemoryStream old = new MemoryStream();
+                PDF oldPDF = new PDF(old);
+                new Page(oldPDF, Letter.PORTRAIT);
+                oldPDF.Complete();
+                PDF pdf = new PDF(new MemoryStream());
+                List<PDFobj> objects = pdf.Read(new MemoryStream(old.ToArray()));
+                PDFobj pageObj = pdf.GetPageObjects(objects)[0];
+                PDFobj fonts = new PDFobj();
+                fonts.dict.AddRange(new[] {"<<", "/" + id, "1", "0", "R", ">>"});
+                fonts.number = objects.Count + 1;
+                objects.Add(fonts);
+                int i = pageObj.dict.IndexOf("/Resources");
+                if (i != -1) {
+                    pageObj.dict.RemoveRange(i, pageObj.dict.IndexOf(">>") + 1 - i);
+                }
+                String[] entry = indirect
+                        ? new[] {"/Resources", "<<", "/Font", fonts.number.ToString(), "0", "R", ">>"}
+                        : new[] {"/Resources", "<<", "/Font", "<<", "/" + id, "1", "0", "R", ">>", ">>"};
+                pageObj.dict.InsertRange(pageObj.dict.IndexOf("<<") + 1, entry);
+
+                Page page = new Page(pdf, pageObj);
+                Font font = page.AddResource(coreFont, objects);
+                page.AddResource(font, objects);
+                Assert.Equal(id + "_2", font.fontID);
+                String dict = String.Join(" ", indirect ? fonts.dict : pageObj.dict);
+                Assert.Equal(1, Count(dict, "/" + id + "_2 " + font.objNumber + " 0 R"));
+                Assert.Equal(1, Count(dict, "/" + id + " 1 0 R"));
+                // Helvetica again is the same font, with the same name
+                Font again = page.AddResource(coreFont, objects);
+                Assert.Equal(coreFont == CoreFont.HELVETICA ? id + "_2" : id + "_3", again.fontID);
+            }
+        }
+    }
 }
 }   // End of namespace PDFjet.NET

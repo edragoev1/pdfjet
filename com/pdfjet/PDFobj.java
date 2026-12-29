@@ -1153,50 +1153,73 @@ public class PDFobj {
      * @return the font object.
      */
     public Font addResource(int coreFont, List<PDFobj> objects) {
-        CoreFont metrics = new CoreFont(coreFont);
-        String file = CoreFontFiles.of(metrics);
+        CoreFont standard = new CoreFont(coreFont);
+        String file = CoreFontFiles.of(standard);
+        Font font;
         if (file != null) {
-            Font font = new Font(objects, metrics, file);
-            addResource(font, objects);
-            return font;
+            font = new Font(objects, standard, file);
+            font.referenced = true;
+        } else {
+            font = new Font(standard);
+            PDFobj obj = new PDFobj();
+            obj.dict.add("<<");
+            obj.dict.add("/Type");
+            obj.dict.add("/Font");
+            obj.dict.add("/Subtype");
+            obj.dict.add("/Type1");
+            obj.dict.add("/BaseFont");
+            obj.dict.add("/" + font.name);
+            obj.dict.add(">>");
+            obj.number = objects.size() + 1;
+            font.objNumber = obj.number;    // For a form of an SVG image that draws with it
+            objects.add(obj);
         }
         ownResources();
-        Font font = new Font(metrics);
-        font.fontID = font.name.replace('-', '_').toUpperCase(Locale.ROOT);
+        font.fontID = standard.name.replace('-', '_').toUpperCase(Locale.ROOT);
+        addNamedFont(font, objects, true);
+        return font;
+    }
 
-        PDFobj obj = new PDFobj();
-        obj.dict.add("<<");
-        obj.dict.add("/Type");
-        obj.dict.add("/Font");
-        obj.dict.add("/Subtype");
-        obj.dict.add("/Type1");
-        obj.dict.add("/BaseFont");
-        obj.dict.add("/" + font.name);
-        obj.dict.add(">>");
-        obj.number = objects.size() + 1;
-        font.objNumber = obj.number;    // For a form of an SVG image that draws with it
-        objects.add(obj);
-
+    // Adds the font to the resources of this page by its fontID, once. With
+    // rename, the fontID becomes one that no other font of the page has: a file
+    // PDFjet added a font to before has a /HELVETICA of its own.
+    private void addNamedFont(Font font, List<PDFobj> objects, boolean rename) {
         // The first /Resources of the page is the one, and the font is added
         // to it once: adding it to the page again, after a resources object
         // that names the page itself has grown the page dictionary, never
         // ended.
-        for (int i = 0; i < dict.size(); i++) {
-            if (dict.get(i).equals("/Resources")) {
-                String token = tokenAt(dict, i + 1);
-                if (token.equals("<<")) {           // Direct resources object
-                    addFontResource(this, objects, font.fontID, obj.number);
-                } else {                            // Indirect resources object
-                    PDFobj resources = objectAt(objects, token);
-                    if (resources != null) {
-                        addFontResource(resources, objects, font.fontID, obj.number);
-                    }
-                }
-                break;
+        int i = dict.indexOf("/Resources");
+        if (i == -1) {
+            return;
+        }
+        PDFobj resources = this;                    // Direct resources object
+        if (!tokenAt(dict, i + 1).equals("<<")) {   // Indirect resources object
+            resources = objectAt(objects, tokenAt(dict, i + 1));
+            if (resources == null) {
+                return;
             }
         }
-
-        return font;
+        PDFobj fonts = resources;
+        int j = resources.dict.indexOf("/Font");
+        if (j != -1) {
+            PDFobj named = objectAt(objects, tokenAt(resources.dict, j + 1));
+            if (named != null) {
+                fonts = named;
+            }
+        }
+        String number = String.valueOf(font.objNumber);
+        String name = font.fontID;
+        for (int n = 2; ; n++) {
+            j = fonts.dict.indexOf("/" + font.fontID);
+            if (j == -1) {
+                break;
+            }
+            if (!rename || tokenAt(fonts.dict, j + 1).equals(number)) {
+                return;
+            }
+            font.fontID = name + "_" + n;
+        }
+        addFontResource(resources, objects, font.fontID, font.objNumber);
     }
 
     private void addFontResource(
@@ -1332,6 +1355,10 @@ public class PDFobj {
     public void addResource(Font font, List<PDFobj> objects) {
         ownResources();
         font.referenced = true;
+        if (font.fontID != null) {  // A core font, which the content names so
+            addNamedFont(font, objects, false);
+            return;
+        }
         for (int i = 0; i < dict.size(); i++) {
             if (dict.get(i).equals("/Resources")) {
                 String token = tokenAt(dict, i + 1);

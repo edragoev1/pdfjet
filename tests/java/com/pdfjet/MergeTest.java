@@ -910,13 +910,13 @@ class MergeTest {
 
         objects = TestSupport.read(inheritedResources(2, 100));
         pages = new PDF().getPageObjects(objects);
-        pages.get(0).addResource(CoreFont.SYMBOL, objects);
-        assertTrue(pages.get(0).getDict().contains("/SYMBOL"), "the font is not in the page");
+        pages.get(0).addResource(CoreFont.HELVETICA, objects);
+        assertTrue(pages.get(0).getDict().contains("/HELVETICA"), "the font is not in the page");
         assertNull(pages.get(0).inheritedResources, "the page that a font was added to shares its resources");
         assertTrue(pages.get(0).getDict().contains("/F100"),
                 "the page that a font was added to has no resources of its own");
         assertNotNull(pages.get(1).inheritedResources, "the other page no longer shares its resources");
-        assertFalse(pages.get(1).inheritedResources.contains("/SYMBOL"),
+        assertFalse(pages.get(1).inheritedResources.contains("/HELVETICA"),
                 "the font added to one page is in the resources of the other");
     }
 

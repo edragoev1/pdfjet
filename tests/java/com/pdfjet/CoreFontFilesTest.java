@@ -151,4 +151,45 @@ class CoreFontFilesTest {
         }
         assertEquals(1, fonts, "the fonts of Helvetica");
     }
+
+    // A page that has another font of the name gets the font by a free one.
+    @Test
+    void addedToAPageThatHasOneOfItsName() throws Exception {
+        for (int coreFont : new int[] {CoreFont.HELVETICA, CoreFont.SYMBOL}) {
+            String id = coreFont == CoreFont.HELVETICA ? "HELVETICA" : "SYMBOL";
+            for (boolean indirect : new boolean[] {false, true}) {
+                ByteArrayOutputStream old = new ByteArrayOutputStream();
+                PDF oldPDF = new PDF(old);
+                new Page(oldPDF, Letter.PORTRAIT);
+                oldPDF.complete();
+                List<PDFobj> objects = TestSupport.read(old.toByteArray());
+                PDF pdf = new PDF(new ByteArrayOutputStream());
+                PDFobj pageObj = pdf.getPageObjects(objects).get(0);
+                PDFobj fonts = new PDFobj();
+                fonts.dict.addAll(Arrays.asList("<<", "/" + id, "1", "0", "R", ">>"));
+                fonts.number = objects.size() + 1;
+                objects.add(fonts);
+                int i = pageObj.dict.indexOf("/Resources");
+                if (i != -1) {
+                    int end = pageObj.dict.indexOf(">>");
+                    pageObj.dict.subList(i, end + 1).clear();
+                }
+                List<String> entry = indirect
+                        ? Arrays.asList("/Resources", "<<", "/Font", String.valueOf(fonts.number), "0", "R", ">>")
+                        : Arrays.asList("/Resources", "<<", "/Font", "<<", "/" + id, "1", "0", "R", ">>", ">>");
+                pageObj.dict.addAll(pageObj.dict.indexOf("<<") + 1, entry);
+
+                Page page = new Page(pdf, pageObj);
+                Font font = page.addResource(coreFont, objects);
+                page.addResource(font, objects);
+                assertEquals(id + "_2", font.fontID);
+                String dict = String.join(" ", indirect ? fonts.dict : pageObj.dict);
+                assertEquals(1, count(dict, "/" + id + "_2 " + font.objNumber + " 0 R"), dict);
+                assertEquals(1, count(dict, "/" + id + " 1 0 R"), dict);
+                // Helvetica again is the same font, with the same name
+                Font again = page.addResource(coreFont, objects);
+                assertEquals(coreFont == CoreFont.HELVETICA ? id + "_2" : id + "_3", again.fontID);
+            }
+        }
+    }
 }
