@@ -77,7 +77,7 @@ import Testing
         for (name, content) in try drawLinearBarcodes(BarcodeColorTests.navy) {
             let colors = colors(content)
             #expect(colors.contains(BarcodeColorTests.navyStroke) && colors.contains(BarcodeColorTests.navyFill)
-                    && content.contains("] TJ"), "\(name): not drawn in navy with its text: \(colors)")
+                    && content.contains("> Tj"), "\(name): not drawn in navy with its text: \(colors)")
             for op in colors {
                 #expect(op == BarcodeColorTests.navyStroke || op == BarcodeColorTests.navyFill, "\(name): \(op)")
             }

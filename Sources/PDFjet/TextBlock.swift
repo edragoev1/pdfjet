@@ -682,7 +682,7 @@ public class TextBlock : Drawable {
     // a line in the time of its length. Its parts are parts of one word,
     // shaped as one: the letter a line ends on keeps the form it has in the
     // word. The width of a part is the sum of the widths of its characters,
-    // so it leaves out the kerning of a core font.
+    // so it leaves out the kerning of the font.
     private struct ShapedWord {
         let chars: [UInt32]     // The word in visual order, shaped, as scalar values
         let order: [Int]        // The indexes of chars, in the order of the offset each came from

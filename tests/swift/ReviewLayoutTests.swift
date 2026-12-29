@@ -107,17 +107,9 @@ import Testing
             while frame.hasMoreText() && pages < 100 {
                 let page = Page(pdf, Letter.PORTRAIT, false)
                 frame.drawOn(page)
-                // The hexadecimal of each "[<...>] TJ"
-                for part in TestSupport.content(page).components(separatedBy: "[<").dropFirst() {
-                    guard let end = part.range(of: ">] TJ") else {
-                        continue
-                    }
-                    let hex = Array(part[..<end.lowerBound])
-                    var i = 0
-                    while i + 2 <= hex.count {
-                        drawn.unicodeScalars.append(Unicode.Scalar(UInt8(String(hex[i..<i + 2]), radix: 16)!))
-                        i += 2
-                    }
+                // The hexadecimal of each "<...> Tj"
+                for m in TestSupport.content(page).matches(of: /<([0-9A-F]*)> Tj/) {
+                    drawn += TestSupport.unhex(String(m.1))
                 }
                 pages += 1
             }
@@ -180,7 +172,6 @@ import Testing
         // The span of a cell over a row that wraps to four lines was written
         // as the five rows of the drawing, and not as the two rows of the table.
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         _ = memory.pdf.setTitle("Title")
         let font = TestSupport.helvetica(memory.pdf)
         let data = [
@@ -303,7 +294,6 @@ import Testing
         // The label of an item was drawn again, as a new item, in every frame
         // the item went on into.
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         _ = memory.pdf.setTitle("Title")
         let font = TestSupport.helvetica(memory.pdf)
         let item = Paragraph().add(TextLine(font, String(repeating: "word ", count: 400)))
@@ -342,7 +332,6 @@ import Testing
     @Test func aTextColumnDrawsTheLabelOfAListItem() throws {
         // The label that Paragraph.setListLabel sets was left out by TextColumn.
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         _ = memory.pdf.setTitle("Title")
         let font = TestSupport.helvetica(memory.pdf)
         let page = Page(memory.pdf, Letter.PORTRAIT)

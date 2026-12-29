@@ -9,15 +9,17 @@ import Testing
 @testable import PDFjet
 
 @Suite struct FontTests {
-    @Test func coreFontWidthsComeFromTheAfmMetrics() {
+    // The standard fonts are drawn in fonts as wide, embedded, with the ascent,
+    // the descent and the underline of the standard ones.
+    @Test func theStandardFontsAreDrawnInFontsAsWide() {
         let font = TestSupport.helvetica(TestSupport.newPDF())
-        #expect(font.getName() == "Helvetica")
+        #expect(font.getName() == "Arimo-Regular")
         #expect(font.getSize() == 12)
         // H 722, e 556, l 222, l 222, o 556 in 1/1000 em.
-        TestSupport.expectNear(27.336, font.stringWidth(12, "Hello"), 0.001)
-        TestSupport.expectNear(27.336, font.stringWidth("Hello"), 0.001)
+        TestSupport.expectNear(27.336, font.stringWidth(12, "Hello"), 0.01)
+        TestSupport.expectNear(27.336, font.stringWidth("Hello"), 0.01)
         _ = font.setSize(24)
-        TestSupport.expectNear(54.672, font.stringWidth("Hello"), 0.001)
+        TestSupport.expectNear(54.672, font.stringWidth("Hello"), 0.02)
     }
 
     @Test func theWidthOfNoTextIsZero() {
@@ -28,8 +30,8 @@ import Testing
         let font = TestSupport.helvetica(TestSupport.newPDF())
         TestSupport.expectNear(16.008, font.stringWidth(12, "AV"), 0.001)
         _ = font.setKernPairs(true)
-        // KPX A V -70
-        TestSupport.expectNear(15.168, font.stringWidth(12, "AV"), 0.001)
+        // The GPOS table of Arimo moves the V 152 of 2048 units
+        TestSupport.expectNear(15.117, font.stringWidth(12, "AV"), 0.001)
     }
 
     @Test func coreFontVerticalMetrics() {
@@ -144,26 +146,26 @@ import Testing
         }
     }
 
-    @Test func aCoreFontDrawsTheWinAnsiCharactersFrom128To159() {
+    @Test func helveticaDrawsTheTypographicCharacters() {
         let pdf = TestSupport.newPDF()
         let font = TestSupport.helvetica(pdf)
-        // ’ is 146 in WinAnsi and 222 units wide, where a space is 278.
-        TestSupport.expectNear(2.22, font.stringWidth(10, "\u{2019}"), 0.001)
+        // ’ is 222 units wide, where a space is 278.
+        TestSupport.expectNear(2.22, font.stringWidth(10, "\u{2019}"), 0.002)
         let page = Page(pdf, Letter.PORTRAIT)
         TextLine(font, "Don\u{2019}t \u{20AC}5 \u{2014} \u{201C}Hi\u{201D}").setLocation(10, 20).drawOn(page)
-        #expect(TestSupport.content(page).lowercased().contains("<446f6e927420803520972093486994>"))
+        let content = TestSupport.content(page)
+        #expect(!content.contains("<0000>"), "\(content)")
+        #expect(content.contains("<" + TestSupport.hex("Don") + "00B5" + TestSupport.hex("t ")), "\(content)")
     }
 
-    @Test func aCoreFontDrawsDeleteAsASpace() {
-        // WinAnsi draws a bullet at 127, where the widths of the core fonts
-        // have a space: U+007F is a control, drawn as a space as the C1
-        // controls are.
+    @Test func helveticaDrawsDeleteAsASpace() {
+        // U+007F is a control, drawn as a space as the C1 controls are.
         let pdf = TestSupport.newPDF()
         let font = TestSupport.helvetica(pdf)
         #expect(font.stringWidth(10, " ") == font.stringWidth(10, "\u{7F}"))
         let page = Page(pdf, Letter.PORTRAIT)
         TextLine(font, "a\u{7F}b\u{85}c").setLocation(10, 20).drawOn(page)
-        #expect(TestSupport.content(page).contains("<6120622063>"))
+        #expect(TestSupport.content(page).contains("<" + TestSupport.hex("a b c") + ">"))
     }
 
     // IBM Plex Sans, read from its .ttf file. Its space is 236 units wide
@@ -276,8 +278,6 @@ import Testing
         let plex = try TestSupport.plexSans(TestSupport.newPDF())
         #expect(plex.stringWidth(10, "T") == plex.stringWidth(10, "T\u{00AD}"))
         #expect(font.stringWidth(10, ". ") == font.stringWidth(10, ".\u{00A0}"))
-        // KPX period space -60
-        TestSupport.expectNear(4.96, font.stringWidth(10, ".\u{00A0}"), 0.001)
     }
 
     @Test

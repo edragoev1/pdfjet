@@ -24,8 +24,6 @@ import Testing
     // The Markdown drawn after the change, as an option set on it.
     static func draw(_ text: String, _ imageDirectory: String?, _ change: (Markdown) -> Void) throws -> Drawn {
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        // The tests find the text of the core fonts by its encoding.
-        memory.pdf.coreFontsInCompliance = true
         memory.pdf.setTitle("Test")
         let pdf = memory.pdf
         pdf.setTitle("Markdown")
@@ -189,7 +187,7 @@ import Testing
 
     // The text of k short paragraphs, p0, p1 and so on, then the lead-in, then
     // a table of the rows, the cells of row r named r1, r2 and so on: words
-    // of no letters that the core fonts kern, so that each is drawn whole.
+    // so short that each is drawn whole.
     private func fillerAndTable(_ k: Int, _ leadIn: String?, _ rows: Int) -> String {
         var text = ""
         for i in 0..<k {
@@ -324,8 +322,6 @@ import Testing
     }
 
     @Test func aTableGoesOnOnTheNextPageWithItsHeaderRow() throws {
-        // Letters of the core fonts that are kerned are drawn apart, so the
-        // header is one letter a column.
         var text = "Some text first.\n\n| N | S |\n|---:|---:|\n"
         for i in 1...120 {
             text += "| \(i) | \(i * i) |\n"
@@ -344,7 +340,7 @@ import Testing
         // With no directory, the image's text is drawn instead.
         var drawn = try MarkdownTests.draw(text, nil)
         #expect(MarkdownTests.count(drawn.pdf, "Figure") == 0)
-        #expect(drawn.text.contains(TestSupport.hex("Circles")))
+        #expect(drawn.text.contains(TestSupport.hexItalic("Circles")))
         // From the directory, the image is a figure.
         let images = TestSupport.path("resources/images")
         drawn = try MarkdownTests.draw(text, images)
@@ -358,7 +354,7 @@ import Testing
                 "missing.png"] {
             drawn = try MarkdownTests.draw("![Not read](" + source + ")", images)
             #expect(MarkdownTests.count(drawn.pdf, "Figure") == 0, "\(source)")
-            #expect(drawn.text.contains(TestSupport.hex("Not read")), "\(source)")
+            #expect(drawn.text.contains(TestSupport.hexItalic("Not read")), "\(source)")
         }
     }
 
@@ -590,6 +586,7 @@ import Testing
             (BundledFonts.SANS, 400, true, italic, "italic"),
             (BundledFonts.SERIF, 700, true, boldItalic, "bold italic"),
             (BundledFonts.MONO, 400, false, code, "monospace"),
+            (BundledFonts.COUSINE, 400, false, code, "Courier"),
             (BundledFonts.MONO, 700, true, code, "bold italic monospace"),
         ]
         for (family, weight, isItalic, want, name) in cases {
@@ -620,7 +617,7 @@ import Testing
         #expect(MarkdownTests.count(drawn.pdf, "Figure") == 1)
         #expect(drawn.text.contains(TestSupport.hex("Label")) && drawn.text.contains(TestSupport.hex("Strong")))
         #expect(!drawn.pdf.contains("IBMPlexSans"))
-        #expect(drawn.pdf.contains("/BaseFont /Helvetica-Bold"))
+        #expect(drawn.pdf.contains("+Arimo-Bold\n"))
     }
 
     // Only a regular file of the image directory is read: a FIFO there was

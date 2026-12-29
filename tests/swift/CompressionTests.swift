@@ -42,7 +42,6 @@ import Testing
         #expect(!compressed.contains(TestSupport.hex("Readable")))
 
         let plain = TestSupport.latin1(try pdf(false, false))
-        #expect(!plain.contains("/Filter /FlateDecode"), "the fonts are core fonts, so nothing else is compressed")
         #expect(plain.contains(TestSupport.hex("Readable")), "the text is in the file as it is drawn")
         #expect(plain.contains("\nBT\n"))
     }

@@ -172,7 +172,6 @@ import Testing
 
     @Test func theLevelOfPdfA3aAndPdfUA1IsBoth() throws {
         let memory = MemoryPDF(Compliance.PDF_A_3A_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         let page = Page(memory.pdf, Letter.PORTRAIT)
         TextLine(TestSupport.helvetica(memory.pdf), "Invoice").setLocation(50, 50).drawOn(page)

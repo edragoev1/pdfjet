@@ -335,7 +335,6 @@ import Testing
         // The label of an item is drawn where the item begins, so that it
         // reads before the text of the item and not after all of the text.
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         _ = memory.pdf.setTitle("Title")
         let font = TestSupport.helvetica(memory.pdf)
@@ -769,27 +768,18 @@ import Testing
         let regex = try NSRegularExpression(pattern: "<([0-9A-F]+)>")
         let range = NSRange(content.startIndex..., in: content)
         for match in regex.matches(in: content, range: range) {
-            let digits = Array((content as NSString).substring(with: match.range(at: 1)))
-            for i in stride(from: 0, to: digits.count - 1, by: 2) where digits[i] == "A" && digits[i + 1] == "D" {
-                Issue.record("a soft hyphen is drawn: \(content)")
-            }
+            let drawn = TestSupport.unhex((content as NSString).substring(with: match.range(at: 1)))
+            #expect(!drawn.unicodeScalars.contains("\u{00AD}"), "a soft hyphen is drawn: \(content)")
         }
     }
 
-    // Returns the rows of text that a core font drew on the page, one text line
+    // Returns the rows of text that Helvetica drew on the page, one text line
     // each, in the order they were drawn: the baseline of each, from the top
     // of the page, and its text.
     private func rowsOf(_ page: Page) -> [(y: Float, text: String)] {
         var rows = [(y: Float, text: String)]()
-        for m in TestSupport.content(page).matches(of: /([0-9.]+) ([0-9.]+) Td\n\[<([0-9A-F]*)>\] TJ/) {
-            let hex = Array(m.3)
-            var text = ""
-            var i = 0
-            while i + 2 <= hex.count {
-                text.unicodeScalars.append(Unicode.Scalar(UInt8(String(hex[i..<(i + 2)]), radix: 16)!))
-                i += 2
-            }
-            rows.append((page.getHeight() - Float(String(m.2))!, text))
+        for m in TestSupport.content(page).matches(of: /([0-9.]+) ([0-9.]+) Td\n<([0-9A-F]*)> Tj/) {
+            rows.append((page.getHeight() - Float(String(m.2))!, TestSupport.unhex(String(m.3))))
         }
         return rows
     }

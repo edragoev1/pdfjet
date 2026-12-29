@@ -140,9 +140,9 @@ public class SVGImage : Drawable {
      * that language or that has none, and <text> and <tspan> elements with their x,
      * y, dx, dy, font-size, font-weight, text-anchor and dominant-baseline, in the
      * font set with setFont and setBoldFont, or else in the fonts PDFjet carries,
-     * embedded: IBM Plex Sans for sans-serif, Helvetica, Arial and the like, IBM
-     * Plex Serif for serif, Times and the like, Cascadia Mono for monospace, Courier
-     * and the like, in the face of the weight CSS matches to the font-weight,
+     * embedded: IBM Plex Sans for sans-serif and the like, IBM Plex Serif for serif,
+     * Cascadia Mono for monospace, Arimo for Helvetica and Arial, Tinos for Times and
+     * Times New Roman, Cousine for Courier and Courier New, in the face of the weight CSS matches to the font-weight,
      * upright or italic, as the font-family, font-weight and font-style of the text
      * ask. A linearGradient or radialGradient fill or stroke is drawn as a gradient
      * of the PDF, a shading, with its stops, gradientUnits, gradientTransform,
@@ -687,7 +687,7 @@ public class SVGImage : Drawable {
     // place.
     func fontOf(_ run: SVGText.Run, _ page: Page) -> Font? {
         if let font = font {
-            if run.family == BundledFonts.MONO, let mono = monoFont {
+            if run.family == BundledFonts.MONO || run.family == BundledFonts.COUSINE, let mono = monoFont {
                 return mono
             }
             if run.italic, run.weight >= 600, let boldItalic = boldItalicFont {

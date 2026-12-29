@@ -124,7 +124,7 @@ import Testing
         line.drawOn(page)
         // The mark is drawn with its letter, in the color of the word; a core
         // font has no mark, and draws a space for it.
-        #expect(TestSupport.fillColorBefore(TestSupport.content(page), "cafe ") == "1 0 0 rg",
+        #expect(TestSupport.fillColorBefore(TestSupport.content(page), "cafe") == "1 0 0 rg",
                 "\(TestSupport.content(page))")
     }
 
@@ -137,7 +137,7 @@ import Testing
         line.setHighlightColors(["caf\u{E9}": Color.red])
         line.setLocation(100, 100)
         line.drawOn(page)
-        #expect(TestSupport.fillColorBefore(TestSupport.content(page), "cafe ") == "0 0 0 rg",
+        #expect(TestSupport.fillColorBefore(TestSupport.content(page), "cafe") == "0 0 0 rg",
                 "\(TestSupport.content(page))")
 
         // Nor is a description of the one the text of the other

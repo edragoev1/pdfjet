@@ -106,6 +106,9 @@ import Testing
         #expect(raw.components(separatedBy: "/Subtype /Link").count - 1 == 2)
     }
 
+    // The URI of the linked dots as PDF writes it, in hexadecimal.
+    private let uriHex = "https://pdfjet.com/a".utf8.map { String(format: "%02x", $0) }.joined()
+
     // A linked dot is drawn as a point of add(x, y) is, stroke for stroke, with
     // nothing beside it: in a document that is not tagged it adds a link alone,
     // described by its name, and the chart's description counts it and does
@@ -118,7 +121,7 @@ import Testing
         #expect(dot.alt == plain.alt, "not described as a plain point")
         #expect(dot.raw.components(separatedBy: "/Subtype /Link").count - 1 == 1)
         #expect(dot.raw.contains("/Contents " + TestSupport.textString("Andorra: 84.0 years")), "the name")
-        #expect(dot.raw.contains("/URI <" + TestSupport.hex("https://pdfjet.com/a").lowercased() + ">"), "the URI")
+        #expect(dot.raw.contains("/URI <" + uriHex + ">"), "the URI")
     }
 
     // The content, the description and the bytes of a chart with a third point
@@ -260,7 +263,7 @@ import Testing
         let raw = TestSupport.latin1(memory.bytes)
         #expect(!raw.contains("/StructElem"))
         #expect(raw.components(separatedBy: "/Subtype /Link").count - 1 == 1)
-        #expect(raw.contains("/URI <" + TestSupport.hex("https://pdfjet.com/a").lowercased() + ">"), "the URI")
+        #expect(raw.contains("/URI <" + uriHex + ">"), "the URI")
     }
 
     // A point outside a range that is set is not drawn; a point far past it,

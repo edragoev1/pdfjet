@@ -1048,46 +1048,67 @@ public final class PDFobj {
     public final func addResource(
             _ coreFont: Int,
             _ objects: inout [PDFobj]) throws -> Font {
-        ownResources()
-        let font = try Font(coreFont)
-        font.fontID = font.name.replacingOccurrences(of: "-", with: "_").uppercased()
-
-        let obj = PDFobj()
-        obj.dict.append("<<")
-        obj.dict.append("/Type")
-        obj.dict.append("/Font")
-        obj.dict.append("/Subtype")
-        obj.dict.append("/Type1")
-        obj.dict.append("/BaseFont")
-        obj.dict.append("/" + font.name)
-        if font.name != "Symbol" && font.name != "ZapfDingbats" {
-            obj.dict.append("/Encoding")
-            obj.dict.append("/WinAnsiEncoding")
+        let coreFont = try CoreFont(coreFont)
+        let font = try Font(&objects, coreFont)
+        if font.isCoreFont {
+            let obj = PDFobj()
+            obj.dict.append("<<")
+            obj.dict.append("/Type")
+            obj.dict.append("/Font")
+            obj.dict.append("/Subtype")
+            obj.dict.append("/Type1")
+            obj.dict.append("/BaseFont")
+            obj.dict.append("/" + font.name)
+            obj.dict.append(">>")
+            obj.number = objects.count + 1
+            font.objNumber = obj.number     // For a form of an SVG image that draws with it
+            objects.append(obj)
+        } else {
+            font.referenced = true
         }
-        obj.dict.append(">>")
-        obj.number = objects.count + 1
-        font.objNumber = obj.number     // For a form of an SVG image that draws with it
-        objects.append(obj)
+        ownResources()
+        font.fontID = coreFont.name!.replacingOccurrences(of: "-", with: "_").uppercased()
+        addNamedFont(font, objects, true)
+        return font
+    }
 
+    // Adds the font to the resources of this page by its fontID, once. With
+    // rename, the fontID becomes one that no other font of the page has: a file
+    // PDFjet added a font to before has a /HELVETICA of its own.
+    private final func addNamedFont(_ font: Font, _ objects: [PDFobj], _ rename: Bool) {
         // The first /Resources of the page is the one, and the font is added
         // to it once: adding it to the page again, after a resources object
         // that names the page itself has grown the page dictionary, never
         // ended.
-        var i = 0
-        while i < dict.count {
-            if dict[i] == "/Resources" {
-                let token = tokenAt(dict, i + 1)
-                if token == "<<" {                  // Direct resources object
-                    addFontResource(self, objects, font.fontID!, obj.number)
-                } else if let object = objectAt(objects, token) {  // Indirect
-                    addFontResource(object, objects, font.fontID!, obj.number)
-                }
-                break
-            }
-            i += 1
+        guard let i = dict.firstIndex(of: "/Resources"), let name = font.fontID else {
+            return
         }
-
-        return font
+        var resources = self                // Direct resources object
+        let token = tokenAt(dict, i + 1)
+        if token != "<<" {
+            guard let object = objectAt(objects, token) else {
+                return
+            }
+            resources = object
+        }
+        var fonts = resources
+        if let j = resources.dict.firstIndex(of: "/Font"),
+                let named = objectAt(objects, tokenAt(resources.dict, j + 1)) {
+            fonts = named
+        }
+        let number = String(font.objNumber)
+        var fontID = name
+        var n = 2
+        while let j = fonts.dict.firstIndex(of: "/" + fontID) {
+            if !rename || tokenAt(fonts.dict, j + 1) == number {
+                font.fontID = fontID
+                return
+            }
+            fontID = name + "_" + String(n)
+            n += 1
+        }
+        font.fontID = fontID
+        addFontResource(resources, objects, fontID, font.objNumber)
     }
 
     private final func addFontResource(
@@ -1229,6 +1250,10 @@ public final class PDFobj {
             _ objects: inout [PDFobj]) {
         ownResources()
         font.referenced = true
+        if font.fontID != nil {     // A core font, which the content names so
+            addNamedFont(font, objects, false)
+            return
+        }
         for i in 0..<dict.count {
             if dict[i] == "/Resources" {
                 let token = tokenAt(dict, i + 1)

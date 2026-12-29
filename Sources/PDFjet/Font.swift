@@ -43,6 +43,10 @@ public class Font {
 
     // Font attributes
     var unitsPerEm = 1000
+    // The units per em of the ascent, the descent, the line gap and the
+    // underline: those of the font, or 1000 for one asked for by the name of a
+    // standard font, whose measures it has, see CoreFontFiles.
+    var verticalUnits = 1000
     var fontAscent: Int16 = 0
     var fontDescent: Int16 = 0
     var fontLineGap: Int16 = 0     // The space the font puts between its lines.
@@ -109,12 +113,12 @@ public class Font {
 
     // Don't change the following default values!
     var size: Float = 12.0
-    var isCoreFont = false
+    var isCoreFont = false          // Symbol or ZapfDingbats, which are not embedded
     var isCJK = false
     var kernPairs = false
-    // True for Symbol and ZapfDingbats, whose characters are the codes of
-    // their own encodings, not WinAnsi.
-    private var symbolic = false
+    // The name of the standard font, such as Helvetica, that this font of its
+    // widths was asked for by, or "", see CoreFontFiles.
+    var coreName = ""
 
     var ascent: Float = 0.0
     var descent: Float = 0.0
@@ -126,6 +130,13 @@ public class Font {
     /// Constructor for the 14 standard fonts.
     /// Creates a font object and adds it to the PDF.
     ///
+    /// Helvetica, Times and Courier are drawn in Arimo, Tinos and Cousine, whose
+    /// letters are as wide, embedded as a subset of the glyphs the document
+    /// draws, so that the document looks the same everywhere and can be PDF/A or
+    /// PDF/UA. PDFjet carries the three: new programs can name them, as
+    /// Arimo.Regular, with the constructor that takes a font path. Symbol and
+    /// ZapfDingbats are not embedded.
+    ///
     /// Examples:
     ///
     /// ```swift
@@ -136,12 +147,18 @@ public class Font {
     ///
     /// - Parameter pdf: the PDF to add this font to.
     /// - Parameter coreFont: the core font. Must be one the names defined in the CoreFont class.
-    /// - Throws: PDFjetError when the number is not one of the fourteen core fonts.
+    /// - Throws: PDFjetError when the number is not one of the fourteen core fonts,
+    ///   or the font it is drawn in is not found.
     ///
     public init(_ pdf: PDF, _ coreFont: Int) throws {
         self.pdfIdentity = pdf.identity
         self.compliance = pdf.compliance
-        try setCoreFont(coreFont)
+        let coreFont = try CoreFont(coreFont)
+        if let file = CoreFontFiles.files[coreFont.name!] {
+            try embedCoreFont(pdf, coreFont, file)
+            return
+        }
+        setSymbolFont(coreFont)
 
         pdf.newObj()
         pdf.append("<<\n")
@@ -150,9 +167,6 @@ public class Font {
         pdf.append("/BaseFont /")
         pdf.append(self.name)
         pdf.append("\n")
-        if self.name != "Symbol" && self.name != "ZapfDingbats" {
-            pdf.append("/Encoding /WinAnsiEncoding\n")
-        }
         pdf.append(">>\n")
         pdf.endObj()
         self.objNumber = pdf.getObjNumber()
@@ -160,27 +174,109 @@ public class Font {
         pdf.fonts.append(self)
     }
 
-    // Used by PDFobj
-    init(_ coreFont: Int) throws {
-        try setCoreFont(coreFont)
+    // Creates the font of a core font for the objects of an existing PDF: the
+    // font Helvetica, Times or Courier is drawn in, embedded once for all its
+    // pages, or Symbol or ZapfDingbats, whose object the caller adds.
+    init(_ objects: inout [PDFobj], _ coreFont: CoreFont) throws {
+        guard let file = CoreFontFiles.files[coreFont.name!] else {
+            setSymbolFont(coreFont)
+            return
+        }
+        if let font = objects.lazy.compactMap({ $0.fontObjects?.font }).first(where: {
+            $0.coreName == coreFont.name!
+        }) {
+            shareProgram(font)
+        } else {
+            try OpenTypeFont.register(&objects, self, CoreFontFiles.data(coreFont, file))
+            self.fontPath = file
+        }
+        setCoreFont(coreFont)
     }
 
-    // Takes the name, the box, the metrics and the other measures of the
-    // core font, as both of its initializers do.
-    private func setCoreFont(_ coreFont: Int) throws {
-        let font = try CoreFont(coreFont)
+    // Creates the font Symbol, of no PDF, for a cell that is not in a table.
+    init() {
+        setSymbolFont(try! CoreFont(CoreFont.SYMBOL)) // The number is valid.
+    }
+
+    // Makes this the font of the file for the standard font, and adds it to
+    // the PDF. Another font of the standard font shares what was read from the
+    // file and the font object of the PDF: a program that makes a font for each
+    // cell of a table reads the file once.
+    private func embedCoreFont(_ pdf: PDF, _ coreFont: CoreFont, _ file: String) throws {
+        if let font = pdf.fonts.first(where: { $0.coreName == coreFont.name! && $0.program != nil }) {
+            shareProgram(font)
+            pdf.fonts.append(self)
+        } else {
+            try OpenTypeFont.register(pdf, self, CoreFontFiles.data(coreFont, file))
+            self.fontPath = file
+        }
+        setCoreFont(coreFont)
+    }
+
+    // Takes what the other font read from its file, and its font object. The
+    // size, the kerning, the ligatures and what was drawn stay this font's own.
+    private func shareProgram(_ font: Font) {
+        self.name = font.name
+        self.info = font.info
+        self.objNumber = font.objNumber
+        self.fontID = font.fontID
+        self.fileObjNumber = font.fileObjNumber
+        self.fontDescriptorObjNumber = font.fontDescriptorObjNumber
+        self.cidFontDictObjNumber = font.cidFontDictObjNumber
+        self.toUnicodeCMapObjNumber = font.toUnicodeCMapObjNumber
+        self.program = font.program
+        self.fontPath = font.fontPath
+        self.fontFile = font.fontFile
+        self.unitsPerEm = font.unitsPerEm
+        self.italicAngle = font.italicAngle
+        self.bBoxLLx = font.bBoxLLx
+        self.bBoxLLy = font.bBoxLLy
+        self.bBoxURx = font.bBoxURx
+        self.bBoxURy = font.bBoxURy
+        self.firstChar = font.firstChar
+        self.lastChar = font.lastChar
+        self.capHeight = font.capHeight
+        self.advanceWidth = font.advanceWidth
+        self.unicodeToGID = font.unicodeToGID
+        self.unicodeOf = font.unicodeOf
+        self.asciiGID = font.asciiGID
+        self.asciiAdvance = font.asciiAdvance
+        self.sharedGlyph = font.sharedGlyph
+        self.gpos = font.gpos
+        self.kernTables = font.kernTables
+        self.ligatureTables = font.ligatureTables
+        self.cff = font.cff
+        self.checksum = font.checksum
+    }
+
+    // Gives the font the ascent, the descent, the line gap and the underline of
+    // the standard font, so that the lines and boxes of a program that names it
+    // stay where they were, and the default size.
+    private func setCoreFont(_ coreFont: CoreFont) {
+        self.coreName = coreFont.name!
+        self.verticalUnits = 1000
+        self.fontAscent = coreFont.bBoxURy!
+        self.fontDescent = coreFont.bBoxLLy!
+        self.fontLineGap = 0    // The standard fonts have none
+        self.fontUnderlinePosition = coreFont.underlinePosition!
+        self.fontUnderlineThickness = coreFont.underlineThickness!
+        setSize(size)
+    }
+
+    // Makes this the font Symbol or ZapfDingbats: its name, its box, its
+    // metrics and its other measures.
+    private func setSymbolFont(_ coreFont: CoreFont) {
         self.isCoreFont = true
-        self.name = font.name!
-        self.bBoxLLx = font.bBoxLLx!
-        self.bBoxLLy = font.bBoxLLy!
-        self.bBoxURx = font.bBoxURx!
-        self.bBoxURy = font.bBoxURy!
-        self.metrics = font.metrics
-        self.symbolic = font.name == "Symbol" || font.name == "ZapfDingbats"
-        self.fontUnderlinePosition = Int16(font.underlinePosition!)
-        self.fontUnderlineThickness = Int16(font.underlineThickness!)
-        self.fontAscent = Int16(font.bBoxURy!)
-        self.fontDescent = Int16(font.bBoxLLy!)
+        self.name = coreFont.name!
+        self.bBoxLLx = coreFont.bBoxLLx!
+        self.bBoxLLy = coreFont.bBoxLLy!
+        self.bBoxURx = coreFont.bBoxURx!
+        self.bBoxURy = coreFont.bBoxURy!
+        self.metrics = coreFont.metrics
+        self.fontUnderlinePosition = coreFont.underlinePosition!
+        self.fontUnderlineThickness = coreFont.underlineThickness!
+        self.fontAscent = coreFont.bBoxURy!
+        self.fontDescent = coreFont.bBoxLLy!
         setSize(size)
     }
 
@@ -478,13 +574,13 @@ public class Font {
             self.bodyHeight = self.ascent + self.descent
             return self
         }
-        self.ascent = Float(fontAscent) * size / Float(unitsPerEm)
-        self.descent = -Float(fontDescent) * size / Float(unitsPerEm)
+        self.ascent = Float(fontAscent) * size / Float(verticalUnits)
+        self.descent = -Float(fontDescent) * size / Float(verticalUnits)
         self.bodyHeight = self.ascent + self.descent
         self.underlineThickness =
-                (Float(fontUnderlineThickness) * size / Float(unitsPerEm))
+                (Float(fontUnderlineThickness) * size / Float(verticalUnits))
         self.underlinePosition =
-                -(Float(fontUnderlinePosition) * size / Float(unitsPerEm)) + Float(underlineThickness) / 2.0
+                -(Float(fontUnderlinePosition) * size / Float(verticalUnits)) + Float(underlineThickness) / 2.0
         return self
     }
 
@@ -504,9 +600,8 @@ public class Font {
 
     ///
     /// Turns the kerning of the font on or off: the pairs of letters that go
-    /// closer together or further apart, as AV and To. A standard font kerns
-    /// with the pairs of its metrics; an OpenType or TrueType font with the
-    /// kern feature of its GPOS table. Off by default, as text that does not
+    /// closer together or further apart, as AV and To, by the kern feature of
+    /// its GPOS table. Off by default, as text that does not
     /// ask for it is as fast as it was. A kerned font measures its text as it
     /// draws it: stringWidth, the wrapping and the alignment of TextLine,
     /// TextBlock and the table cells count the pairs. Right to left text and
@@ -876,17 +971,8 @@ public class Font {
         // The characters are gone through as they are, with no array of them
         // made for each string that is measured.
         if self.isCoreFont {
-            var previous = -1
             for scalar in str!.unicodeScalars {
-                if notDrawn(scalar.value) {
-                    continue    // See withoutIgnorables
-                }
-                let c1 = coreFontCode(scalar.value)
-                width += Int(metrics![c1 - 32][1])
-                if self.kernPairs && previous != -1 {
-                    width += kerning(previous, c1)
-                }
-                previous = c1
+                width += Int(metrics![coreFontCode(scalar.value) - 32][1])
             }
         } else if let glyphs = ligatedText(str!) {
             width = ligatedAdvance(glyphs)
@@ -1055,7 +1141,7 @@ public class Font {
         if isCJK {
             return fontSize
         }
-        return Float(fontAscent) * fontSize / Float(unitsPerEm)
+        return Float(fontAscent) * fontSize / Float(verticalUnits)
     }
 
     /// Returns the descent at the specified font size.
@@ -1063,7 +1149,7 @@ public class Font {
         if isCJK {
             return fontSize/4
         }
-        return -Float(fontDescent) * fontSize / Float(unitsPerEm)
+        return -Float(fontDescent) * fontSize / Float(verticalUnits)
     }
 
     /// Returns the line gap of this font at the specified size: the space the
@@ -1075,7 +1161,7 @@ public class Font {
         if isCJK {
             return 0.0
         }
-        return Float(fontLineGap) * fontSize / Float(unitsPerEm)
+        return Float(fontLineGap) * fontSize / Float(verticalUnits)
     }
 
     ///
@@ -1094,12 +1180,12 @@ public class Font {
 
     /// Returns the underline thickness at the specified font size.
     public func getUnderlineThickness(_ fontSize: Float) -> Float {
-        return Float(fontUnderlineThickness) * fontSize / Float(unitsPerEm)
+        return Float(fontUnderlineThickness) * fontSize / Float(verticalUnits)
     }
 
     /// Returns the underline position at the specified font size.
     public func getUnderlinePosition(_ fontSize: Float) -> Float {
-        return -(Float(fontUnderlinePosition) * fontSize / Float(unitsPerEm))
+        return -(Float(fontUnderlinePosition) * fontSize / Float(verticalUnits))
                 + getUnderlineThickness(fontSize) / 2.0
     }
 
@@ -1237,126 +1323,29 @@ public class Font {
             _ str: String,
             _ width: Float) -> Int {
         var units = 0
-        let scalars = Array(str.unicodeScalars)
-        var previous = -1
-        var i: Int = 0
-        while i < scalars.count {
-            if notDrawn(scalars[i].value) {
-                i += 1
-                continue
-            }
-            let c1 = coreFontCode(scalars[i].value)
-            units += Int(metrics![c1 - 32][1])
-            // The kerning is with the character drawn before, as
-            // stringWidth's is, and takes its room only when this one is there.
-            if kernPairs && previous >= 0 {
-                units += kerning(previous, c1)
-            }
-            previous = c1
+        var i = 0
+        for scalar in str.unicodeScalars {
+            units += Int(metrics![coreFontCode(scalar.value) - 32][1])
             if wider(units, width) {
-                return i
+                break
             }
             i += 1
         }
         return i
     }
 
-    // Returns the characters without those a core font of WinAnsi does not
-    // draw or measure, as no font does: the soft hyphen, as WinAnsi has a
-    // hyphen at its code, and a line broken at a soft hyphen ends with a hyphen
-    // of its own (review of 11 October 2026, #21), and the other characters not
-    // drawn, the marks of direction, the joiners, the byte order mark and those
-    // isIgnorable returns true for, which were drawn as spaces (review of 12
-    // October 2026, R14). Symbol and ZapfDingbats keep theirs, their codes
-    // being their characters.
-    func withoutIgnorables(_ scalars: [Unicode.Scalar]) -> [Unicode.Scalar] {
-        if !scalars.contains(where: { notDrawn($0.value) }) {
-            return scalars
-        }
-        return scalars.filter { !notDrawn($0.value) }
-    }
-
-    // Returns true for a character that a core font of WinAnsi does not draw
-    // or measure, see withoutIgnorables.
-    private func notDrawn(_ value: UInt32) -> Bool {
-        return !symbolic && Font.isNotDrawn(value)
-    }
-
-    // Returns true for a character a font that is not embedded, a core font of
-    // WinAnsi or a CJK font, does not draw or measure: the marks of direction,
-    // the joiners, the byte order mark and those isIgnorable returns true for, the
-    // soft hyphen among them. A CJK font drew each 1 em wide (review of 12
-    // October 2026, R20).
+    // Returns true for a character a CJK font does not draw or measure: the
+    // marks of direction, the joiners, the byte order mark and those
+    // isIgnorable returns true for, the soft hyphen among them. It drew each
+    // 1 em wide (review of 12 October 2026, R20).
     static func isNotDrawn(_ value: UInt32) -> Bool {
         return Font.isIgnorable(Int(value)) || Font.isJoinerOrRLM(value) || value == 0xFEFF
     }
 
-    /// Returns the code of the character in the encoding of this core font:
-    /// WinAnsi, which puts ’ at 146, “ and ” at 147 and 148, the dashes at 150
-    /// and 151 and € at 128, or, for Symbol and ZapfDingbats, the character
-    /// itself. A character that is not in the encoding is drawn as a space.
+    /// Returns the code of the character in Symbol or ZapfDingbats, the
+    /// character itself. A character past the codes is drawn as a space.
     func coreFontCode(_ scalar: UInt32) -> Int {
-        var cp = Int(scalar)
-        if !symbolic {
-            cp = Font.winAnsiCode(cp)
-        }
-        return (cp < 32 || cp > 255) ? 32 : cp
-    }
-
-    // The WinAnsi code of the character: the character itself below 127 and
-    // from 160 to 255, the code of the character WinAnsi puts from 128 to 159,
-    // and a space for any other character, the controls U+007F to U+009F too.
-    // WinAnsi draws a bullet at 127, ISO 32000, Annex D, where the widths of
-    // the core fonts have a space.
-    private static func winAnsiCode(_ cp: Int) -> Int {
-        if cp < 0x7F || (cp >= 0xA0 && cp <= 0xFF) {
-            return cp
-        }
-        switch cp {
-        case 0x20AC: return 128    // €
-        case 0x201A: return 130    // ‚
-        case 0x0192: return 131    // ƒ
-        case 0x201E: return 132    // „
-        case 0x2026: return 133    // …
-        case 0x2020: return 134    // †
-        case 0x2021: return 135    // ‡
-        case 0x02C6: return 136    // ˆ
-        case 0x2030: return 137    // ‰
-        case 0x0160: return 138    // Š
-        case 0x2039: return 139    // ‹
-        case 0x0152: return 140    // Œ
-        case 0x017D: return 142    // Ž
-        case 0x2018: return 145    // ‘
-        case 0x2019: return 146    // ’
-        case 0x201C: return 147    // “
-        case 0x201D: return 148    // ”
-        case 0x2022: return 149    // •
-        case 0x2013: return 150    // –
-        case 0x2014: return 151    // —
-        case 0x02DC: return 152    // ˜
-        case 0x2122: return 153    // ™
-        case 0x0161: return 154    // š
-        case 0x203A: return 155    // ›
-        case 0x0153: return 156    // œ
-        case 0x017E: return 158    // ž
-        case 0x0178: return 159    // Ÿ
-        default: return 32
-        }
-    }
-
-    /// Returns the kerning of a pair of characters of this core font, in 1/1000
-    /// of the font size: negative when the second character moves closer to the
-    /// first, and 0 when the font has no kerning for the pair.
-    func kerning(_ c1: Int, _ c2: Int) -> Int {
-        let row = metrics![c1 - 32]
-        var j = 2
-        while j < row.count {
-            if Int(row[j]) == c2 {
-                return Int(row[j + 1])
-            }
-            j += 2
-        }
-        return 0
+        return (scalar < 32 || scalar > 255) ? 32 : Int(scalar)
     }
 
     ///

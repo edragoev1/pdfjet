@@ -65,7 +65,7 @@ let package = Package(
     name: "PDFjet",
     products: [
         // PDFjet, with the fonts PDFjet carries for every European language,
-        // in Latin, Greek and Cyrillic, about 7 MB, in the bundle of the
+        // in Latin, Greek and Cyrillic, about 10 MB, in the bundle of the
         // target PDFjetFonts.
         .library(name: "PDFjet", targets: ["PDFjet"]),
         // The fonts of every other script, IBM Plex Sans JP, KR, SC and TC,
@@ -91,6 +91,11 @@ let package = Package(
                 .process("CascadiaMono"),
                 .process("IBMPlexSans"),
                 .process("IBMPlexSerif"),
+                // In folders of their own, as each has a license.txt that is
+                // not the others'
+                .copy("Arimo"),
+                .copy("Tinos"),
+                .copy("Cousine"),
             ]
         ),
         .target(

@@ -98,7 +98,7 @@ class SVGText {
         var fontSize: Float = 0.0
         var weight = 400            // The font-weight, 400 normal and 700 bold
         var italic = false
-        var family = BundledFonts.SANS  // BundledFonts.SANS, SERIF or MONO
+        var family = BundledFonts.SANS  // A family of BundledFonts
         var anchor = 0              // 0 start, 1 middle, 2 end
         var baseline = SVGText.BASELINE_ALPHABETIC
         var shift = 0.0             // The baseline-shift, upwards

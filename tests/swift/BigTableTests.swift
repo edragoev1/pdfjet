@@ -304,7 +304,6 @@ import Testing
         // row, and a TH for each header field the first time the header is
         // drawn or a TD for each field of a row, each holding its own text.
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         _ = memory.pdf.setTitle("Title")
         let font = TestSupport.helvetica(memory.pdf)
@@ -351,13 +350,13 @@ import Testing
     private func textPositions(_ page: Page) -> [(Float, Int)] {
         var list = [(Float, Int)]()
         let content = TestSupport.latin1(page.getContent())
-        let pattern = "([-0-9.]+) [-0-9.]+ Td\\n(?:/F\\d+ [0-9.]+ Tf\\n)?\\[<([0-9A-Fa-f]*)>\\] TJ"
+        let pattern = "([-0-9.]+) [-0-9.]+ Td\\n(?:/F\\d+ [0-9.]+ Tf\\n)?<([0-9A-F]*)> Tj"
         let regex = try! NSRegularExpression(pattern: pattern)
         let range = NSRange(content.startIndex..., in: content)
         for match in regex.matches(in: content, range: range) {
             let x = String(content[Range(match.range(at: 1), in: content)!])
             let hex = String(content[Range(match.range(at: 2), in: content)!])
-            list.append((Float(x)!, hex.count / 2))
+            list.append((Float(x)!, hex.count / 4))
         }
         return list
     }
@@ -547,23 +546,13 @@ import Testing
         return table
     }
 
-    // The strings the page draws, in the order they are drawn. A core font
-    // draws a character as the one byte of its code.
+    // The strings the page draws, in the order they are drawn.
     private func drawnText(_ page: Page) -> [String] {
         let content = TestSupport.latin1(page.getContent())
-        let regex = try! NSRegularExpression(pattern: "\\[<([0-9A-Fa-f]*)>\\] TJ")
-        var list = [String]()
-        for m in regex.matches(in: content, range: NSRange(content.startIndex..., in: content)) {
-            let hex = (content as NSString).substring(with: m.range(at: 1))
-            var text = ""
-            var i = hex.startIndex
-            while let next = hex.index(i, offsetBy: 2, limitedBy: hex.endIndex) {
-                text.append(Character(UnicodeScalar(UInt8(hex[i..<next], radix: 16)!)))
-                i = next
-            }
-            list.append(text)
+        let regex = try! NSRegularExpression(pattern: "<([0-9A-F]*)> Tj")
+        return regex.matches(in: content, range: NSRange(content.startIndex..., in: content)).map {
+            TestSupport.unhex((content as NSString).substring(with: $0.range(at: 1)))
         }
-        return list
     }
 
     @Test func aTableTooWideForItsPageIsCutBackToItAndSaysSo() throws {
@@ -609,7 +598,6 @@ import Testing
         // A field the page was too narrow for is drawn cut, but a reader is
         // read the whole of it: the cell of the structure tree keeps it.
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         _ = memory.pdf.setTitle("Title")
         let font = try Font(memory.pdf, CoreFont.HELVETICA).setSize(24)

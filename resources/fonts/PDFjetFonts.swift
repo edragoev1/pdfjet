@@ -7,16 +7,18 @@
 import Foundation
 
 /// The fonts PDFjet carries for every European language, in Latin, Greek
-/// and Cyrillic, IBM Plex Sans and Serif and Cascadia Mono, the folders of
+/// and Cyrillic, IBM Plex Sans and Serif, Cascadia Mono, and Arimo, Tinos and
+/// Cousine, as wide as Helvetica, Times and Courier, the folders of
 /// resources/fonts, each family in a folder of its name with its license:
 /// the resources of this module, which SwiftPM copies as they are, so that
 /// the one copy of them in the repository serves Java, C#, Go and Swift
 /// alike. The product PDFjet depends on this module, so that these fonts,
-/// about 7 MB, work with no step of one's own; the fonts of the other
+/// about 10 MB, work with no step of one's own; the fonts of the other
 /// scripts, about 54 MB, are in the module PDFjetFontsWorld, of
 /// resources/fonts/world, the product an app adds when it draws in them. The
 /// bundle has the files of the family folders side by side, as .process puts
-/// them, and the license of IBM Plex once.
+/// them, and the license of IBM Plex once, and Arimo, Tinos and Cousine in
+/// folders of their own, as .copy puts them, each with its license.
 public enum PDFjetFonts {
     /// The resource bundle of the fonts.
     public static let bundle: Bundle = Bundle.module
@@ -32,5 +34,7 @@ public enum PDFjetFonts {
         }
         let file = String(parts[1]) as NSString
         return Bundle.module.url(forResource: file.deletingPathExtension, withExtension: file.pathExtension)
+                ?? Bundle.module.url(forResource: file.deletingPathExtension, withExtension: file.pathExtension,
+                        subdirectory: String(parts[0]))
     }
 }
