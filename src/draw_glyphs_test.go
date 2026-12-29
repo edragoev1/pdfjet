@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/edragoev1/pdfjet/v9/src/compliance"
+	"github.com/edragoev1/pdfjet/v9/src/corefont"
 	"github.com/edragoev1/pdfjet/v9/src/letter"
 	"github.com/edragoev1/pdfjet/v9/src/structelem"
 )
@@ -326,7 +327,7 @@ func TestDrawGlyphsMisuseIsReported(t *testing.T) {
 	check := func(name string, draw func(page *Page, plex, core *Font, a int)) {
 		doc := testNewDoc()
 		plex := testPlexSans(doc.pdf)
-		core := testHelvetica(doc.pdf)
+		core := NewCoreFont(doc.pdf, corefont.Symbol())
 		page := NewPage(doc.pdf, letter.Portrait())
 		draw(page, plex, core, plex.unicodeToGID.get('A'))
 		if doc.pdf.err == nil {

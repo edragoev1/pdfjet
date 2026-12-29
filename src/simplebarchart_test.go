@@ -148,9 +148,9 @@ func TestSimpleBarChartALongNameIsShortened(t *testing.T) {
 		t.Errorf("the name is drawn whole in %q", content)
 	}
 	shortened := shorten(font, font.size, name, float32(0.4*(200-float32(2*font.size))))
-	// The ellipsis is 85 in WinAnsi, the encoding of a core font
+	// The ellipsis is the glyph 170 of the font
 	start := strings.TrimSuffix(shortened, "…")
-	if !strings.HasSuffix(shortened, "…") || !strings.Contains(content, testHex(start)+"85>") {
+	if !strings.HasSuffix(shortened, "…") || !strings.Contains(content, testHex(start)+"00AA>") {
 		t.Errorf("%q is not drawn in %q", shortened, content)
 	}
 	if !strings.Contains(chart.getAltDescription(), name) {

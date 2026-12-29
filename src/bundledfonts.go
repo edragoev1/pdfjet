@@ -17,7 +17,8 @@ import (
 // The fonts PDFjet carries in itself, in resources/fonts, each family in a
 // folder of its name, with its license: IBM Plex Sans and Serif, from Thin to
 // Bold, and Cascadia Mono, from Light to Bold, as .otf, upright and
-// italic, for the European languages; and, in resources/fonts/world, IBM Plex Sans Arabic,
+// italic, and Arimo, Tinos and Cousine, Regular and Bold, upright and italic,
+// as wide as Helvetica, Times and Courier, for the European languages; and, in resources/fonts/world, IBM Plex Sans Arabic,
 // Hebrew and Thai, Thin to Bold, IBM Plex Sans JP, KR, SC and TC, Regular,
 // SemiBold and Bold, and Noto Sans of the scripts TextBlock shapes, Regular
 // and Bold, as .otf. All are under the SIL Open
@@ -211,9 +212,12 @@ const (
 	bundledSans = iota
 	bundledSerif
 	bundledMono
+	bundledArimo   // For Helvetica and Arial, as wide
+	bundledTinos   // For Times and Times New Roman
+	bundledCousine // For Courier and Courier New
 )
 
-var bundledFamilies = []string{"IBMPlexSans", "IBMPlexSerif", "CascadiaMono"}
+var bundledFamilies = []string{"IBMPlexSans", "IBMPlexSerif", "CascadiaMono", "Arimo", "Tinos", "Cousine"}
 
 // bundledFontsLeftOut tells whether the program is built with the tag
 // pdfjet_nofonts, without the fonts PDFjet carries.
@@ -241,12 +245,18 @@ var bundledWeights = [][]int{
 	{100, 300, 400, 450, 500, 600, 700},
 	{100, 300, 400, 450, 500, 600, 700},
 	{300, 400, 500, 600, 700},
+	{400, 700},
+	{400, 700},
+	{400, 700},
 }
 
 var bundledStyles = [][]string{
 	{"Thin", "Light", "Regular", "Text", "Medium", "SemiBold", "Bold"},
 	{"Thin", "Light", "Regular", "Text", "Medium", "SemiBold", "Bold"},
 	{"Light", "SemiLight", "Regular", "SemiBold", "Bold"},
+	{"Regular", "Bold"},
+	{"Regular", "Bold"},
+	{"Regular", "Bold"},
 }
 
 // bundledFontFile returns the name of a face of an SVG family, Family/File:
@@ -354,15 +364,19 @@ func bundledFamilyOf(fontFamily string) int {
 }
 
 // bundledFontNames are the names of the fonts of each family, in lower case:
-// the generic one, the core fonts and those that systems and charts name most.
+// the generic one and those that systems and charts name most, and the fonts
+// that Arimo, Tinos and Cousine are as wide as.
 var bundledFontNames = [][]string{
-	{"sans-serif", "helvetica", "arial", "system-ui", "-apple-system", "blinkmacsystemfont",
+	{"sans-serif", "system-ui", "-apple-system", "blinkmacsystemfont",
 		"segoe ui", "roboto", "verdana", "tahoma", "trebuchet ms", "open sans", "noto sans",
-		"liberation sans", "dejavu sans", "ibm plex sans", "inter"},
-	{"serif", "times", "times new roman", "georgia", "garamond", "cambria", "palatino",
-		"book antiqua", "liberation serif", "dejavu serif", "noto serif", "source serif 4",
+		"dejavu sans", "ibm plex sans", "inter"},
+	{"serif", "georgia", "garamond", "cambria", "palatino",
+		"book antiqua", "dejavu serif", "noto serif", "source serif 4",
 		"source serif pro", "ibm plex serif"},
-	{"monospace", "courier", "courier new", "consolas", "menlo", "monaco", "ui-monospace",
-		"sfmono-regular", "lucida console", "liberation mono", "dejavu sans mono",
+	{"monospace", "consolas", "menlo", "monaco", "ui-monospace",
+		"sfmono-regular", "lucida console", "dejavu sans mono",
 		"jetbrains mono", "ibm plex mono", "source code pro", "cascadia mono", "cascadia code"},
+	{"helvetica", "arial", "liberation sans", "arimo"},
+	{"times", "times new roman", "liberation serif", "tinos"},
+	{"courier", "courier new", "liberation mono", "cousine"},
 }

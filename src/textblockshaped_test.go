@@ -492,7 +492,7 @@ func TestAFallbackFontWithoutAFileIsLeftOut(t *testing.T) {
 	shaper := &testCountingShaper{testLetterShaper: testLetterShaper{font}}
 	page := NewPage(doc.pdf, letter.Portrait())
 	block := NewTextBlock(font, "कख").SetShaper(shaper)
-	block.SetFallbackFont(NewCoreFont(doc.pdf, corefont.Helvetica()))
+	block.SetFallbackFont(NewCoreFont(doc.pdf, corefont.Symbol()))
 	block.SetWidth(200)
 	block.DrawOn(page)
 	if len(shaper.files) != 1 || strings.Count(testContent(page), " cm /Fm") != 2 {

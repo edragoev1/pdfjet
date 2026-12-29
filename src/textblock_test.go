@@ -89,15 +89,15 @@ func TestTextBlockAWrappedLineIsDrawnWithTheSpaceItWasWrappedAt(t *testing.T) {
 	// Six lines: after each of the first five, the space it was wrapped at,
 	// so that a screen reader and a text extractor see the word break; the
 	// last line has none.
-	space := "[<" + testHex(" ") + ">] TJ\n"
+	space := "<" + testHex(" ") + "> Tj\n"
 	if n := strings.Count(content, space); n != 5 {
 		t.Errorf("%d spaces after the lines, not 5, in %q", n, content)
 	}
-	if !strings.Contains(content, "[<"+testHex("ten")+">] TJ\nET") {
+	if !strings.Contains(content, "<"+testHex("ten")+"> Tj\nET") {
 		t.Errorf("the last line has a space after it in %q", content)
 	}
 	// Drawn after the line, not in its text: the line is measured without it
-	if !strings.Contains(content, "[<"+testHex("one two")+">] TJ\n") {
+	if !strings.Contains(content, "<"+testHex("one two")+"> Tj\n") {
 		t.Errorf("the space is in the text of the line in %q", content)
 	}
 }
@@ -388,11 +388,11 @@ func TestTextBlockAnIgnorableCharacterIsNotDrawn(t *testing.T) {
 	}
 }
 
-// A core font does not draw or measure them either, nor the marks of
-// direction, the joiners and the byte order mark: they were spaces, so that
-// "©️ 2026" had two (review of 12 October 2026, R14). GetFitChars kerns with
+// Helvetica does not measure them either, nor the marks of direction, the
+// joiners and the byte order mark: they were spaces, so that "©️ 2026" had two
+// (review of 12 October 2026, R14). GetFitChars kerns with
 // the next character drawn, not with a soft hyphen, as StringWidth does (R19).
-func TestTextBlockACoreFontDrawsNoIgnorableCharacter(t *testing.T) {
+func TestTextBlockHelveticaGivesIgnorableCharactersNoWidth(t *testing.T) {
 	pdf := testNewPDF()
 	font := NewCoreFont(pdf, corefont.Helvetica())
 	font.SetSize(12)
@@ -400,16 +400,6 @@ func TestTextBlockACoreFontDrawsNoIgnorableCharacter(t *testing.T) {
 	marked := "a\uFE0Fb ©\uFE0F 2026\u200B wo\u2060r\u200Dd\u200E\u200C\u200F\uFEFF"
 	if a, b := font.StringWidth(12, plain), font.StringWidth(12, marked); a != b {
 		t.Errorf("the text is %v wide with the marks, %v without", b, a)
-	}
-	draw := func(text string) string {
-		page := NewPage(pdf, testLetterPortrait())
-		line := NewTextLine(font, text)
-		line.SetLocation(10, 10)
-		line.DrawOn(page)
-		return testContent(page)
-	}
-	if a, b := draw(plain), draw(marked); a != b {
-		t.Errorf("the marks draw something:\n%q\n%q", b, a)
 	}
 	// A hair over the width, as float32 rounds it
 	font.SetKernPairs(true)

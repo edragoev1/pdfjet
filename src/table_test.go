@@ -337,7 +337,6 @@ func TestTableMoreHeaderRowsThanRowsDrawsTheRows(t *testing.T) {
 }
 
 func TestTableInAPDFUADocumentIsTaggedAsATable(t *testing.T) {
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	doc.pdf.SetCompliance(compliance.PDF_UA_1).SetTitle("Test")
 	doc.pdf.SetTitle("Title")
@@ -381,7 +380,6 @@ func TestTableInAPDFUADocumentIsTaggedAsATable(t *testing.T) {
 }
 
 func TestTableTheLinkedMarkerOfAWrappedCellIsAFigure(t *testing.T) {
-	testAllowCoreFonts(t)
 	// The lines of a wrapped cell are one paragraph, and a figure drawn in
 	// it, as its linked marker, was made part of the paragraph, losing its
 	// element and its description (the review of 9 October 2026).
@@ -409,7 +407,6 @@ func TestTableTheLinkedMarkerOfAWrappedCellIsAFigure(t *testing.T) {
 }
 
 func TestTableHeaderRowsOnTheNextPagesAreArtifacts(t *testing.T) {
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	doc.pdf.SetCompliance(compliance.PDF_UA_1).SetTitle("Test")
 	doc.pdf.SetTitle("Title")
@@ -453,7 +450,6 @@ func TestTableIsNotTaggedInADocumentThatIsNotPDFUA(t *testing.T) {
 }
 
 func TestTableWithAPageLeftOutOfTheDocumentStillHasAStructureTree(t *testing.T) {
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	doc.pdf.SetCompliance(compliance.PDF_UA_1).SetTitle("Test")
 	doc.pdf.SetTitle("Title")
@@ -706,7 +702,6 @@ func TestTableAPageBreakKeepsTheRowsOfASpanTogether(t *testing.T) {
 }
 
 func TestTableACellThatSpansRowsSaysSoInAPDFUADocument(t *testing.T) {
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	doc.pdf.SetCompliance(compliance.PDF_UA_1).SetTitle("Test")
 	doc.pdf.SetTitle("Title")
@@ -1087,7 +1082,6 @@ func TestTableACellTallerThanAPageHoldsItsTextAndAPOfItOnEachPageAfter(t *testin
 	// A cell's text is the marked content of the cell, its TD, which is an
 	// element of the page it starts on: the lines on the next pages are a P
 	// of the cell there, one on each page, as an element is of one page.
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	doc.pdf.SetCompliance(compliance.PDF_UA_1).SetTitle("Test")
 	font := testHelvetica(doc.pdf)
@@ -1254,7 +1248,7 @@ func TestTableRowsKeptTogetherThatFitNoPageAreDrawnEachOnItsOwn(t *testing.T) {
 
 // testYOf returns the y of the baseline of the text on the page, or NaN.
 func testYOf(page *Page, text string) float32 {
-	re := regexp.MustCompile(`[-0-9.]+ ([-0-9.]+) Td\n(?:/F\d+ [0-9.]+ Tf\n)?\[<` + testHex(text) + `>\] TJ`)
+	re := regexp.MustCompile(`[-0-9.]+ ([-0-9.]+) Td\n(?:/F\d+ [0-9.]+ Tf\n)?<` + testHex(text) + `> Tj`)
 	m := re.FindStringSubmatch(testContent(page))
 	if m == nil {
 		return float32(math.NaN())
@@ -1328,7 +1322,6 @@ func TestTableAFooterRowThatWrapsIsDrawnWholeOnEveryPage(t *testing.T) {
 }
 
 func TestTableTheFooterRowsBeforeTheEndOfTheTableAreArtifacts(t *testing.T) {
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	doc.pdf.SetCompliance(compliance.PDF_UA_1).SetTitle("Test")
 	doc.pdf.SetTitle("Title")

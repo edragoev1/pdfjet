@@ -15,6 +15,7 @@ import (
 
 	"github.com/edragoev1/pdfjet/v9/src/cjkfont"
 	"github.com/edragoev1/pdfjet/v9/src/compliance"
+	"github.com/edragoev1/pdfjet/v9/src/corefont"
 	"github.com/edragoev1/pdfjet/v9/src/encryption"
 	"github.com/edragoev1/pdfjet/v9/src/letter"
 	"github.com/edragoev1/pdfjet/v9/src/pagesize"
@@ -294,7 +295,7 @@ func TestMisuseAStampIsCompletedOnceBeforeItIsDrawn(t *testing.T) {
 func TestMisuseStampTextAddsItsFont(t *testing.T) {
 	doc := testNewDoc()
 	font := NewFontFromFile(doc.pdf, testRepoPath(t, "fonts/IBMPlexSans/IBMPlexSans-Regular.otf"))
-	core := testHelvetica(doc.pdf)
+	core := NewCoreFont(doc.pdf, corefont.Symbol())
 	stamp := NewStamp(doc.pdf).SetSize(100, 50)
 	stamp.DrawText(core, 12, 5, 20, "Paid")
 	testRecorded(t, doc.pdf, "A stamp draws text with an embedded font, not a core or CJK font.")

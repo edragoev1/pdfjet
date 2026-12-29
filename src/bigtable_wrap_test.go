@@ -190,7 +190,6 @@ func TestBigTableWrapARowThatDoesNotFitStartsTheNextPage(t *testing.T) {
 // line ending in the mark, and the cell of a PDF/UA document keeps the whole
 // of its text.
 func TestBigTableWrapARowTallerThanAPageIsCutAndItsCellKeepsTheText(t *testing.T) {
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	doc.pdf.SetCompliance(compliance.PDF_UA_1).SetTitle("Test")
 	font := NewCoreFont(doc.pdf, corefont.Helvetica())

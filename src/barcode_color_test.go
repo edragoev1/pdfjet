@@ -39,10 +39,20 @@ func testNewBarcodePage() *pdfjet.Page {
 	return pdfjet.NewPage(pdf, letter.Portrait())
 }
 
+// testGlyphs returns ASCII text as Helvetica draws it: the numbers of its
+// glyphs in Arimo, 29 less than the characters.
+func testGlyphs(text string) string {
+	var buf strings.Builder
+	for _, c := range []byte(text) {
+		fmt.Fprintf(&buf, "%04X", int(c)-29)
+	}
+	return buf.String()
+}
+
 // testBarcodeFillColorBefore returns the fill color set last before the text,
 // drawn in a core font, as its operator, for example "1 1 1 rg".
 func testBarcodeFillColorBefore(content, text string) string {
-	i := strings.Index(content, "<"+fmt.Sprintf("%X", []byte(text))+">")
+	i := strings.Index(content, "<"+testGlyphs(text)+">")
 	if i == -1 {
 		return ""
 	}
@@ -129,7 +139,7 @@ func TestBarcodeColorEveryLinearBarcodeDrawsInItsColorInEveryDirection(t *testin
 	testDrawLinearBarcodes(&navy, func(name, content string) {
 		colors := testBarcodeColors(content)
 		if !slices.Contains(colors, testNavyStroke) || !slices.Contains(colors, testNavyFill) ||
-			!strings.Contains(content, "] TJ") {
+			!strings.Contains(content, "> Tj") {
 			t.Errorf("%s: not drawn in navy with its text: %q", name, colors)
 		}
 		for _, operator := range colors {

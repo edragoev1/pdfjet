@@ -19,6 +19,7 @@ import (
 
 	"github.com/edragoev1/pdfjet/v9/src/cjkfont"
 	"github.com/edragoev1/pdfjet/v9/src/compliance"
+	"github.com/edragoev1/pdfjet/v9/src/corefont"
 	"github.com/edragoev1/pdfjet/v9/src/encryption"
 	"github.com/edragoev1/pdfjet/v9/src/letter"
 	"github.com/edragoev1/pdfjet/v9/src/relationship"
@@ -44,7 +45,6 @@ func testWriterDoc(t *testing.T, level compliance.Compliance, draw func(pdf *PDF
 }
 
 func TestWriterAPDFAOfLevelBIsNotTagged(t *testing.T) {
-	testAllowCoreFonts(t)
 	for _, level := range []compliance.Compliance{
 		compliance.PDF_A_1B, compliance.PDF_A_2B, compliance.PDF_A_3B} {
 		raw := testWriterDoc(t, level, nil)
@@ -197,7 +197,6 @@ func TestWriterAnEmbeddedFileIsNamedWithoutItsFolders(t *testing.T) {
 }
 
 func TestWriterEveryAnnotationIsPrintedAndHasAnAppearance(t *testing.T) {
-	testAllowCoreFonts(t)
 	for _, level := range []compliance.Compliance{compliance.PDF_1_7, compliance.PDF_A_2B, compliance.PDF_A_3A} {
 		raw := testWriterDoc(t, level, testAnnotations)
 		want := 5
@@ -278,7 +277,6 @@ func TestWriterAShapeThatIsNotOpaqueIsDrawnWithItsOpacity(t *testing.T) {
 }
 
 func TestWriterAPDFA1DrawsAShapeThatIsNotOpaqueOpaque(t *testing.T) {
-	testAllowCoreFonts(t)
 	// PDF/A-1 has no transparency: the opacity is ignored there, and kept in
 	// the other levels.
 	for _, level := range []compliance.Compliance{
@@ -311,7 +309,6 @@ func TestWriterALinkToADestinationTheDocumentDoesNotHaveIsRefused(t *testing.T) 
 }
 
 func TestWriterTheTypesOfPDF20AreMappedInTheRoleMap(t *testing.T) {
-	testAllowCoreFonts(t)
 	raw := testWriterDoc(t, compliance.PDF_UA_1, nil)
 	if strings.Contains(raw, "/RoleMap") {
 		t.Error("a role map with no type to map")
@@ -522,7 +519,6 @@ func TestWriterTheFontFileRefersToItsMetadataWhoseNoticeIsEscaped(t *testing.T) 
 }
 
 func TestWriterAPDFA1MapsTheElementOfAnAnnotationToASpan(t *testing.T) {
-	testAllowCoreFonts(t)
 	// PDF/A-1, of PDF 1.4, does not know the type Annot, of PDF 1.5: it is
 	// role-mapped there (veraPDF, PDF/A-1 6.8.3.4), and not in PDF/A-2.
 	for _, level := range []compliance.Compliance{compliance.PDF_A_1A, compliance.PDF_A_2A} {
@@ -557,12 +553,14 @@ func TestWriterACompliantDocumentRefusesWhatItCannotBe(t *testing.T) {
 		}
 	}
 	for _, level := range []compliance.Compliance{compliance.PDF_UA_1, compliance.PDF_A_1B, compliance.PDF_A_3A} {
-		err := complete(level, text(testHelvetica))
-		if err == nil || !strings.Contains(err.Error(), "The font Helvetica is not embedded") {
-			t.Errorf("%v: Helvetica: %v", level, err)
+		err := complete(level, text(func(pdf *PDF) *Font { return NewCoreFont(pdf, corefont.Symbol()) }))
+		if err == nil || !strings.Contains(err.Error(), "The font Symbol is not embedded") {
+			t.Errorf("%v: Symbol: %v", level, err)
 		}
-		if err := complete(level, text(testPlexSans)); err != nil {
-			t.Errorf("%v: IBM Plex Sans: %v", level, err)
+		for _, font := range []func(pdf *PDF) *Font{testPlexSans, testHelvetica} {
+			if err := complete(level, text(font)); err != nil {
+				t.Errorf("%v: an embedded font: %v", level, err)
+			}
 		}
 	}
 	attach := func(pdf *PDF, page *Page) {
@@ -700,7 +698,6 @@ func TestWriterTheNameOfTheLayersIsEncrypted(t *testing.T) {
 // asks of it, in the document's metadata and a font's (review of 11 October
 // 2026, #28).
 func TestWriterTheXMPPacketHasItsBeginAttribute(t *testing.T) {
-	testAllowCoreFonts(t)
 	raw := testWriterDoc(t, compliance.PDF_UA_1, nil)
 	header := "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
 	if !strings.Contains(raw, header) || strings.Contains(raw, "<?xpacket id=") {
@@ -747,7 +744,6 @@ func TestWriterAPolygonIsRefusedInPDFA1(t *testing.T) {
 func TestWriterAFigureInAParagraphDrawnWordByWordIsInItsK(t *testing.T) {
 	// A Figure in a composite text line was a kid of its P that the P's /K,
 	// written from its words, left out: no screen reader reached it.
-	testAllowCoreFonts(t)
 	var figure int
 	raw := testWriterDoc(t, compliance.PDF_UA_1, func(pdf *PDF, page *Page) {
 		font := testHelvetica(pdf)
@@ -791,7 +787,6 @@ func TestWriterAFigureThatWrapsIsOneFigure(t *testing.T) {
 	// A Figure text line that wraps across rows was a Figure for each row,
 	// or each word, each with the description of the whole line, which a
 	// screen reader read again for each.
-	testAllowCoreFonts(t)
 	for _, name := range []string{"TextFrame", "TextColumn"} {
 		var figures []*structElement
 		raw := testWriterDoc(t, compliance.PDF_UA_1, func(pdf *PDF, page *Page) {

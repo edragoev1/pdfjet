@@ -6,8 +6,6 @@
 package pdfjet
 
 import (
-	"bytes"
-	"encoding/hex"
 	"fmt"
 	"math"
 	"regexp"
@@ -374,7 +372,6 @@ func TestTextFrameAJustifiedParagraphLeavesItsLastRowAsItIs(t *testing.T) {
 }
 
 func TestTextFrameParagraphsWithALabelAreAList(t *testing.T) {
-	testAllowCoreFonts(t)
 	// The label of an item is drawn where the item begins, so that it reads
 	// before the text of the item and not after all of the text.
 	doc := testNewDoc()
@@ -903,12 +900,12 @@ func TestTextFrameCutsAWordWhereTextBlockDoes(t *testing.T) {
 func TestTextFrameBreaksAWordAtASoftHyphen(t *testing.T) {
 	font := testHelvetica(testNewPDF())
 	content := testDrawJoined(testSoftHyphenWidth(font), nil, testSoftHyphenWord)
-	donaudampf := strings.ToUpper(fmt.Sprintf("%x", "Donaudampf-"))
+	donaudampf := testHex("Donaudampf-")
 	if !strings.Contains(content, donaudampf) {
 		t.Errorf("no row of Donaudampf-: %s", content)
 	}
 	for _, match := range regexp.MustCompile(`<([0-9A-F]+)>`).FindAllStringSubmatch(content, -1) {
-		if drawn, _ := hex.DecodeString(match[1]); bytes.IndexByte(drawn, 0xAD) != -1 {
+		if strings.ContainsRune(testUnhex(match[1]), 0xAD) {
 			t.Errorf("a soft hyphen is drawn: %s", content)
 		}
 	}
@@ -921,15 +918,14 @@ type testRow struct {
 	text string
 }
 
-// testRowsOf returns the rows of text that a core font drew on the page, one
+// testRowsOf returns the rows of text that Helvetica drew on the page, one
 // text line each, in the order they were drawn.
 func testRowsOf(page *Page) []testRow {
 	var rows []testRow
-	pattern := regexp.MustCompile(`([0-9.]+) ([0-9.]+) Td\n\[<([0-9A-F]*)>\] TJ`)
+	pattern := regexp.MustCompile(`([0-9.]+) ([0-9.]+) Td\n<([0-9A-F]*)> Tj`)
 	for _, m := range pattern.FindAllStringSubmatch(testContent(page), -1) {
 		y, _ := strconv.ParseFloat(m[2], 32)
-		text, _ := hex.DecodeString(m[3])
-		rows = append(rows, testRow{page.height - float32(y), string(text)})
+		rows = append(rows, testRow{page.height - float32(y), testUnhex(m[3])})
 	}
 	return rows
 }

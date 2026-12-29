@@ -737,24 +737,8 @@ func (page *Page) drawASCIIString(font *Font, text string) {
 	if len(runes) == 0 {
 		return
 	}
-	// The code of each character is looked up once, as the next one of the
-	// kerning pair before it is the first one of the pair after it.
-	c1 := font.coreFontCode(runes[0])
-	for i := range runes {
-		page.appendByteAsHex(byte(c1))
-		if i == len(runes)-1 {
-			break
-		}
-		c2 := font.coreFontCode(runes[i+1])
-		if font.kernPairs {
-			kerning := font.kerning(c1, c2)
-			if kerning != 0 {
-				page.appendString(">")
-				page.appendInteger(-kerning)
-				page.appendString("<")
-			}
-		}
-		c1 = c2
+	for _, c := range runes {
+		page.appendByteAsHex(byte(font.coreFontCode(c)))
 	}
 }
 
@@ -2761,7 +2745,9 @@ func (page *Page) drawWord(font *Font, buf *strings.Builder, brush [3]float32, c
 		}
 
 		if font.isCoreFont {
-			page.drawASCIIWord(font, buf.String())
+			page.appendString("[<")
+			page.drawASCIIString(font, buf.String())
+			page.appendString(">] TJ\n")
 		} else {
 			page.appendString("<")
 			page.drawUnicodeString(font, buf.String())
@@ -2770,31 +2756,6 @@ func (page *Page) drawWord(font *Font, buf *strings.Builder, brush [3]float32, c
 
 		buf.Reset()
 	}
-}
-
-// drawASCIIWord draws a word of colored text in a core font in a TJ array of
-// its own, moved first by the kerning of the pair it starts with the last
-// character of the word before it: StringWidth measures the whole text, and
-// "Y." with a colored "Y" was drawn wider than it measured, as each word was
-// kerned on its own (the review of 28 October 2026).
-func (page *Page) drawASCIIWord(font *Font, text string) {
-	page.appendString("[")
-	if font.kernPairs {
-		runes := font.withoutIgnorables([]rune(text))
-		if len(runes) > 0 {
-			c1 := font.coreFontCode(runes[0])
-			if page.kernFont == font && page.kernPrevious >= 0 {
-				if kerning := font.kerning(page.kernPrevious, c1); kerning != 0 {
-					page.appendInteger(-kerning)
-				}
-			}
-			page.kernFont = font
-			page.kernPrevious = font.coreFontCode(runes[len(runes)-1])
-		}
-	}
-	page.appendString("<")
-	page.drawASCIIString(font, text)
-	page.appendString(">] TJ\n")
 }
 
 func (page *Page) drawColoredString(font *Font, str string, brush [3]float32, colors map[string]int32) {

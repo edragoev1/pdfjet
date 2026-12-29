@@ -872,16 +872,6 @@ func TestSVGImageTheFontShorthandSetsTheSizeAndTheWeight(t *testing.T) {
 	}
 }
 
-func TestSVGImageACoreFontDrawsTheMinusSignAsAHyphenMinus(t *testing.T) {
-	pdf := testNewPDF()
-	page := NewPage(pdf, letter.Portrait())
-	testNewSVG(t, "<svg width=\"200\" height=\"100\"><text y=\"20\">−5</text></svg>").
-		SetFont(testHelvetica(pdf)).DrawOn(page)
-	if content := testContent(page); !strings.Contains(content, "[<2D35>] TJ") {
-		t.Errorf("content %q", content)
-	}
-}
-
 func TestSVGImageTheFamilyTheWeightAndTheStyleChooseTheFontPDFjetCarries(t *testing.T) {
 	pdf := testNewPDF()
 	page := NewPage(pdf, letter.Portrait())
@@ -898,8 +888,8 @@ func TestSVGImageTheFamilyTheWeightAndTheStyleChooseTheFontPDFjetCarries(t *test
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	want := []string{"CascadiaMono/CascadiaMono-Bold.otf", "IBMPlexSans/IBMPlexSans-Bold.otf",
-		"IBMPlexSans/IBMPlexSans-Regular.otf", "IBMPlexSerif/IBMPlexSerif-SemiBoldItalic.otf"}
+	want := []string{"Arimo/Arimo-Regular.otf", "Cousine/Cousine-Bold.otf", "IBMPlexSans/IBMPlexSans-Bold.otf",
+		"IBMPlexSerif/IBMPlexSerif-SemiBoldItalic.otf", "Tinos/Tinos-BoldItalic.otf"}
 	if strings.Join(names, " ") != strings.Join(want, " ") {
 		t.Errorf("the fonts %v", names)
 	}

@@ -131,7 +131,6 @@ func TestWordProcessorLayoutTheFirstRowsOfFramesSideBySideAreLevel(t *testing.T)
 }
 
 func TestWordProcessorLayoutListsHangAndTheNumberedAreTaggedSo(t *testing.T) {
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	doc.pdf.SetCompliance(compliance.PDF_UA_1).SetTitle("Test")
 	font := testHelvetica(doc.pdf)

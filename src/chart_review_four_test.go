@@ -165,7 +165,7 @@ func TestBarChartCategoriesStayInsideTheChart(t *testing.T) {
 	chart := testBarChart(pdf).SetCategories("a", "b", "c", "d", "e", "f", "the last one")
 	chart.AddSeries("", []float32{1, 2, 3, 4, 5, 6, 7})
 	content := testDrawBarChart(t, chart, page)
-	if end := testEndOf(t, content, font, "the last one"); end > 350 {
+	if end := testEndOf(t, content, font, "the last one"); end > 350.01 { // The place is written to 0.01
 		t.Errorf("the last category ends at %v", end)
 	}
 }

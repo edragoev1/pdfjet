@@ -208,7 +208,6 @@ func TestMarkdownAdditionsEveryLineEndingIsOne(t *testing.T) {
 }
 
 func TestMarkdownAdditionsATextFrameStartsARowAtABreak(t *testing.T) {
-	testAllowCoreFonts(t)
 	pdf := testNewPDF()
 	page := NewPage(pdf, letter.Portrait())
 	markup := testAdditionsMarkup(pdf)
@@ -244,7 +243,6 @@ func TestMarkdownAdditionsEntitiesAreTheirCharacters(t *testing.T) {
 }
 
 func TestMarkdownAdditionsABrInATableCellBreaksItsLine(t *testing.T) {
-	testAllowCoreFonts(t)
 	pdf := testNewPDF()
 	font := testHelvetica(pdf)
 	pages := make([]*Page, 0)
@@ -263,7 +261,6 @@ func TestMarkdownAdditionsABrInATableCellBreaksItsLine(t *testing.T) {
 }
 
 func TestMarkdownAdditionsTheParagraphOfAMarkdownTextKeepsItsBreaks(t *testing.T) {
-	testAllowCoreFonts(t)
 	pdf := testNewPDF()
 	font := testHelvetica(pdf)
 	pages := make([]*Page, 0)
@@ -297,7 +294,6 @@ func testMarkdownOutline(t *testing.T, pdf []byte) []string {
 // testMarkdownPDFOf returns the PDF of the text drawn as Markdown, in a
 // document that is not tagged.
 func testMarkdownPDFOf(t *testing.T, text string) []byte {
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	font := testHelvetica(doc.pdf)
 	pages := make([]*Page, 0)
@@ -320,7 +316,6 @@ func TestMarkdownAdditionsTheHeadingsOfAnUntaggedDocumentAreItsBookmarks(t *test
 }
 
 func TestMarkdownAdditionsADocumentWithBookmarksOfItsOwnKeepsThem(t *testing.T) {
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	font := testHelvetica(doc.pdf)
 	pages := make([]*Page, 0)

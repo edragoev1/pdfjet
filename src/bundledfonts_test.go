@@ -42,6 +42,7 @@ import (
 // of them, which the library has.
 
 var testFontPackages = []string{
+	"Arimo", "Tinos", "Cousine",
 	"IBMPlexMath", "IBMPlexMono", "IBMPlexSans", "IBMPlexSansArabic", "IBMPlexSansHebrew",
 	"IBMPlexSansJP", "IBMPlexSansKR", "IBMPlexSansSC", "IBMPlexSansTC", "IBMPlexSansThai",
 	"IBMPlexSerif", "JetBrainsMono", "CascadiaMono", "SourceSerif4", "NotoSans",
@@ -101,8 +102,8 @@ func TestBundledFontsEveryFontCarriedHasAConstantAndEveryConstantNotDeprecatedIs
 		}
 	}
 	slices.Sort(carried)
-	if len(carried) != 97 {
-		t.Fatalf("%d fonts carried, not 97", len(carried))
+	if len(carried) != 109 {
+		t.Fatalf("%d fonts carried, not 109", len(carried))
 	}
 	var constants []string
 	deprecated := 0

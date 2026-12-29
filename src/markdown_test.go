@@ -93,7 +93,6 @@ func TestMarkdownAnEmptyTextNeedsNoPage(t *testing.T) {
 }
 
 func TestMarkdownEveryBlockIsTaggedForPDFUA(t *testing.T) {
-	testAllowCoreFonts(t)
 	drawn := testDrawMarkdown("# Title\n\nText with **bold**.\n\n- one\n- two\n\n> quoted\n\n"+
 		"```\ncode\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n---\n\n## Next", "")
 	if len(drawn.pages) != 1 {
@@ -104,7 +103,6 @@ func TestMarkdownEveryBlockIsTaggedForPDFUA(t *testing.T) {
 }
 
 func TestMarkdownTasksAreLabeledByTheirBoxes(t *testing.T) {
-	testAllowCoreFonts(t)
 	drawn := testDrawMarkdown("- [x] done\n- [ ] open\n- plain", "")
 	testAssertStructures(t, drawn, "L", 1, "LI", 3, "Lbl", 3, "LBody", 3)
 	// The boxes are read as ☑ and ☐, in UTF-16BE, their actual text and their
@@ -128,14 +126,12 @@ func TestMarkdownATransparentCheckColorKeepsTheGreen(t *testing.T) {
 }
 
 func TestMarkdownHeadingLevelsSkipNone(t *testing.T) {
-	testAllowCoreFonts(t)
 	// A text that starts at ### and goes on to ##### is H1, then H2.
 	drawn := testDrawMarkdown("### Three\n\n##### Five\n\n# One", "")
 	testAssertStructures(t, drawn, "H1", 2, "H2", 1, "H3", 0)
 }
 
 func TestMarkdownTheTextFlowsOntoAsManyPagesAsItNeeds(t *testing.T) {
-	testAllowCoreFonts(t)
 	var text strings.Builder
 	text.WriteString("# A long text\n\n")
 	for i := 0; i < 150; i++ {
@@ -162,7 +158,6 @@ func TestMarkdownTheTextFlowsOntoAsManyPagesAsItNeeds(t *testing.T) {
 }
 
 func TestMarkdownAListOverPagesIsOneList(t *testing.T) {
-	testAllowCoreFonts(t)
 	var text strings.Builder
 	for i := 0; i < 80; i++ {
 		text.WriteString("- item " + strconv.Itoa(i) + "\n")
@@ -177,7 +172,6 @@ func TestMarkdownAListOverPagesIsOneList(t *testing.T) {
 // A page the list goes on from is left outside it: a footer drawn there afterwards is not in the list
 // (PDF/UA-1, 7.2-19: md2pdf's footer was a P inside the L).
 func TestMarkdownAPageTheListGoesOnFromIsLeftOutsideIt(t *testing.T) {
-	testAllowCoreFonts(t)
 	var text strings.Builder
 	for i := 0; i < 80; i++ {
 		text.WriteString("- item " + strconv.Itoa(i) + "\n")
@@ -208,7 +202,6 @@ func testFontBefore(t *testing.T, content, text string) string {
 // A whole cell in bold is drawn in the bold font, as the header is, so that a
 // table can mark a value; a cell of mixed emphasis stays regular.
 func TestMarkdownATableCellInOneEmphasisIsDrawnInItsFont(t *testing.T) {
-	testAllowCoreFonts(t)
 	drawn := testDrawMarkdown("| N | V |\n|---|---:|\n| a | 15 |\n| b | **25** |\n| c | **7** 8 |", "")
 	content := drawn.contents[0]
 	header := testFontBefore(t, content, "V")
@@ -227,7 +220,6 @@ func TestMarkdownATableCellInOneEmphasisIsDrawnInItsFont(t *testing.T) {
 // A cell that starts with a check mark is green, as a table of features marks
 // what each has; a header and other cells are not.
 func TestMarkdownATableCellThatStartsWithACheckMarkIsInTheCheckColor(t *testing.T) {
-	testAllowCoreFonts(t)
 	green := testFillOf(0x1A7F37)
 	red := testFillOf(0xFF0000)
 	table := "| Feature | \u2713 |\n|---|---|\n| Tables | \u2713 |\n| SVG | \u2713 with a module |\n| Charts | no |"
@@ -289,7 +281,6 @@ func testMarkdownPagesOf(drawn *testMarkdownDrawn, text string) []int {
 // first row and its last; at some length of the text it is moved to the next
 // page, which shows the rule at work.
 func TestMarkdownATableThatFitsOnAPageIsNotSplit(t *testing.T) {
-	testAllowCoreFonts(t)
 	moved := false
 	for k := 0; k <= 60; k++ {
 		drawn := testDrawMarkdown(testFillerAndTable(k, "", 8), "")
@@ -309,7 +300,6 @@ func TestMarkdownATableThatFitsOnAPageIsNotSplit(t *testing.T) {
 }
 
 func TestMarkdownAParagraphThatEndsInAColonStaysWithItsTable(t *testing.T) {
-	testAllowCoreFonts(t)
 	moved := false
 	for k := 0; k <= 60; k++ {
 		drawn := testDrawMarkdown(testFillerAndTable(k, "555:", 8), "")
@@ -338,7 +328,6 @@ func TestMarkdownAParagraphThatEndsInAColonStaysWithItsTable(t *testing.T) {
 // with the paragraph at the bottom of the page whenever the table moved to
 // the next (14 November 2026).
 func TestMarkdownAHeadingStaysWithItsTableWithAShortParagraphOrNone(t *testing.T) {
-	testAllowCoreFonts(t)
 	for _, leadIn := range []string{"## H7", "## H7\n\n555", "## H7\n\n555:"} {
 		for k := 0; k <= 60; k++ {
 			drawn := testDrawMarkdown(testFillerAndTable(k, leadIn, 8), "")
@@ -354,7 +343,6 @@ func TestMarkdownAHeadingStaysWithItsTableWithAShortParagraphOrNone(t *testing.T
 }
 
 func TestMarkdownAHeadingStaysWithALeadInAndItsTable(t *testing.T) {
-	testAllowCoreFonts(t)
 	moved := false
 	for k := 0; k <= 60; k++ {
 		drawn := testDrawMarkdown(testFillerAndTable(k, "## H7\n\n555:", 8), "")
@@ -377,7 +365,6 @@ func TestMarkdownAHeadingStaysWithALeadInAndItsTable(t *testing.T) {
 }
 
 func TestMarkdownATableLongerThanAPageStillStartsWhereItIs(t *testing.T) {
-	testAllowCoreFonts(t)
 	drawn := testDrawMarkdown(testFillerAndTable(3, "", 120), "")
 	if !slices.Equal(testMarkdownPagesOf(drawn, "p2"), []int{0}) || testMarkdownPagesOf(drawn, "r1")[0] != 0 {
 		t.Error("the long table does not start after the text")
@@ -391,7 +378,6 @@ func TestMarkdownATableLongerThanAPageStillStartsWhereItIs(t *testing.T) {
 // table: near the text's right margin, 72 pt from the edge of the page, only
 // when the tables are as wide as the text.
 func TestMarkdownATableIsAsWideAsTheTextWhenSet(t *testing.T) {
-	testAllowCoreFonts(t)
 	text := "| N | V |\n|---|---:|\n| a | 15 |"
 	narrow := testPositionOf(t, testDrawMarkdown(text, "").contents[0], "V")[0]
 	wide := testPositionOf(t, testDrawMarkdownWith(text, "", func(markdown *Markdown) {
@@ -406,7 +392,6 @@ func TestMarkdownATableIsAsWideAsTheTextWhenSet(t *testing.T) {
 }
 
 func TestMarkdownATableGoesOnOnTheNextPageWithItsHeaderRow(t *testing.T) {
-	testAllowCoreFonts(t)
 	// Letters of the core fonts that are kerned are drawn apart, so the
 	// header is one letter a column.
 	var text strings.Builder
@@ -430,12 +415,11 @@ func TestMarkdownATableGoesOnOnTheNextPageWithItsHeaderRow(t *testing.T) {
 }
 
 func TestMarkdownImagesAreReadOnlyFromTheImageDirectory(t *testing.T) {
-	testAllowCoreFonts(t)
 	text := "![Circles](circles.png)"
 	// With no directory, the image's text is drawn instead.
 	drawn := testDrawMarkdown(text, "")
 	testAssertStructures(t, drawn, "Figure", 0)
-	if !strings.Contains(drawn.text, testHex("Circles")) {
+	if !strings.Contains(drawn.text, testHexItalic("Circles")) {
 		t.Error("the text of the image is not drawn")
 	}
 	// From the directory, the image is a figure.
@@ -454,14 +438,13 @@ func TestMarkdownImagesAreReadOnlyFromTheImageDirectory(t *testing.T) {
 		if n := testCountStructures(drawn.pdf, "Figure"); n != 0 {
 			t.Errorf("%s: %d figures", source, n)
 		}
-		if !strings.Contains(drawn.text, testHex("Not read")) {
+		if !strings.Contains(drawn.text, testHexItalic("Not read")) {
 			t.Errorf("%s: the text is not drawn", source)
 		}
 	}
 }
 
 func TestMarkdownCodeKeepsItsLinesAndGoesOnOnTheNextPage(t *testing.T) {
-	testAllowCoreFonts(t)
 	var text strings.Builder
 	text.WriteString("```\n")
 	for i := 0; i < 90; i++ {
@@ -481,7 +464,6 @@ func TestMarkdownCodeKeepsItsLinesAndGoesOnOnTheNextPage(t *testing.T) {
 }
 
 func TestMarkdownNumberedListsStartAtTheirFirstNumber(t *testing.T) {
-	testAllowCoreFonts(t)
 	drawn := testDrawMarkdown("3. three\n4. four", "")
 	if !strings.Contains(drawn.text, testHex("3.")) || !strings.Contains(drawn.text, testHex("4.")) {
 		t.Error("the labels are not 3. and 4.")
@@ -492,7 +474,6 @@ func TestMarkdownNumberedListsStartAtTheirFirstNumber(t *testing.T) {
 }
 
 func TestMarkdownHTMLIsDrawnAsText(t *testing.T) {
-	testAllowCoreFonts(t)
 	drawn := testDrawMarkdown("<b>not bold</b>", "")
 	if !strings.Contains(drawn.text, testHex("<b>not")) {
 		t.Error("the HTML is not drawn as text")
@@ -504,7 +485,6 @@ func TestMarkdownHTMLIsDrawnAsText(t *testing.T) {
 // header of 64 columns over rows of "|" made 64 cells of a row of 2 bytes,
 // 895 MB from 64 KB (review of 12 October 2026, R33).
 func TestMarkdownATableTooWideOrTooLargeIsAnError(t *testing.T) {
-	testAllowCoreFonts(t)
 	draw := func(text string) error {
 		pdf := testNewPDF()
 		font := NewCoreFont(pdf, corefont.Helvetica())
@@ -533,7 +513,6 @@ func TestMarkdownATableTooWideOrTooLargeIsAnError(t *testing.T) {
 }
 
 func TestMarkdownLongCodeLinesAreCutInLinearTime(t *testing.T) {
-	testAllowCoreFonts(t)
 	var line strings.Builder
 	for i := 0; i < 200000; i++ {
 		line.WriteByte(byte('a' + i%26))
@@ -552,7 +531,6 @@ func TestMarkdownLongCodeLinesAreCutInLinearTime(t *testing.T) {
 // headings after it to the end of the run, and 5,000 took 40 seconds (the
 // review of 28 October 2026).
 func TestMarkdownARunOfHeadingsIsLaidOutInLinearTime(t *testing.T) {
-	testAllowCoreFonts(t)
 	text := strings.Repeat("# h\n", 5000)
 	var drawn *testMarkdownDrawn
 	elapsed := testShortest(5*time.Second, func() { drawn = testDrawMarkdown(text, "") })
@@ -582,7 +560,6 @@ func TestMarkdownACodeLineOfOneColumnKeepsItsSurrogatePairs(t *testing.T) {
 // there is not split, and a lead-in there keeps its table. A short table after
 // a lead-in stays with it, and a heading with a table right under it.
 func TestMarkdownBlocksKeepTheRoomTheyNeed(t *testing.T) {
-	testAllowCoreFonts(t) // What the document tags, in a core font
 	for k := 0; k <= 60; k++ {
 		filler := testFillerAndTable(k, "", 0)
 		filler = filler[:strings.Index(filler, "| N |")]
@@ -608,7 +585,6 @@ func TestMarkdownBlocksKeepTheRoomTheyNeed(t *testing.T) {
 // A heading of two lines is kept whole on its page, with a line of the text
 // after it; it was kept by its first line.
 func TestMarkdownAHeadingOfTwoLinesIsKeptWhole(t *testing.T) {
-	testAllowCoreFonts(t) // What the document tags, in a core font
 	heading := "# Alpha" + strings.Repeat(" word", 12) + " Omega\n\nThe text after it.\n"
 	for k := 0; k <= 60; k++ {
 		filler := testFillerAndTable(k, "", 0)
@@ -626,7 +602,6 @@ func TestMarkdownAHeadingOfTwoLinesIsKeptWhole(t *testing.T) {
 // interrupts a paragraph, as in GitHub's Markdown. An empty block of code is
 // drawn as nothing.
 func TestMarkdownAnEmptyHeadingATableAfterALineAndEmptyCode(t *testing.T) {
-	testAllowCoreFonts(t) // What the document tags, in a core font
 	testAssertStructures(t, testDrawMarkdown("#\n\n## Intro\n\nText.\n", ""), "H1", 1, "H2", 0)
 	// Nor does one whose text draws nothing: it took the H1 that was not
 	// drawn (the review of 28 October 2026)
@@ -639,7 +614,6 @@ func TestMarkdownAnEmptyHeadingATableAfterALineAndEmptyCode(t *testing.T) {
 // A table split inside a quote has the quote's bar on every page it is on:
 // the bar stopped where it started, and the pages between had none.
 func TestMarkdownASplitTableInAQuoteHasItsBarOnEveryPage(t *testing.T) {
-	testAllowCoreFonts(t) // What the document tags, in a core font
 	var text strings.Builder
 	text.WriteString("> | N | V |\n> |---|---|\n")
 	for r := 1; r <= 160; r++ {
@@ -695,7 +669,6 @@ func TestMarkdownATallHeaderOfATableStaysOnThePage(t *testing.T) {
 
 // Code in a table is smaller than the text, and its baseline is the row's.
 func TestMarkdownTheCodeOfATableCellIsOnTheBaselineOfItsRow(t *testing.T) {
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	regular := NewCoreFont(doc.pdf, corefont.Helvetica()).SetSize(11.0)
 	code := NewCoreFont(doc.pdf, corefont.Courier()).SetSize(7.0)
@@ -714,7 +687,6 @@ func TestMarkdownTheCodeOfATableCellIsOnTheBaselineOfItsRow(t *testing.T) {
 // which a program built without them has not: it failed there
 // (pdfjet.com's Markdown to PDF, 21 November 2026).
 func TestMarkdownSVGTextInTheDocumentsFonts(t *testing.T) {
-	testAllowCoreFonts(t)
 	directory := t.TempDir()
 	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">` +
 		`<text x="10" y="40">Label</text><text x="10" y="80" font-weight="bold">Strong</text></svg>`
@@ -729,7 +701,7 @@ func TestMarkdownSVGTextInTheDocumentsFonts(t *testing.T) {
 	if strings.Contains(drawn.pdf, "IBMPlexSans") {
 		t.Error("the text of the SVG is in a font PDFjet carries, not the document's")
 	}
-	if !strings.Contains(drawn.pdf, "/BaseFont /Helvetica-Bold") {
+	if !strings.Contains(drawn.pdf, "+Arimo-Bold\n") {
 		t.Error("the bold text of the SVG is not in the document's bold font")
 	}
 }
@@ -738,7 +710,6 @@ func TestMarkdownSVGTextInTheDocumentsFonts(t *testing.T) {
 // document's fonts: before the code review of 23 November 2026 all of it was
 // drawn in the regular and bold ones, upright and proportional.
 func TestMarkdownSVGTextKeepsItsStyleInTheDocumentsFonts(t *testing.T) {
-	testAllowCoreFonts(t)
 	pdf := testNewPDF()
 	regular := NewCoreFont(pdf, corefont.Helvetica())
 	bold := NewCoreFont(pdf, corefont.HelveticaBold())
@@ -774,7 +745,6 @@ func TestMarkdownSVGTextKeepsItsStyleInTheDocumentsFonts(t *testing.T) {
 // line, was narrowed with the rest below its width, and drawn one letter a
 // line (the PDF of a script, 11 December 2026).
 func TestMarkdownANarrowColumnOfAWideTableKeepsItsWords(t *testing.T) {
-	testAllowCoreFonts(t)
 	line := "You run a workshop, and you need a sign-up form. Here's how to make one in two minutes."
 	text := "| # | Time | Line |\n|---|---|---|\n| 1 | 0:00 | " + line + " " + line + " " + line + " |"
 	content := testDrawMarkdown(text, "").contents[0]

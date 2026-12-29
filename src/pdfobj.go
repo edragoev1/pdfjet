@@ -1082,8 +1082,13 @@ func (obj *PDFobj) ownResources() {
 
 // AddCoreFontResource adds a core font to the resources of this page and returns it.
 func (obj *PDFobj) AddCoreFontResource(coreFont *corefont.CoreFont, objects *[]*PDFobj) *Font {
+	if file, ok := coreFontFiles[coreFont.Name]; ok {
+		font := newEmbeddedCoreFontForObjects(objects, coreFont, file)
+		obj.AddFontResource(font, objects)
+		return font
+	}
 	obj.ownResources()
-	font := newCoreFontForPDFobj(coreFont)
+	font := newSymbolFont(coreFont)
 	font.fontID = strings.ToUpper(strings.ReplaceAll(font.name, "-", "_"))
 	obj2 := newPDFobj()
 	obj2.dict = append(obj2.dict, "<<")
@@ -1093,10 +1098,6 @@ func (obj *PDFobj) AddCoreFontResource(coreFont *corefont.CoreFont, objects *[]*
 	obj2.dict = append(obj2.dict, "/Type1")
 	obj2.dict = append(obj2.dict, "/BaseFont")
 	obj2.dict = append(obj2.dict, "/"+font.name)
-	if font.name != "Symbol" && font.name != "ZapfDingbats" {
-		obj2.dict = append(obj2.dict, "/Encoding")
-		obj2.dict = append(obj2.dict, "/WinAnsiEncoding")
-	}
 	obj2.dict = append(obj2.dict, ">>")
 	obj2.number = len(*objects) + 1
 	font.objNumber = obj2.number // For a form of an SVG image that draws with it

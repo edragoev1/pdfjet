@@ -2591,10 +2591,10 @@ func (pdf *PDF) complete() error {
 		strings.TrimSpace(pdf.title) == "" {
 		return pdf.fail("A PDF/UA document needs a title: use SetTitle.")
 	}
-	// PDF/A and PDF/UA ask for every font to be embedded, which a core font
-	// and the deprecated CJK fonts are not: such a document was written as
+	// PDF/A and PDF/UA ask for every font to be embedded, which Symbol,
+	// ZapfDingbats and the deprecated CJK fonts are not: such a document was written as
 	// what it was not (review of 11 October 2026, #6)
-	if pdf.compliance != compliance.PDF_1_7 && !coreFontsInCompliance {
+	if pdf.compliance != compliance.PDF_1_7 {
 		for _, font := range pdf.fonts {
 			if font.isCoreFont || font.isCJK {
 				return pdf.fail("The font " + font.name + " is not embedded, which a document of " +
@@ -3471,11 +3471,6 @@ func getObjects(
 	}
 	return xref
 }
-
-// coreFontsInCompliance lets the tests of what a document of PDF/A or PDF/UA
-// tags draw in a core font, whose text they find by its encoding: Complete
-// refuses one otherwise. Never set outside the tests.
-var coreFontsInCompliance = false
 
 // minObjectBytes is the fewest bytes an object of a PDF takes, "1 0 obj
 // endobj" less its spaces, and objectCost what an object read takes of the

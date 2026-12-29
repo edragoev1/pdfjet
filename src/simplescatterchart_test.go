@@ -87,7 +87,6 @@ func TestSimpleScatterChartTheDotsAreTransparentButInPDFA1(t *testing.T) {
 		doc := testNewDoc()
 		doc.pdf.SetCompliance(level)
 		page := NewPage(doc.pdf, testLetterPortrait())
-		testAllowCoreFonts(t)
 		testSimpleScatterChart(doc.pdf).DrawOn(page)
 		transparent := strings.Contains(testContent(page), " gs")
 		if want := level != compliance.PDF_A_1B; transparent != want {

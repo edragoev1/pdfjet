@@ -245,7 +245,6 @@ func TestTableLinesThatMeetOverlap(t *testing.T) {
 // Java and C# threw on its text, which is none.
 func TestMarkdownHeadingRuleAndTableAreDrawn(t *testing.T) {
 	md := "# " + strings.Repeat("word ", 1500) + "\n\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
-	testAllowCoreFonts(t)
 	drawn := testDrawMarkdown(md, "")
 	if len(drawn.pages) < 2 || !strings.Contains(drawn.text, "a") {
 		t.Errorf("%d pages", len(drawn.pages))

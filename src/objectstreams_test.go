@@ -135,7 +135,6 @@ func TestObjectStreamsHoldTheElementsWrittenPlain(t *testing.T) {
 }
 
 func TestObjectStreamsNoneInPDFA1NorUncompressed(t *testing.T) {
-	testAllowCoreFonts(t)
 	for _, pdf := range [][]byte{
 		testPackedDoc(t, compliance.PDF_A_1A, true, true),
 		testPackedDoc(t, compliance.PDF_UA_1, true, false),

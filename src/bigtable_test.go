@@ -412,7 +412,6 @@ func TestBigTableAHeaderWithFewerFieldsThanColumnsIsRefused(t *testing.T) {
 }
 
 func TestBigTableIsTaggedAsATableInAPDFUADocument(t *testing.T) {
-	testAllowCoreFonts(t)
 	// The table is one Table element over all its pages: a TR for each row,
 	// and a TH for each header field the first time the header is drawn or a
 	// TD for each field of a row, each holding the text of its cell.
@@ -470,13 +469,13 @@ func TestBigTableIsNotTaggedInADocumentThatIsNotPDFUA(t *testing.T) {
 // page draws, in the order it draws it.
 func testTextPositions(page *Page) [][2]float64 {
 	var out [][2]float64
-	re := regexp.MustCompile(`([-0-9.]+) [-0-9.]+ Td\n(?:/F\d+ [0-9.]+ Tf\n)?\[<([0-9A-Fa-f]*)>\] TJ`)
+	re := regexp.MustCompile(`([-0-9.]+) [-0-9.]+ Td\n(?:/F\d+ [0-9.]+ Tf\n)?<([0-9A-F]*)> Tj`)
 	for _, m := range re.FindAllStringSubmatch(testContent(page), -1) {
 		x, err := strconv.ParseFloat(m[1], 64)
 		if err != nil {
 			continue
 		}
-		out = append(out, [2]float64{x, float64(len(m[2]) / 2)})
+		out = append(out, [2]float64{x, float64(len(m[2]) / 4)})
 	}
 	return out
 }
@@ -546,15 +545,10 @@ func testTooWideBigTable(t *testing.T, pdf *PDF, font *Font, text string) *BigTa
 // testDrawnText returns the strings the page draws, in the order they are
 // drawn. A core font draws a character as the one byte of its code.
 func testDrawnText(page *Page) []string {
-	re := regexp.MustCompile(`\[<([0-9A-Fa-f]*)>\] TJ`)
+	re := regexp.MustCompile(`<([0-9A-F]*)> Tj`)
 	out := make([]string, 0)
 	for _, m := range re.FindAllStringSubmatch(testContent(page), -1) {
-		text := make([]byte, 0, len(m[1])/2)
-		for i := 0; i+1 < len(m[1]); i += 2 {
-			b, _ := strconv.ParseUint(m[1][i:i+2], 16, 8)
-			text = append(text, byte(b))
-		}
-		out = append(out, string(text))
+		out = append(out, testUnhex(m[1]))
 	}
 	return out
 }
@@ -611,7 +605,6 @@ func TestBigTableATableThatFitsItsPageIsNotCut(t *testing.T) {
 }
 
 func TestBigTableTheCellOfACutFieldKeepsTheWholeOfItsText(t *testing.T) {
-	testAllowCoreFonts(t)
 	// A field the page was too narrow for is drawn cut, but a reader is read
 	// the whole of it: the cell of the structure tree keeps it.
 	doc := testNewDoc()

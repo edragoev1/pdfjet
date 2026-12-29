@@ -70,7 +70,7 @@ func TestReviewLayoutTextFrameBreaksALongWordInLinearTime(t *testing.T) {
 // of it kept where the frame was full: Java, C# and Swift keep it in place
 // as the rows are drawn, where they copied it for each row.
 func TestReviewLayoutAWordBrokenAcrossFramesIsDrawnWhole(t *testing.T) {
-	tj := regexp.MustCompile(`\[<([0-9A-F]*)>\] TJ`)
+	tj := regexp.MustCompile(`<([0-9A-F]*)> Tj`)
 	for _, word := range []string{strings.Repeat("abcdefghi", 300), strings.Repeat("abcdefgh\u00AD", 300)} {
 		pdf := testNewPDF()
 		font := testHelvetica(pdf)
@@ -82,10 +82,7 @@ func TestReviewLayoutAWordBrokenAcrossFramesIsDrawnWhole(t *testing.T) {
 			page := NewPageDetached(pdf, letter.Portrait())
 			frame.DrawOn(page)
 			for _, m := range tj.FindAllStringSubmatch(testContent(page), -1) {
-				for i := 0; i+2 <= len(m[1]); i += 2 {
-					b, _ := strconv.ParseUint(m[1][i:i+2], 16, 8)
-					drawn.WriteByte(byte(b))
-				}
+				drawn.WriteString(testUnhex(m[1]))
 			}
 		}
 		want := strings.ReplaceAll(word, "\u00AD", "")
@@ -160,7 +157,6 @@ func TestReviewLayoutASumReadsANumberAsRightAlignNumbersDoes(t *testing.T) {
 }
 
 func TestReviewLayoutARowSpanCountsTheRowsOfTheTable(t *testing.T) {
-	testAllowCoreFonts(t)
 	// The span of a cell over a row that wraps to four lines was written as
 	// the five rows of the drawing, and not as the two rows of the table.
 	doc := testNewDoc()
@@ -280,7 +276,6 @@ func TestReviewLayoutAColumnSpanIsWithinTheRow(t *testing.T) {
 }
 
 func TestReviewLayoutAListItemGoesOnInTheNextFrameWithoutItsLabel(t *testing.T) {
-	testAllowCoreFonts(t)
 	// The label of an item was drawn again, as a new item, in every frame the
 	// item went on into.
 	doc := testNewDoc()
@@ -325,7 +320,6 @@ func TestReviewLayoutAHeadingThatGoesOnInTheNextFrameIsOneBookmark(t *testing.T)
 }
 
 func TestReviewLayoutATextColumnDrawsTheLabelOfAListItem(t *testing.T) {
-	testAllowCoreFonts(t)
 	// The label that Paragraph.SetListLabel sets was left out by TextColumn.
 	doc := testNewDoc()
 	doc.pdf.SetCompliance(compliance.PDF_UA_1)

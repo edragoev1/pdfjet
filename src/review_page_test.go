@@ -132,9 +132,8 @@ func TestReviewPageAHighlightedWordKeepsItsCombiningMarks(t *testing.T) {
 	line.SetHighlightColors(map[string]int32{"cafe\u0301": color.Red})
 	line.SetLocation(100, 100)
 	line.DrawOn(page)
-	// The mark is drawn with its letter, in the color of the word; a core font
-	// has no mark, and draws a space for it.
-	if rg := testFillColorBefore(testContent(page), "cafe "); rg != "1 0 0 rg" {
+	// The mark is drawn with its letter, in the color of the word.
+	if rg := testFillColorBefore(testContent(page), "cafe"); rg != "1 0 0 rg" {
 		t.Errorf("the word is drawn in %q:\n%s", rg, testContent(page))
 	}
 }
@@ -404,7 +403,7 @@ func TestReviewPageAKeywordIsMatchedByItsCodePoints(t *testing.T) {
 	line := NewTextLine(font, "the cafe\u0301 is open")
 	line.SetHighlightColors(map[string]int32{"caf\u00e9": color.Red})
 	line.SetLocation(100, 100).DrawOn(page)
-	if rg := testFillColorBefore(testContent(page), "cafe "); rg != "0 0 0 rg" {
+	if rg := testFillColorBefore(testContent(page), "cafe"); rg != "0 0 0 rg" {
 		t.Errorf("the word is drawn in %q", rg)
 	}
 

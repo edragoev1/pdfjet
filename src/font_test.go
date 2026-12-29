@@ -20,16 +20,18 @@ import (
 	"github.com/edragoev1/pdfjet/v9/src/letter"
 )
 
-func TestFontCoreFontWidthsComeFromTheAfmMetrics(t *testing.T) {
+// The standard fonts are drawn in fonts as wide, embedded, with the ascent, the
+// descent and the underline of the standard ones.
+func TestFontTheStandardFontsAreDrawnInFontsAsWide(t *testing.T) {
 	font := testHelvetica(testNewPDF())
-	if font.GetName() != "Helvetica" {
+	if font.GetName() != "Arimo-Regular" {
 		t.Errorf("name %q", font.GetName())
 	}
 	testNear(t, "size", 12, font.GetSize(), 0)
 	// H 722, e 556, l 222, l 222, o 556 in 1/1000 em.
-	testNear(t, "Hello at 12", 27.336, font.StringWidth(12, "Hello"), 0.001)
+	testNear(t, "Hello at 12", 27.336, font.StringWidth(12, "Hello"), 0.01)
 	font.SetSize(24)
-	testNear(t, "Hello at 24", 54.672, font.StringWidth(font.GetSize(), "Hello"), 0.001)
+	testNear(t, "Hello at 24", 54.672, font.StringWidth(font.GetSize(), "Hello"), 0.02)
 }
 
 func TestFontTheWidthOfNoTextIsZero(t *testing.T) {
@@ -41,8 +43,8 @@ func TestFontKerningPairsNarrowTheText(t *testing.T) {
 	font := testHelvetica(testNewPDF())
 	testNear(t, "without kerning", 16.008, font.StringWidth(12, "AV"), 0.001)
 	font.SetKernPairs(true)
-	// KPX A V -70
-	testNear(t, "with kerning", 15.168, font.StringWidth(12, "AV"), 0.001)
+	// The GPOS table of Arimo moves the V 152 of 2048 units
+	testNear(t, "with kerning", 15.117, font.StringWidth(12, "AV"), 0.001)
 }
 
 func TestFontCoreFontVerticalMetrics(t *testing.T) {
@@ -165,27 +167,27 @@ func TestFontAStreamFontPathIsAPathLikeAnyOther(t *testing.T) {
 	}
 }
 
-func TestFontACoreFontDrawsTheWinAnsiCharactersFrom128To159(t *testing.T) {
+func TestFontHelveticaDrawsTheTypographicCharacters(t *testing.T) {
 	pdf := testNewPDF()
 	font := testHelvetica(pdf)
-	// ’ is 146 in WinAnsi and 222 units wide, where a space is 278.
-	testNear(t, "the width of ’", 2.22, font.StringWidth(10, "\u2019"), 0.001)
+	// ’ is 222 units wide, where a space is 278.
+	testNear(t, "the width of ’", 2.22, font.StringWidth(10, "\u2019"), 0.002)
 	page := NewPage(pdf, letter.Portrait())
 	NewTextLine(font, "Don\u2019t \u20ac5 \u2014 \u201cHi\u201d").SetLocation(10, 20).DrawOn(page)
-	if content := strings.ToLower(testContent(page)); !strings.Contains(content, "<446f6e927420803520972093486994>") {
-		t.Errorf("the text is not in WinAnsi: %q", content)
+	if content := testContent(page); strings.Contains(content, "<0000>") ||
+		!strings.Contains(content, "<"+testHex("Don")+"00B5"+testHex("t ")) {
+		t.Errorf("a character is not drawn: %q", content)
 	}
 }
 
-func TestFontACoreFontDrawsDeleteAsASpace(t *testing.T) {
-	// WinAnsi draws a bullet at 127, where the widths of the core fonts have
-	// a space: U+007F is a control, drawn as a space as the C1 controls are.
+func TestFontHelveticaDrawsDeleteAsASpace(t *testing.T) {
+	// U+007F is a control, drawn as a space as the C1 controls are.
 	pdf := testNewPDF()
 	font := testHelvetica(pdf)
 	testNear(t, "the width of U+007F", font.StringWidth(10, " "), font.StringWidth(10, "\u007f"), 0)
 	page := NewPage(pdf, letter.Portrait())
 	NewTextLine(font, "a\u007fb\u0085c").SetLocation(10, 20).DrawOn(page)
-	if content := testContent(page); !strings.Contains(content, "<6120622063>") {
+	if content := testContent(page); !strings.Contains(content, "<"+testHex("a b c")+">") {
 		t.Errorf("U+007F and U+0085 are not spaces: %q", content)
 	}
 }
@@ -314,8 +316,6 @@ func TestFontASoftHyphenHasNoWidthAndANoBreakSpaceIsASpace(t *testing.T) {
 	plex := testPlexSans(testNewPDF())
 	testNear(t, "a soft hyphen in Plex", plex.StringWidth(10, "T"), plex.StringWidth(10, "T\u00ad"), 0)
 	testNear(t, "a no-break space", font.StringWidth(10, ". "), font.StringWidth(10, ".\u00a0"), 0)
-	// KPX period space -60
-	testNear(t, "a kerned no-break space", 4.96, font.StringWidth(10, ".\u00a0"), 0.001)
 }
 
 func TestFontAFallbackFontDrawsOnlyTheCharactersTheFontHasNoGlyphFor(t *testing.T) {

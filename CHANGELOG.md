@@ -158,6 +158,23 @@ This is the first entry in this file; earlier releases were not tracked here.
   gradient on a stroke or a text used to be drawn in the mean color of its
   stops.
 
+- **Helvetica, Times and Courier are embedded: they are drawn in Arimo, Tinos
+  and Cousine** (Go so far). A program that names a standard font, as
+  corefont.Helvetica(), stays as it is, and its lines break where they did:
+  the letters, the digits and nearly all signs are as wide, and the ascent, the
+  descent and the underline are those of the standard font. Its document now
+  looks the same in every viewer, can be PDF/A and PDF/UA, and has Greek,
+  Cyrillic and every European language, where other characters were drawn as
+  spaces. A standard font added to several pages of an existing PDF is
+  embedded once. PDFjet carries the twelve fonts, 3 MB, and new programs can
+  name them: Arimo.Regular, Tinos.Bold, Cousine.Italic. The text of an SVG image
+  that asks for Arial, Helvetica, Times or Courier is drawn in them.
+  Behavior change: a document is larger by the glyphs it draws, about 6 to 8 KB
+  for each font; Font.GetName gives the name of the font embedded, as
+  Arimo-Regular; the signs ¯ ± µ · ÷, and ƒ in Arimo, have other widths; the
+  kerning is that of the new fonts; and SVG text in Arial, Times or Courier was
+  drawn in IBM Plex and Cascadia Mono. Symbol and ZapfDingbats are not changed.
+
 - **Font.setItalic is removed, in Java, C#, Go and Swift.** It slanted the
   glyphs of a regular font, in horizontal text only; PDFjet has real italics
   of Plex Sans, Plex Serif and Cascadia Mono. Use the italic font of the

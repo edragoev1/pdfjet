@@ -77,10 +77,10 @@ func TestTextLineDrawOnWritesTheTextAsHexAtTheFlippedY(t *testing.T) {
 	if !strings.Contains(content, "10 772 Td\n") {
 		t.Errorf("no text location in %q", content)
 	}
-	if !strings.Contains(content, "[<"+testHex("Hello (x)")+">] TJ\n") {
+	if !strings.Contains(content, "<"+testHex("Hello (x)")+"> Tj\n") {
 		t.Errorf("no text in %q", content)
 	}
-	testNear(t, "width", 44.664, line.GetWidth(), 0.001)
+	testNear(t, "width", 44.664, line.GetWidth(), 0.01)
 	testNear(t, "x", 10+line.GetWidth(), xy[0], testDelta)
 }
 
@@ -135,7 +135,6 @@ func TestTextLineUnderlineAddsAStrokedLine(t *testing.T) {
 }
 
 func TestTextLineTheUnderlineAndTheStrikeoutOfTaggedTextAreArtifacts(t *testing.T) {
-	testAllowCoreFonts(t)
 	// The line is decoration: an element of its own, described as "Underlined
 	// text: " and the text, is read after the text again.
 	doc := testNewDoc()

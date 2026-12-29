@@ -72,14 +72,6 @@ func testHelvetica(pdf *PDF) *Font {
 	return NewCoreFont(pdf, corefont.Helvetica())
 }
 
-// testAllowCoreFonts lets the test draw in a core font in a document of PDF/A
-// or PDF/UA, which Complete refuses: for the tests of what such a document
-// tags, which find the text of a core font by its encoding.
-func testAllowCoreFonts(t *testing.T) {
-	coreFontsInCompliance = true
-	t.Cleanup(func() { coreFontsInCompliance = false })
-}
-
 // testPlexSans returns IBM Plex Sans, a font that is embedded, as a document
 // of PDF/A or PDF/UA needs: a core font is refused in one (review of
 // 11 October 2026, #6).
@@ -194,9 +186,46 @@ func testContent(page *Page) string {
 	return string(page.GetContent())
 }
 
-// testHex returns ASCII text as a core font draws it: upper case hexadecimal.
+// testHex returns ASCII text as Helvetica, Times or Courier draws it: the
+// numbers of its glyphs in Arimo, Tinos or Cousine, upper case hexadecimal,
+// which are 29 less than the characters in all but the italics of Arimo.
 func testHex(text string) string {
-	return fmt.Sprintf("%X", []byte(text))
+	var buf strings.Builder
+	for _, c := range []byte(text) {
+		fmt.Fprintf(&buf, "%04X", int(c)-29)
+	}
+	return buf.String()
+}
+
+// testHexItalic is testHex for letters and spaces in the italics of Helvetica:
+// the glyphs of the italics of Arimo are the space, 1, then A to Z and a to z.
+func testHexItalic(text string) string {
+	var buf strings.Builder
+	for _, c := range []byte(text) {
+		gid := 1
+		if c >= 'a' {
+			gid = int(c-'a') + 28
+		} else if c >= 'A' {
+			gid = int(c-'A') + 2
+		}
+		fmt.Fprintf(&buf, "%04X", gid)
+	}
+	return buf.String()
+}
+
+// testUnhex returns the text of the glyphs that testHex gives, and of the
+// ellipsis, the glyph 170.
+func testUnhex(glyphs string) string {
+	var text []rune
+	for i := 0; i+4 <= len(glyphs); i += 4 {
+		gid, _ := strconv.ParseUint(glyphs[i:i+4], 16, 16)
+		if gid == 170 {
+			text = append(text, '…')
+		} else {
+			text = append(text, rune(gid)+29)
+		}
+	}
+	return string(text)
 }
 
 // testFillColorBefore returns the fill color set last before the text, drawn

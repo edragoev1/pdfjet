@@ -13,6 +13,9 @@ import "embed"
 // IBMPlexSans/IBMPlexSans-Regular.otf, and the licenses of the families;
 // a program built with the tag pdfjet_nofonts has none (fonts_none.go).
 //
+//go:embed Arimo/*.otf Arimo/license.txt
+//go:embed Tinos/*.otf Tinos/license.txt
+//go:embed Cousine/*.otf Cousine/license.txt
 //go:embed CascadiaMono/*.otf CascadiaMono/LICENSE
 //go:embed IBMPlexSans/*.otf IBMPlexSans/license.txt
 //go:embed IBMPlexSerif/*.otf IBMPlexSerif/license.txt

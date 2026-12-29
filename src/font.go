@@ -54,11 +54,15 @@ type Font struct {
 	fontFile   []byte
 	referenced bool
 
-	unitsPerEm             int
-	bBoxLLx                int16 // Font bounding box
-	bBoxLLy                int16
-	bBoxURx                int16
-	bBoxURy                int16
+	unitsPerEm int
+	bBoxLLx    int16 // Font bounding box
+	bBoxLLy    int16
+	bBoxURx    int16
+	bBoxURy    int16
+	// The units per em of the ascent, the descent, the line gap and the
+	// underline: those of the font, or 1000 for one asked for by the name of a
+	// standard font, whose measures it has, see coreFontFiles.
+	verticalUnits          int
 	fontAscent             int16
 	fontDescent            int16
 	fontLineGap            int16 // The space the font puts between its lines.
@@ -96,12 +100,13 @@ type Font struct {
 
 	// Don't change the following default values!
 	size       float32
-	isCoreFont bool
+	isCoreFont bool // Symbol or ZapfDingbats, which are not embedded
 	isCJK      bool
 	kernPairs  bool
-	// symbolic is true for Symbol and ZapfDingbats, whose characters are the
-	// codes of their own encodings, not WinAnsi.
-	symbolic bool
+
+	// coreName is the name of the standard font, such as Helvetica, that this
+	// font of its widths was asked for by, or "", see coreFontFiles.
+	coreName string
 
 	ascent             float32
 	descent            float32
@@ -117,6 +122,12 @@ const (
 // NewCoreFont is the constructor for the 14 standard fonts.
 // Creates a font object and adds it to the PDF.
 //
+// Helvetica, Times and Courier are drawn in Arimo, Tinos and Cousine, whose
+// letters are as wide, embedded as a subset of the glyphs the document draws,
+// so that the document looks the same everywhere and can be PDF/A or PDF/UA.
+// PDFjet carries the three: new programs can name them, as Arimo.Regular of
+// NewFontFromFile. Symbol and ZapfDingbats are not embedded.
+//
 // Examples:
 //
 //		font1 := pdfjet.NewCoreFont(pdf, corefont.Helvetica())
@@ -126,7 +137,10 @@ const (
 //	  - pdf: the PDF to add this font to.
 //	  - coreFont: the core font, for example corefont.Helvetica().
 func NewCoreFont(pdf *PDF, coreFont *corefont.CoreFont) *Font {
-	font := newCoreFontForPDFobj(coreFont)
+	if file, ok := coreFontFiles[coreFont.Name]; ok {
+		return newEmbeddedCoreFont(pdf, coreFont, file)
+	}
+	font := newSymbolFont(coreFont)
 	font.pdf = pdf
 
 	pdf.newObj()
@@ -136,9 +150,6 @@ func NewCoreFont(pdf *PDF, coreFont *corefont.CoreFont) *Font {
 	pdf.appendString("/BaseFont /")
 	pdf.appendString(font.name)
 	pdf.appendString("\n")
-	if font.name != "Symbol" && font.name != "ZapfDingbats" {
-		pdf.appendString("/Encoding /WinAnsiEncoding\n")
-	}
 	pdf.appendString(">>\n")
 	pdf.endObj()
 
@@ -148,14 +159,15 @@ func NewCoreFont(pdf *PDF, coreFont *corefont.CoreFont) *Font {
 	return font
 }
 
-// newCoreFontForPDFobj creates a core font that is not added to a PDF, for
-// PDFobj.AddCoreFontResource, and the font NewCoreFont adds.
-func newCoreFontForPDFobj(coreFont *corefont.CoreFont) *Font {
+// newSymbolFont creates the font Symbol or ZapfDingbats, not added to a PDF,
+// for PDFobj.AddCoreFontResource, and the font NewCoreFont adds.
+func newSymbolFont(coreFont *corefont.CoreFont) *Font {
 	font := new(Font)
 	font.isCoreFont = true
 	font.name = coreFont.Name
 	font.size = defaultFontSize
 	font.unitsPerEm = 1000
+	font.verticalUnits = 1000
 	font.firstChar = 32
 	font.lastChar = 255
 	font.bBoxLLx = coreFont.BBoxLLx
@@ -163,7 +175,6 @@ func newCoreFontForPDFobj(coreFont *corefont.CoreFont) *Font {
 	font.bBoxURx = coreFont.BBoxURx
 	font.bBoxURy = coreFont.BBoxURy
 	font.metrics = coreFont.Metrics
-	font.symbolic = coreFont.Name == "Symbol" || coreFont.Name == "ZapfDingbats"
 	font.fontUnderlinePosition = coreFont.UnderlinePosition
 	font.fontUnderlineThickness = coreFont.UnderlineThickness
 	font.fontAscent = coreFont.BBoxURy
@@ -501,13 +512,13 @@ func (font *Font) SetSize(fontSize float32) *Font {
 		font.bodyHeight = font.ascent + font.descent
 		return font
 	}
-	font.ascent = float32(float32(font.fontAscent)*font.size) / float32(font.unitsPerEm)
-	font.descent = -(float32(float32(font.fontDescent)*font.size) / float32(font.unitsPerEm))
+	font.ascent = float32(float32(font.fontAscent)*font.size) / float32(font.verticalUnits)
+	font.descent = -(float32(float32(font.fontDescent)*font.size) / float32(font.verticalUnits))
 	font.bodyHeight = font.ascent + font.descent
 	font.underlineThickness = float32(float32(font.fontUnderlineThickness)*
-		font.size) / float32(font.unitsPerEm)
+		font.size) / float32(font.verticalUnits)
 	font.underlinePosition = float32(-float32(font.fontUnderlinePosition)*
-		font.size)/float32(font.unitsPerEm) + float32(font.underlineThickness/2.0)
+		font.size)/float32(font.verticalUnits) + float32(font.underlineThickness/2.0)
 	return font
 }
 
@@ -733,7 +744,7 @@ func (font *Font) GetAscent(fontSize float32) float32 {
 	if font.isCJK {
 		return fontSize
 	}
-	return float32(float32(font.fontAscent)*fontSize) / float32(font.unitsPerEm)
+	return float32(float32(font.fontAscent)*fontSize) / float32(font.verticalUnits)
 }
 
 // GetDescent returns the descent of this font at the font size.
@@ -741,7 +752,7 @@ func (font *Font) GetDescent(fontSize float32) float32 {
 	if font.isCJK {
 		return float32(fontSize / 4)
 	}
-	return float32(-float32(font.fontDescent)*fontSize) / float32(font.unitsPerEm)
+	return float32(-float32(font.fontDescent)*fontSize) / float32(font.verticalUnits)
 }
 
 // GetLineGap returns the line gap at the font size: the space the font puts
@@ -753,7 +764,7 @@ func (font *Font) GetLineGap(fontSize float32) float32 {
 	if font.isCJK {
 		return 0
 	}
-	return float32(float32(font.fontLineGap)*fontSize) / float32(font.unitsPerEm)
+	return float32(float32(font.fontLineGap)*fontSize) / float32(font.verticalUnits)
 }
 
 // GetBodyHeight returns the height of the body of the font at the font size.
@@ -763,12 +774,12 @@ func (font *Font) GetBodyHeight(fontSize float32) float32 {
 
 // GetUnderlineThickness returns the underline thickness at the font size.
 func (font *Font) GetUnderlineThickness(fontSize float32) float32 {
-	return float32(float32(font.fontUnderlineThickness)*fontSize) / float32(font.unitsPerEm)
+	return float32(float32(font.fontUnderlineThickness)*fontSize) / float32(font.verticalUnits)
 }
 
 // GetUnderlinePosition returns the underline position at the font size.
 func (font *Font) GetUnderlinePosition(fontSize float32) float32 {
-	return -(float32(float32(font.fontUnderlinePosition)*fontSize) / float32(font.unitsPerEm)) +
+	return -(float32(float32(font.fontUnderlinePosition)*fontSize) / float32(font.verticalUnits)) +
 		float32(font.GetUnderlineThickness(fontSize)/2.0)
 }
 
@@ -874,30 +885,14 @@ func (font *Font) wider(units int, width float32) bool {
 
 func (font *Font) getCoreFontFitChars(text string, width float32) int {
 	units := 0
-	previous := -1
-
 	runes := []rune(text)
-	i := 0
-	for i < len(runes) {
-		if font.notDrawn(runes[i]) {
-			i++
-			continue
-		}
-		c1 := font.coreFontCode(runes[i])
-		units += int(font.metrics[c1-32][1])
-		// The kerning is with the character drawn before, as StringWidth's
-		// is, and takes its room only when this one is there.
-		if font.kernPairs && previous >= 0 {
-			units += int(font.kerning(previous, c1))
-		}
-		previous = c1
+	for i, c := range runes {
+		units += font.metrics[font.coreFontCode(c)-32][1]
 		if font.wider(units, width) {
 			return i
 		}
-		i++
 	}
-
-	return i
+	return len(runes)
 }
 
 // withoutIgnorables returns the characters without those a core font of
@@ -924,7 +919,7 @@ func (font *Font) withoutIgnorables(runes []rune) []rune {
 // notDrawn returns true for a character that a core font of WinAnsi does not
 // draw or measure, see withoutIgnorables.
 func (font *Font) notDrawn(c rune) bool {
-	return !font.symbolic && isNotDrawn(c)
+	return !font.isCoreFont && isNotDrawn(c)
 }
 
 // isNotDrawn returns true for a character a font that is not embedded, a
@@ -936,99 +931,13 @@ func isNotDrawn(c rune) bool {
 	return isIgnorable(c) || isJoinerOrRLM(c) || c == 0xFEFF
 }
 
-// coreFontCode returns the code of the character in the encoding of this core
-// font: WinAnsi, which puts ’ at 146, “ and ” at 147 and 148, the dashes at
-// 150 and 151 and € at 128, or, for Symbol and ZapfDingbats, the character
-// itself. A character that is not in the encoding is drawn as a space.
+// coreFontCode returns the code of the character in Symbol or ZapfDingbats,
+// the character itself. A character past the codes is drawn as a space.
 func (font *Font) coreFontCode(cp rune) int {
-	if !font.symbolic {
-		cp = winAnsiCode(cp)
-	}
 	if cp < 32 || cp > 255 {
 		return 32
 	}
 	return int(cp)
-}
-
-// winAnsiCode returns the WinAnsi code of the character: the character itself
-// below 127 and from 160 to 255, the code of the character WinAnsi puts from
-// 128 to 159, and a space for any other character, the controls U+007F to
-// U+009F too. WinAnsi draws a bullet at 127, ISO 32000, Annex D, where the
-// widths of the core fonts have a space.
-func winAnsiCode(cp rune) rune {
-	if cp < 0x7F || (cp >= 0xA0 && cp <= 0xFF) {
-		return cp
-	}
-	switch cp {
-	case 0x20AC: // €
-		return 128
-	case 0x201A: // ‚
-		return 130
-	case 0x0192: // ƒ
-		return 131
-	case 0x201E: // „
-		return 132
-	case 0x2026: // …
-		return 133
-	case 0x2020: // †
-		return 134
-	case 0x2021: // ‡
-		return 135
-	case 0x02C6: // ˆ
-		return 136
-	case 0x2030: // ‰
-		return 137
-	case 0x0160: // Š
-		return 138
-	case 0x2039: // ‹
-		return 139
-	case 0x0152: // Œ
-		return 140
-	case 0x017D: // Ž
-		return 142
-	case 0x2018: // ‘
-		return 145
-	case 0x2019: // ’
-		return 146
-	case 0x201C: // “
-		return 147
-	case 0x201D: // ”
-		return 148
-	case 0x2022: // •
-		return 149
-	case 0x2013: // –
-		return 150
-	case 0x2014: // —
-		return 151
-	case 0x02DC: // ˜
-		return 152
-	case 0x2122: // ™
-		return 153
-	case 0x0161: // š
-		return 154
-	case 0x203A: // ›
-		return 155
-	case 0x0153: // œ
-		return 156
-	case 0x017E: // ž
-		return 158
-	case 0x0178: // Ÿ
-		return 159
-	}
-	return 32
-}
-
-// kerning returns the kerning of a pair of characters of this core font, in
-// 1/1000 of the font size: negative when the second character moves closer to
-// the first, and 0 when the font has no kerning for the pair.
-func (font *Font) kerning(c1, c2 int) int {
-	row := font.metrics[c1-32]
-	for j := 2; j < len(row); j += 2 {
-		if row[j] == c2 {
-			return row[j+1]
-		}
-	}
-	return 0
 }
 
 // StringWidth returns the width of the specified string when drawn on the
@@ -1053,12 +962,8 @@ func (font *Font) StringWidth(fontSize float32, str string) float32 {
 
 	if font.isCoreFont {
 		runes := font.withoutIgnorables([]rune(str))
-		for i, cp := range runes {
-			c1 := font.coreFontCode(cp)
-			width += float32(font.metrics[c1-32][1])
-			if font.kernPairs && i < (len(runes)-1) {
-				width += float32(font.kerning(c1, font.coreFontCode(runes[i+1])))
-			}
+		for _, cp := range runes {
+			width += float32(font.metrics[font.coreFontCode(cp)-32][1])
 		}
 	} else if glyphs, ok := font.ligatedText(str); ok {
 		width = float32(font.ligatedAdvance(glyphs))

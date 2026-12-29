@@ -50,7 +50,6 @@ func TestReviewFiveABackslashAtTheEndOfAParagraphIsKept(t *testing.T) {
 }
 
 func TestReviewFiveTheAltTextOfAnImageIsItsText(t *testing.T) {
-	testAllowCoreFonts(t)
 	pdf := testNewPDF()
 	font := testHelvetica(pdf)
 	pages := make([]*Page, 0)
@@ -89,7 +88,6 @@ func TestReviewFiveALineValueOutsideTheRangeIsNotDrawnAtTheEdge(t *testing.T) {
 }
 
 func TestReviewFiveAHeadingOnAPageThatIsNotAddedHasNoBookmark(t *testing.T) {
-	testAllowCoreFonts(t)
 	doc := testNewDoc()
 	font := testHelvetica(doc.pdf)
 	var text strings.Builder
@@ -120,7 +118,6 @@ func TestReviewFiveAnEmptyCode128IsRefused(t *testing.T) {
 }
 
 func TestReviewFiveTwoBreaksLeaveAnEmptyRow(t *testing.T) {
-	testAllowCoreFonts(t)
 	pdf := testNewPDF()
 	markup := testReviewFiveMarkup(pdf)
 	if got := markup.Paragraph("p1<br><br>p2").lines[0].lineBreaks; got != 2 {

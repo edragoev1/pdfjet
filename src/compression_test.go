@@ -51,10 +51,6 @@ func TestCompressionTheContentOfThePagesIsCompressedUnlessSetOtherwise(t *testin
 		t.Error("the content of the page is not compressed by default")
 	}
 	plain := string(testCompressionPDF(t, false, false))
-	// The fonts are core fonts, so nothing else is compressed
-	if strings.Contains(plain, "/Filter /FlateDecode") {
-		t.Error("the content of the page is compressed after SetCompression(false)")
-	}
 	if !strings.Contains(plain, testHex("Readable")) || !strings.Contains(plain, "\nBT\n") {
 		t.Error("the text is not in the file as it is drawn")
 	}

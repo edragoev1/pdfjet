@@ -36,9 +36,8 @@ import (
 // A text rendering mode set back to 0 is written: Tr lasts past ET, and the
 // text after an invisible line stayed invisible (F1).
 func TestReview3TheTextRenderingModeIsSetBackToZero(t *testing.T) {
-	pdf := testNewPDF()
-	font := testHelvetica(pdf)
 	page := testNewPage()
+	font := testHelvetica(page.pdf)
 	NewTextLine(font, "plain").SetLocation(50, 50).DrawOn(page)
 	if strings.Contains(testContent(page), " Tr\n") {
 		t.Errorf("a page that never set the mode writes it: %q", testContent(page))
@@ -734,7 +733,6 @@ func TestReview3APointDrawnOnItsOwnHasItsLinkAndColor(t *testing.T) {
 // it on its page, as any other heading does: it was drawn into the bottom
 // margin, down to 732 past a margin at 720, with nothing after it (F16).
 func TestReview3AHeadingThatStartsAnItemStaysAboveTheMargin(t *testing.T) {
-	testAllowCoreFonts(t)
 	for _, container := range []string{"- ", "> "} {
 		for lines := 15; lines < 35; lines++ {
 			text := strings.Repeat("Line\n\n", lines) + container + "# HEADING\n" + container + "\n" + container +
