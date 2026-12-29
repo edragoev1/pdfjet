@@ -203,9 +203,9 @@ class BarChartTest {
         assertFalse(content.contains(TestSupport.hex(name)), content);
         String shortened = ChartScale.shorten(TestSupport.helvetica(pdf), TestSupport.helvetica(pdf).getSize(), name,
                 0.4f * 200f);
-        // The ellipsis is 85 in WinAnsi, the encoding of a core font
+        // The ellipsis is the glyph 170 of the font
         String start = shortened.substring(0, shortened.length() - 1);
-        assertTrue(shortened.endsWith("\u2026") && content.contains(TestSupport.hex(start) + "85>"), content);
+        assertTrue(shortened.endsWith("\u2026") && content.contains(TestSupport.hex(start) + "00AA>"), content);
         // Too small for its plot: an error, since 4 November 2026, nothing drawn
         final Page small = new Page(pdf, Letter.PORTRAIT);
         String message = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,

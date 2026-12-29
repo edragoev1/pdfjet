@@ -1153,8 +1153,15 @@ public class PDFobj {
      * @return the font object.
      */
     public Font addResource(int coreFont, List<PDFobj> objects) {
+        CoreFont metrics = new CoreFont(coreFont);
+        String file = CoreFontFiles.of(metrics);
+        if (file != null) {
+            Font font = new Font(objects, metrics, file);
+            addResource(font, objects);
+            return font;
+        }
         ownResources();
-        Font font = new Font(coreFont);
+        Font font = new Font(metrics);
         font.fontID = font.name.replace('-', '_').toUpperCase(Locale.ROOT);
 
         PDFobj obj = new PDFobj();
@@ -1165,10 +1172,6 @@ public class PDFobj {
         obj.dict.add("/Type1");
         obj.dict.add("/BaseFont");
         obj.dict.add("/" + font.name);
-        if (!font.name.equals("Symbol") && !font.name.equals("ZapfDingbats")) {
-            obj.dict.add("/Encoding");
-            obj.dict.add("/WinAnsiEncoding");
-        }
         obj.dict.add(">>");
         obj.number = objects.size() + 1;
         font.objNumber = obj.number;    // For a form of an SVG image that draws with it

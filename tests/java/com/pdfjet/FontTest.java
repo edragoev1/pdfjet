@@ -26,16 +26,18 @@ import java.nio.ByteBuffer;
 import org.junit.jupiter.api.Test;
 
 class FontTest {
+    // The standard fonts are drawn in fonts as wide, embedded, with the ascent,
+    // the descent and the underline of the standard ones.
     @Test
-    void coreFontWidthsComeFromTheAfmMetrics() throws Exception {
+    void theStandardFontsAreDrawnInFontsAsWide() throws Exception {
         Font font = TestSupport.helvetica(TestSupport.newPDF());
-        assertEquals("Helvetica", font.getName());
+        assertEquals("Arimo-Regular", font.getName());
         assertEquals(12f, font.getSize(), 0f);
         // H 722, e 556, l 222, l 222, o 556 in 1/1000 em.
-        assertEquals(27.336f, font.stringWidth(12f, "Hello"), 0.001f);
-        assertEquals(27.336f, font.stringWidth("Hello"), 0.001f);
+        assertEquals(27.336f, font.stringWidth(12f, "Hello"), 0.01f);
+        assertEquals(27.336f, font.stringWidth("Hello"), 0.01f);
         font.setSize(24f);
-        assertEquals(54.672f, font.stringWidth("Hello"), 0.001f);
+        assertEquals(54.672f, font.stringWidth("Hello"), 0.02f);
     }
 
     @Test
@@ -48,8 +50,8 @@ class FontTest {
         Font font = TestSupport.helvetica(TestSupport.newPDF());
         assertEquals(16.008f, font.stringWidth(12f, "AV"), 0.001f);
         font.setKernPairs(true);
-        // KPX A V -70
-        assertEquals(15.168f, font.stringWidth(12f, "AV"), 0.001f);
+        // The GPOS table of Arimo moves the V 152 of 2048 units
+        assertEquals(15.117f, font.stringWidth(12f, "AV"), 0.001f);
     }
 
     @Test
@@ -174,28 +176,27 @@ class FontTest {
     }
 
     @Test
-    void aCoreFontDrawsTheWinAnsiCharactersFrom128To159() throws Exception {
+    void helveticaDrawsTheTypographicCharacters() throws Exception {
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);
-        // ’ is 146 in WinAnsi and 222 units wide, where a space is 278.
-        assertEquals(2.22f, font.stringWidth(10f, "\u2019"), 0.001f);
+        // ’ is 222 units wide, where a space is 278.
+        assertEquals(2.22f, font.stringWidth(10f, "\u2019"), 0.002f);
         Page page = new Page(pdf, Letter.PORTRAIT);
         new TextLine(font, "Don\u2019t \u20ac5 \u2014 \u201cHi\u201d").setLocation(10f, 20f).drawOn(page);
-        assertTrue(TestSupport.content(page).toLowerCase(Locale.ROOT).contains("<446f6e927420803520972093486994>"),
-                TestSupport.content(page));
+        String content = TestSupport.content(page);
+        assertFalse(content.contains("<0000>"), content);
+        assertTrue(content.contains("<" + TestSupport.hex("Don") + "00B5" + TestSupport.hex("t ")), content);
     }
 
     @Test
-    void aCoreFontDrawsDeleteAsASpace() throws Exception {
-        // WinAnsi draws a bullet at 127, where the widths of the core fonts
-        // have a space: U+007F is a control, drawn as a space as the C1
-        // controls are.
+    void helveticaDrawsDeleteAsASpace() throws Exception {
+        // U+007F is a control, drawn as a space as the C1 controls are.
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);
         assertEquals(font.stringWidth(10f, " "), font.stringWidth(10f, "\u007f"), 0f);
         Page page = new Page(pdf, Letter.PORTRAIT);
         new TextLine(font, "a\u007fb\u0085c").setLocation(10f, 20f).drawOn(page);
-        assertTrue(TestSupport.content(page).contains("<6120622063>"), TestSupport.content(page));
+        assertTrue(TestSupport.content(page).contains("<" + TestSupport.hex("a b c") + ">"), TestSupport.content(page));
     }
 
     // IBM Plex Sans, read from its .ttf file. Its space is 236 units wide
@@ -315,8 +316,6 @@ class FontTest {
         Font plex = ibmPlexSans(TestSupport.newPDF());
         assertEquals(plex.stringWidth(10f, "T"), plex.stringWidth(10f, "T\u00ad"), 0f, "a soft hyphen in Plex");
         assertEquals(font.stringWidth(10f, ". "), font.stringWidth(10f, ".\u00a0"), 0f);
-        // KPX period space -60
-        assertEquals(4.96f, font.stringWidth(10f, ".\u00a0"), 0.001f);
     }
 
     @Test

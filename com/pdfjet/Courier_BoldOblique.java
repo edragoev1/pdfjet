@@ -9,6 +9,7 @@ package com.pdfjet;
 /**
  * The metrics of Courier-BoldOblique, one of the 14 standard PDF fonts.
  * The values are in thousandths of the font size.
+ * Its text is drawn in a font as wide, see CoreFontFiles, so it has no widths here.
  */
 final class Courier_BoldOblique {
     private Courier_BoldOblique() {
@@ -30,6 +31,4 @@ final class Courier_BoldOblique {
     public static final int underlineThickness = 50;
     /** The copyright notice of the font */
     public static final String notice = "Copyright (c) 1989, 1990, 1991, 1993, 1997 Adobe Systems Incorporated. All Rights Reserved.";
-    /** The same widths and kerning as Courier: one row for each character from 32 to 255 */
-    public static final int[][] metrics = Courier.metrics;
 }

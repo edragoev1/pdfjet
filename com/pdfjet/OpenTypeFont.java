@@ -87,6 +87,7 @@ class OpenTypeFont {
         font.firstChar = otf.firstChar;
         font.lastChar = otf.lastChar;
         font.unitsPerEm = otf.unitsPerEm;
+        font.verticalUnits = otf.unitsPerEm;
         font.bBoxLLx = otf.bBoxLLx;
         font.bBoxLLy = otf.bBoxLLy;
         font.bBoxURx = otf.bBoxURx;

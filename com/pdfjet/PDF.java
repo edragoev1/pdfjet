@@ -229,11 +229,6 @@ final public class PDF {
         static final Logger LOG = Logger.getLogger(PDF.class.getName());
     }
 
-    // Lets the tests of what a document of PDF/A or PDF/UA tags draw in a core
-    // font, whose text they find by its encoding: complete() refuses one
-    // otherwise. Never set outside the tests.
-    static boolean coreFontsInCompliance = false;
-
     // Returns a new document ID for the trailer and the XMP metadata: 16 random
     // bytes as 32 hexadecimal digits, so documents made at the same time, even
     // in the same millisecond, get different IDs. The ID is to tell documents
@@ -2905,10 +2900,10 @@ final public class PDF {
                 && (title == null || title.trim().isEmpty())) {
             fail(new IllegalStateException("A PDF/UA document needs a title: use setTitle."));
         }
-        // PDF/A and PDF/UA ask for every font to be embedded, which a core font
-        // and the deprecated CJK fonts are not: such a document was written as
-        // what it was not (review of 11 October 2026, #6).
-        if (compliance != Compliance.PDF_1_7 && !coreFontsInCompliance) {
+        // PDF/A and PDF/UA ask for every font to be embedded, which Symbol,
+        // ZapfDingbats and the deprecated CJK fonts are not: such a document was
+        // written as what it was not (review of 11 October 2026, #6).
+        if (compliance != Compliance.PDF_1_7) {
             for (Font font : fonts) {
                 if (font.isCoreFont || font.isCJK) {
                     fail(new IllegalStateException("The font " + font.name

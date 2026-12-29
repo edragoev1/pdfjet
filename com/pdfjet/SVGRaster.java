@@ -894,7 +894,7 @@ class SVGRaster {
     }
 
     // Draws the glyphs of a text, as their outlines. A font with no outlines, as
-    // Helvetica, draws nothing here.
+    // Symbol, draws nothing here.
     private void drawText(char[][] plane, SVGPath path) {
         SVGText text = path.text;
         double[] m = text.matrix;

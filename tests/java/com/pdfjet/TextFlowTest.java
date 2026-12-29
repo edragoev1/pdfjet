@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 // The flows of these tests are on Letter pages with margins of 50 points: the
@@ -23,11 +22,6 @@ class TextFlowTest {
     private static final float BOTTOM = 742f;
     private static final float WIDTH = 512f;
     private static final float HEIGHT = 692f;
-
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
 
     private static TextFlow flow(PDF pdf) {
         return new TextFlow(pdf, Letter.PORTRAIT).setMargins(MARGIN);

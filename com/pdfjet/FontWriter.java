@@ -51,10 +51,10 @@ class FontWriter {
         pdf.append(OpenTypeFont.toGlyphSpace(font.bBoxURy, font.unitsPerEm));
         pdf.append("]\n");
         pdf.append("/Ascent ");
-        pdf.append(OpenTypeFont.toGlyphSpace(font.fontAscent, font.unitsPerEm));
+        pdf.append(OpenTypeFont.toGlyphSpace(font.fontAscent, font.verticalUnits));
         pdf.append('\n');
         pdf.append("/Descent ");
-        pdf.append(OpenTypeFont.toGlyphSpace(font.fontDescent, font.unitsPerEm));
+        pdf.append(OpenTypeFont.toGlyphSpace(font.fontDescent, font.verticalUnits));
         pdf.append('\n');
         pdf.append("/ItalicAngle ");
         pdf.append(OpenTypeFont.italicAngleOf(font.italicAngle));

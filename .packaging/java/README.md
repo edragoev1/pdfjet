@@ -53,7 +53,8 @@ On Windows, separate the class path entries with `;` instead of `:`.
 ## Fonts
 
 PDFjet carries IBM Plex Sans and Serif and Cascadia Mono, from Light or Thin
-to Bold, upright and italic, for every European language; and IBM Plex Sans
+to Bold, upright and italic, and Arimo, Tinos and Cousine, Regular and Bold,
+upright and italic, for every European language; and IBM Plex Sans
 Arabic, Hebrew and Thai and IBM Plex Sans JP, KR, SC and TC, for Arabic,
 Hebrew, Thai, Chinese, Japanese and Korean. They are in `resources/fonts` of
 this package, with their licenses, those of the other scripts in
@@ -68,8 +69,11 @@ of Maven Central, `com.pdfjet:pdfjet`, carries the European fonts; the others
 are the jar `com.pdfjet:pdfjet-fonts-world`, added next to it. A
 font can also be read from any `.otf` or `.ttf` file by its path; the fonts
 PDFjet came with before 9.1.7, Noto Sans among them, are in the release
-packages before 9.1.7. The 14 core PDF
-fonts, such as `CoreFont.HELVETICA`, need no files either.
+packages before 9.1.7. The standard
+PDF fonts Helvetica, Times and Courier, such as `CoreFont.HELVETICA`, are
+drawn in Arimo, Tinos and Cousine, embedded, and need their files too:
+`resources/fonts/Arimo`, `Tinos` and `Cousine`. Symbol and ZapfDingbats need
+none.
 
 Every font is embedded as a subset, only the glyphs a document draws: a page
 of English embeds a few dozen KB of IBM Plex Sans, and a page of Chinese a

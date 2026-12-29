@@ -1395,8 +1395,8 @@ class PDFTest {
         java.util.Locale was = java.util.Locale.getDefault();
         java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
         try {
-            Font font = new PDFobj().addResource(CoreFont.TIMES_ITALIC, new java.util.ArrayList<PDFobj>());
-            assertEquals("TIMES_ITALIC", font.fontID);
+            Font font = new PDFobj().addResource(CoreFont.ZAPF_DINGBATS, new java.util.ArrayList<PDFobj>());
+            assertEquals("ZAPFDINGBATS", font.fontID);
             assertFalse(font.fontID.contains("\u0130"), font.fontID);
         } finally {
             java.util.Locale.setDefault(was);

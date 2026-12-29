@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -20,11 +19,6 @@ import org.junit.jupiter.api.Test;
  * is not tagged.
  */
 class MarkdownAdditionsTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     private static Markup markup(PDF pdf) throws Exception {
         Font font = TestSupport.helvetica(pdf);
         return new Markup(font, font, font, font, font);
@@ -205,7 +199,6 @@ class MarkdownAdditionsTest {
 
     @Test
     void aTextFrameStartsARowAtABreak() throws Exception {
-        TestSupport.allowCoreFonts(true);
         PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
         Markup markup = markup(pdf);
@@ -237,7 +230,6 @@ class MarkdownAdditionsTest {
 
     @Test
     void aBrInATableCellBreaksItsLine() throws Exception {
-        TestSupport.allowCoreFonts(true);
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);
         List<Page> pages = new ArrayList<Page>();
@@ -253,7 +245,6 @@ class MarkdownAdditionsTest {
 
     @Test
     void theParagraphOfAMarkdownTextKeepsItsBreaks() throws Exception {
-        TestSupport.allowCoreFonts(true);
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);
         List<Page> pages = new ArrayList<Page>();
@@ -270,7 +261,6 @@ class MarkdownAdditionsTest {
 
     // The PDF of the text drawn as Markdown, in a document that is not tagged.
     private static String pdfOf(String text) throws Exception {
-        TestSupport.allowCoreFonts(true);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos);
         Font font = TestSupport.helvetica(pdf);
@@ -291,7 +281,6 @@ class MarkdownAdditionsTest {
 
     @Test
     void aDocumentWithBookmarksOfItsOwnKeepsThem() throws Exception {
-        TestSupport.allowCoreFonts(true);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos);
         Font font = TestSupport.helvetica(pdf);

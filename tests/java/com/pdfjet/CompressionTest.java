@@ -12,7 +12,6 @@ import com.pdfjet.encryption.Passwords;
 import com.pdfjet.encryption.Permissions;
 import java.io.ByteArrayOutputStream;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -20,15 +19,9 @@ import org.junit.jupiter.api.Test;
  * called, and then written as it is, encrypted or not.
  */
 class CompressionTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     // A PDF of one page that draws the text, compressed or not, encrypted or
     // not.
     private static byte[] pdf(boolean compression, boolean encrypted) throws Exception {
-        TestSupport.allowCoreFonts(true);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos);
         if (encrypted) {
@@ -59,7 +52,6 @@ class CompressionTest {
         assertFalse(compressed.contains(TestSupport.hex("Readable")));
 
         String plain = TestSupport.latin1(pdf(false, false));
-        assertFalse(plain.contains("/Filter /FlateDecode"), "the fonts are core fonts, so nothing else is compressed");
         assertTrue(plain.contains(TestSupport.hex("Readable")), "the text is in the file as it is drawn");
         assertTrue(plain.contains("\nBT\n"), plain);
     }

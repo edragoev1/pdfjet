@@ -838,8 +838,7 @@ public class TextBlock implements Drawable {
     // whole, so that a part of it is measured in constant time and made into
     // a line in the time of its length. Its parts are parts of one word,
     // shaped as one: the letter a line ends on keeps the form it has in the
-    // word. The width of a part is the sum of the widths of its characters,
-    // so it leaves out the kerning of a core font.
+    // word. The width of a part is the sum of the widths of its characters.
     private final class ShapedWord {
         private final int[] chars;      // The word in visual order, shaped, as code points
         private final int[] order;      // The indexes of chars, in the order of the index each came from

@@ -36,7 +36,6 @@ class StampInContentTest {
 
     @Test
     void anUndescribedStampInAParagraphIsPartOfIt() throws Exception {
-        TestSupport.allowCoreFonts(true);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_UA_1).setTitle("Title");
         pdf.objectStreamsOff = true; // Its elements read in its bytes

@@ -809,15 +809,6 @@ class SVGImageTest {
     }
 
     @Test
-    void aCoreFontDrawsTheMinusSignAsAHyphenMinus() throws Exception {
-        PDF pdf = TestSupport.newPDF();
-        Page page = new Page(pdf, Letter.PORTRAIT);
-        image("<svg width=\"200\" height=\"100\"><text y=\"20\">\u22125</text></svg>")
-                .setFont(new Font(pdf, CoreFont.HELVETICA)).drawOn(page);
-        assertTrue(TestSupport.content(page).contains("[<2D35>] TJ"), TestSupport.content(page));
-    }
-
-    @Test
     void theFamilyTheWeightAndTheStyleChooseTheFontPDFjetCarries() throws Exception {
         PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
@@ -830,8 +821,8 @@ class SVGImageTest {
         image("<svg width=\"200\" height=\"100\"><text y=\"10\" font-family=\"Georgia\" "
                 + "font-weight=\"600\" font-style=\"oblique\">e</text></svg>").drawOn(page);
         assertEquals(new java.util.TreeSet<String>(java.util.Arrays.asList(
-                "IBMPlexSerif/IBMPlexSerif-SemiBoldItalic.otf", "CascadiaMono/CascadiaMono-Bold.otf",
-                "IBMPlexSans/IBMPlexSans-Regular.otf", "IBMPlexSans/IBMPlexSans-Bold.otf")),
+                "Arimo/Arimo-Regular.otf", "Cousine/Cousine-Bold.otf", "IBMPlexSans/IBMPlexSans-Bold.otf",
+                "IBMPlexSerif/IBMPlexSerif-SemiBoldItalic.otf", "Tinos/Tinos-BoldItalic.otf")),
                 new java.util.TreeSet<String>(pdf.bundledFonts.keySet()));
     }
 

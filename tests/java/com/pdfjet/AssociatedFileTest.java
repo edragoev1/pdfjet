@@ -15,16 +15,10 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /** The files a document carries with it, which PDF/A-3 calls associated files. */
 class AssociatedFileTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     private static final String XML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<invoice/>\n";
 
     private static ByteArrayInputStream bytes(String text) {
@@ -195,7 +189,6 @@ class AssociatedFileTest {
 
     @Test
     void theLevelOfPdfA3aAndPdfUA1IsBoth() throws Exception {
-        TestSupport.allowCoreFonts(true); // What the document tags, in a core font
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos, Compliance.PDF_A_3A_UA_1).setTitle("Test");
         Page page = new Page(pdf, Letter.PORTRAIT);

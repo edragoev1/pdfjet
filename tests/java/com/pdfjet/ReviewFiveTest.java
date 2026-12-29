@@ -12,7 +12,6 @@ import com.pdfjet.barcodes.Barcode;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -20,11 +19,6 @@ import org.junit.jupiter.api.Test;
  * barcodes, of 27 October 2026.
  */
 class ReviewFiveTest {
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     private static Markup markup(PDF pdf) throws Exception {
         Font font = TestSupport.helvetica(pdf);
         return new Markup(font, font, font, font, font);
@@ -40,7 +34,6 @@ class ReviewFiveTest {
 
     @Test
     void theBookmarkOfAHeadingHasItsText() throws Exception {
-        TestSupport.allowCoreFonts(true);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos);
         Font font = TestSupport.helvetica(pdf);
@@ -62,7 +55,6 @@ class ReviewFiveTest {
 
     @Test
     void theAltTextOfAnImageIsItsText() throws Exception {
-        TestSupport.allowCoreFonts(true);
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);
         List<Page> pages = new ArrayList<Page>();
@@ -96,7 +88,6 @@ class ReviewFiveTest {
 
     @Test
     void aHeadingOnAPageThatIsNotAddedHasNoBookmark() throws Exception {
-        TestSupport.allowCoreFonts(true);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         PDF pdf = new PDF(bos);
         Font font = TestSupport.helvetica(pdf);
@@ -122,7 +113,6 @@ class ReviewFiveTest {
 
     @Test
     void twoBreaksLeaveAnEmptyRow() throws Exception {
-        TestSupport.allowCoreFonts(true);
         PDF pdf = TestSupport.newPDF();
         Markup markup = markup(pdf);
         assertEquals(2, markup.paragraph("p1<br><br>p2").lines.get(0).lineBreaks);

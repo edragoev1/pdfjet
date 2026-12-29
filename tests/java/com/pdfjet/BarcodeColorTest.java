@@ -13,7 +13,6 @@ import com.pdfjet.datamatrix.DataMatrix;
 import com.pdfjet.pdf417.PDF417;
 import com.pdfjet.qrcode.ErrorCorrectionLevel;
 import com.pdfjet.qrcode.QRCode;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -24,14 +23,8 @@ class BarcodeColorTest {
     private static final String NAVY_STROKE = "0.12 0.23 0.37 RG";
     private static final String NAVY_FILL = "0.12 0.23 0.37 rg";
 
-    @AfterEach
-    void forbidCoreFonts() {
-        TestSupport.allowCoreFonts(false);
-    }
-
     @Test
     void aLinearBarcodeDrawsItsBarsAndItsTextInItsColor() throws Exception {
-        TestSupport.allowCoreFonts(true);
         PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
         Barcode barcode = new Barcode(Barcode.CODE_128, "A1").setFont(TestSupport.helvetica(pdf));
@@ -44,7 +37,6 @@ class BarcodeColorTest {
 
     @Test
     void aLinearBarcodeIsBlackUnlessSet() throws Exception {
-        TestSupport.allowCoreFonts(true);
         PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, Letter.PORTRAIT);
         page.setPenColor(Color.red);
@@ -71,7 +63,6 @@ class BarcodeColorTest {
     // on a page of its own, in the module color when it is not null, and
     // returns the names and the contents of the pages.
     private static java.util.List<String[]> drawLinearBarcodes(Integer moduleColor) throws Exception {
-        TestSupport.allowCoreFonts(true);
         Object[][] cases = {
             {"UPC-A", Barcode.UPC_A, "01234567890"},
             {"EAN-13", Barcode.EAN_13, "012345678901"},
@@ -103,7 +94,7 @@ class BarcodeColorTest {
     void everyLinearBarcodeDrawsInItsColorInEveryDirection() throws Exception {
         for (String[] drawn : drawLinearBarcodes(NAVY)) {
             java.util.List<String> colors = colors(drawn[1]);
-            assertTrue(colors.contains(NAVY_STROKE) && colors.contains(NAVY_FILL) && drawn[1].contains("] TJ"),
+            assertTrue(colors.contains(NAVY_STROKE) && colors.contains(NAVY_FILL) && drawn[1].contains("> Tj"),
                     drawn[0] + ": not drawn in navy with its text: " + colors);
             for (String operator : colors) {
                 assertTrue(operator.equals(NAVY_STROKE) || operator.equals(NAVY_FILL), drawn[0] + ": " + operator);

@@ -35,9 +35,9 @@ import java.util.function.Consumer;
  * that language or that has none, and text and tspan elements with their x, y,
  * dx, dy, font-size, font-weight, text-anchor and dominant-baseline, in the
  * font set with setFont and setBoldFont, or else in the fonts PDFjet carries,
- * embedded: IBM Plex Sans for sans-serif, Helvetica, Arial and the like, IBM
- * Plex Serif for serif, Times and the like, Cascadia Mono for monospace,
- * Courier and the like, in the face of the weight CSS matches to the
+ * embedded: IBM Plex Sans for sans-serif and the like, IBM Plex Serif for
+ * serif, Cascadia Mono for monospace, and Arimo, Tinos and Cousine for
+ * Helvetica and Arial, Times and Courier, in the face of the weight CSS matches to the
  * font-weight, upright or italic, as the font-family, font-weight and
  * font-style of the text ask. A linearGradient or radialGradient fill or stroke
  * is drawn as a gradient of the PDF, a shading, with its stops, gradientUnits,
@@ -903,14 +903,14 @@ public class SVGImage implements Drawable {
     }
 
     // Returns the font of a run: of the fonts set, the monospace one for a
-    // monospace family, the bold italic or italic one for italic text, the
+    // monospace family or Courier, the bold italic or italic one for italic text, the
     // bold one for a weight of 600 or more, each when it is set, or else the
     // one of setFont; with none set, the face of the fonts PDFjet carries of
     // its family, weight and style, from resources/fonts or the jar; when it
     // is in neither, it throws: the text is never drawn in a core font.
     Font fontOf(SVGText.Run run, Page page) {
         if (font != null) {
-            if (run.family == BundledFonts.MONO && monoFont != null) {
+            if ((run.family == BundledFonts.MONO || run.family == BundledFonts.COUSINE) && monoFont != null) {
                 return monoFont;
             }
             if (run.italic && run.weight >= 600 && boldItalicFont != null) {
