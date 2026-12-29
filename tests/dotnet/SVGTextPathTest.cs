@@ -21,7 +21,7 @@ public class SVGTextPathTest {
 
     // Returns the letters of the texts of the SVG image drawn, in Helvetica, by
     // their characters, "a", or "a2" for the second a.
-    private static Dictionary<string, SVGLetter> Letters(string svg) {
+    internal static Dictionary<string, SVGLetter> Letters(string svg) {
         SVGImage image = new SVGImage(new MemoryStream(Encoding.UTF8.GetBytes(
                 "<svg width=\"300\" height=\"300\">" + svg + "</svg>")));
         PDF pdf = TestSupport.NewPDF();

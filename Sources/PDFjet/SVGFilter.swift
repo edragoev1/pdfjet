@@ -12,7 +12,6 @@ final class SVGFilter {
     // The inputs of a step that are not a step before it.
     static let SOURCE_GRAPHIC = -1
     static let SOURCE_ALPHA = -2
-    static let NO_SOURCE = -3   // Nothing, as of a step that is not drawn
 
     // The most steps of a filter, and the most layers, that are drawn: of a filter
     // with more, the element is drawn as it is.
@@ -41,6 +40,7 @@ final class SVGFilter {
         var k = [0.0, 0.0, 0.0, 0.0]
         var matrix: [Double]?   // Of feColorMatrix and feComponentTransfer, or nil for one that is not drawn
         var recolor: SVGColorStep?  // What it does to the colors, or nil for nothing
+        var pixels = SVGPixelStep()
 
         init(inputs: [Int]) {
             self.inputs = inputs
@@ -50,6 +50,7 @@ final class SVGFilter {
     var steps = [Step]()
     var userSpace = false       // filterUnits="userSpaceOnUse"
     var inBox = false           // primitiveUnits="objectBoundingBox"
+    var exact = false           // It is drawn as pixels whatever its layers are
     var blends = false          // A feBlend of it has a mode that is not normal
     var unbounded = false       // Functions, which have no x, y, width and height
     var x = ""
@@ -86,11 +87,9 @@ final class SVGFilter {
     }
 
     // Returns the flood-color, black unless given, and its opacity.
-    static func floodColor(_ properties: [String: String]) throws -> (Int32, Double) {
-        var state = SVGState()
-        if let color = properties["flood-color"], !color.isEmpty {
-            try state.setProperty("fill", color)
-        }
+    static func floodColor(_ properties: [String: String]) -> (Int32, Double) {
+        let state = SVGState()
+        state.setProperty("fill", properties["flood-color"] ?? "")
         var alpha = Double(state.fillAlpha)
         if let opacity = SVGState.parseOpacity(properties["flood-opacity"] ?? "") {
             alpha *= Double(opacity)
@@ -104,11 +103,11 @@ final class SVGFilter {
     // Returns the one or two numbers of a stdDeviation or a radius, those given for
     // none, and 0 for one below it.
     static func pair(_ value: String, _ given: Double) -> (Double, Double) {
-        guard let numbers = SVGState.parseNumbers(value), let x = numbers.first else {
+        guard let numbers = SVGState.parseNumbers(value), let x = numbers.first, numbers.count <= 2 else {
             return (given, given)
         }
         let y = (numbers.count > 1) ? numbers[1] : x
-        return (x >= 0.0 && y >= 0.0) ? (x, y) : (0.0, 0.0)
+        return (x >= 0.0 && y >= 0.0 && x.isFinite && y.isFinite) ? (x, y) : (0.0, 0.0)
     }
 
     // Returns the matrix of an feColorMatrix, or nil for one that makes an alpha of
@@ -119,8 +118,8 @@ final class SVGFilter {
         }
         let numbers = SVGState.parseNumbers(values)
         switch kind {
-        case "", "matrix":
-            break
+        case "luminanceToAlpha":
+            return nil
         case "saturate", "hueRotate":
             var value = (kind == "hueRotate") ? 0.0 : 1.0
             if !SVGState.trimSpace(values).isEmpty {
@@ -132,7 +131,7 @@ final class SVGFilter {
             return (kind == "hueRotate") ? SVGColorStep.hueRotation(value)
                     : SVGColorStep.saturation(value, 0.213, 0.072)
         default:
-            return nil
+            break       // One that is none is a matrix
         }
         guard let matrix = numbers, matrix.count == 20,
               matrix.allSatisfy({ abs($0) <= 1e6 }) else {
@@ -159,10 +158,10 @@ final class SVGFilter {
             var intercept = 0.0
             switch SVGState.trimSpace(child.getAttribute("type") ?? "") {
             case "linear":
-                slope = SVGState.parseDouble(SVGImage.short(child.getAttribute("slope") ?? "")) ?? slope
-                intercept = SVGState.parseDouble(SVGImage.short(child.getAttribute("intercept") ?? "")) ?? intercept
+                slope = SVGState.parseDouble(SVGReader.short(child.getAttribute("slope") ?? "")) ?? slope
+                intercept = SVGState.parseDouble(SVGReader.short(child.getAttribute("intercept") ?? "")) ?? intercept
             case "table":
-                if let v = SVGState.parseNumbers(SVGImage.short(child.getAttribute("tableValues") ?? "")),
+                if let v = SVGState.parseNumbers(SVGReader.short(child.getAttribute("tableValues") ?? "")),
                         v.count == 2 {
                     slope = v[1] - v[0]
                     intercept = v[0]
@@ -178,12 +177,12 @@ final class SVGFilter {
         return matrix
     }
 
-    // Returns the filter of the functions of a filter property: one that it cannot
-    // read left out, or nil for none.
-    static func functions(_ state: SVGState) throws -> SVGFilter? {
+    // Returns the filter of the functions of a filter property, or nil for none, or
+    // when it cannot read one of them.
+    static func functions(_ state: SVGState) -> SVGFilter? {
         let filter = SVGFilter()
         filter.unbounded = true
-        var text = Array(SVGState.toLower(state.filter ?? "").utf8)[...]
+        var text = Array(SVGState.toLower(state.filter).utf8)[...]
         while filter.steps.count < MAX_STEPS, let open = text.firstIndex(of: UInt8(ascii: "(")) {
             let name = SVGState.trimSpace(String(decoding: text[..<open], as: UTF8.self))
             var depth = 1
@@ -199,23 +198,25 @@ final class SVGFilter {
             if depth > 0 {
                 break
             }
-            let value = SVGState.trimSpace(SVGImage.short(
+            let value = SVGState.trimSpace(SVGReader.short(
                     String(decoding: text[(open + 1)..<(end - 1)], as: UTF8.self)))
             text = text[end...]
-            if let step = try function(name, value, filter.steps.count - 1, state) {
-                filter.steps.append(step)
+            guard var step = function(name, value, filter.steps.count - 1, state) else {
+                return nil
             }
+            step.pixels.matrix = step.matrix
+            filter.steps.append(step)
         }
         return filter.steps.isEmpty ? nil : filter
     }
 
-    // Returns the step of a function, or nil for one that is left out.
-    private static func function(_ name: String, _ value: String, _ input: Int, _ state: SVGState) throws -> Step? {
+    // Returns the step of a function, or nil for one that it cannot read.
+    private static func function(_ name: String, _ value: String, _ input: Int, _ state: SVGState) -> Step? {
         var step = Step(inputs: [input])
         switch name {
         case "blur":
             step.name = "feGaussianBlur"
-            let length = SVGImage.textLength(value, state.fontSize)
+            let length = SVGReader.textLength(value, state)
             if length > 0.0 {
                 step.x = length
                 step.y = length
@@ -224,7 +225,7 @@ final class SVGFilter {
             var lengths = [Double]()
             var paint = [String]()
             for part in shadowParts(value) {
-                let length = SVGImage.textLength(part, state.fontSize)
+                let length = SVGReader.textLength(part, state)
                 if !length.isNaN {
                     lengths.append(length)
                 } else {
@@ -244,7 +245,7 @@ final class SVGFilter {
             step.color = state.color
             step.alpha = Double(state.colorAlpha)
             if let color = paint.first, color != "currentcolor" {
-                (step.color, step.alpha) = try floodColor(["flood-color": color])
+                (step.color, step.alpha) = floodColor(["flood-color": color])
             }
         case "opacity":
             guard let opacity = SVGState.parseOpacity(value) else {
@@ -313,6 +314,25 @@ final class SVGPlane: Hashable {
     let y: Double
     let k: [Double]
     let linear: Bool
+
+    // Reports whether the region of the filter, whose edges are seen once it is
+    // moved or blurred, is in the plane.
+    var isFlooded: Bool {
+        var next: SVGPlane? = self
+        while let plane = next {
+            switch plane.kind {
+            case .scale where plane.k[0] == 0.0:
+                return plane.k[1] > 0.0
+            case .scale where plane.k[1] > 0.0, .arithmetic where plane.k[3] > 0.0, .flood:
+                return true
+            case .inside:
+                return false
+            default:
+                next = plane.a
+            }
+        }
+        return false
+    }
 
     init(_ kind: Kind, _ a: SVGPlane? = nil, _ b: SVGPlane? = nil, x: Double = 0.0, y: Double = 0.0,
             k: [Double] = [], linear: Bool = false) {
@@ -442,6 +462,17 @@ struct SVGLayer {
         return shape
     }
 
+    // Reports whether the region of the filter is in one of the layers.
+    static func hasFlood(_ layers: [SVGLayer]) -> Bool {
+        return layers.contains { $0.plane.isFlooded }
+    }
+
+    // Reports whether the layers are the element as it is, or one made like it,
+    // whose edges alone are mixed with what is under them.
+    static func isSolid(_ layers: [SVGLayer]) -> Bool {
+        return layers.allSatisfy { $0.graphic && ($0.plane.kind == .source || $0.plane.kind == .offset) }
+    }
+
     // Returns the layers with their planes changed.
     static func each(_ layers: [SVGLayer], _ change: (SVGPlane) -> SVGPlane) -> [SVGLayer] {
         return layers.map { layer in
@@ -494,108 +525,137 @@ struct SVGLayer {
     }
 }
 
-extension SVGFilter {
-    /// Returns what the filter draws of an element whose bounding box is of the
-    /// width and height, or nil for a filter that is not drawn, whose element is
-    /// drawn as it is.
-    func layers(_ width: Double, _ height: Double) -> [SVGLayer]? {
-        let source = SVGPlane(.source)
-        let flood = SVGPlane(.flood)
-        var results = [[SVGLayer]]()
-        var partly = false      // Something of it is not drawn
-        func of(_ input: Int) -> [SVGLayer] {
-            switch input {
-            case SVGFilter.SOURCE_GRAPHIC:
-                return [SVGLayer(plane: source, graphic: true)]
-            case SVGFilter.SOURCE_ALPHA:
-                return [SVGLayer(plane: source)]
-            case SVGFilter.NO_SOURCE:
-                return []
-            default:
-                return results[input]
-            }
+/// What a filter draws of an element, as layers.
+struct SVGLayers {
+    var drawn = [SVGLayer]()
+    var exact = false   // They are what the filter draws, and not only like it
+    var mixes = false   // Their colors are mixed in linear RGB, which a PDF does not
+    var ok = false      // False for a filter that is not drawn, whose element is drawn as it is
+}
+
+/// The layers of the steps of a filter, made one step after the other.
+private struct SVGLayerMaker {
+    let source = SVGPlane(.source)
+    let flood = SVGPlane(.flood)
+    let opaque: Bool
+    var results = [[SVGLayer]]()
+    var exact: Bool
+    var mixes = false
+    var partly = false      // Something of it is not drawn
+
+    init(_ exact: Bool, _ opaque: Bool) {
+        self.exact = exact
+        self.opaque = opaque
+    }
+
+    func of(_ input: Int) -> [SVGLayer] {
+        switch input {
+        case SVGFilter.SOURCE_GRAPHIC:
+            return [SVGLayer(plane: source, graphic: true)]
+        case SVGFilter.SOURCE_ALPHA:
+            return [SVGLayer(plane: source)]
+        default:
+            return results[input]
         }
-        let scaleX = inBox ? width : 1.0
-        let scaleY = inBox ? height : 1.0
-        for step in steps {
-            let below = !step.inputs.isEmpty ? of(step.inputs[0]) : []
-            let x = step.x*scaleX
-            let y = step.y*scaleY
-            var result = below
-            switch step.name {
-            case "feOffset":
-                result = SVGLayer.each(below) { $0.moved(x, y) }
-            case "feGaussianBlur":
-                result = SVGLayer.each(below) { $0.blurred(x, y, step.linear) }
-            case "feMorphology":
-                if x == 0.0 && y == 0.0 {
-                    break       // It does nothing
-                }
-                let shrink = (step.operation == "dilate") ? 0.0 : 1.0
-                result = SVGLayer.each(below) { SVGPlane(.spread, $0, x: x, y: y, k: [shrink]) }
-            case "feFlood":
-                result = [SVGLayer(plane: flood.scaled(step.alpha, 0.0), color: step.color)]
-            case "feDropShadow":
-                result = []
-                if var shape = SVGLayer.shape(below[...]) {
-                    shape = shape.blurred(step.k[0]*scaleX, step.k[1]*scaleY, false).moved(x, y)
-                    result = [SVGLayer(plane: shape.scaled(step.alpha, 0.0), color: step.color)]
-                }
-                result += below
-            case "feMerge":
-                result = step.inputs.flatMap(of)
-            case "feBlend":
-                let under = of(step.inputs[1])
-                result = under + below
-                if step.blend != .NORMAL {
-                    for k in under.count..<result.count where result[k].blend == .NORMAL {
-                        result[k].blend = step.blend
-                    }
-                }
-            case "feColorMatrix", "feComponentTransfer":
-                guard let matrix = step.matrix else {
-                    partly = true
-                    break
-                }
-                result = below.enumerated().map { (k, layer) in
-                    var layer = layer
-                    // What is under another layer does not show through it once it fades
-                    if matrix[18] > 0.0 && matrix[18] < 1.0, let above = SVGLayer.shape(below[(k + 1)...]) {
-                        layer.plane = SVGPlane(.outside, layer.plane, above)
-                    }
-                    return layer.recolored(matrix, step.linear, step.recolor)
-                }
-            case "feComposite":
-                result = composite(step, below, of(step.inputs[1]), flood)
-            case "feDisplacementMap", "feConvolveMatrix":
-                partly = true   // What they change is drawn as it is
-            default:
-                partly = true
-                result = []
+    }
+
+    // Returns what a step draws, of its x and y in the user space.
+    mutating func layers(_ step: SVGFilter.Step, _ scaleX: Double, _ scaleY: Double, _ alone: Bool) -> [SVGLayer] {
+        let below = !step.inputs.isEmpty ? of(step.inputs[0]) : []
+        let second = (step.inputs.count > 1) ? of(step.inputs[1]) : []
+        let x = step.x*scaleX
+        let y = step.y*scaleY
+        exact = exact && !step.pixels.given
+        switch step.name {
+        case "feOffset":
+            exact = exact && !SVGLayer.hasFlood(below)
+            return SVGLayer.each(below) { $0.moved(x, y) }
+        case "feGaussianBlur":
+            exact = exact && !SVGLayer.hasFlood(below) && below.count < 2
+            return SVGLayer.each(below) { $0.blurred(x, y, step.linear) }
+        case "feMorphology":
+            if x == 0.0 && y == 0.0 {
+                return below    // It does nothing
             }
-            if result.count > SVGFilter.MAX_LAYERS {
-                return nil
+            exact = exact && !SVGLayer.hasFlood(below)
+            let shrink = (step.operation == "dilate") ? 0.0 : 1.0
+            return SVGLayer.each(below) { SVGPlane(.spread, $0, x: x, y: y, k: [shrink]) }
+        case "feFlood":
+            exact = exact && !alone
+            return (step.alpha > 0.0) ? [SVGLayer(plane: flood.scaled(step.alpha, 0.0), color: step.color)] : []
+        case "feDropShadow":
+            guard var shape = SVGLayer.shape(below[...]) else {
+                return below
             }
-            results.append(result)
+            shape = shape.blurred(step.k[0]*scaleX, step.k[1]*scaleY, false).moved(x, y)
+            mixes = mixes || step.linear && !opaque
+            return [SVGLayer(plane: shape.scaled(step.alpha, 0.0), color: step.color)] + below
+        case "feMerge":
+            var result = [SVGLayer]()
+            for input in step.inputs {
+                let over = of(input)
+                mixes = mixes || !result.isEmpty && step.linear && !(opaque && SVGLayer.isSolid(over))
+                result += over
+                if result.count > SVGFilter.MAX_LAYERS {
+                    break       // Drawn as pixels
+                }
+            }
+            return result
+        case "feBlend":
+            var result = second + below
+            mixes = mixes || !second.isEmpty && step.linear
+                    && !(step.blend == .NORMAL && opaque && SVGLayer.isSolid(below))
+            if step.blend != .NORMAL {
+                // The input is blended as one, not each of its layers
+                exact = exact && below.count < 2 && (below.isEmpty || below[0].blend == .NORMAL)
+                for k in second.count..<result.count where result[k].blend == .NORMAL {
+                    result[k].blend = step.blend
+                }
+            }
+            return result
+        case "feColorMatrix", "feComponentTransfer":
+            return recolored(step, below)
+        case "feComposite":
+            return composite(step, below, second)
+        case "feDisplacementMap", "feConvolveMatrix":
+            partly = true       // What they change is drawn as it is
+            return below
+        default:
+            partly = true
+            return []
         }
-        var drawn = [SVGLayer]()
-        var graphic = false
-        for var layer in results[results.count - 1] {
-            if layer.unknown {
-                partly = true
-                continue
-            }
-            graphic = graphic || layer.graphic
-            layer.plane = layer.plane.ordered()
-            drawn.append(layer)
+    }
+
+    // Returns what an feColorMatrix or an feComponentTransfer draws of its input.
+    private mutating func recolored(_ step: SVGFilter.Step, _ below: [SVGLayer]) -> [SVGLayer] {
+        guard let matrix = step.matrix else {
+            partly = true
+            return below
         }
-        return (graphic || !partly) ? drawn : nil
+        var result = [SVGLayer]()
+        for (k, layer) in below.enumerated() {
+            var layer = layer
+            if layer.graphic && (matrix[15] != 0.0 || matrix[16] != 0.0 || matrix[17] != 0.0) {
+                exact = false
+            }
+            if let transfer = step.pixels.transfer, let alpha = transfer[0], alpha.kind != .line {
+                exact = false
+            }
+            // What is under another layer does not show through it once it fades
+            if matrix[18] > 0.0 && matrix[18] < 1.0, let above = SVGLayer.shape(below[(k + 1)...]) {
+                layer.plane = SVGPlane(.outside, layer.plane, above)
+            }
+            result.append(layer.recolored(matrix, step.linear, step.recolor))
+        }
+        return result
     }
 
     // Returns what an feComposite draws of its first and its second input.
-    private func composite(_ step: Step, _ first: [SVGLayer], _ second: [SVGLayer], _ flood: SVGPlane) -> [SVGLayer] {
+    private mutating func composite(_ step: SVGFilter.Step, _ first: [SVGLayer],
+            _ second: [SVGLayer]) -> [SVGLayer] {
         let shape = SVGLayer.shape(first[...])
         let shape2 = SVGLayer.shape(second[...])
+        exact = exact && first.count < 2 && (step.operation != "xor" || second.count < 2)
         func with(_ kind: SVGPlane.Kind, _ layers: [SVGLayer], _ shape: SVGPlane?) -> [SVGLayer] {
             guard let shape = shape else {
                 return (kind == .inside) ? [] : layers
@@ -608,9 +668,13 @@ extension SVGFilter {
         case "out":
             return with(.outside, first, shape2)
         case "atop":
+            mixes = mixes || !second.isEmpty && step.linear && !(opaque && SVGLayer.isSolid(first))
             return second + with(.inside, first, shape2)
         case "xor":
             return with(.outside, second, shape) + with(.outside, first, shape2)
+        case "lighter":
+            exact = false
+            return first
         case "arithmetic":
             let empty = flood.scaled(0.0, 0.0)
             let a = shape ?? empty
@@ -621,88 +685,111 @@ extension SVGFilter {
             }
             return [SVGLayer(plane: SVGPlane(.arithmetic, a, b, k: step.k), unknown: true)]
         default:
+            mixes = mixes || !second.isEmpty && step.linear && !(opaque && SVGLayer.isSolid(first))
             return second + first
         }
     }
 }
 
-extension SVGImage {
-    // Returns the filter of the element whose state it is, read once, or nil for
-    // none, or for one that is not there or is not drawn.
-    func filterOf(_ state: SVGState) throws -> SVGFilter? {
-        guard let id = SVGState.urlId(state.filter ?? "").map({ Array($0.utf8) }) else {
-            guard let value = state.filter, !value.isEmpty else {
-                return nil
+extension SVGFilter {
+    /// Returns what the filter, of a step or more, draws of an element whose
+    /// bounding box is of the width and height. opaque is for an element that
+    /// nothing shows through.
+    @inline(never)
+    func layers(_ width: Double, _ height: Double, _ opaque: Bool) -> SVGLayers {
+        var maker = SVGLayerMaker(!exact, opaque)
+        for step in steps {
+            let result = maker.layers(step, inBox ? width : 1.0, inBox ? height : 1.0, steps.count == 1)
+            if result.count > SVGFilter.MAX_LAYERS {
+                return SVGLayers(ok: exact)
             }
-            let key = SVGFilter.FunctionsKey(value: Array(value.utf8), color: state.color,
-                    colorAlpha: state.colorAlpha, fontSize: state.fontSize)
-            if let filter = functions[key] {
-                return filter
+            maker.results.append(result)
+        }
+        var layers = SVGLayers()
+        var graphic = false
+        for var layer in maker.results[steps.count - 1] {
+            if layer.unknown {
+                maker.partly = true
+                continue
             }
-            let filter = try SVGFilter.functions(state)
-            functions[key] = .some(filter)
-            return filter
+            graphic = graphic || layer.graphic
+            layer.plane = layer.plane.ordered()
+            layers.drawn.append(layer)
         }
-        if let filter = filters[id] {
-            return filter
-        }
-        var filter: SVGFilter?
-        if let node = ids[id], node.getLocalName() == "filter" {
-            filter = try readFilter(node)
-        }
-        filters[id] = .some(filter)
-        return filter
+        layers.exact = maker.exact && !maker.partly
+        layers.mixes = maker.mixes
+        layers.ok = graphic || !maker.partly
+        return layers
     }
 
-    // Reads a filter element, and returns nil for one with no steps or with too
-    // many.
-    private func readFilter(_ node: PDFjetXMLNode) throws -> SVGFilter? {
-        let filter = SVGFilter()
-        filter.userSpace = SVGFilter.attribute(node, "filterUnits") == "userSpaceOnUse"
-        filter.inBox = SVGFilter.attribute(node, "primitiveUnits") == "objectBoundingBox"
-        filter.x = SVGFilter.attribute(node, "x")
-        filter.y = SVGFilter.attribute(node, "y")
-        filter.width = SVGFilter.attribute(node, "width")
-        filter.height = SVGFilter.attribute(node, "height")
-        let space = "color-interpolation-filters"
-        let given = try properties(node, [space])[space] ?? ""
-        var named = [[UInt8]: Int]()
-        for child in node.getChildren() where SVGState.hasPrefix(child.getLocalName(), "fe") {
-            if filter.steps.count == SVGFilter.MAX_STEPS {
-                return nil
-            }
-            let properties = try self.properties(child, [space, "flood-color", "flood-opacity"])
-            var linear = properties[space] ?? ""
-            if linear.isEmpty || linear == "inherit" {
-                linear = given
-            }
-            var step = try SVGFilter.readStep(child, properties, filter.steps.count - 1, named)
-            step.linear = linear != "sRGB"
-            step.readRecolor(child)
-            filter.blends = filter.blends || step.blend != .NORMAL
-            filter.steps.append(step)
-            let result = SVGFilter.attribute(child, "result")
-            if !result.isEmpty {
-                named[Array(result.utf8)] = filter.steps.count - 1
-            }
-        }
-        return filter.steps.isEmpty ? nil : filter
+    static func attribute(_ node: PDFjetXMLNode, _ name: String) -> String {
+        return SVGState.trimSpace(SVGReader.short(node.getAttribute(name) ?? ""))
     }
 
-    // Returns the properties of the names that the element has, by its attributes,
-    // the rules for it, and its style.
-    private func properties(_ node: PDFjetXMLNode, _ names: [String]) throws -> [String: String] {
-        let declarations = try stopDeclarations(node)
-        var properties = [String: String]()
-        for name in names {
-            if let value = node.getAttribute(name) {
-                properties[name] = SVGState.trimSpace(value)
-            }
-            for (declared, value) in declarations where declared == name {
-                properties[name] = SVGState.trimSpace(value)
+    // Reads a step: last is the step before it, or the element itself, and named
+    // the steps that have a name.
+    fileprivate static func readStep(_ node: PDFjetXMLNode, _ properties: [String: String], _ last: Int,
+            _ named: [[UInt8]: Int]) -> Step {
+        func input(_ node: PDFjetXMLNode, _ name: String) -> Int {
+            let value = attribute(node, name)
+            switch value {
+            case "SourceGraphic":
+                return SOURCE_GRAPHIC
+            case "SourceAlpha":
+                return SOURCE_ALPHA
+            default:
+                return named[Array(value.utf8)] ?? last
             }
         }
-        return properties
+        func number(_ name: String, _ given: Double) -> Double {
+            guard let value = SVGState.parseDouble(attribute(node, name)), abs(value) <= 1e6 else {
+                return given
+            }
+            return value
+        }
+        var step = Step(inputs: [input(node, "in")])
+        step.name = node.getLocalName()
+        switch step.name {
+        case "feFlood":
+            step.inputs = []
+            (step.color, step.alpha) = floodColor(properties)
+        case "feTurbulence", "feImage":
+            step.inputs = []
+        case "feDropShadow":
+            (step.color, step.alpha) = floodColor(properties)
+            step.x = number("dx", 2.0)
+            step.y = number("dy", 2.0)
+            (step.k[0], step.k[1]) = pair(attribute(node, "stdDeviation"), 2.0)
+        case "feGaussianBlur":
+            (step.x, step.y) = pair(attribute(node, "stdDeviation"), 0.0)
+        case "feMorphology":
+            (step.x, step.y) = pair(attribute(node, "radius"), 0.0)
+            step.operation = attribute(node, "operator")
+        case "feOffset":
+            step.x = number("dx", 0.0)
+            step.y = number("dy", 0.0)
+        case "feBlend":
+            step.inputs.append(input(node, "in2"))
+            step.blend = SVGBlend.mode(attribute(node, "mode")) ?? .NORMAL
+        case "feDisplacementMap":
+            step.inputs.append(input(node, "in2"))
+        case "feComposite":
+            step.inputs.append(input(node, "in2"))
+            step.operation = attribute(node, "operator")
+            step.k = [number("k1", 0.0), number("k2", 0.0), number("k3", 0.0), number("k4", 0.0)]
+        case "feMerge":
+            step.inputs = []
+            for merged in node.getChildren() where merged.getLocalName() == "feMergeNode" {
+                step.inputs.append(input(merged, "in"))
+            }
+        case "feColorMatrix":
+            step.matrix = colorMatrix(attribute(node, "type"), node.getAttribute("values") ?? "")
+        case "feComponentTransfer":
+            step.matrix = transferMatrix(node)
+        default:
+            break
+        }
+        return step
     }
 }
 
@@ -718,70 +805,192 @@ extension SVGFilter.Step {
     }
 }
 
-extension SVGFilter {
-    fileprivate static func attribute(_ node: PDFjetXMLNode, _ name: String) -> String {
-        return SVGState.trimSpace(SVGImage.short(node.getAttribute(name) ?? ""))
+extension SVGReader {
+    // Returns the filter of the element whose state it is, read once, or nil for
+    // none, or for one that is not there or is not drawn.
+    @inline(never)
+    func filterOf(_ state: SVGState) throws -> SVGFilter? {
+        if state.filter.isEmpty {
+            return nil
+        }
+        let value = Array(state.filter.utf8)
+        var id = SVGState.urlId(state.filter)
+        let after = value.firstIndex(of: UInt8(ascii: ")")).map { $0 + 1 } ?? 0
+        if !SVGState.trimSpace(SVGState.string(value[after...])).isEmpty {
+            id = ""     // It is not the only one
+        }
+        if !id.isEmpty {
+            return try filterNamed(Array(id.utf8))
+        }
+        let key = SVGFilter.FunctionsKey(value: value, color: state.color,
+                colorAlpha: state.colorAlpha, fontSize: state.fontSize)
+        if let filter = functions[key] {
+            return filter
+        }
+        let filter = SVGReader.namesFilter(state.filter) ? try filterList(state) : SVGFilter.functions(state)
+        functions[key] = .some(filter)
+        return filter
     }
 
-    // Reads a step: last is the step before it, or the element itself, and named
-    // the steps that have a name.
-    fileprivate static func readStep(_ node: PDFjetXMLNode, _ properties: [String: String], _ last: Int,
-            _ named: [[UInt8]: Int]) throws -> Step {
-        func input(_ node: PDFjetXMLNode, _ name: String) -> Int {
-            let value = attribute(node, name)
-            switch value {
-            case "SourceGraphic":
-                return SOURCE_GRAPHIC
-            case "SourceAlpha":
-                return SOURCE_ALPHA
-            case "BackgroundImage", "BackgroundAlpha", "FillPaint", "StrokePaint":
-                return NO_SOURCE
-            default:
-                return named[Array(value.utf8)] ?? last
+    private static func namesFilter(_ value: String) -> Bool {
+        return SVGState.toLower(value).contains("url(")
+    }
+
+    // Returns the filter element of the id, read once, or nil for one that is not
+    // there or is not drawn.
+    private func filterNamed(_ id: [UInt8]) throws -> SVGFilter? {
+        if let filter = filters[id] {
+            return filter
+        }
+        filters[id] = .some(nil)        // It may name an element that has it
+        var filter: SVGFilter?
+        if let node = ids[id], node.getLocalName() == "filter" {
+            filter = try readFilter(node)
+        }
+        filters[id] = .some(filter)
+        return filter
+    }
+
+    // Returns the filter of a filter property that names filters by their urls among
+    // its functions, or several of them: the steps of all, one after the other, or
+    // nil when one of them is none.
+    @inline(never)
+    private func filterList(_ state: SVGState) throws -> SVGFilter? {
+        let all = SVGFilter()
+        all.unbounded = true
+        all.exact = true
+        var text = Array(state.filter.utf8)[...]
+        let one = state.copy()
+        while !SVGState.trimSpace(SVGState.string(text)).isEmpty {
+            var depth = 0
+            var end = text.startIndex
+            while end < text.endIndex {
+                end += 1
+                if text[end - 1] == UInt8(ascii: "(") {
+                    depth += 1
+                } else if text[end - 1] == UInt8(ascii: ")") {
+                    depth -= 1
+                    if depth <= 0 {
+                        break
+                    }
+                }
+            }
+            one.filter = SVGState.trimSpace(SVGState.string(text[..<end]))
+            text = text[end...]
+            if depth != 0 {
+                return nil      // A parenthesis is not closed, or not opened
+            }
+            var filter: SVGFilter?
+            let id = SVGState.urlId(one.filter)
+            if !id.isEmpty {
+                filter = try filterNamed(Array(id.utf8))
+                if filter == nil {
+                    continue    // One that is not there does nothing
+                }
+            } else if !SVGReader.namesFilter(one.filter) {      // Not in a function
+                filter = try filterOf(one)
+            }
+            guard let filter = filter, all.append(filter) else {
+                return nil
             }
         }
-        func number(_ name: String, _ given: Double) -> Double {
-            guard let value = SVGState.parseDouble(attribute(node, name)), abs(value) <= 1e6 else {
-                return given
+        // An empty filter in a list does nothing
+        return all.steps.isEmpty ? nil : all
+    }
+
+    // Reads a filter element, and returns nil for one with too many steps. One of
+    // none draws nothing.
+    @inline(never)
+    private func readFilter(_ node: PDFjetXMLNode) throws -> SVGFilter? {
+        let filter = SVGFilter()
+        filter.userSpace = SVGFilter.attribute(node, "filterUnits") == "userSpaceOnUse"
+        filter.inBox = SVGFilter.attribute(node, "primitiveUnits") == "objectBoundingBox"
+        filter.x = SVGFilter.attribute(node, "x")
+        filter.y = SVGFilter.attribute(node, "y")
+        filter.width = SVGFilter.attribute(node, "width")
+        filter.height = SVGFilter.attribute(node, "height")
+        let space = "color-interpolation-filters"
+        let given = try properties(node, space, "flood-color", "flood-opacity")
+        var named = [[UInt8]: Int]()
+        for child in node.getChildren() where SVGState.hasPrefix(child.getLocalName(), "fe") {
+            if filter.steps.count == SVGFilter.MAX_STEPS {
+                return nil
             }
-            return value
-        }
-        var step = Step(inputs: [input(node, "in")])
-        step.name = node.getLocalName()
-        switch step.name {
-        case "feDropShadow", "feFlood":
-            (step.color, step.alpha) = try floodColor(properties)
-            step.x = number("dx", 2.0)
-            step.y = number("dy", 2.0)
-            (step.k[0], step.k[1]) = pair(attribute(node, "stdDeviation"), 2.0)
-        case "feGaussianBlur":
-            (step.x, step.y) = pair(attribute(node, "stdDeviation"), 0.0)
-        case "feMorphology":
-            (step.x, step.y) = pair(attribute(node, "radius"), 0.0)
-            step.operation = attribute(node, "operator")
-        case "feOffset":
-            step.x = number("dx", 0.0)
-            step.y = number("dy", 0.0)
-        case "feBlend":
-            step.inputs.append(input(node, "in2"))
-            step.blend = SVGBlend.mode(attribute(node, "mode")) ?? .NORMAL
-        case "feComposite":
-            step.inputs.append(input(node, "in2"))
-            step.operation = attribute(node, "operator")
-            step.k = [number("k1", 0.0), number("k2", 0.0), number("k3", 0.0), number("k4", 0.0)]
-        case "feMerge":
-            step.inputs = []
-            for merged in node.getChildren()
-                    where merged.getLocalName() == "feMergeNode" && step.inputs.count < MAX_LAYERS {
-                step.inputs.append(input(merged, "in"))
+            var properties = try self.properties(child, space, "flood-color", "flood-opacity")
+            for name in ["flood-color", "flood-opacity"] where properties[name] == "inherit" {
+                properties[name] = given[name]
             }
-        case "feColorMatrix":
-            step.matrix = colorMatrix(attribute(node, "type"), node.getAttribute("values") ?? "")
-        case "feComponentTransfer":
-            step.matrix = transferMatrix(node)
-        default:
-            break
+            var linear = properties[space] ?? ""
+            if linear.isEmpty || linear == "inherit" {
+                linear = given[space] ?? ""
+            }
+            var step = SVGFilter.readStep(child, properties, filter.steps.count - 1, named)
+            step.linear = linear != "sRGB"
+            step.readRecolor(child)
+            filter.blends = filter.blends || step.blend != .NORMAL
+            step.pixels = try readPixelStep(child, step)
+            filter.steps.append(step)
+            let result = SVGFilter.attribute(child, "result")
+            if !result.isEmpty {
+                named[Array(result.utf8)] = filter.steps.count - 1
+            }
         }
-        return step
+        return filter
+    }
+
+    // Returns the properties of the names that the element has, by its attributes,
+    // the rules for it, and its style.
+    func properties(_ node: PDFjetXMLNode, _ names: String...) throws -> [String: String] {
+        let declarations = try stopDeclarations(node)
+        var properties = [String: String]()
+        for name in names {
+            if let value = node.getAttribute(name) {
+                properties[name] = SVGState.trimSpace(value)
+            }
+            for declaration in declarations where declaration.name == name {
+                properties[name] = declaration.value
+            }
+            if name == "flood-color" {
+                properties[name] = try colorOf(node, properties[name] ?? "")
+            }
+        }
+        return properties
+    }
+}
+
+extension SVGFilter {
+    // Adds the steps of a filter of a list after those there, and returns false when
+    // they are too many.
+    fileprivate func append(_ filter: SVGFilter) -> Bool {
+        let before = steps.count
+        if before + filter.steps.count + 1 > SVGFilter.MAX_STEPS {
+            return false
+        }
+        var shape = SVGFilter.SOURCE_ALPHA
+        if before > 0 && !filter.unbounded {    // The alpha of what the one before draws
+            shape = before
+            var step = Step(inputs: [before - 1])
+            step.name = "feColorMatrix"
+            step.matrix = [Double](repeating: 0.0, count: 20)
+            step.matrix![18] = 1.0
+            step.pixels.matrix = step.matrix
+            steps.append(step)
+        }
+        let first = steps.count
+        for var step in filter.steps {
+            step.inputs = step.inputs.map { input in
+                if input >= 0 {
+                    return first + input
+                } else if input == SVGFilter.SOURCE_ALPHA {
+                    return shape
+                }
+                return (before > 0) ? before - 1 : input
+            }
+            if !filter.unbounded {
+                step.pixels.region = filter
+            }
+            steps.append(step)
+        }
+        return true
     }
 }   // End of SVGFilter.swift

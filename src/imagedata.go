@@ -50,6 +50,7 @@ type ImageData struct {
 	palette []byte
 	// True for a CMYK JPEG that Adobe software wrote, with its inks inverted
 	invertedInks bool
+	interpolated bool // The picture of an SVG, which is smooth however large it is drawn
 	// The samples, compressed, of the function that gives an RGB JPEG of an SVG
 	// other colors, svgRecolorGrid of each of its three, or nil
 	recolor []byte

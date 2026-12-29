@@ -201,10 +201,12 @@ struct SVGLetter {
     var cos = 1.0
     var sin = 0.0
     var width: Float = 0.0
+    var stretch = 1.0       // How much wider than it is it is drawn
 
-    // The matrix from the letter to the user space of the text.
+    // The matrix from the space of the letter, where it starts at 0,0, to that of
+    // the text.
     var matrix: [Double] {
-        return [cos, sin, -sin, cos, x, y]
+        return [cos*stretch, sin*stretch, -sin, cos, x, y]
     }
 }
 
@@ -215,26 +217,47 @@ struct SVGTextPiece {
 }
 
 extension SVGText.Run {
-    /// Places the letters of the run on its path, once the run is placed as if the
-    /// path were a line: each has the middle of its width on the path, and is
-    /// turned the way the path goes there. One whose middle is before the start of
-    /// the path or past its end is not drawn.
-    func placeOnCurve(_ curve: SVGTextCurve) {
-        letters = []
-        let clusters = SVGText.clusters(SVGText.text(self))
+    /// Places the letters of the run, once the run is placed: on its path, as if that
+    /// were a line, each with the middle of its width on the path and turned the way
+    /// the path goes there, or in a line. One whose middle is before the start of the
+    /// path or past its end is not drawn.
+    func placeLetters() {
+        var placed = [SVGLetter]()
+        let clusters = SVGText.clusters(drawn())
+        placed.reserveCapacity(clusters.count)
         var along = Double(px)
+        let down = Double(py)
+        var turnCos = 1.0
+        var turnSin = 0.0
+        if turn != 0.0 {
+            let radians = turn * Double.pi / 180.0
+            turnSin = Foundation.sin(radians)
+            turnCos = Foundation.cos(radians)
+        }
         for (i, cluster) in clusters.enumerated() {
             let width = font!.stringWidth(fontSize, cluster)
-            let half = Double(width) / 2.0
-            let place = curve.curve.at(along + half)
-            along += Double(advance(clusters, i))
-            guard let at = place, cluster != " " else {
-                continue
+            var letter = SVGLetter(text: cluster, x: along, y: down, width: width, stretch: stretch)
+            let half = Double(width) * stretch / 2.0
+            let middle = along + half
+            along += spaced(clusters, i)
+            if let curve = curve {
+                guard let at = curve.curve.at(middle), !SVGState.equal(cluster, " ") else {
+                    continue
+                }
+                letter.cos = at.cos
+                letter.sin = at.sin
+                letter.x = at.x - at.cos*half - at.sin*down
+                letter.y = at.y - at.sin*half + at.cos*down
             }
-            let down = Double(py)
-            letters.append(SVGLetter(text: cluster, x: at.x - at.cos*half - at.sin*down,
-                    y: at.y - at.sin*half + at.cos*down, cos: at.cos, sin: at.sin, width: width))
+            if turn != 0.0 {
+                let cos = letter.cos
+                let sin = letter.sin
+                letter.cos = cos*turnCos - sin*turnSin
+                letter.sin = sin*turnCos + cos*turnSin
+            }
+            placed.append(letter)
         }
+        letters = placed
     }
 
     /// Returns how far the next of the characters is from one of them, the
@@ -248,33 +271,38 @@ extension SVGText.Run {
     }
 
     /// Returns the corners of the run, from above its baseline to below it, or
-    /// those of each of its letters on a path, in the user space of the text.
+    /// those of each of its letters placed one by one, in the user space of the text.
     func corners(_ above: Float, _ below: Float) -> [(Float, Float)] {
-        if curve == nil {
+        guard let letters = letters else {
             return [(px, py - above), (px + width, py - above), (px, py + below), (px + width, py + below)]
         }
         var corners = [(Float, Float)]()
         corners.reserveCapacity(4*letters.count)
         for letter in letters {
             let m = letter.matrix
-            corners.append(SVGImage.transform(m, 0.0, -above))
-            corners.append(SVGImage.transform(m, letter.width, -above))
-            corners.append(SVGImage.transform(m, 0.0, below))
-            corners.append(SVGImage.transform(m, letter.width, below))
+            corners.append(SVGReader.transform(m, 0.0, -above))
+            corners.append(SVGReader.transform(m, letter.width, -above))
+            corners.append(SVGReader.transform(m, 0.0, below))
+            corners.append(SVGReader.transform(m, letter.width, below))
         }
         return corners
     }
 }
 
 extension SVGText {
+    /// Returns true for a mark, a joiner or what else is not drawn, which stay with
+    /// the character before them.
+    static func isAttached(_ ch: Unicode.Scalar) -> Bool {
+        return Page.isMark(Int(ch.value)) || Font.isJoinerOrRLM(ch.value) || Font.isIgnorable(Int(ch.value))
+    }
+
     /// Returns the characters of the string, each with the marks, the joiners and
     /// what else is not drawn after it.
     static func clusters(_ text: String) -> [String] {
         var clusters = [String]()
         var cluster = String.UnicodeScalarView()
         for ch in text.unicodeScalars {
-            if !cluster.isEmpty && !Page.isMark(Int(ch.value)) && !Font.isJoinerOrRLM(ch.value)
-                    && !Font.isIgnorable(Int(ch.value)) {
+            if !cluster.isEmpty && !isAttached(ch) {
                 clusters.append(String(cluster))
                 cluster = String.UnicodeScalarView()
             }
@@ -287,34 +315,34 @@ extension SVGText {
     }
 }
 
-extension SVGImage {
+extension SVGReader {
     /// Returns the path of a textPath element and where its text starts on it, or
     /// nil for one with no path, whose text is not drawn: its path attribute, or
     /// the shape its href names, with the transform of the shape.
     @inline(never)
-    func textCurve(_ node: PDFjetXMLNode, _ fontSize: Float) throws -> SVGTextCurve? {
+    func textCurve(_ node: PDFjetXMLNode, _ state: SVGState) throws -> SVGTextCurve? {
         let reversed = SVGState.trimSpace(node.getAttribute("side") ?? "") == "right"
         let data = node.getAttribute("path")
-        guard let source = (data != nil) ? node : SVGImage.href(node).flatMap({ ids[Array($0.utf8)] }) else {
+        guard let source = (data != nil) ? node : ids[SVGReader.href(node)] else {
             return nil
         }
         let key = SVGCurve.Key(source: ObjectIdentifier(source), reversed: reversed)
         var read = curves[key]
         if read == nil {
-            read = .some(try readCurve(source, data, reversed))
+            read = .some(try readCurve(source, data, reversed, state))
             curves[key] = read
         }
         guard let curve = read! else {
             return nil
         }
         var start = 0.0
-        let offset = SVGState.trimSpace(SVGImage.short(node.getAttribute("startOffset") ?? ""))
+        let offset = SVGState.trimSpace(SVGReader.short(node.getAttribute("startOffset") ?? ""))
         if SVGState.hasSuffix(offset, "%") {
             if let value = SVGState.parseDouble(SVGState.string(offset.unicodeScalars.dropLast())) {
                 start = value/100.0 * curve.length
             }
         } else {
-            let value = SVGImage.textLength(offset, fontSize)
+            let value = SVGReader.textLength(offset, state)
             if !value.isNaN {
                 start = value
                 if curve.given > 0.0 {
@@ -326,7 +354,8 @@ extension SVGImage {
     }
 
     // Reads the path data, or the shape of the element when there is none.
-    private func readCurve(_ source: PDFjetXMLNode, _ data: String?, _ reversed: Bool) throws -> SVGCurve? {
+    private func readCurve(_ source: PDFjetXMLNode, _ data: String?, _ reversed: Bool,
+            _ state: SVGState) throws -> SVGCurve? {
         var name = "path"
         var attributes = [String: String]()
         if let data = data {
@@ -334,14 +363,16 @@ extension SVGImage {
         } else {
             var order = [String]()
             name = source.getLocalName()
-            attributes = SVGImage.attributes(source, &order)
+            attributes = SVGReader.attributes(source, &order)
         }
-        var operations = try SVGImage.shapeOperations(name, attributes)
-        if let matrix = SVGState.parseTransform(attributes["transform"] ?? "") {
-            SVGImage.transform(matrix, operations)
+        let path = SVGState()
+        path.viewport = state.viewport
+        var operations = SVGReader.shapeOperations(name, attributes, path)
+        if let matrix = SVGState.parseTransform(attributes["transform"] ?? "", nil) {
+            SVGReader.transform(matrix, operations)
         }
         if reversed {
-            operations = SVGImage.reversed(operations)
+            operations = SVGReader.reversed(operations)
         }
         let curve = SVGCurve(operations)
         if let given = SVGState.parseLength(attributes["pathLength"] ?? ""), given > 0.0 {
@@ -349,16 +380,18 @@ extension SVGImage {
         }
         return curve
     }
+}
 
+extension SVGImage {
     /// Returns what is drawn of the run on the page: its characters, or each of
-    /// its letters on a path.
+    /// its letters placed one by one.
     func textPieces(_ text: SVGText, _ run: SVGText.Run, _ page: Page) -> [SVGTextPiece] {
-        if run.curve == nil {
-            return [SVGTextPiece(text: SVGText.text(run),
+        guard let letters = run.letters else {
+            return [SVGTextPiece(text: run.drawn(),
                     matrix: textMatrix(text.matrix, Double(run.px), Double(run.py), page))]
         }
-        return run.letters.map { letter in
-            var m = SVGState.multiply(text.matrix, [letter.cos, letter.sin, -letter.sin, letter.cos, 0.0, 0.0])
+        return letters.map { letter in
+            var m = SVGState.multiply(text.matrix, letter.matrix)
             m[4] = 0.0
             m[5] = 0.0
             var piece = SVGTextPiece(text: letter.text, matrix: textMatrix(m, 0.0, 0.0, page))
@@ -368,10 +401,5 @@ extension SVGImage {
             piece.matrix[5] = at[5]
             return piece
         }
-    }
-
-    /// Returns true when a PDF can hold the matrices of the text.
-    static func areWritable(_ pieces: [SVGTextPiece]) -> Bool {
-        return pieces.allSatisfy { $0.matrix.allSatisfy { FastFloat.isWritable($0) } }
     }
 }   // End of SVGTextPath.swift

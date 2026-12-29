@@ -51,6 +51,7 @@ final class SVGGradient {
     var userSpace = false                   // gradientUnits="userSpaceOnUse"
     var geometry = [String: String]()       // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
     var transform = SVGState.identity
+    var origin = ""                         // Its transform-origin, or ""
     var spread = SVGGradient.SPREAD_PAD
     var stops = [SVGStop]()
 
@@ -60,6 +61,7 @@ final class SVGGradient {
         copy.userSpace = userSpace
         copy.geometry = geometry
         copy.transform = transform
+        copy.origin = origin
         copy.spread = spread
         copy.stops = stops
         return copy
@@ -93,9 +95,14 @@ final class SVGGradient {
     /// spent is the number of pieces of the shadings of the image so far,
     /// which the fill adds its own to.
     ///
+    /// The context is what the gradient is of when it is not the shape itself,
+    /// whose bounding box and user space it is then in, or nil.
+    ///
     /// reach is how far from the shape is drawn, in its user space, for a
     /// stroke: a reflected or repeated gradient goes as far.
-    func fill(_ state: SVGState, _ operations: [PathOp], _ reach: Double, _ spent: inout Int) -> SVGGradientFill? {
+    @inline(never)
+    func fill(_ state: SVGState, _ context: SVGContext?, _ operations: [PathOp], _ reach: Double,
+            _ spent: inout Int) -> SVGGradientFill? {
         let f = SVGGradientFill()
         f.alpha = stops[0].opacity
         var sum = 0.0
@@ -126,15 +133,33 @@ final class SVGGradient {
         var m = state.matrix
         var w = state.viewport[0]
         var h = state.viewport[1]
+        var around = operations
+        if let context = context, let box = context.box {
+            m = context.state.matrix
+            around = box
+            w = context.state.viewport[0]
+            h = context.state.viewport[1]
+        }
         if !userSpace {
-            guard let (x0, y0, x1, y1) = SVGGradient.bounds(operations), x1 - x0 > 0.0, y1 - y0 > 0.0 else {
-                return nil
+            guard let (x0, y0, x1, y1) = SVGGradient.bounds(around), x1 - x0 > 0.0, y1 - y0 > 0.0 else {
+                f.solid = true
+                f.color = last.color
+                f.alpha = 0.0       // Nothing is drawn with it
+                return f
             }
             m = SVGState.multiply(m, [x1 - x0, 0.0, 0.0, y1 - y0, x0, y0])
             w = 1.0
             h = 1.0
         }
-        m = SVGState.multiply(m, transform)
+        if origin.isEmpty {
+            m = SVGState.multiply(m, transform)
+        } else {
+            let moved = state.copy()
+            moved.viewport = [w, h]
+            moved.transform = transform
+            moved.origin = origin
+            m = SVGState.multiply(m, moved.transformed())
+        }
         if m[0]*m[3] - m[1]*m[2] == 0.0 {
             return nil
         }
@@ -165,7 +190,7 @@ final class SVGGradient {
         if radial {
             let cx = value("cx", "50%", w)
             let cy = value("cy", "50%", h)
-            let r = value("r", "50%", diagonal)
+            var r = value("r", "50%", diagonal)
             var fx = cx
             var fy = cy
             if geometry["fx"] != nil {
@@ -178,9 +203,13 @@ final class SVGGradient {
             if r <= 0.0 {
                 f.solid = true
                 f.color = last.color
+                f.alpha = last.opacity
                 return f
             }
-            fr = SVGState.goMax(0.0, SVGState.goMin(fr, r))
+            fr = SVGState.goMax(0.0, fr)
+            if fr == r && fx == cx && fy == cy {
+                r = r*1.0001        // An edge between the first color and the last
+            }
             // A repeat to the farthest point, when the focal circle is inside the
             // last one, so that the circles grow faster than they move
             let moved = SVGGradient.hypot(cx - fx, cy - fy)
@@ -208,7 +237,18 @@ final class SVGGradient {
             if length == 0.0 {
                 f.solid = true
                 f.color = last.color
+                f.alpha = last.opacity
                 return f
+            }
+            let n = stops.count
+            if points == nil && n > 1 {
+                // A stop with another at the same end is what is before it, or past it
+                if stops[0].offset == 0.0 && stops[1].offset == 0.0 {
+                    t0 = -1.0
+                }
+                if stops[n - 1].offset == 1.0 && stops[n - 2].offset == 1.0 {
+                    t1 = 2.0
+                }
             }
             if let points = points {
                 var lo = Double.infinity
@@ -224,15 +264,35 @@ final class SVGGradient {
             f.coords = [x1, y1, x2, y2]
             coords = [x1 + t0*dx, y1 + t0*dy, x1 + t1*dx, y1 + t1*dy]
         }
+        // A matrix that moves far, as that of a drawing program does, moves less from the
+        // point that it takes to the corner of the image: PDF/A-1 has numbers up to 32767
+        if SVGState.goMax(abs(m[4]), abs(m[5])) > 1000.0, let inverse = SVGGradient.inverse(m),
+                SVGState.goMax(abs(inverse[4]), abs(inverse[5])) < 1e9 {
+            m[4] = 0.0
+            m[5] = 0.0
+            SVGGradient.move(&coords, inverse[4], inverse[5])
+            SVGGradient.move(&f.coords, inverse[4], inverse[5])
+        }
+        // Coordinates a PDF cannot hold are smaller ones, and the matrix larger
+        var largest = 0.0
+        for value in coords {
+            largest = SVGState.goMax(largest, abs(value))
+        }
+        if largest > 32000.0 {      // In PDF/A-1 too
+            let factor = largest / 1000.0
+            coords = coords.map { $0 / factor }
+            f.coords = f.coords.map { $0 / factor }
+            m = SVGState.multiply(m, [factor, 0.0, 0.0, factor, 0.0, 0.0])
+        }
         var pieces = (t1 - t0)*Double(stops.count + 1)
         if t1 - t0 > Double(SVGGradient.MAX_GRADIENT_COPIES) || !(pieces <= Double(SVGGradient.MAX_SHADING_PIECES)) {
-            return paddedFill(state, operations, &spent)
+            return paddedFill(state, context, operations, &spent)
         }
         if !same {
             pieces = pieces*2.0    // The mask, as many pieces again
         }
         if spread != SVGGradient.SPREAD_PAD && Double(spent) + pieces > Double(SVGGradient.MAX_IMAGE_COPYING) {
-            return paddedFill(state, operations, &spent)
+            return paddedFill(state, context, operations, &spent)
         }
         if Double(spent) + pieces > Double(SVGGradient.MAX_IMAGE_PIECES) {
             return nil
@@ -252,10 +312,20 @@ final class SVGGradient {
 
     // fill for a gradient whose reflections or repeats would be too many to
     // draw: it is drawn padded instead.
-    private func paddedFill(_ state: SVGState, _ operations: [PathOp], _ spent: inout Int) -> SVGGradientFill? {
+    private func paddedFill(_ state: SVGState, _ context: SVGContext?, _ operations: [PathOp],
+            _ spent: inout Int) -> SVGGradientFill? {
         let padded = copy()
         padded.spread = SVGGradient.SPREAD_PAD
-        return padded.fill(state, operations, 0.0, &spent)
+        return padded.fill(state, context, operations, 0.0, &spent)
+    }
+
+    // Moves the points of the coordinates of a shading, x, y or x, y and a radius.
+    private static func move(_ coords: inout [Double], _ x: Double, _ y: Double) {
+        let second = (coords.count == 4) ? 2 : 3
+        coords[0] -= x
+        coords[1] -= y
+        coords[second] -= x
+        coords[second + 1] -= y
     }
 
     // A piece of the function of a shading: from where to where, and its stops.
@@ -276,6 +346,12 @@ final class SVGGradient {
         var pieces = [Piece]()
         var k = t0
         while k < t1 {
+            if spread == SVGGradient.SPREAD_PAD && k != 0.0 {
+                let stop = (k > 0.0) ? stops[stops.count - 1] : stops[0]
+                pieces.append(Piece(from: k, to: k + 1.0, s0: stop, s1: stop))
+                k += 1.0
+                continue
+            }
             let reflected = spread == SVGGradient.SPREAD_REFLECT && Int64(abs(k)) % 2 == 1
             // The stops, from 0 to 1, the first color before the first stop and the
             // last one after the last
@@ -385,34 +461,45 @@ final class SVGGradient {
 
     /// Returns the bounding box of the shape of the operations, x0, y0, x1,
     /// y1: of its points and of the farthest reach of its curves, not of their
-    /// control points; nil for one of no points.
-    static func bounds(_ operations: [PathOp]) -> (Double, Double, Double, Double)? {
+    /// control points; nil for one of no points. The matrix, if any, takes the points
+    /// first, as SVGReader.transform does, with no copy of them made.
+    static func bounds(_ operations: [PathOp], _ m: [Double] = SVGState.identity) -> (Double, Double, Double, Double)? {
+        let moved = m != SVGState.identity
+        let (a, b, c, d, e, f) = (m[0], m[1], m[2], m[3], m[4], m[5])
+        func point(_ x: Float, _ y: Float) -> (Double, Double) {
+            if !moved {
+                return (Double(x), Double(y))
+            }
+            return (Double(Float(a*Double(x) + c*Double(y) + e)), Double(Float(b*Double(x) + d*Double(y) + f)))
+        }
         var x0 = Double.infinity
         var y0 = Double.infinity
         var x1 = -Double.infinity
         var y1 = -Double.infinity
-        func add(_ x: Double, _ y: Double) {
-            x0 = SVGState.goMin(x0, x)
-            y0 = SVGState.goMin(y0, y)
-            x1 = SVGState.goMax(x1, x)
-            y1 = SVGState.goMax(y1, y)
-        }
         var px = 0.0
         var py = 0.0
         for op in operations {
-            switch op.cmd {
-            case "M", "L":
-                add(Double(op.x), Double(op.y))
-            case "C":
-                let (ax, bx) = cubicReach(px, Double(op.x1), Double(op.x2), Double(op.x))
-                let (ay, by) = cubicReach(py, Double(op.y1), Double(op.y2), Double(op.y))
-                add(ax, ay)
-                add(bx, by)
-            default:
+            let code = op.code
+            let (x, y) = point(op.x, op.y)
+            if code == UInt8(ascii: "M") || code == UInt8(ascii: "L") {
+                x0 = SVGState.goMin(x0, x)
+                y0 = SVGState.goMin(y0, y)
+                x1 = SVGState.goMax(x1, x)
+                y1 = SVGState.goMax(y1, y)
+            } else if code == UInt8(ascii: "C") {
+                let (cx1, cy1) = point(op.x1, op.y1)
+                let (cx2, cy2) = point(op.x2, op.y2)
+                let (ax, bx) = cubicReach(px, cx1, cx2, x)
+                let (ay, by) = cubicReach(py, cy1, cy2, y)
+                x0 = SVGState.goMin(SVGState.goMin(x0, ax), bx)
+                y0 = SVGState.goMin(SVGState.goMin(y0, ay), by)
+                x1 = SVGState.goMax(SVGState.goMax(x1, ax), bx)
+                y1 = SVGState.goMax(SVGState.goMax(y1, ay), by)
+            } else {
                 continue
             }
-            px = Double(op.x)
-            py = Double(op.y)
+            px = x
+            py = y
         }
         if x0 <= x1 && y0 <= y1 {
             return (x0, y0, x1, y1)
@@ -561,7 +648,41 @@ final class SVGGradientFill {
     }
 }
 
-extension SVGImage {
+/// The gradient and the pattern elements that take what they do not have from the
+/// next by href, each read once however many chains it is in.
+struct SVGLinks {
+    /// An element of a chain: its own values, and the next element.
+    final class Link {
+        var values = [String: String]()
+        var next: PDFjetXMLNode?
+    }
+
+    // The attributes that such an element has or takes.
+    private static let names: Set<String> = [
+        "x1", "y1", "x2", "y2", "cx", "cy", "r", "fx", "fy",
+        "fr", "gradientUnits", "gradientTransform", "spreadMethod",
+        "x", "y", "width", "height", "patternUnits", "patternContentUnits",
+        "preserveAspectRatio", "patternTransform", "viewBox",
+    ]
+
+    private var links = [ObjectIdentifier: Link]()
+
+    // Returns the link of the element.
+    mutating func of(_ node: PDFjetXMLNode, _ ids: [[UInt8]: PDFjetXMLNode]) -> Link {
+        if let link = links[ObjectIdentifier(node)] {
+            return link
+        }
+        let link = Link()
+        link.next = ids[SVGReader.href(node)]
+        for (name, value) in node.getAttributes() where SVGLinks.names.contains(name) {
+            link.values[name] = value
+        }
+        links[ObjectIdentifier(node)] = link
+        return link
+    }
+}
+
+extension SVGReader {
     /// Reads the gradients of the file, by the bytes of their ids: each with
     /// the attributes and the stops it inherits by href from the gradients it
     /// names, up to ten of them, which may go round in a circle. A gradient
@@ -569,36 +690,33 @@ extension SVGImage {
     func readGradients() throws -> [[UInt8]: SVGGradient] {
         var gradients = [[UInt8]: SVGGradient]()
         var stopsOf = [ObjectIdentifier: [SVGStop]]()
-        var transforms = [ObjectIdentifier: [Double]]()
-        for (id, node) in ids {
-            if !SVGImage.isGradient(node) {
-                continue
-            }
+        var links = SVGLinks()
+        var transforms = [ObjectIdentifier: [Double]?]()
+        for (id, node) in ids where SVGReader.isGradient(node) {
             let g = SVGGradient()
             g.radial = node.getLocalName() == "radialGradient"
             let names = g.radial ? ["cx", "cy", "r", "fx", "fy", "fr"] : ["x1", "y1", "x2", "y2"]
-            var units: String? = nil
+            var units: String?
+            var spread: String?
             var haveTransform = false
-            var spread: String? = nil
             var haveStops = false
             var chain: PDFjetXMLNode? = node
             var i = 0
-            while i < 10, let element = chain, SVGImage.isGradient(element) {
-                for name in names where g.geometry[name] == nil {
-                    if let value = element.getAttribute(name) {
-                        g.geometry[name] = SVGImage.short(value)
+            while i < 10, let element = chain, SVGReader.isGradient(element) {
+                let link = links.of(element, ids)
+                // Those of the other kind of gradient are none of this one's
+                if element.getLocalName() == node.getLocalName() {
+                    for name in names where g.geometry[name] == nil {
+                        g.geometry[name] = link.values[name].map(SVGReader.short)
                     }
                 }
-                if units == nil {
-                    units = element.getAttribute("gradientUnits").map(SVGImage.short)
-                }
-                if !haveTransform, let value = element.getAttribute("gradientTransform") {
-                    g.transform = SVGImage.transform(of: element, value, &transforms)
+                units = units ?? link.values["gradientUnits"].map(SVGReader.short)
+                if !haveTransform, let value = link.values["gradientTransform"],
+                        let transform = SVGReader.transform(of: element, value, &transforms) {
+                    g.transform = transform
                     haveTransform = true
                 }
-                if spread == nil {
-                    spread = element.getAttribute("spreadMethod").map(SVGImage.short)
-                }
+                spread = spread ?? link.values["spreadMethod"].map(SVGReader.short)
                 if !haveStops {
                     var stops = stopsOf[ObjectIdentifier(element)]
                     if stops == nil {
@@ -610,7 +728,7 @@ extension SVGImage {
                         haveStops = true
                     }
                 }
-                chain = target(of: element)
+                chain = link.next
                 i += 1
             }
             if !haveStops {
@@ -624,6 +742,12 @@ extension SVGImage {
                 g.spread = SVGGradient.SPREAD_REPEAT
             default:
                 break
+            }
+            if g.transform != SVGState.identity {
+                g.origin = SVGReader.short(try properties(node, "transform-origin")["transform-origin"] ?? "")
+            }
+            if try inherited(node).linear {
+                g.stops = SVGReader.linearStops(g.stops)
             }
             gradients[id] = g
         }
@@ -645,19 +769,23 @@ extension SVGImage {
             let offset = node.getAttribute("offset") ?? ""
             var stopColor = node.getAttribute("stop-color") ?? ""
             var stopOpacity = node.getAttribute("stop-opacity") ?? ""
-            for (name, value) in try stopDeclarations(node) {
-                if name == "stop-color" {
-                    stopColor = value
-                } else if name == "stop-opacity" {
-                    stopOpacity = value
+            for declaration in try stopDeclarations(node) {
+                if declaration.name == "stop-color" {
+                    stopColor = declaration.value
+                } else if declaration.name == "stop-opacity" {
+                    stopOpacity = declaration.value
                 }
             }
             var stop = SVGStop()
             stop.offset = SVGState.goMax(previous,
                     SVGState.goMin(1.0, SVGState.goMax(0.0, SVGGradient.fraction(offset, 0.0))))
             previous = stop.offset
+            if SVGState.trimSpace(stopColor) == "inherit" {     // From the gradient, which has it for nothing else
+                stopColor = try properties(gradient, "stop-color")["stop-color"] ?? ""
+            }
             if !stopColor.isEmpty {
-                if let (c, alpha) = try SVGState.parseColor(SVGState.trimSpace(stopColor)) {
+                stopColor = try colorOf(node, stopColor)
+                if let (c, alpha) = SVGState.parseColor(SVGState.trimSpace(stopColor)) {
                     if c != Color.transparent {
                         stop.color = c
                         stop.opacity = Double(alpha)
@@ -673,5 +801,35 @@ extension SVGImage {
             stops.append(stop)
         }
         return stops
+    }
+
+    // How many pieces each part of a gradient in linear RGB is drawn in, as a PDF
+    // mixes its colors in sRGB.
+    static let linearSteps = 16
+
+    // Returns the stops with those between them that mix their colors in linear RGB.
+    private static func linearStops(_ stops: [SVGStop]) -> [SVGStop] {
+        let steps = min(linearSteps, max(1, SVGGradient.MAX_STOPS / stops.count))
+        var all = [SVGStop]()
+        for (i, stop) in stops.enumerated() {
+            if i > 0 && stop.offset > stops[i - 1].offset && stop.color != stops[i - 1].color {
+                let from = stops[i - 1]
+                for k in 1..<max(steps, 1) {
+                    let part = Double(k) / Double(steps)
+                    var mixed = SVGStop()
+                    mixed.offset = from.offset + part*(stop.offset - from.offset)
+                    mixed.opacity = from.opacity + part*(stop.opacity - from.opacity)
+                    mixed.color = 0
+                    for shift in [Int32(16), 8, 0] {
+                        let a = SVGColorStep.channel(Int((from.color >> shift) & 0xFF), true)
+                        let b = SVGColorStep.channel(Int((stop.color >> shift) & 0xFF), true)
+                        mixed.color = mixed.color << 8 | Int32(SVGColorStep.channel(of: a + part*(b - a), true))
+                    }
+                    all.append(mixed)
+                }
+            }
+            all.append(stop)
+        }
+        return all
     }
 }   // End of SVGGradient.swift

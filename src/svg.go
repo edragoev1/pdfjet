@@ -65,87 +65,145 @@ func isSVGSpace(ch rune) bool {
 }
 
 // afterExponent reports whether the number so far ends with the e of an
-// exponent, so that the sign of the exponent belongs to it: the numbers of
-// path data are written as SVG 1.1 section 8.3.9 gives them, sign, digits,
-// point and exponent.
+// exponent, so that the sign of the exponent belongs to it.
 func afterExponent(number string) bool {
 	return strings.HasSuffix(number, "e") || strings.HasSuffix(number, "E")
 }
 
-// isArcFlag reports whether the next argument of the operation is one of the
-// two flags of an elliptical arc. SVG 1.1 section 8.3.9 writes a flag as a
-// single character, which needs no separator from what follows, so that the
-// seven arguments of an arc are often written as "10 10 0 0120 20".
-func isArcFlag(op *svgPathOp) bool {
-	if op.cmd != 'A' && op.cmd != 'a' {
-		return false
+// svgPathArguments returns how many numbers a command of path data takes, once
+// or more often.
+func svgPathArguments(command byte) int {
+	switch command {
+	case 'M', 'm', 'L', 'l', 'T', 't':
+		return 2
+	case 'H', 'h', 'V', 'v':
+		return 1
+	case 'Q', 'q', 'S', 's':
+		return 4
+	case 'C', 'c':
+		return 6
+	case 'A', 'a':
+		return 7
 	}
-	argument := len(op.args) % 7
-	return argument == 3 || argument == 4
+	return 0
+}
+
+// svgSkipSpaces returns where the text goes on after white space.
+func svgSkipSpaces(text string, i int) int {
+	for i < len(text) && isSVGSpace(rune(text[i])) {
+		i++
+	}
+	return i
+}
+
+// svgNumberEnd returns the end of the number that starts there, as SVG 1.1
+// section 8.3.9 writes it: sign, digits, point and exponent, or the start when
+// none does. What follows may start another number, as in 10-3 and 1.5.5, or be
+// an error, as in 5px.
+func svgNumberEnd(text string, start int) int {
+	digits := func(i int) int {
+		for i < len(text) && text[i] >= '0' && text[i] <= '9' {
+			i++
+		}
+		return i
+	}
+	first := start
+	if first < len(text) && (text[first] == '-' || text[first] == '+') {
+		first++
+	}
+	end := digits(first)
+	count := end - first
+	if end < len(text) && text[end] == '.' {
+		point := end
+		end = digits(point + 1)
+		count += end - point - 1
+	}
+	if count == 0 {
+		return start
+	}
+	if end < len(text) && (text[end] == 'e' || text[end] == 'E') {
+		first = end + 1
+		if first < len(text) && (text[first] == '-' || text[first] == '+') {
+			first++
+		}
+		if last := digits(first); last > first {
+			end = last
+		}
+	}
+	return end
 }
 
 // GetOperations parses svgParser path data into path operations, one by one,
 // each when its arguments are read, so that toPDF converts each before the
 // next is read: a list of all, with a string for each number, and the list
 // toPDF made were 1 GB for a path of 19 MB (review of 16 November 2026).
+// It ends at the first error, after what is before it, as browsers do.
 func (svg *svgParser) getOperations(path string) iter.Seq[*svgPathOp] {
 	return func(yield func(*svgPathOp) bool) {
-		var op = newSVGPathOp(' ')
-		var buf = strings.Builder{}
-		var token = false
-		started := false // The op is one of the path, after a command
-		for _, ch := range path {
-			if isCommand(ch) { // open path
-				if token {
-					op.args = append(op.args, buf.String())
-					buf.Reset()
+		i := svgSkipSpaces(path, 0)
+		for i < len(path) && isCommand(rune(path[i])) {
+			op := newSVGPathOp(rune(path[i]))
+			count := svgPathArguments(path[i])
+			i = svgSkipSpaces(path, i+1)
+			failed := false
+			for count > 0 && !failed {
+				whole := len(op.args) > 0 && len(op.args)%count == 0
+				if whole && (i == len(path) || isCommand(rune(path[i]))) {
+					break
 				}
-				token = false
-				if started && !yield(op) {
-					return
+				end := svgNumberEnd(path, i)
+				if argument := len(op.args) % count; count == 7 && (argument == 3 || argument == 4) {
+					// A flag of an arc is one character, which needs no
+					// separator from what follows: 10 10 0 0120 20
+					end = i
+					if i < len(path) && (path[i] == '0' || path[i] == '1') {
+						end++
+					}
 				}
-				op = newSVGPathOp(ch)
-				started = true
-			} else if isSVGSpace(ch) || ch == ',' {
-				if token {
-					op.args = append(op.args, buf.String())
-					buf.Reset()
+				if end == i {
+					failed = true
+					op.args = op.args[:len(op.args)-len(op.args)%count]
+					break
 				}
-				token = false
-			} else if ch == '-' || ch == '+' {
-				// The sign starts a number, unless it is the sign of an exponent:
-				// 1e-3 is one number, and 10-3 is two.
-				if token && !afterExponent(buf.String()) {
-					op.args = append(op.args, buf.String())
-					buf.Reset()
+				op.args = append(op.args, path[i:end])
+				i = svgSkipSpaces(path, end)
+				if i < len(path) && path[i] == ',' {
+					i = svgSkipSpaces(path, i+1)
 				}
-				token = true
-				buf.WriteRune(ch)
-			} else if ch == '.' {
-				if strings.Contains(buf.String(), ".") {
-					op.args = append(op.args, buf.String())
-					buf.Reset()
-				}
-				token = true
-				buf.WriteRune(ch)
-			} else if !token && isArcFlag(op) && (ch == '0' || ch == '1') {
-				op.args = append(op.args, string(ch))
-			} else {
-				token = true
-				buf.WriteRune(ch)
 			}
-		}
-		if token { // The last number of a path that does not end with Z
-			op.args = append(op.args, buf.String())
-		}
-		if started {
-			yield(op)
+			if failed && len(op.args) == 0 || !yield(op) || failed {
+				return
+			}
 		}
 	}
 }
 
-// toPDF converts svgParser path operations to PDF path operations, and returns an
-// error if an argument of an operation is not a number.
+// svgPoints returns the numbers of a list, up to the first error, and whether
+// there is none.
+func svgPoints(text string) ([]float64, bool) {
+	numbers := make([]float64, 0)
+	i := svgSkipSpaces(text, 0)
+	comma := false
+	for i < len(text) {
+		end := svgNumberEnd(text, i)
+		if end == i {
+			return numbers, false
+		}
+		number, err := parseSVGFloat(text[i:end], 64)
+		if err != nil || math.IsInf(number, 0) || math.IsNaN(number) {
+			return numbers, false
+		}
+		numbers = append(numbers, number)
+		i = svgSkipSpaces(text, end)
+		if comma = i < len(text) && text[i] == ','; comma {
+			i = svgSkipSpaces(text, i+1)
+		}
+	}
+	return numbers, !comma
+}
+
+// toPDF converts svgParser path operations to PDF path operations, and returns those
+// up to an argument of an operation that is not a number with an error.
 func toPDF(list iter.Seq[*svgPathOp]) ([]*svgPathOp, error) {
 	operations := make([]*svgPathOp, 0)
 	var lastOp = newSVGPathOp(' ')
@@ -167,11 +225,11 @@ func toPDF(list iter.Seq[*svgPathOp]) ([]*svgPathOp, error) {
 				var pathOp *svgPathOp
 				x, err := svgNumber(op.args[i])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				y, err := svgNumber(op.args[i+1])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				if op.cmd == 'm' && lastOp != nil {
 					x += float64(lastOp.x)
@@ -192,11 +250,11 @@ func toPDF(list iter.Seq[*svgPathOp]) ([]*svgPathOp, error) {
 				var pathOp *svgPathOp
 				x, err := svgNumber(op.args[i])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				y, err := svgNumber(op.args[i+1])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				if op.cmd == 'l' && lastOp != nil {
 					x += float64(lastOp.x)
@@ -211,7 +269,7 @@ func toPDF(list iter.Seq[*svgPathOp]) ([]*svgPathOp, error) {
 				var pathOp *svgPathOp
 				x, err := svgNumber(op.args[i])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				if op.cmd == 'h' && lastOp != nil {
 					x += float64(lastOp.x)
@@ -225,7 +283,7 @@ func toPDF(list iter.Seq[*svgPathOp]) ([]*svgPathOp, error) {
 				var pathOp *svgPathOp
 				y, err := svgNumber(op.args[i])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				if op.cmd == 'v' && lastOp != nil {
 					y += float64(lastOp.y)
@@ -239,19 +297,19 @@ func toPDF(list iter.Seq[*svgPathOp]) ([]*svgPathOp, error) {
 				pathOp := newSVGPathOp('C')
 				x1, err := svgNumber(op.args[i])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				y1, err := svgNumber(op.args[i+1])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				x, err := svgNumber(op.args[i+2])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				y, err := svgNumber(op.args[i+3])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				if op.cmd == 'q' {
 					x1 += float64(lastOp.x)
@@ -286,11 +344,11 @@ func toPDF(list iter.Seq[*svgPathOp]) ([]*svgPathOp, error) {
 				pathOp.y1q = y1
 				x, err := svgNumber(op.args[i])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				y, err := svgNumber(op.args[i+1])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				if op.cmd == 't' {
 					x += float64(lastOp.x)
@@ -313,27 +371,27 @@ func toPDF(list iter.Seq[*svgPathOp]) ([]*svgPathOp, error) {
 				pathOp := newSVGPathOp('C')
 				x1, err := svgNumber(op.args[i])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				y1, err := svgNumber(op.args[i+1])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				x2, err := svgNumber(op.args[i+2])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				y2, err := svgNumber(op.args[i+3])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				x, err := svgNumber(op.args[i+4])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				y, err := svgNumber(op.args[i+5])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				if op.cmd == 'c' {
 					x1 += float64(lastOp.x)
@@ -364,19 +422,19 @@ func toPDF(list iter.Seq[*svgPathOp]) ([]*svgPathOp, error) {
 				}
 				x2, err := svgNumber(op.args[i])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				y2, err := svgNumber(op.args[i+1])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				x, err := svgNumber(op.args[i+2])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				y, err := svgNumber(op.args[i+3])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				if op.cmd == 's' {
 					x2 += float64(lastOp.x)
@@ -398,25 +456,28 @@ func toPDF(list iter.Seq[*svgPathOp]) ([]*svgPathOp, error) {
 			for i := 0; i <= len(op.args)-7; i += 7 {
 				rx, err := svgFloat(op.args[i])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				ry, err := svgFloat(op.args[i+1])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				rotation, err := svgFloat(op.args[i+2])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
-				largeArc := op.args[i+3] != "0"
-				sweep := op.args[i+4] != "0"
+				largeArc := op.args[i+3] == "1"
+				sweep := op.args[i+4] == "1"
+				if !largeArc && op.args[i+3] != "0" || !sweep && op.args[i+4] != "0" {
+					return operations, fmt.Errorf("invalid arc flags %q %q", op.args[i+3], op.args[i+4])
+				}
 				x, err := svgFloat(op.args[i+5])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				y, err := svgFloat(op.args[i+6])
 				if err != nil {
-					return nil, err
+					return operations, err
 				}
 				if op.cmd == 'a' {
 					x += lastOp.x

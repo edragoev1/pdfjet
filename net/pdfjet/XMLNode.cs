@@ -57,6 +57,11 @@ public sealed class XMLNode {
         this.attributes = attributes;
     }
 
+    // Returns how many attributes it has.
+    internal int CountAttributes() {
+        return attributes.Length;
+    }
+
     internal void AddChild(XMLNode child) {
         if (children == null) {
             children = new List<XMLNode>();

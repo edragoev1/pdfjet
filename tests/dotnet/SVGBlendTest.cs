@@ -162,9 +162,11 @@ public class SVGBlendTest {
     private const string SHAPE = "<rect x=\"20\" y=\"20\" width=\"60\" height=\"60\" fill=\"#3080c0\" "
             + "filter=\"url(#f)\"/>";
 
+    private const string FILTER = "<filter id=\"f\" color-interpolation-filters=\"sRGB\">";
+
     private static void LayersAre(string steps, params BlendMode?[] want) {
         List<BlendMode?> modes = new List<BlendMode?>();
-        foreach (SVGFilterPart part in SVGFilterTest.Parts("<filter id=\"f\">" + steps + "</filter>" + SHAPE)) {
+        foreach (SVGFilterPart part in SVGFilterTest.Parts(FILTER + steps + "</filter>" + SHAPE)) {
             modes.Add(part.blend);
         }
         Assert.Equal(want, modes.ToArray());
@@ -182,7 +184,7 @@ public class SVGBlendTest {
         LayersAre(FLOOD + "<feBlend in=\"SourceGraphic\" in2=\"a\" mode=\"multiply\"/>"
                 + "<feColorMatrix values=\"0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\"/>", null, null);
         // With what the filter draws, not with what is under the element
-        string pdf = SVGFilterTest.FilterPDF("<filter id=\"f\">" + FLOOD
+        string pdf = SVGFilterTest.FilterPDF(FILTER + FLOOD
                 + "<feBlend in=\"SourceGraphic\" in2=\"a\" mode=\"multiply\"/></filter>" + SHAPE,
                 Compliance.PDF_1_7)[1];
         Assert.Equal(1, Count(pdf, "/CS /DeviceRGB /I true >>"));
@@ -192,7 +194,7 @@ public class SVGBlendTest {
     [Fact]
     public void AShadowUnderABlendedElementIsNotCutByIt() {
         // The shadow shows through the element that is multiplied with it
-        List<SVGFilterPart> parts = SVGFilterTest.Parts("<filter id=\"f\"><feFlood flood-color=\"red\" result=\"a\"/>"
+        List<SVGFilterPart> parts = SVGFilterTest.Parts(FILTER + "<feFlood flood-color=\"red\" result=\"a\"/>"
                 + "<feComposite in=\"a\" in2=\"SourceAlpha\" operator=\"out\" result=\"b\"/>"
                 + "<feBlend in=\"SourceGraphic\" in2=\"b\" mode=\"multiply\"/></filter>"
                 + "<rect x=\"20\" y=\"20\" width=\"60\" height=\"60\" filter=\"url(#f)\"/>");

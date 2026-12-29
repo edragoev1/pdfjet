@@ -17,7 +17,6 @@ import (
 
 	"github.com/edragoev1/pdfjet/v9/src/capstyle"
 	"github.com/edragoev1/pdfjet/v9/src/color"
-	"github.com/edragoev1/pdfjet/v9/src/internal/decompressor"
 	"github.com/edragoev1/pdfjet/v9/src/internal/device"
 	"github.com/edragoev1/pdfjet/v9/src/internal/imagetype"
 	"github.com/edragoev1/pdfjet/v9/src/joinstyle"
@@ -45,8 +44,11 @@ type svgRaster struct {
 	clips         map[*svgPath][]uint16
 	glyphs        map[svgGlyphKey][]*svgPathOp
 	drawn         map[svgPlaneKey]*svgDrawnPlane
-	unread        bool // A picture is drawn in colors, which are not read
-	spent         bool // The image has more to draw than svgMaxFilterWork
+	maxTile       int                            // The most pixels across and down of the tile of a pattern
+	nested        int                            // How many filters it is in the raster of
+	tiles         map[*svgPatternFill]svgPaintAt // The paints of the patterns
+	unread        bool                           // A picture is drawn in colors, which are not read
+	spent         bool                           // The image has more to draw than svgMaxFilterWork
 }
 
 // svgPlaneKey is a plane, of its alpha or in colors.
@@ -66,8 +68,8 @@ type svgGlyphKey struct {
 const svgMaxFilterWork = 1000000000
 
 // spend counts the work, and reports whether it can be done.
-func (r *svgRaster) spend(work int) bool {
-	r.image.filterWork += int64(work)
+func (r *svgRaster) spend(work int64) bool {
+	r.image.filterWork += work
 	if r.image.filterWork > svgMaxFilterWork {
 		r.spent = true
 	}
@@ -81,7 +83,7 @@ func (r *svgRaster) newPlane(colored bool) *svgDrawnPlane {
 		plane.channels = make([][]uint16, 4)
 	}
 	size := r.width * r.height
-	if !r.spend(size * len(plane.channels)) {
+	if !r.spend(int64(size * len(plane.channels))) {
 		size = 0
 	}
 	for i := range plane.channels {
@@ -95,18 +97,25 @@ func svgTimes(a, b int) int {
 	return int((int64(a)*int64(b) + svgOne/2) / svgOne)
 }
 
-// svgPaintAt returns the alpha and the color, not times the alpha, of a pixel.
-type svgPaintAt func(x, y int) (alpha int, rgb int32)
+// svgPaintAt gives the alpha and the color, not times the alpha, of a pixel, and
+// the work of that.
+type svgPaintAt struct {
+	at   func(x, y int) (alpha int, rgb int32)
+	cost int
+}
 
 // svgSolid returns the paint of one color.
 func svgSolid(c int32, alpha float64) svgPaintAt {
 	a := svgFixed(alpha)
-	return func(int, int) (int, int32) { return a, c }
+	return svgPaintAt{func(int, int) (int, int32) { return a, c }, 4}
 }
 
 // svgFixed returns the fraction, from 0 to 1, as one of svgOne.
 func svgFixed(value float64) int {
-	return int(math.Floor(float64(math.Max(0.0, math.Min(1.0, value))*svgOne) + 0.5))
+	if !(value > 0.0) { // Or none
+		return 0
+	}
+	return int(math.Floor(float64(math.Min(1.0, value)*svgOne) + 0.5))
 }
 
 // draw draws the paths in the plane, over what is in it.
@@ -115,6 +124,10 @@ func (r *svgRaster) draw(plane *svgDrawnPlane, paths []*svgPath) {
 		if r.spent {
 			return
 		}
+		if path.blend != "" && len(plane.channels) > 1 {
+			r.drawBlended(plane, path)
+			continue
+		}
 		switch {
 		case path.group != nil:
 			r.drawGroup(plane, path)
@@ -122,28 +135,52 @@ func (r *svgRaster) draw(plane *svgDrawnPlane, paths []*svgPath) {
 			r.drawText(plane, path)
 		case path.picture != nil:
 			r.drawPicture(plane, path)
+		case path.knocks && path.fillAlpha < 1.0:
+			// One group, of the fill and the stroke over it
+			whole := *path
+			whole.fillAlpha, whole.strokeAlpha = 1.0, 1.0
+			whole.knocks = false
+			group := newSVGGroup([]*svgPath{&whole})
+			group.opacity = path.fillAlpha
+			r.drawGroup(plane, group)
 		default:
 			r.drawPath(plane, path)
 		}
 	}
 }
 
-// drawGroup draws a group, faded by its opacity and its mask. A filter in what
-// a filter blurs is left out.
+// drawBlended draws the path mixed with what is in the plane by its blend mode.
+func (r *svgRaster) drawBlended(plane *svgDrawnPlane, path *svgPath) {
+	own, mixed := r.newPlane(true), r.newPlane(true)
+	whole := *path
+	whole.blend = ""
+	r.draw(own, []*svgPath{&whole})
+	if r.spent || r.unread {
+		return
+	}
+	svgBlendPlanes(mixed, own, plane, path.blend)
+	plane.channels = mixed.channels
+}
+
+// drawGroup draws a group, faded by its opacity and its mask, or what its filter
+// draws of it.
 func (r *svgRaster) drawGroup(plane *svgDrawnPlane, path *svgPath) {
 	colored := len(plane.channels) > 1
-	group := r.newPlane(colored)
-	paths := path.group
+	var group *svgDrawnPlane
 	if path.filter != nil {
-		paths = r.image.recoloring(path.filter.recolor).paths(paths)
+		if group = r.drawFiltered(path); group == nil {
+			return
+		}
+	} else {
+		group = r.newPlane(colored)
+		r.draw(group, path.group)
 	}
-	r.draw(group, paths)
 	var mask *svgDrawnPlane
 	if path.mask != nil {
 		mask = r.newPlane(!path.maskAlpha)
 		outer := r.outerClips
 		r.outerClips = 0 // The paths of a mask have its clip paths alone
-		r.draw(mask, path.mask)
+		r.draw(mask, r.image.maskOf(path))
 		r.outerClips = outer
 	}
 	if r.spent {
@@ -169,6 +206,121 @@ func (r *svgRaster) drawGroup(plane *svgDrawnPlane, path *svgPath) {
 	}
 }
 
+// drawFiltered returns what the filter of the path draws, or nil for nothing.
+func (r *svgRaster) drawFiltered(path *svgPath) *svgDrawnPlane {
+	element := path.filter
+	inverse, ok := svgFiniteInverse(element.matrix)
+	if !ok || len(element.filter.steps) == 0 {
+		return nil
+	}
+	bounds := r.image.extent(path.group, inverse, false).with(r.image.extent(element.unpainted, inverse, false))
+	if bounds[0] > bounds[2] {
+		if !element.filter.userSpace {
+			return nil
+		}
+		bounds = svgBox{}
+	}
+	region, ok := element.filter.regionOf(element, bounds)
+	if element.filter.unbounded { // Farther than a filter in it can bring it back from
+		all := svgBox{0.0, 0.0, float64(r.width), float64(r.height)}
+		region = all.wider(all[2], all[3]).around(svgInverseOf(svgMultiply(r.matrix, element.matrix)))
+	}
+	outer := r.outerClips
+	r.outerClips = max(outer, len(path.clips)) // They clip what the filter draws
+	var group *svgDrawnPlane
+	if ok {
+		if m := svgMultiply(r.matrix, element.matrix); m[1] == 0.0 && m[2] == 0.0 && m[0] > 0.0 && m[3] > 0.0 &&
+			r.shows(region.around(m)) {
+			group = r.filtered(element, path.group, bounds, region)
+		} else {
+			group = r.filteredApart(path, bounds, region)
+		}
+	}
+	r.outerClips = outer
+	if group == nil || r.spent {
+		return nil
+	}
+	for _, clip := range path.clips[min(outer, len(path.clips)):] {
+		cover := r.clipCover(clip)
+		if r.spent {
+			return nil
+		}
+		svgKeep(group, cover)
+	}
+	return group
+}
+
+// shows reports whether the box, of its pixels, is in the raster.
+func (r *svgRaster) shows(box svgBox) bool {
+	return box[0] >= -0.01 && box[1] >= -0.01 && box[2] <= float64(r.width)+0.01 && box[3] <= float64(r.height)+0.01
+}
+
+// filteredApart returns what the filter of the path draws, as filtered does, of an
+// element that is turned, whose filter works along the axes of the element, or that
+// is not all in the raster, where the filter can move what is outside it: drawn in a
+// raster of its own, upright, and the pixels taken from there.
+func (r *svgRaster) filteredApart(path *svgPath, bounds, region svgBox) *svgDrawnPlane {
+	element := path.filter
+	m := svgMultiply(r.matrix, element.matrix)
+	inverse, ok := svgFiniteInverse(m)
+	toImage, ok2 := svgFiniteInverse(element.matrix)
+	if !ok || !ok2 || !(r.scale > 0.0) {
+		return nil
+	}
+	// What is farther out than the raster is large is not seen
+	all := svgBox{0.0, 0.0, float64(r.width), float64(r.height)}
+	box := region.within(all.wider(all[2], all[3]).around(inverse))
+	source := r.image.extent(path.group, toImage, true)
+	box = box.within(element.filter.drawnBox(element, bounds, source, 1.0/svgDistance(m[0], m[1]), 1.0/svgDistance(m[2], m[3])))
+	if box.isEmpty() {
+		return nil
+	}
+	planes := (4 * (3 + len(element.filter.steps) + svgNesting(path.group))) << min(8, r.nested+1)
+	own := r.image.rasterOf(path, box, 1.0/r.scale, int64(64*planes)+element.filter.cost(), planes)
+	if own == nil {
+		return nil
+	}
+	own.nested, own.glyphs, own.maxTile = r.nested+1, r.glyphs, r.maxTile
+	whole := region
+	if element.filter.unbounded {
+		whole = box
+	}
+	drawn := own.filtered(element, path.group, bounds, whole)
+	r.spent = r.spent || own.spent
+	r.unread = r.unread || own.unread
+	if drawn == nil || r.spent || r.unread {
+		return nil
+	}
+	plane := r.newPlane(true)
+	to, ok := svgFiniteInverse(r.matrix)
+	if !ok || !r.spend(20*int64(r.width)*int64(r.height)) {
+		return nil
+	}
+	to = svgMultiply(own.matrix, to)
+	for i := range plane.channels[0] {
+		dx, dy := float64(i%r.width)+0.5, float64(i/r.width)+0.5
+		x := float64(to[0]*dx) + float64(to[2]*dy) + to[4] - 0.5
+		y := float64(to[1]*dx) + float64(to[3]*dy) + to[5] - 0.5
+		if !(x > -1.0 && y > -1.0 && x < float64(own.width) && y < float64(own.height)) {
+			continue
+		}
+		left, top := math.Floor(x), math.Floor(y)
+		x, y = x-left, y-top
+		for k, channel := range drawn.channels {
+			value := 0.0
+			for corner, weight := range [4]float64{float64((1.0 - x) * (1.0 - y)), float64(x * (1.0 - y)),
+				float64((1.0 - x) * y), float64(x * y)} {
+				column, row := int(left)+corner&1, int(top)+corner>>1
+				if column >= 0 && row >= 0 && column < own.width && row < own.height {
+					value += float64(weight * float64(channel[row*own.width+column]))
+				}
+			}
+			plane.channels[k][i] = uint16(math.Floor(value + 0.5))
+		}
+	}
+	return plane
+}
+
 // drawPath draws the fill and the stroke of a path.
 func (r *svgRaster) drawPath(plane *svgDrawnPlane, path *svgPath) {
 	for pass := 0; pass < 2; pass++ {
@@ -188,7 +340,23 @@ func (r *svgRaster) drawPath(plane *svgDrawnPlane, path *svgPath) {
 			if pen.dashes != nil {
 				pen.phase = float64(svgDashPhase(path))
 			}
-			r.fill(plane, r.strokes(path.operations, svgIdentity, pen), false, path.clips, paint)
+			operations, drawn, m := path.operations, r, svgIdentity
+			if path.pen != nil {
+				// The path goes through the inverse of the pen's matrix, and the stroke back
+				m = [6]float64{path.pen[0], path.pen[1], path.pen[2], path.pen[3], 0.0, 0.0}
+				inverse, ok := svgFiniteInverse(m)
+				if ok {
+					copied := *r
+					copied.matrix = svgMultiply(r.matrix, m)
+					copied.scale = float64(r.scale * svgLargestScale(m))
+					drawn, m = &copied, inverse
+				} else {
+					m = svgIdentity
+				}
+			}
+			polygons := drawn.strokes(operations, m, pen)
+			r.spent = r.spent || drawn.spent
+			r.fill(plane, polygons, false, path.clips, paint)
 		}
 	}
 }
@@ -197,6 +365,9 @@ func (r *svgRaster) drawPath(plane *svgDrawnPlane, path *svgPath) {
 // the mean of what its pattern draws.
 func (r *svgRaster) paintOf(c int32, alpha float32, gradient *svgGradientFill, pattern *svgPatternFill) svgPaintAt {
 	if pattern != nil {
+		if paint := r.tilePaint(pattern, float64(alpha)); paint.at != nil {
+			return paint
+		}
 		mean, meanAlpha := r.meanOf(pattern)
 		return svgSolid(mean, float64(float64(alpha)*meanAlpha))
 	}
@@ -204,6 +375,139 @@ func (r *svgRaster) paintOf(c int32, alpha float32, gradient *svgGradientFill, p
 		return r.gradientPaint(gradient, float64(alpha))
 	}
 	return svgSolid(c, float64(alpha))
+}
+
+// svgMaxTilePixels is the most pixels across and down of a tile drawn here.
+const svgMaxTilePixels = 1024
+
+// tilePaint returns the paint of a pattern: the pixels of its tile, or nil for one
+// so small that its mean is drawn.
+func (r *svgRaster) tilePaint(f *svgPatternFill, alpha float64) svgPaintAt {
+	at, read := r.tiles[f]
+	if !read {
+		if len(r.tiles) == svgMaxClipPlanes || r.tiles == nil {
+			r.tiles = make(map[*svgPatternFill]svgPaintAt)
+		}
+		at = r.drawnTile(f)
+		r.tiles[f] = at
+	}
+	if at.at == nil {
+		return at
+	}
+	faded := svgFixed(alpha)
+	return svgPaintAt{func(x, y int) (int, int32) {
+		a, c := at.at(x, y)
+		return svgTimes(a, faded), c
+	}, at.cost}
+}
+
+// drawnTile draws the tile of a pattern, and returns the paint of it.
+func (r *svgRaster) drawnTile(f *svgPatternFill) svgPaintAt {
+	m := svgMultiply(r.matrix, f.matrix)
+	inverse, ok := svgFiniteInverse(m)
+	cell, t := f.cell, f.tile.matrix
+	across, down := float64(cell[2]*svgDistance(m[0], m[1])), float64(cell[3]*svgDistance(m[2], m[3]))
+	if !ok || !(across >= 2.0 && down >= 2.0) || !(across < 1e9 && down < 1e9) {
+		return svgPaintAt{}
+	}
+	most := float64(r.maxTile)
+	if r.maxTile == 0 {
+		most = svgMaxTilePixels
+	}
+	if r.maxTile == 0 && (across > most || down > most) { // In a tile they would be kept for each level
+		// Larger than its pixels here: the cells that are seen, as large as they are
+		shown := svgBox{0.0, 0.0, float64(r.width), float64(r.height)}.around(inverse)
+		x0, y0 := math.Floor((shown[0]-cell[0])/cell[2]), math.Floor((shown[1]-cell[1])/cell[3])
+		x1, y1 := math.Ceil((shown[2]-cell[0])/cell[2]), math.Ceil((shown[3]-cell[1])/cell[3])
+		if float64((x1-x0)*(y1-y0)) <= svgMaxShownCells {
+			return r.drawnCells(f, m, int(x1-x0), int(y1-y0), x0, y0, shown.wider(cell[2]/across, cell[3]/down))
+		}
+	}
+	w, h := max(1, int(math.Ceil(math.Min(across, most)))), max(1, int(math.Ceil(math.Min(down, most))))
+	sx, sy := float64(w)/float64(t[0]*cell[2]), float64(h)/float64(t[3]*cell[3])
+	part := &svgRaster{image: r.image, width: w, height: h, glyphs: r.glyphs, clips: make(map[*svgPath][]uint16),
+		scale: math.Sqrt(float64(sx * sy)), nested: r.nested, maxTile: max(64, int(most)/2), // Of those in it
+		matrix: [6]float64{sx, 0, 0, sy,
+			-float64((float64(t[0]*cell[0]) + t[4]) * sx), -float64((float64(t[3]*cell[1]) + t[5]) * sy)}}
+	plane := part.newPlane(true)
+	part.draw(plane, svgChosen(f.tile.paths))
+	r.spent = r.spent || part.spent
+	r.unread = r.unread || part.unread
+	if r.spent || r.unread {
+		return svgPaintAt{}
+	}
+	return svgPaintAt{func(px, py int) (int, int32) {
+		dx, dy := float64(px)+0.5, float64(py)+0.5
+		x := (float64(inverse[0]*dx) + float64(inverse[2]*dy) + inverse[4] - cell[0]) / cell[2]
+		y := (float64(inverse[1]*dx) + float64(inverse[3]*dy) + inverse[5] - cell[1]) / cell[3]
+		column := min(w-1, int(float64((x-math.Floor(x))*float64(w))))
+		row := min(h-1, int(float64((y-math.Floor(y))*float64(h))))
+		return plane.colorAt(row*w + column)
+	}, 20}
+}
+
+// colorAt returns the alpha and the color of a pixel of the plane.
+func (plane *svgDrawnPlane) colorAt(i int) (int, int32) {
+	alpha := int64(plane.channels[0][i])
+	if alpha == 0 {
+		return 0, 0
+	}
+	c := int32(0)
+	for k := 1; k < 4; k++ {
+		c = c<<8 | int32(min(255, (int64(plane.channels[k][i])*255+alpha/2)/alpha))
+	}
+	return int(alpha), c
+}
+
+// svgMaxShownCells is the most cells of a pattern that are drawn one by one.
+const svgMaxShownCells = 9
+
+// drawnCells draws the cells of the pattern, that many across and down from the
+// one of the column and the row, in the box that is shown, in the pixels of the raster, and returns the paint
+// of them.
+func (r *svgRaster) drawnCells(f *svgPatternFill, m [6]float64, columns, rows int, column, row float64,
+	shown svgBox) svgPaintAt {
+	toTile, ok := svgFiniteInverse(f.tile.matrix)
+	if !ok {
+		return svgPaintAt{}
+	}
+	plane := r.newPlane(true)
+	for i := 0; i < columns*rows && !r.spent; i++ {
+		x := float64((column + float64(i%columns)) * f.cell[2])
+		y := float64((row + float64(i/columns)) * f.cell[3])
+		part := *r
+		part.matrix = svgMultiply(svgMultiply(m, [6]float64{1, 0, 0, 1, x, y}), toTile)
+		part.scale = math.Sqrt(math.Abs(float64(part.matrix[0]*part.matrix[3]) - float64(part.matrix[1]*part.matrix[2])))
+		part.outerClips, part.tiles, part.clips = 0, nil, make(map[*svgPath][]uint16)
+		if part.maxTile == 0 {
+			part.maxTile = svgMaxTilePixels
+		}
+		part.maxTile = max(64, part.maxTile/2)
+		drawn := part.newPlane(true)
+		part.draw(drawn, svgChosen(f.tile.paths))
+		r.spent = r.spent || part.spent
+		r.unread = r.unread || part.unread
+		if r.spent || r.unread {
+			return svgPaintAt{}
+		}
+		left, top := f.cell[0]+x, f.cell[1]+y
+		box := svgBox{left, top, left + f.cell[2], top + f.cell[3]}.within(shown)
+		if box.isEmpty() {
+			continue
+		}
+		cell := &svgPath{operations: box.operations(f.matrix)}
+		cover := r.clipCover(cell)
+		if r.spent {
+			break
+		}
+		svgKeep(drawn, cover)
+		svgOver(plane, drawn)
+	}
+	if r.spent {
+		return svgPaintAt{}
+	}
+	width := r.width
+	return svgPaintAt{func(px, py int) (int, int32) { return plane.colorAt(py*width + px) }, 20}
 }
 
 // svgMeanSize is how many pixels across and down the mean of a tile is taken of.
@@ -215,7 +519,6 @@ func (r *svgRaster) meanOf(f *svgPatternFill) (int32, float64) {
 		r.unread = r.unread || f.unread
 		return f.mean, f.meanAlpha
 	}
-	f.averaged = true
 	cell := f.cell
 	t := f.tile.matrix
 	across, down := float64(t[0]*cell[2])/svgMeanSize, float64(t[3]*cell[3])/svgMeanSize
@@ -235,6 +538,7 @@ func (r *svgRaster) meanOf(f *svgPatternFill) (int32, float64) {
 	if part.spent {
 		return color.Black, 0.0
 	}
+	f.averaged = true
 	var sums [4]int64
 	for k, channel := range plane.channels {
 		for _, value := range channel {
@@ -253,15 +557,30 @@ func (r *svgRaster) meanOf(f *svgPatternFill) (int32, float64) {
 // svgGradientSteps is how many colors a gradient is drawn in here.
 const svgGradientSteps = 1024
 
-// gradientPaint returns the paint of a gradient.
-func (r *svgRaster) gradientPaint(f *svgGradientFill, alpha float64) svgPaintAt {
-	g := f.gradient
-	inverse, ok := svgFiniteInverse(svgMultiply(r.matrix, f.matrix))
-	if !ok || g == nil {
-		return svgSolid(color.Black, 0.0)
-	}
-	var alphas [svgGradientSteps + 1]int
-	var colors [svgGradientSteps + 1]int32
+// svgGradientTable holds the alpha and the color of each step of a gradient.
+type svgGradientTable struct {
+	alpha  int // Before the gradient
+	color  int32
+	alphas [svgGradientSteps + 1]int
+	colors [svgGradientSteps + 1]int32
+}
+
+// svgGradientKey is a gradient, faded.
+type svgGradientKey struct {
+	gradient *svgGradient
+	alpha    float64
+}
+
+// svgMaxGradientTables is how many of them are kept.
+const svgMaxGradientTables = 256
+
+// gradientTable works out the steps of a gradient.
+func (r *svgRaster) gradientTable(g *svgGradient, alpha float64) *svgGradientTable {
+	table := new(svgGradientTable)
+	alphas, colors := &table.alphas, &table.colors
+	r.spend(int64(20 * svgGradientSteps))
+	first := g.stops[0]
+	table.alpha, table.color = svgFixed(float64(alpha*first.opacity)), first.color&0xFFFFFF
 	next := 0 // The first stop after the step
 	for i := range colors {
 		t := float64(float64(i) / svgGradientSteps)
@@ -280,9 +599,32 @@ func (r *svgRaster) gradientPaint(f *svgGradientFill, alpha float64) svgPaintAt 
 			colors[i] = colors[i]<<8 | int32(math.Floor(value+0.5))
 		}
 	}
+	return table
+}
+
+// gradientPaint returns the paint of a gradient.
+func (r *svgRaster) gradientPaint(f *svgGradientFill, alpha float64) svgPaintAt {
+	g := f.gradient
+	inverse, ok := svgFiniteInverse(svgMultiply(r.matrix, f.matrix))
+	if !ok || g == nil {
+		return svgSolid(color.Black, 0.0)
+	}
+	key := svgGradientKey{g, alpha}
+	table := r.image.gradientTables[key]
+	if table == nil {
+		table = r.gradientTable(g, alpha)
+		if r.image.gradientTables == nil || len(r.image.gradientTables) >= svgMaxGradientTables {
+			r.image.gradientTables = make(map[svgGradientKey]*svgGradientTable)
+		}
+		r.image.gradientTables[key] = table
+	}
 	// The gradient from 0 to 1, without its copies
 	c := f.coords
-	return func(px, py int) (int, int32) {
+	cost := 20
+	if g.radial {
+		cost = 40
+	}
+	return svgPaintAt{func(px, py int) (int, int32) {
 		dx, dy := float64(px)+0.5, float64(py)+0.5
 		x := float64(inverse[0]*dx) + float64(inverse[2]*dy) + inverse[4]
 		y := float64(inverse[1]*dx) + float64(inverse[3]*dy) + inverse[5]
@@ -308,9 +650,12 @@ func (r *svgRaster) gradientPaint(f *svgGradientFill, alpha float64) svgPaintAt 
 				}
 			}
 		}
-		i := int(math.Floor(float64(math.Max(0.0, math.Min(1.0, t))*svgGradientSteps) + 0.5))
-		return alphas[i], colors[i]
-	}
+		if t < 0.0 { // Several stops can be at 0, the first of them for what is before it
+			return table.alpha, table.color
+		}
+		i := int(math.Floor(float64(math.Min(1.0, t)*svgGradientSteps) + 0.5))
+		return table.alphas[i], table.colors[i]
+	}, cost}
 }
 
 // svgRadialAt returns where the point is in a radial gradient, from the first
@@ -345,35 +690,98 @@ func svgRadialAt(c []float64, x, y float64) (float64, bool) {
 	return low, r+float64(low*dr) >= 0.0
 }
 
-// drawPicture draws the picture of an image element. Its colors are not read,
-// only its alpha.
+// drawPicture draws the picture of an image element. The colors of a JPEG are
+// not read.
 func (r *svgRaster) drawPicture(plane *svgDrawnPlane, path *svgPath) {
-	if len(plane.channels) > 1 {
-		r.unread = true
-		return
-	}
 	alpha := svgFixed(float64(path.fillAlpha))
-	paint := func(int, int) (int, int32) { return alpha, 0 }
+	paint := svgSolid(color.Black, float64(path.fillAlpha))
 	data := path.picture.data
-	if data.alpha != nil {
-		if !r.spend(data.pixelWidth * data.pixelHeight) {
+	colored := len(plane.channels) > 1
+	if colored || data.alpha != nil || data.colorKeyMask != nil {
+		samples := r.samplesOf(data)
+		if samples == nil {
+			r.unread = r.unread || colored
 			return
 		}
-		samples, exact, err := decompressor.InflateExact(data.alpha, data.pixelWidth*data.pixelHeight)
 		inverse, ok := svgFiniteInverse(svgMultiply(r.matrix, path.picture.matrix))
-		if err != nil || !exact || !ok {
+		if !ok {
 			return
 		}
-		paint = func(px, py int) (int, int32) {
-			dx, dy := float64(px)+0.5, float64(py)+0.5
-			x := float64((float64(inverse[0]*dx) + float64(inverse[2]*dy) + inverse[4]) * float64(data.pixelWidth))
-			y := float64((float64(inverse[1]*dx) + float64(inverse[3]*dy) + inverse[5]) * float64(data.pixelHeight))
-			column := int(math.Max(0.0, math.Min(float64(data.pixelWidth-1), math.Floor(x))))
-			row := int(math.Max(0.0, math.Min(float64(data.pixelHeight-1), math.Floor(y))))
-			return svgTimes(alpha, int(samples[row*data.pixelWidth+column])*257), 0
+		w, h := float64(data.pixelWidth), float64(data.pixelHeight)
+		// The pixels of the picture in one of these, across and down
+		across := float64(math.Max(math.Abs(inverse[0]), math.Abs(inverse[2])) * w)
+		down := float64(math.Max(math.Abs(inverse[1]), math.Abs(inverse[3])) * h)
+		columns := int(math.Max(1.0, math.Min(svgPictureGrid, math.Ceil(across-0.001))))
+		rows := int(math.Max(1.0, math.Min(svgPictureGrid, math.Ceil(down-0.001))))
+		m := svgMultiply(r.matrix, path.picture.matrix)
+		area := math.Abs(float64(m[0]*m[3]) - float64(m[1]*m[2]))
+		if !r.spend(8 * int64(columns*rows+3) * int64(math.Min(area, float64(r.width*r.height)))) {
+			return
+		}
+		paint.at = func(px, py int) (int, int32) {
+			sum := svgPictureSum{samples: samples, width: data.pixelWidth, height: data.pixelHeight}
+			for row := 0; row < rows; row++ {
+				for column := 0; column < columns; column++ {
+					dx := float64(px) + float64((float64(column)+0.5)/float64(columns))
+					dy := float64(py) + float64((float64(row)+0.5)/float64(rows))
+					x := float64((float64(inverse[0]*dx) + float64(inverse[2]*dy) + inverse[4]) * w)
+					y := float64((float64(inverse[1]*dx) + float64(inverse[3]*dy) + inverse[5]) * h)
+					if columns*rows > 1 || !data.interpolated { // Or as it is
+						sum.add(int(math.Floor(math.Max(0.0, math.Min(w, x)))), int(math.Floor(math.Max(0.0, math.Min(h, y)))), 1.0)
+						continue
+					}
+					x, y = math.Max(0.0, math.Min(w, x)-0.5), math.Max(0.0, math.Min(h, y)-0.5)
+					left, top := math.Floor(x), math.Floor(y)
+					x, y = x-left, y-top
+					sum.add(int(left), int(top), float64((1.0-x)*(1.0-y)))
+					sum.add(int(left)+1, int(top), float64(x*(1.0-y)))
+					sum.add(int(left), int(top)+1, float64((1.0-x)*y))
+					sum.add(int(left)+1, int(top)+1, float64(x*y))
+				}
+			}
+			a, c := sum.mean()
+			return svgTimes(alpha, a), c
 		}
 	}
 	r.fill(plane, r.polygons(path.operations, svgIdentity), false, path.clips, paint)
+}
+
+// svgPictureGrid is how many pixels of a picture that is made smaller are read for
+// one, across and down.
+const svgPictureGrid = 8
+
+// svgPictureSum adds up pixels of a picture.
+type svgPictureSum struct {
+	samples       *svgPictureSamples
+	width, height int
+	colors        [3]float64 // Times their alpha
+	alpha, weight float64
+}
+
+func (sum *svgPictureSum) add(x, y int, weight float64) {
+	at := min(y, sum.height-1)*sum.width + min(x, sum.width-1)
+	sum.weight += weight
+	if sum.samples.alpha != nil {
+		weight = float64(weight * float64(sum.samples.alpha[at]))
+	} else {
+		weight = float64(weight * 255.0)
+	}
+	sum.alpha += weight
+	for k := range sum.colors {
+		sum.colors[k] += float64(weight * float64(sum.samples.colors[3*at+k]))
+	}
+}
+
+// mean returns the alpha and the color of what was added.
+func (sum *svgPictureSum) mean() (int, int32) {
+	if !(sum.alpha > 0.0) {
+		return 0, 0
+	}
+	c := int32(0)
+	for _, v := range sum.colors {
+		c = c<<8 | int32(math.Min(255.0, math.Floor(v/sum.alpha+0.5)))
+	}
+	return svgFixed(sum.alpha / sum.weight / 255.0), c
 }
 
 // drawText draws the glyphs of a text, as their outlines. A font with no
@@ -386,6 +794,7 @@ func (r *svgRaster) drawText(plane *svgDrawnPlane, path *svgPath) {
 		if run.drawn() == "" || !(run.fontSize > 0.0) || run.invisible {
 			continue
 		}
+		r.fillLines(plane, path, run, svgUnderline|svgOverline)
 		for pass := 0; pass < 2; pass++ {
 			if (pass == 0) != run.strokeFirst {
 				if run.fill == color.Transparent {
@@ -397,7 +806,13 @@ func (r *svgRaster) drawText(plane *svgDrawnPlane, path *svgPath) {
 				if run.fillGradient != nil {
 					c, alpha, gradient = text.gradient(run.fillGradient, c, alpha, 0.0, &spent)
 				}
-				r.fillGlyphs(plane, text, run, nil, path.clips, r.paintOf(c, alpha, gradient, run.fillPattern))
+				pattern := run.fillPattern
+				if pattern != nil {
+					if pattern = r.patternOf(text, pattern); pattern == nil {
+						continue
+					}
+				}
+				r.fillGlyphs(plane, text, run, nil, path.clips, r.paintOf(c, alpha, gradient, pattern))
 			} else if run.stroke != color.Transparent {
 				pen := &svgPen{width: float64(float64(run.strokeWidth) * scale), lineJoin: run.lineJoin,
 					miterLimit: float64(run.miterLimit)}
@@ -408,8 +823,47 @@ func (r *svgRaster) drawText(plane *svgDrawnPlane, path *svgPath) {
 					c, alpha, gradient = text.gradient(run.strokeGradient, c, alpha,
 						svgStrokeReach(run.strokeWidth, run.miterLimit), &spent)
 				}
-				r.fillGlyphs(plane, text, run, pen, path.clips, r.paintOf(c, alpha, gradient, run.strokePattern))
+				pattern := run.strokePattern
+				if pattern != nil {
+					if pattern = r.patternOf(text, pattern); pattern == nil {
+						continue
+					}
+				}
+				r.fillGlyphs(plane, text, run, pen, path.clips, r.paintOf(c, alpha, gradient, pattern))
 			}
+		}
+		r.fillLines(plane, path, run, svgLineThrough)
+	}
+}
+
+// patternOf returns the pattern in the box of the text, made once for its runs, or
+// nil for one that draws nothing.
+func (r *svgRaster) patternOf(text *svgText, f *svgPatternFill) *svgPatternFill {
+	key := svgTextPattern{text, f}
+	pattern, made := r.image.textPatterns[key]
+	if !made {
+		if r.image.textPatterns == nil || len(r.image.textPatterns) >= svgMaxGradientTables {
+			r.image.textPatterns = make(map[svgTextPattern]*svgPatternFill)
+		}
+		pattern = text.pattern(f)
+		r.image.textPatterns[key] = pattern
+	}
+	return pattern
+}
+
+// svgTextPattern is a pattern of a text.
+type svgTextPattern struct {
+	text *svgText
+	fill *svgPatternFill
+}
+
+// fillLines fills the lines of the kinds that are in another color than the run.
+func (r *svgRaster) fillLines(plane *svgDrawnPlane, path *svgPath, run *svgTextRun, kinds int) {
+	for i := range run.lines {
+		line := &run.lines[i]
+		if !line.own && line.kinds&kinds != 0 && line.fill != color.Transparent {
+			r.fill(plane, r.polygons(run.linesOf(line, kinds), path.text.matrix), false, path.clips,
+				r.paintOf(line.fill, line.alpha, nil, nil))
 		}
 	}
 }
@@ -417,6 +871,13 @@ func (r *svgRaster) drawText(plane *svgDrawnPlane, path *svgPath) {
 // fillGlyphs fills the glyphs of a run, or strokes them with the pen.
 func (r *svgRaster) fillGlyphs(plane *svgDrawnPlane, text *svgText, run *svgTextRun, pen *svgPen,
 	clips []*svgPath, paint svgPaintAt) {
+	if operations := run.ownLines(); len(operations) > 0 {
+		if pen != nil {
+			r.fill(plane, r.strokes(operations, text.matrix, pen), false, clips, paint)
+		} else {
+			r.fill(plane, r.polygons(operations, text.matrix), false, clips, paint)
+		}
+	}
 	r.eachGlyph(text, run, func(operations []*svgPathOp, m [6]float64) {
 		if pen != nil {
 			r.fill(plane, r.strokes(operations, m, pen), false, clips, paint)
@@ -425,6 +886,9 @@ func (r *svgRaster) fillGlyphs(plane *svgDrawnPlane, text *svgText, run *svgText
 		}
 	})
 }
+
+// svgGlyphCost is the work of a glyph besides its points and pixels.
+const svgGlyphCost = 2000
 
 // eachGlyph calls draw with the outline of each glyph of the run and the matrix
 // from it to the space of the image.
@@ -438,26 +902,43 @@ func (r *svgRaster) eachGlyph(text *svgText, run *svgTextRun, draw func(operatio
 		return
 	}
 	letters := run.letters
-	if run.curve == nil {
+	if letters == nil {
 		x := run.px
 		clusters := svgClusters(run.drawn())
 		letters = make([]svgLetter, len(clusters))
 		for i, cluster := range clusters {
-			letters[i] = svgLetter{text: cluster, x: float64(x), y: float64(run.py), cos: 1.0}
+			letters[i] = svgLetter{text: cluster, x: float64(x), y: float64(run.py), cos: 1.0, stretch: 1.0}
 			x += run.advance(clusters, i)
 		}
 	}
 	size := float64(run.fontSize)
 	for i := range letters {
 		letter := &letters[i]
-		at := svgMultiply(text.matrix, [6]float64{letter.cos, letter.sin, -letter.sin, letter.cos, letter.x, letter.y})
+		at := svgMultiply(text.matrix, letter.matrix())
 		along := 0.0
+		codePoints, gids := make([]rune, 0, 1), make([]int, 0, 1)
+		marked := false
 		for _, c := range letter.text {
 			if isJoinerOrRLM(c) || c == 0xFEFF || isIgnorable(c) {
 				continue
 			}
-			gid := glyphOf(run.font, c)
-			m := svgMultiply(at, svgMultiply([6]float64{size, 0, 0, -size, along, 0}, outline.matrixOf(gid)))
+			codePoints, gids = append(codePoints, c), append(gids, glyphOf(run.font, c))
+			marked = marked || isMark(c)
+		}
+		var offsets []int
+		if marked && run.font.gpos != nil {
+			offsets = markOffsets(run.font, codePoints, gids)
+		}
+		unit := size / float64(run.font.unitsPerEm)
+		for k, gid := range gids {
+			c := codePoints[k]
+			dx, dy := along, 0.0
+			if offsets != nil {
+				dx += float64(float64(offsets[2*k]) * unit)
+				dy = -float64(float64(offsets[2*k+1]) * unit)
+			}
+			m := svgMultiply(at, svgMultiply([6]float64{size, 0, 0, -size, dx, dy}, outline.matrixOf(gid)))
+			r.spend(int64(svgGlyphCost))
 			if operations := r.glyph(run.font, outline, gid); len(operations) > 0 {
 				draw(operations, m)
 			}
@@ -606,6 +1087,10 @@ type svgPen struct {
 	miterLimit float64
 	dashes     []float64
 	phase      float64
+	// The sum of the dashes, the one a subpath starts in and what is left of it
+	started   bool
+	sum, left float64
+	first     int
 }
 
 // strokes returns the polygons that a stroke of the operations is, all of them
@@ -617,7 +1102,7 @@ func (r *svgRaster) strokes(operations []*svgPathOp, m [6]float64, pen *svgPen) 
 		return polygons
 	}
 	add := func(points ...[2]float64) {
-		if !r.spend(64 * len(points)) { // For its edges too
+		if !r.spend(int64(64 * len(points))) { // For its edges too
 			return
 		}
 		points = r.toPixels(points)
@@ -675,7 +1160,7 @@ func (r *svgRaster) strokes(operations []*svgPathOp, m [6]float64, pen *svgPen) 
 	}
 	for _, subpath := range r.flatten(operations, m) {
 		for _, line := range r.dashed(pen, subpath) {
-			if !r.spend(16 * len(line.points)) {
+			if !r.spend(int64(16 * len(line.points))) {
 				return polygons
 			}
 			// The points that are not where the one before is
@@ -737,10 +1222,13 @@ func (r *svgRaster) strokes(operations []*svgPathOp, m [6]float64, pen *svgPen) 
 // dashed returns the dashes of the subpath, or the subpath itself without
 // dashes, or with ones too short to be seen.
 func (r *svgRaster) dashed(pen *svgPen, subpath svgFlattened) []svgFlattened {
-	sum := 0.0
-	for _, length := range pen.dashes {
-		sum += length
+	if !pen.started {
+		pen.sum = 0.0 // As a subpath before may have been left without dashes
+		for _, length := range pen.dashes {
+			pen.sum += length
+		}
 	}
+	sum := pen.sum
 	if pen.dashes == nil || !(float64(sum*r.scale) >= 0.5) {
 		return []svgFlattened{subpath}
 	}
@@ -749,11 +1237,14 @@ func (r *svgRaster) dashed(pen *svgPen, subpath svgFlattened) []svgFlattened {
 		points, corner = append(points, points[0]), append(corner, true)
 	}
 	index, left := 0, pen.phase-float64(math.Floor(pen.phase/sum)*sum)
-	for left >= pen.dashes[index] {
-		left -= pen.dashes[index]
-		index = (index + 1) % len(pen.dashes)
+	if !pen.started { // Once, for all the subpaths
+		for left > pen.dashes[index] || left > 0.0 && left == pen.dashes[index] {
+			left -= pen.dashes[index]
+			index = (index + 1) % len(pen.dashes)
+		}
+		pen.first, pen.left, pen.started = index, pen.dashes[index]-left, true
 	}
-	left = pen.dashes[index] - left // Of the dash or the gap
+	index, left = pen.first, pen.left // Of the dash or the gap
 	dashes := make([]svgFlattened, 0)
 	begin := func(p [2]float64) {
 		dashes = append(dashes, svgFlattened{points: [][2]float64{p}, corner: []bool{true}})
@@ -879,7 +1370,7 @@ func (r *svgRaster) coverage(polygons [][][2]float64, evenOdd bool) (cover []uin
 	edges := make([]svgEdge, 0)
 	left, right := math.Inf(1), math.Inf(-1)
 	top, bottom := r.height*svgRows, 0
-	work := 0
+	work := int64(0)
 	for _, polygon := range polygons {
 		for i, p := range polygon {
 			if !(math.Abs(p[0]) <= svgMaxCoordinate && math.Abs(p[1]) <= svgMaxCoordinate) {
@@ -902,7 +1393,7 @@ func (r *svgRaster) coverage(polygons [][][2]float64, evenOdd bool) (cover []uin
 			x := p[0] + float64((float64((float64(from)+0.5)/svgRows)-p[1])*step)
 			edges = append(edges, svgEdge{from, to, x, step / svgRows, winding})
 			top, bottom = min(top, from), max(bottom, to)
-			work += to - from
+			work += int64(to - from)
 		}
 	}
 	if len(edges) == 0 {
@@ -912,7 +1403,7 @@ func (r *svgRaster) coverage(polygons [][][2]float64, evenOdd bool) (cover []uin
 	x1 := int(math.Max(0.0, math.Min(float64(r.width), math.Ceil(right))))
 	y0, y1 := top/svgRows, (bottom+svgRows-1)/svgRows
 	box = [4]int{x0, y0, x1 - x0, y1 - y0}
-	if x0 >= x1 || !r.spend(work+box[2]*box[3]) {
+	if x0 >= x1 || !r.spend(work+int64(box[2])*int64(box[3])) {
 		return nil, box
 	}
 	// By their first rows, those of one row in their order
@@ -954,7 +1445,7 @@ func (r *svgRaster) coverage(polygons [][][2]float64, evenOdd bool) (cover []uin
 			}
 		}
 		if moves > 8*len(active) {
-			if !r.spend(32 * len(active)) {
+			if !r.spend(int64(32 * len(active))) {
 				return nil, box
 			}
 			sort.SliceStable(active, func(i, k int) bool { return active[i].x < active[k].x })
@@ -1013,7 +1504,7 @@ func (r *svgRaster) fill(plane *svgDrawnPlane, polygons [][][2]float64, evenOdd 
 	}
 	for _, clip := range clips[min(r.outerClips, len(clips)):] {
 		inside := r.clipCover(clip)
-		if !r.spend(box[2] * box[3]) {
+		if !r.spend(int64(box[2] * box[3])) {
 			return
 		}
 		for y := 0; y < box[3]; y++ {
@@ -1024,12 +1515,15 @@ func (r *svgRaster) fill(plane *svgDrawnPlane, polygons [][][2]float64, evenOdd 
 			}
 		}
 	}
+	if !r.spend(int64(paint.cost) * int64(box[2]) * int64(box[3])) {
+		return
+	}
 	for i, value := range cover {
 		if value == 0 {
 			continue
 		}
 		x, y := box[0]+i%box[2], box[1]+i/box[2]
-		alpha, rgb := paint(x, y)
+		alpha, rgb := paint.at(x, y)
 		alpha = svgTimes(alpha, int(value))
 		at := y*r.width + x
 		rest := svgOne - alpha
@@ -1043,11 +1537,17 @@ func (r *svgRaster) fill(plane *svgDrawnPlane, polygons [][][2]float64, evenOdd 
 	}
 }
 
+// svgMaxClipPlanes is how many clip paths are kept, drawn.
+const svgMaxClipPlanes = 8
+
 // clipCover returns how much of each pixel is inside the clip path, read once.
 func (r *svgRaster) clipCover(clip *svgPath) []uint16 {
 	inside, read := r.clips[clip]
 	if read {
 		return inside
+	}
+	if len(r.clips) >= svgMaxClipPlanes {
+		clear(r.clips) // A plane is as large as all that is drawn
 	}
 	plane := r.newPlane(false)
 	paint := svgSolid(color.Black, 1.0)
@@ -1187,27 +1687,33 @@ func svgConvert(plane *svgDrawnPlane, linear bool) {
 // down: the mean of a box of pixels around each, three times, as SVG says a
 // blur is near enough (Filter Effects, 9.12).
 func (r *svgRaster) blur(channel []uint16, across, down float64) {
-	line := make([]uint16, max(r.width, r.height))
-	for _, box := range svgBoxes(across, r.width) {
-		if !r.spend(len(channel)) {
+	one := func(boxes [][2]int, count, step, size, stride int) {
+		if boxes == nil || !r.spend(int64(len(boxes)*(len(channel)+count*boxes[0][0]))) {
 			return
 		}
-		for y := 0; y < r.height; y++ {
-			row := channel[y*r.width:][:r.width]
-			svgBoxBlur(line[:r.width], row, 1, box)
-			copy(row, line)
+		// What a box spreads past the ends comes back in the next one
+		before, after := 0, 0
+		for _, box := range boxes {
+			before, after = before+box[1], after+box[0]
 		}
-	}
-	for _, box := range svgBoxes(down, r.height) {
-		if !r.spend(len(channel)) {
-			return
-		}
-		for x := 0; x < r.width; x++ {
-			svgBoxBlur(line[:r.height], channel[x:], r.width, box)
-			for y := 0; y < r.height; y++ {
-				channel[y*r.width+x] = line[y]
+		line, next := make([]uint16, before+size+after), make([]uint16, before+size+after)
+		for i := 0; i < count; i++ {
+			clear(line)
+			for k := 0; k < size; k++ {
+				line[before+k] = channel[i*step+k*stride]
+			}
+			for _, box := range boxes {
+				svgBoxBlur(next, line, box)
+				line, next = next, line
+			}
+			for k := 0; k < size; k++ {
+				channel[i*step+k*stride] = line[before+k]
 			}
 		}
+	}
+	if len(channel) > 0 {
+		one(svgBoxes(across, r.width), r.height, r.width, r.width, 1)
+		one(svgBoxes(down, r.height), r.width, 1, r.height, r.width)
 	}
 }
 
@@ -1228,18 +1734,18 @@ func svgBoxes(deviation float64, size int) [][2]int {
 
 // svgBoxBlur sets each pixel to the mean of those in the box around it, those
 // past the ends being none.
-func svgBoxBlur(to, from []uint16, stride int, box [2]int) {
+func svgBoxBlur(to, from []uint16, box [2]int) {
 	size := int64(box[0] + box[1] + 1)
 	sum := int64(0)
 	for i := 0; i < min(box[1], len(to)); i++ {
-		sum += int64(from[i*stride])
+		sum += int64(from[i])
 	}
 	for i := range to {
 		if i+box[1] < len(to) {
-			sum += int64(from[(i+box[1])*stride])
+			sum += int64(from[i+box[1]])
 		}
 		if i-box[0]-1 >= 0 {
-			sum -= int64(from[(i-box[0]-1)*stride])
+			sum -= int64(from[i-box[0]-1])
 		}
 		to[i] = uint16((sum + size/2) / size)
 	}
@@ -1258,7 +1764,7 @@ func (r *svgRaster) spread(channel []uint16, across, down float64, shrink bool) 
 			}
 		}
 	}
-	if !r.spend(4 * len(channel)) {
+	if !r.spend(int64(4 * len(channel))) {
 		return
 	}
 	for y := 0; y < r.height; y++ {

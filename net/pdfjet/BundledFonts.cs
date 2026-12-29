@@ -336,6 +336,7 @@ internal static class BundledFonts {
                 throw new InvalidOperationException("Reading the font " + name + ": " + e.Message, e);
             }
         }
+        font.SetKernPairs(true);    // As a browser draws a text
         pdf.bundledFonts[name] = font;
         return font;
     }

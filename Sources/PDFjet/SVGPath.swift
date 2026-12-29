@@ -21,6 +21,11 @@ class SVGPath {
     var strokeAlpha: Float = 1.0
     var dashArray: [Float]? = nil           // The dashes and the gaps, in the space of the svg element; nil is solid
     var dashOffset: Float = 0.0
+    var nonScaling = false                  // The stroke width is that of the image, whatever the viewBox
+    var pen: [Double]? = nil                // The pen of the stroke, or nil for a round one: see strokePen
+    var outside = false                     // In a marker, and not in the bounding box of its element
+    var knocks = false                      // Faded with its stroke over its fill, as one
+    var maskLinear = false                  // The luminance of its mask is that of linear RGB
     var strokeFirst = false                 // paint-order: the stroke drawn before the fill
     var clips: [SVGPath]? = nil             // The clip paths it is drawn inside, all of them
     var choices: [Choice]? = nil            // The children of the switches it is in
@@ -39,6 +44,7 @@ class SVGPath {
     var opacity: Float = 1.0
     var mask: [SVGPath]? = nil
     var maskAlpha = false
+    var flat: SVGPath? = nil                // Of a mask that is a clip path, the union of its shapes, for PDF/A-1
     var blend = BlendMode.NORMAL            // How it is mixed with what is under it
     var isolated = false                    // A group in which something is blended, with what is in the group alone
     var filter: SVGElementFilter? = nil     // The filter of the element, whose clip paths are those of the group
@@ -59,6 +65,11 @@ class SVGPath {
         copy.strokeAlpha = strokeAlpha
         copy.dashArray = dashArray
         copy.dashOffset = dashOffset
+        copy.nonScaling = nonScaling
+        copy.pen = pen
+        copy.outside = outside
+        copy.knocks = knocks
+        copy.maskLinear = maskLinear
         copy.strokeFirst = strokeFirst
         copy.clips = clips
         copy.choices = choices
@@ -74,10 +85,17 @@ class SVGPath {
         copy.opacity = opacity
         copy.mask = mask
         copy.maskAlpha = maskAlpha
+        copy.flat = flat
         copy.blend = blend
         copy.isolated = isolated
         copy.filter = filter
         return copy
+    }
+
+    // Returns true when one operator can fill and stroke the path.
+    func paintsAtOnce() -> Bool {
+        return !strokeFirst && pen == nil && gradient == nil && strokeGradient == nil
+                && pattern == nil && strokePattern == nil && !nonScaling
     }
 
     // Returns true for a group that has a filter in which something is blended.
@@ -136,5 +154,16 @@ extension SVGPath: Hashable {
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(ObjectIdentifier(self))
+    }
+}
+
+extension Page {
+    // Returns true when the PDF of the page can hold the number: PDF/A-1 has a limit
+    // of its own for those with a decimal point.
+    final func canHold(_ value: Float) -> Bool {
+        if pdf.isPDFA1() {
+            return abs(value) <= 32767.0
+        }
+        return FastFloat.isWritable(value)
     }
 }

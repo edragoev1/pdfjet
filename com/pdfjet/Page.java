@@ -29,6 +29,7 @@ final public class Page {
     // raised by, past the names it holds, and the resources drawn with
     private int resourceBase;
     private final List<ReadResource> readResources = new ArrayList<ReadResource>();
+    private final Set<String> readNames = new HashSet<String>();    // Those of the readResources
     private FormDrawing form = null;        // The form being drawn, or null
     /** The object number of this page. */
     protected int objNumber;
@@ -342,9 +343,18 @@ final public class Page {
         // added to the objects, once for the pages of the same objects.
         restoreGraphicsState();
         checkBalanced();
+        // By category, in their order, each of them added to the page once
+        Map<String, List<Object[]>> entries = new LinkedHashMap<String, List<Object[]>>();
         for (ReadResource resource : readResources) {
-            List<String> value = addReadResource(resource, objects);
-            pageObj.addResourceEntry(resource.category, resource.name, value, objects);
+            List<Object[]> list = entries.get(resource.category);
+            if (list == null) {
+                list = new ArrayList<Object[]>();
+                entries.put(resource.category, list);
+            }
+            list.add(new Object[] {resource.name, addReadResource(resource, objects)});
+        }
+        for (Map.Entry<String, List<Object[]>> category : entries.entrySet()) {
+            pageObj.addResourceEntries(category.getKey(), category.getValue(), objects);
         }
         byte[] content = getContent();
         byte[] after = new byte[content.length + 2];
@@ -465,17 +475,16 @@ final public class Page {
     // else for the page that was read.
     private void keepResource(ReadResource resource) {
         List<ReadResource> resources = readResources;
+        Set<String> names = readNames;
         if (form != null) {
             resources = form.resources;
+            names = form.names;
         } else if (pageObj == null) {
             return;
         }
-        for (ReadResource kept : resources) {
-            if (kept.name.equals(resource.name)) {
-                return;
-            }
+        if (names.add(resource.name)) {
+            resources.add(resource);
         }
-        resources.add(resource);
     }
 
     /**
@@ -1469,7 +1478,7 @@ final public class Page {
     // like a Thai tone mark above an upper vowel, goes on that mark instead.
     // The marks of a letter are taken in logical order, sorted as HarfBuzz
     // sorts them, so a fatha goes above a shadda whichever was typed first.
-    private static int[] markOffsets(Font font, int[] codePoints, int[] gids, int n) {
+    static int[] markOffsets(Font font, int[] codePoints, int[] gids, int n) {
         // Where each glyph is drawn before it is moved, in font units.
         int[] x = new int[n];
         for (int i = 1; i < n; i++) {
@@ -3006,6 +3015,7 @@ final public class Page {
         final ByteArrayOutputStream buf;
         final boolean renderingModeSet;
         final List<ReadResource> resources = new ArrayList<ReadResource>();
+        final Set<String> names = new HashSet<String>();    // Those of the resources
 
         FormDrawing(FormDrawing outer, ByteArrayOutputStream buf, boolean renderingModeSet) {
             this.outer = outer;
@@ -3181,6 +3191,12 @@ final public class Page {
             return "";
         }
         return resourceName("/XObject", "/Im", image.objNumber, null, image.objNumber);
+    }
+
+    // Returns true when the PDF of the page can hold the number: PDF/A-1 has a
+    // limit of its own for those with a decimal point.
+    boolean canHold(float value) {
+        return pdf.isPDFA1() ? Math.abs(value) <= 32767f : FastFloat.isWritable(value);
     }
 
     // Sets the color of the fill, or of the stroke, in the form being drawn to

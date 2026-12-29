@@ -17,30 +17,96 @@ struct SVGPoint: Equatable {
 /// their own, not in arrays, as the blurs read and write each of them many times.
 final class SVGDrawnPlane {
     let size: Int
-    private let pixels: UnsafeMutablePointer<UInt16>
+    private let memory: UnsafeMutableRawPointer
     // The alpha, or the alpha, the red, the green and the blue
     let channels: [UnsafeMutablePointer<UInt16>]
 
     init(_ size: Int, colored: Bool) {
         let count = colored ? 4 : 1
-        let pixels = UnsafeMutablePointer<UInt16>.allocate(capacity: size*count)
-        pixels.initialize(repeating: 0, count: size*count)
+        // Zeros that are not written until a pixel of them is, as most are not
+        guard let memory = calloc(max(1, size*count), 2) else {
+            fatalError("There is no memory for a plane of \(size) pixels.")
+        }
+        let pixels = memory.bindMemory(to: UInt16.self, capacity: max(1, size*count))
         self.size = size
-        self.pixels = pixels
+        self.memory = memory
         channels = (0..<count).map { pixels + size*$0 }
     }
 
     deinit {
-        pixels.deallocate()
+        free(memory)
     }
 
     var alpha: UnsafeMutablePointer<UInt16> {
         return channels[0]
     }
 
-    // Copies the pixels of a plane of as many channels.
+    // Copies the pixels of a plane of as many channels, but for one of no pixels.
     func copy(_ other: SVGDrawnPlane) {
-        pixels.update(from: other.pixels, count: size*channels.count)
+        for (k, channel) in channels.enumerated() {
+            channel.update(from: other.channels[k], count: min(size, other.size))
+        }
+    }
+
+    func copyAlpha(_ other: SVGDrawnPlane) {
+        alpha.update(from: other.alpha, count: min(size, other.size))
+    }
+
+    // Returns the alpha and the color of a pixel.
+    @inline(__always)
+    func colorAt(_ i: Int) -> (UInt32, Int32) {
+        let alpha = UInt32(channels[0][i])
+        if alpha == 0 {
+            return (0, 0)
+        }
+        var color: UInt32 = 0
+        for k in 1..<4 {
+            color = color << 8 | min(255, (UInt32(channels[k][i])*255 + alpha/2) / alpha)
+        }
+        return (alpha, Int32(truncatingIfNeeded: color))
+    }
+}
+
+/// The alpha and the color of each step of a gradient, and of what is before it.
+final class SVGGradientTable {
+    let alpha: UInt32
+    let color: Int32
+    var alphas = [UInt32]()
+    var colors = [Int32]()
+
+    init(_ alpha: UInt32, _ color: Int32) {
+        self.alpha = alpha
+        self.color = color
+    }
+}
+
+/// A gradient, faded.
+struct SVGGradientKey: Hashable {
+    let gradient: SVGGradient
+    let alpha: Double
+
+    static func == (a: SVGGradientKey, b: SVGGradientKey) -> Bool {
+        return a.gradient === b.gradient && a.alpha == b.alpha
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(ObjectIdentifier(gradient))
+        hasher.combine(alpha)
+    }
+}
+
+/// A pattern of a text.
+struct SVGTextPattern: Hashable {
+    let text: SVGText
+    let fill: SVGPatternFill
+
+    static func == (a: SVGTextPattern, b: SVGTextPattern) -> Bool {
+        return a.text === b.text && a.fill === b.fill
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(ObjectIdentifier(text))
+        hasher.combine(ObjectIdentifier(fill))
     }
 }
 
@@ -60,6 +126,26 @@ final class SVGRaster {
     /// How many colors a gradient is drawn in here.
     static let GRADIENT_STEPS = 1024
 
+    /// How many gradients, each with an opacity, the steps are kept of, and how many
+    /// patterns of texts.
+    static let MAX_GRADIENT_TABLES = 256
+
+    /// The most pixels across and down of a tile drawn here.
+    static let MAX_TILE_PIXELS = 1024
+
+    /// The most cells of a pattern that are drawn one by one.
+    static let MAX_SHOWN_CELLS = 9.0
+
+    /// How many clip paths, and tiles, are kept, drawn.
+    static let MAX_CLIP_PLANES = 8
+
+    /// How many pixels of a picture that is made smaller are read for one, across and
+    /// down.
+    static let PICTURE_GRID = 8.0
+
+    /// The work of a glyph besides its points and pixels.
+    static let GLYPH_COST: Int64 = 2000
+
     /// How many rows of a pixel its coverage is measured in.
     static let ROWS = 4
 
@@ -76,14 +162,31 @@ final class SVGRaster {
         var operations = [Key: [PathOp]]()
     }
 
-    /// What pixels are drawn in: an alpha and a color, not times the alpha.
+    /// What pixels are drawn in: an alpha and a color, not times the alpha, and the
+    /// work of a pixel of it.
     enum Paint {
         case solid(UInt32, Int32)
-        case at((Int, Int) -> (UInt32, Int32))
+        case at(Int64, (Int, Int) -> (UInt32, Int32))
 
         init(_ color: Int32, _ alpha: Double) {
             self = .solid(SVGRaster.fixed(alpha), color)
         }
+
+        var cost: Int64 {
+            switch self {
+            case .solid:
+                return 4
+            case .at(let cost, _):
+                return cost
+            }
+        }
+    }
+
+    // The paint of a pattern, or nil for one so small that its mean is drawn. It keeps
+    // the pattern, as it is found by its address.
+    private struct Tile {
+        let fill: SVGPatternFill
+        let paint: ((Int, Int) -> (UInt32, Int32))?
     }
 
     private struct PlaneKey: Hashable {
@@ -91,17 +194,20 @@ final class SVGRaster {
         let colored: Bool
     }
 
-    private let image: SVGImage
-    private let width: Int
-    private let height: Int
-    private let matrix: [Double]        // From the space of the image to the pixels
-    private let scale: Double           // Of a length by it, on average
+    let image: SVGImage
+    let width: Int
+    let height: Int
+    let matrix: [Double]                // From the space of the image to the pixels
+    let scale: Double                   // Of a length by it, on average
     private let unit: (x: Double, y: Double)    // Pixels in a unit of the space of the filter
     // The clip paths the element is in, which clip what the filter draws
     private var outerClips: Int
     private var clips = [SVGPath: SVGDrawnPlane]()
-    private let glyphs: Glyphs
+    var glyphs: Glyphs
     private var drawn = [PlaneKey: SVGDrawnPlane]()
+    var maxTile = 0                     // The most pixels across and down of the tile of a pattern
+    var nested = 0                      // How many filters it is in the raster of
+    private var tiles = [ObjectIdentifier: Tile]()      // The paints of the patterns
     private(set) var unread = false     // A picture is drawn in colors, which are not read
     private(set) var spent = false      // The image has more to draw than MAX_WORK
 
@@ -117,8 +223,43 @@ final class SVGRaster {
         self.glyphs = glyphs
     }
 
+    // Returns another raster of the same pixels, and as many filters around it.
+    private func apart(_ matrix: [Double], _ scale: Double) -> SVGRaster {
+        let raster = SVGRaster(image, width, height, matrix, scale: scale, unit: unit, outerClips: 0, glyphs: glyphs)
+        raster.maxTile = maxTile
+        raster.nested = nested
+        return raster
+    }
+
+    // Takes what stopped the other raster.
+    private func join(_ other: SVGRaster) {
+        spent = spent || other.spent
+        unread = unread || other.unread
+    }
+
+    // Draws the paths, in no clip paths but their own, by another matrix.
+    func drawApart(_ plane: SVGDrawnPlane, _ paths: [SVGPath], _ matrix: [Double], _ scale: Double) {
+        let raster = apart(matrix, scale)
+        raster.draw(plane, paths)
+        join(raster)
+    }
+
+    // Draws the picture of the path in no clip paths but its own.
+    func drawUnclipped(_ plane: SVGDrawnPlane, _ path: SVGPath) {
+        let outer = outerClips
+        outerClips = 0
+        drawPicture(plane, path)
+        outerClips = outer
+    }
+
+    // Returns how much of each pixel the operations of a box, in pixels, cover.
+    func boxCover(_ operations: [PathOp]) -> Cover? {
+        return coverage(polygons(operations, SVGRaster.inverseOf(matrix)), false)
+    }
+
     // Counts the work, and returns whether it can be done.
-    private func spend(_ work: Int64) -> Bool {
+    @discardableResult
+    func spend(_ work: Int64) -> Bool {
         image.filterWork += work
         if image.filterWork > SVGRaster.MAX_WORK {
             spent = true
@@ -128,7 +269,7 @@ final class SVGRaster {
 
     // Returns an empty plane, of its alpha or in colors, and one of no pixels, in
     // which nothing may be drawn, once the work is spent.
-    private func newPlane(_ colored: Bool) -> SVGDrawnPlane {
+    func newPlane(_ colored: Bool) -> SVGDrawnPlane {
         let size = width*height
         return SVGDrawnPlane(spend(Int64(size)*(colored ? 4 : 1)) ? size : 0, colored: colored)
     }
@@ -140,8 +281,12 @@ final class SVGRaster {
     }
 
     /// Returns the fraction, from 0 to 1, as one of ONE.
+    @inline(__always)
     static func fixed(_ value: Double) -> UInt32 {
-        return UInt32(whole(SVGState.goMax(0.0, SVGState.goMin(1.0, value))*Double(ONE) + 0.5))
+        if !(value > 0.0) {     // Or none
+            return 0
+        }
+        return UInt32(min(1.0, value)*65535.0 + 0.5)    // Rounded down
     }
 
     /// Returns the whole number at the number or below it, within 32 bits, and 0
@@ -161,40 +306,250 @@ final class SVGRaster {
         return inverse
     }
 
+    /// Returns the inverse of a matrix that has one, or that which changes nothing.
+    static func inverseOf(_ m: [Double]) -> [Double] {
+        return finiteInverse(m) ?? SVGState.identity
+    }
+
     // Draws the paths in the plane, over what is in it.
-    private func draw(_ plane: SVGDrawnPlane, _ paths: [SVGPath]) {
+    @inline(never)
+    func draw(_ plane: SVGDrawnPlane, _ paths: [SVGPath]) {
         for path in paths {
             if spent {
                 return
             }
-            if path.group != nil {
+            if path.blend != .NORMAL && plane.channels.count > 1 {
+                drawBlended(plane, path)
+            } else if path.group != nil {
                 drawGroup(plane, path)
             } else if path.text != nil {
                 drawText(plane, path)
             } else if path.picture != nil {
                 drawPicture(plane, path)
+            } else if path.knocks && path.fillAlpha < 1.0 {
+                drawKnocked(plane, path)
             } else {
                 drawPath(plane, path)
             }
         }
     }
 
-    // Draws a group, faded by its opacity and its mask. A filter in what a filter
-    // blurs is left out.
+    // Draws the path mixed with what is in the plane by its blend mode.
+    @inline(never)
+    private func drawBlended(_ plane: SVGDrawnPlane, _ path: SVGPath) {
+        let own = newPlane(true)
+        let mixed = newPlane(true)
+        let whole = path.copy()
+        whole.blend = .NORMAL
+        draw(own, [whole])
+        if spent || unread {
+            return
+        }
+        SVGPixelFilter.blend(mixed, own, plane, path.blend)
+        plane.copy(mixed)
+    }
+
+    // Draws the fill and the stroke over it as one group, faded.
+    @inline(never)
+    private func drawKnocked(_ plane: SVGDrawnPlane, _ path: SVGPath) {
+        let whole = path.copy()
+        whole.fillAlpha = 1.0
+        whole.strokeAlpha = 1.0
+        whole.knocks = false
+        let group = SVGPath()
+        group.group = [whole]
+        group.opacity = path.fillAlpha
+        drawGroup(plane, group)
+    }
+
+    // Draws a group, faded by its opacity and its mask, or what its filter draws of it.
+    @inline(never)
     private func drawGroup(_ plane: SVGDrawnPlane, _ path: SVGPath) {
-        let group = newPlane(plane.channels.count > 1)
-        draw(group, SVGElementFilter.recolored(path, image))
+        guard let group = drawnGroup(path, plane.channels.count > 1) else {
+            return
+        }
         var mask: SVGDrawnPlane?
-        if let paths = path.mask {
-            mask = newPlane(!path.maskAlpha)
-            let outer = outerClips
-            outerClips = 0      // The paths of a mask have its clip paths alone
-            draw(mask!, paths)
-            outerClips = outer
+        if path.mask != nil {
+            mask = drawnMask(path)
         }
         if !spent {
             fade(plane, group, mask, SVGRaster.fixed(Double(path.opacity)))
         }
+    }
+
+    private func drawnGroup(_ path: SVGPath, _ colored: Bool) -> SVGDrawnPlane? {
+        if path.filter != nil {
+            return drawFiltered(path)
+        }
+        let group = newPlane(colored)
+        draw(group, path.group!)
+        return group
+    }
+
+    @inline(never)
+    private func drawnMask(_ path: SVGPath) -> SVGDrawnPlane {
+        let mask = newPlane(!path.maskAlpha)
+        let outer = outerClips
+        outerClips = 0      // The paths of a mask have its clip paths alone
+        draw(mask, image.maskOf(path))
+        outerClips = outer
+        return mask
+    }
+
+    // Returns what the filter of the path draws, or nil for nothing.
+    @inline(never)
+    private func drawFiltered(_ path: SVGPath) -> SVGDrawnPlane? {
+        let element = path.filter!
+        let outer = outerClips
+        outerClips = max(outer, path.clips?.count ?? 0)     // They clip what the filter draws
+        let filtered = drawnFilter(element, path)
+        outerClips = outer
+        guard let group = filtered, !spent else {
+            return nil
+        }
+        for clip in (path.clips ?? []).dropFirst(outer) {
+            let cover = clipCover(clip)
+            if spent {
+                return nil
+            }
+            SVGPixelFilter.keep(group, cover.alpha)
+        }
+        return group
+    }
+
+    @inline(never)
+    private func drawnFilter(_ element: SVGElementFilter, _ path: SVGPath) -> SVGDrawnPlane? {
+        let filter = element.filter
+        guard let inverse = SVGRaster.finiteInverse(element.matrix), !filter.steps.isEmpty else {
+            return nil
+        }
+        var bounds = image.extent(path.group!, inverse, false).with(image.extent(element.unpainted, inverse, false))
+        if bounds.x0 > bounds.x1 {
+            if !filter.userSpace {
+                return nil
+            }
+            bounds = SVGBox(0.0, 0.0, 0.0, 0.0)
+        }
+        var (region, ok) = filter.regionOf(element, bounds)
+        let m = SVGState.multiply(matrix, element.matrix)
+        if filter.unbounded {   // Farther than a filter in it can bring it back from
+            region = around(m)
+        }
+        if !ok {
+            return nil
+        }
+        if m[1] == 0.0 && m[2] == 0.0 && m[0] > 0.0 && m[3] > 0.0 && shows(region.around(m)) {
+            return filtered(element, path.group!, bounds, region)
+        }
+        return filteredApart(element, path, bounds, region)
+    }
+
+    // Returns the pixels and as many around them on each side, by the inverse of the
+    // matrix.
+    private func around(_ m: [Double]) -> SVGBox {
+        let all = SVGBox(0.0, 0.0, Double(width), Double(height))
+        return all.wider(all.x1, all.y1).around(SVGRaster.inverseOf(m))
+    }
+
+    // Returns true when the box, of its pixels, is in the raster.
+    private func shows(_ box: SVGBox) -> Bool {
+        return box.x0 >= -0.01 && box.y0 >= -0.01 && box.x1 <= Double(width) + 0.01 && box.y1 <= Double(height) + 0.01
+    }
+
+    // Returns what the filter of the path draws, as filtered does, of an element that
+    // is turned, whose filter works along the axes of the element, or that is not all
+    // in the raster, where the filter can move what is outside it: drawn in a raster of
+    // its own, upright, and the pixels taken from there.
+    @inline(never)
+    private func filteredApart(_ element: SVGElementFilter, _ path: SVGPath, _ bounds: SVGBox,
+            _ region: SVGBox) -> SVGDrawnPlane? {
+        guard let own = rasterApart(element, path, bounds, region) else {
+            return nil
+        }
+        let drawn = own.raster.filtered(element, path.group!, bounds, element.filter.unbounded ? own.box : region)
+        join(own.raster)
+        guard let pixels = drawn, !spent && !unread else {
+            return nil
+        }
+        return taken(pixels, own.raster)
+    }
+
+    @inline(never)
+    private func rasterApart(_ element: SVGElementFilter, _ path: SVGPath, _ bounds: SVGBox,
+            _ region: SVGBox) -> (raster: SVGRaster, box: SVGBox)? {
+        let m = SVGState.multiply(matrix, element.matrix)
+        guard SVGRaster.finiteInverse(m) != nil, let toImage = SVGRaster.finiteInverse(element.matrix),
+                scale > 0.0 else {
+            return nil
+        }
+        // What is farther out than the raster is large is not seen
+        var box = region.within(around(m))
+        let source = image.extent(path.group!, toImage, true)
+        box = box.within(element.filter.drawnBox(element, bounds, source,
+                1.0/SVGCurve.distance(m[0], m[1]), 1.0/SVGCurve.distance(m[2], m[3])))
+        if box.isEmpty {
+            return nil
+        }
+        let planes = (4*(3 + element.filter.steps.count + SVGImage.nesting(path.group!))) << min(8, nested + 1)
+        guard let own = image.rasterOf(path, box, 1.0/scale, Int64(64*planes) + element.filter.cost, planes) else {
+            return nil
+        }
+        own.nested = nested + 1
+        own.glyphs = glyphs
+        own.maxTile = maxTile
+        return (own, box)
+    }
+
+    // Returns a plane of the pixels that another raster drew, each of the four nearest
+    // to it there.
+    @inline(never)
+    private func taken(_ drawn: SVGDrawnPlane, _ own: SVGRaster) -> SVGDrawnPlane? {
+        let plane = newPlane(true)
+        guard let inverse = SVGRaster.finiteInverse(matrix), spend(20*Int64(width)*Int64(height)) else {
+            return nil
+        }
+        let to = SVGAffine(SVGState.multiply(own.matrix, inverse))
+        let across = own.width
+        let down = own.height
+        for i in 0..<plane.size {
+            var (x, y) = to.at(Double(i % width) + 0.5, Double(i / width) + 0.5)
+            x -= 0.5
+            y -= 0.5
+            if !(x > -1.0 && y > -1.0 && x < Double(across) && y < Double(down)) {
+                continue
+            }
+            let left = x.rounded(.down)
+            let top = y.rounded(.down)
+            x -= left
+            y -= top
+            let at = Int(top)*across + Int(left)
+            let isLeft = left >= 0.0
+            let isRight = Int(left) + 1 < across
+            let isAbove = top >= 0.0
+            let isBelow = Int(top) + 1 < down
+            let w0 = (1.0 - x)*(1.0 - y)
+            let w1 = x*(1.0 - y)
+            let w2 = (1.0 - x)*y
+            let w3 = x*y
+            for k in 0..<4 {
+                let channel = drawn.channels[k]
+                var value = 0.0
+                if isLeft && isAbove {
+                    value += w0*Double(channel[at])
+                }
+                if isRight && isAbove {
+                    value += w1*Double(channel[at + 1])
+                }
+                if isLeft && isBelow {
+                    value += w2*Double(channel[at + across])
+                }
+                if isRight && isBelow {
+                    value += w3*Double(channel[at + across + 1])
+                }
+                plane.channels[k][i] = UInt16((value + 0.5).rounded(.down))
+            }
+        }
+        return plane
     }
 
     // Draws the group over the plane.
@@ -242,22 +597,41 @@ final class SVGRaster {
                 fill(plane, polygons(path.operations, SVGState.identity), path.evenOdd, path.clips, paint)
             } else if path.stroke != Color.transparent {
                 let paint = paintOf(path.stroke, path.strokeAlpha, path.strokeGradient, path.strokePattern)
-                var pen = Pen(width: Double(path.strokeWidth), lineCap: path.lineCap, lineJoin: path.lineJoin,
-                        miterLimit: Double(path.miterLimit))
-                if let dashArray = path.dashArray {
-                    pen.dashes = dashArray.map { Double($0) }
-                    pen.phase = Double(SVGImage.dashPhase(path))
-                }
-                fill(plane, strokes(path.operations, SVGState.identity, pen), false, path.clips, paint)
+                fill(plane, strokes(path), false, path.clips, paint)
             }
         }
     }
 
-    // Returns the paint of a fill or a stroke: its color, its gradient, or the mean
-    // of what its pattern draws.
+    // Returns the polygons that the stroke of the path is.
+    @inline(never)
+    private func strokes(_ path: SVGPath) -> [[SVGPoint]] {
+        var pen = Pen(width: Double(path.strokeWidth), lineCap: path.lineCap, lineJoin: path.lineJoin,
+                miterLimit: Double(path.miterLimit))
+        if let dashArray = path.dashArray {
+            pen.dashes = dashArray.map { Double($0) }
+            pen.phase = Double(SVGImage.dashPhase(path))
+        }
+        if let p = path.pen {
+            // The path goes through the inverse of the pen's matrix, and the stroke back
+            let m = [p[0], p[1], p[2], p[3], 0.0, 0.0]
+            if let inverse = SVGRaster.finiteInverse(m) {
+                let raster = apart(SVGState.multiply(matrix, m), scale*SVGImage.largestScale(m))
+                let polygons = raster.strokes(path.operations, inverse, pen)
+                join(raster)
+                return polygons
+            }
+        }
+        return strokes(path.operations, SVGState.identity, pen)
+    }
+
+    // Returns the paint of a fill or a stroke: its color, its gradient, or the tile of
+    // its pattern, or the mean of what that draws.
     private func paintOf(_ color: Int32, _ alpha: Float, _ gradient: SVGGradientFill?,
             _ pattern: SVGPatternFill?) -> Paint {
         if let pattern = pattern {
+            if let paint = tilePaint(pattern, Double(alpha)) {
+                return paint
+            }
             let mean = meanOf(pattern)
             return Paint(mean.color, Double(alpha)*mean.alpha)
         }
@@ -267,15 +641,142 @@ final class SVGRaster {
         return Paint(color, Double(alpha))
     }
 
+    // Returns the paint of a pattern: the pixels of its tile, or nil for one so small
+    // that its mean is drawn.
+    @inline(never)
+    private func tilePaint(_ f: SVGPatternFill, _ alpha: Double) -> Paint? {
+        var tile = tiles[ObjectIdentifier(f)]
+        if tile == nil {
+            if tiles.count == SVGRaster.MAX_CLIP_PLANES {
+                tiles = [:]
+            }
+            tile = Tile(fill: f, paint: drawnTile(f))
+            tiles[ObjectIdentifier(f)] = tile
+        }
+        guard let paint = tile!.paint else {
+            return nil
+        }
+        let faded = SVGRaster.fixed(alpha)
+        return .at(20, { (x, y) in
+            let (alpha, color) = paint(x, y)
+            return (SVGRaster.times(alpha, faded), color)
+        })
+    }
+
+    // Draws the tile of a pattern, and returns the paint of it.
+    @inline(never)
+    private func drawnTile(_ f: SVGPatternFill) -> ((Int, Int) -> (UInt32, Int32))? {
+        let m = SVGState.multiply(matrix, f.matrix)
+        let cell = f.cell
+        let across = cell[2]*SVGCurve.distance(m[0], m[1])
+        let down = cell[3]*SVGCurve.distance(m[2], m[3])
+        guard let tile = f.tile, let inverse = SVGRaster.finiteInverse(m), across >= 2.0 && down >= 2.0,
+                across < 1e9 && down < 1e9 else {
+            return nil
+        }
+        let most = Double((maxTile == 0) ? SVGRaster.MAX_TILE_PIXELS : maxTile)
+        if maxTile == 0 && (across > most || down > most) {     // In a tile they would be kept for each level
+            // Larger than its pixels here: the cells that are seen, as large as they are
+            let shown = SVGBox(0.0, 0.0, Double(width), Double(height)).around(inverse)
+            let x0 = ((shown.x0 - cell[0])/cell[2]).rounded(.down)
+            let y0 = ((shown.y0 - cell[1])/cell[3]).rounded(.down)
+            let x1 = ((shown.x1 - cell[0])/cell[2]).rounded(.up)
+            let y1 = ((shown.y1 - cell[1])/cell[3]).rounded(.up)
+            if (x1 - x0)*(y1 - y0) <= SVGRaster.MAX_SHOWN_CELLS {
+                return drawnCells(f, tile, m, SVGRaster.whole(x1 - x0), SVGRaster.whole(y1 - y0), x0, y0,
+                        shown.wider(cell[2]/across, cell[3]/down))
+            }
+        }
+        let w = max(1, SVGRaster.whole(min(across, most).rounded(.up)))
+        let h = max(1, SVGRaster.whole(min(down, most).rounded(.up)))
+        guard let plane = drawnTile(tile, cell, w, h, max(64, Int(most)/2)) else {      // Of those in it
+            return nil
+        }
+        let to = SVGAffine(inverse)
+        let (left, top, right, bottom) = (cell[0], cell[1], cell[2], cell[3])
+        return { (px, py) in
+            var (x, y) = to.at(Double(px) + 0.5, Double(py) + 0.5)
+            x = (x - left) / right
+            y = (y - top) / bottom
+            let column = min(w - 1, SVGRaster.whole((x - x.rounded(.down))*Double(w)))
+            let row = min(h - 1, SVGRaster.whole((y - y.rounded(.down))*Double(h)))
+            return plane.colorAt(row*w + column)
+        }
+    }
+
+    // Returns the pixels of a tile, that many across and down, or nil once the work is
+    // spent, or when a picture is not read.
+    @inline(never)
+    private func drawnTile(_ tile: SVGTile, _ cell: [Double], _ w: Int, _ h: Int, _ maxTile: Int) -> SVGDrawnPlane? {
+        let t = tile.matrix
+        let sx = Double(w) / (t[0]*cell[2])
+        let sy = Double(h) / (t[3]*cell[3])
+        let m = [sx, 0.0, 0.0, sy, -((t[0]*cell[0] + t[4])*sx), -((t[3]*cell[1] + t[5])*sy)]
+        let part = SVGRaster(image, w, h, m, scale: (sx*sy).squareRoot(), unit: (0.0, 0.0), outerClips: 0,
+                glyphs: glyphs)
+        part.nested = nested
+        part.maxTile = maxTile
+        let plane = part.newPlane(true)
+        part.draw(plane, SVGImage.chosen(tile.paths))
+        join(part)
+        return (spent || unread) ? nil : plane
+    }
+
+    // Draws the cells of the pattern, that many across and down from the one of the
+    // column and the row, in the box that is shown, in the pixels of the raster, and
+    // returns the paint of them.
+    @inline(never)
+    private func drawnCells(_ f: SVGPatternFill, _ tile: SVGTile, _ m: [Double], _ columns: Int, _ rows: Int,
+            _ column: Double, _ row: Double, _ shown: SVGBox) -> ((Int, Int) -> (UInt32, Int32))? {
+        guard let toTile = SVGRaster.finiteInverse(tile.matrix) else {
+            return nil
+        }
+        let plane = newPlane(true)
+        var i = 0
+        while i < columns*rows && !spent {
+            let x = (column + Double(i % columns))*f.cell[2]
+            let y = (row + Double(i / columns))*f.cell[3]
+            i += 1
+            let moved = SVGState.multiply(SVGState.multiply(m, [1.0, 0.0, 0.0, 1.0, x, y]), toTile)
+            let part = apart(moved, abs(moved[0]*moved[3] - moved[1]*moved[2]).squareRoot())
+            part.maxTile = max(64, ((maxTile == 0) ? SVGRaster.MAX_TILE_PIXELS : maxTile)/2)
+            let drawn = part.newPlane(true)
+            part.draw(drawn, SVGImage.chosen(tile.paths))
+            join(part)
+            if spent || unread {
+                return nil
+            }
+            let left = f.cell[0] + x
+            let top = f.cell[1] + y
+            let box = SVGBox(left, top, left + f.cell[2], top + f.cell[3]).within(shown)
+            if box.isEmpty {
+                continue
+            }
+            let cell = SVGPath()
+            cell.operations = box.operations(f.matrix)
+            let cover = clipCover(cell)
+            if spent {
+                break
+            }
+            SVGPixelFilter.keep(drawn, cover.alpha)
+            SVGPixelFilter.over(plane, drawn)
+        }
+        if spent {
+            return nil
+        }
+        let width = self.width
+        return { (px, py) in plane.colorAt(py*width + px) }
+    }
+
     // Returns the mean color of what a tile draws, and its alpha.
     func meanOf(_ f: SVGPatternFill) -> (color: Int32, alpha: Double) {
         if let mean = f.mean {
             unread = unread || f.unread
             return mean
         }
-        f.mean = (0, 0.0)
+        let none = (color: Color.black, alpha: 0.0)
         guard let tile = f.tile else {
-            return (Color.black, 0.0)
+            return none
         }
         let size = SVGRaster.MEAN_SIZE
         let cell = f.cell
@@ -283,40 +784,42 @@ final class SVGRaster {
         let across = t[0]*cell[2] / Double(size)
         let down = t[3]*cell[3] / Double(size)
         if !(across > 0.0 && down > 0.0) {
-            return (Color.black, 0.0)
+            return none
         }
         let m = [1.0 / across, 0.0, 0.0, 1.0 / down, -(t[0]*cell[0] + t[4]) / across, -(t[3]*cell[1] + t[5]) / down]
         let part = SVGRaster(image, size, size, m, scale: (m[0]*m[3]).squareRoot(), unit: (0.0, 0.0),
                 outerClips: 0, glyphs: glyphs)
         let plane = part.newPlane(true)
         part.draw(plane, SVGImage.chosen(tile.paths))
-        spent = spent || part.spent
         f.unread = part.unread
-        unread = unread || f.unread
+        join(part)
         if part.spent {
-            return (Color.black, 0.0)
+            return none
         }
         let sums = plane.channels.map { channel in (0..<plane.size).reduce(Int64(0)) { $0 + Int64(channel[$1]) } }
+        var mean = (color: Int32(0), alpha: 0.0)
         if sums[0] > 0 {
-            var color: Int32 = 0
             for sum in sums[1...] {
-                color = color << 8 | Int32((sum*255 + sums[0]/2) / sums[0])
+                mean.color = mean.color << 8 | Int32(truncatingIfNeeded: (sum*255 + sums[0]/2) / sums[0])
             }
-            f.mean = (color, Double(sums[0]) / Double(size*size*Int(SVGRaster.ONE)))
+            mean.alpha = Double(sums[0]) / Double(size*size*Int(SVGRaster.ONE))
         }
-        return f.mean!
+        f.mean = mean
+        return mean
     }
 
-    // Returns the paint of a gradient.
-    private func gradientPaint(_ f: SVGGradientFill, _ alpha: Double) -> Paint {
-        guard let g = f.gradient, let inverse = SVGRaster.finiteInverse(SVGState.multiply(matrix, f.matrix)) else {
-            return Paint(Color.black, 0.0)
+    // Returns the steps of a gradient, each worked out once.
+    @inline(never)
+    private func gradientTable(_ g: SVGGradient, _ alpha: Double) -> SVGGradientTable {
+        let key = SVGGradientKey(gradient: g, alpha: alpha)
+        if let table = image.gradientTables[key] {
+            return table
         }
         let steps = SVGRaster.GRADIENT_STEPS
-        var alphas = [UInt32]()
-        var colors = [Int32]()
-        alphas.reserveCapacity(steps + 1)
-        colors.reserveCapacity(steps + 1)
+        spend(20*Int64(steps))
+        let table = SVGGradientTable(SVGRaster.fixed(alpha*g.stops[0].opacity), g.stops[0].color & 0xFFFFFF)
+        table.alphas.reserveCapacity(steps + 1)
+        table.colors.reserveCapacity(steps + 1)
         var next = 0    // The first stop after the step
         for i in 0...steps {
             let t = Double(i) / Double(steps)
@@ -329,25 +832,36 @@ final class SVGRaster {
             if b.offset > a.offset {
                 part = (t - a.offset) / (b.offset - a.offset)
             }
-            alphas.append(SVGRaster.fixed(alpha*(a.opacity + part*(b.opacity - a.opacity))))
+            table.alphas.append(SVGRaster.fixed(alpha*(a.opacity + part*(b.opacity - a.opacity))))
             var color: Int32 = 0
             for shift in [Int32(16), 8, 0] {
                 let from = Double(a.color >> shift & 0xFF)
                 let to = Double(b.color >> shift & 0xFF)
                 color = color << 8 | Int32((from + part*(to - from) + 0.5).rounded(.down))
             }
-            colors.append(color)
+            table.colors.append(color)
         }
+        if image.gradientTables.count >= SVGRaster.MAX_GRADIENT_TABLES {
+            image.gradientTables = [:]
+        }
+        image.gradientTables[key] = table
+        return table
+    }
+
+    // Returns the paint of a gradient.
+    @inline(never)
+    private func gradientPaint(_ f: SVGGradientFill, _ alpha: Double) -> Paint {
+        guard let g = f.gradient, let inverse = SVGRaster.finiteInverse(SVGState.multiply(matrix, f.matrix)) else {
+            return Paint(Color.black, 0.0)
+        }
+        let table = gradientTable(g, alpha)
         // The gradient from 0 to 1, without its copies
         let c = f.coords
         let radial = g.radial
         let spread = g.spread
-        let (m0, m1, m2, m3, m4, m5) = (inverse[0], inverse[1], inverse[2], inverse[3], inverse[4], inverse[5])
-        return .at { (px, py) in
-            let dx = Double(px) + 0.5
-            let dy = Double(py) + 0.5
-            let x = m0*dx + m2*dy + m4
-            let y = m1*dx + m3*dy + m5
+        let to = SVGAffine(inverse)
+        return .at(radial ? 40 : 20, { (px, py) in
+            let (x, y) = to.at(Double(px) + 0.5, Double(py) + 0.5)
             var t = 0.0
             if radial {
                 guard let at = SVGRaster.radialAt(c, x, y) else {
@@ -368,9 +882,12 @@ final class SVGRaster {
                     t = (spread == SVGGradient.SPREAD_REFLECT) ? 2.0 - t : t - 1.0
                 }
             }
-            let i = SVGRaster.whole(SVGState.goMax(0.0, SVGState.goMin(1.0, t))*Double(steps) + 0.5)
-            return (alphas[i], colors[i])
-        }
+            if t < 0.0 {        // Several stops can be at 0, the first of them for what is before it
+                return (table.alpha, table.color)
+            }
+            let i = Int(min(1.0, t)*Double(SVGRaster.GRADIENT_STEPS) + 0.5)
+            return (table.alphas[i], table.colors[i])
+        })
     }
 
     // Returns where the point is in a radial gradient, from the first of its
@@ -409,118 +926,262 @@ final class SVGRaster {
         return (r + low*dr >= 0.0) ? low : nil
     }
 
-    // Draws the picture of an image element. Its colors are not read, only its
-    // alpha.
+    // Draws the picture of an image element. The colors of a JPEG are not read.
     @inline(never)
     private func drawPicture(_ plane: SVGDrawnPlane, _ path: SVGPath) {
-        if plane.channels.count > 1 {
-            unread = true
-            return
-        }
-        let alpha = SVGRaster.fixed(Double(path.fillAlpha))
-        var paint = Paint.solid(alpha, 0)
-        let data = path.picture!.data.image
-        if !data.alpha.isEmpty {
-            let across = data.pixelWidth
-            let down = data.pixelHeight
-            if !spend(Int64(across)*Int64(down)) {
+        let picture = path.picture!
+        let data = picture.data.image
+        let colored = plane.channels.count > 1
+        var paint = Paint(Color.black, Double(path.fillAlpha))
+        if colored || !data.alpha.isEmpty || data.colorKeyMask != nil {
+            guard let samples = samplesOf(picture.data) else {
+                unread = unread || colored
                 return
             }
-            guard let (samples, exact) = try? inflateExact(data.alpha, across*down), exact,
-                  let m = SVGRaster.finiteInverse(SVGState.multiply(matrix, path.picture!.matrix)) else {
+            guard let at = picturePaint(picture, samples, SVGRaster.fixed(Double(path.fillAlpha))) else {
                 return
             }
-            paint = .at { (px, py) in
-                let dx = Double(px) + 0.5
-                let dy = Double(py) + 0.5
-                let x = (m[0]*dx + m[2]*dy + m[4])*Double(across)
-                let y = (m[1]*dx + m[3]*dy + m[5])*Double(down)
-                let column = max(0, min(across - 1, SVGRaster.whole(x)))
-                let row = max(0, min(down - 1, SVGRaster.whole(y)))
-                return (SVGRaster.times(alpha, UInt32(samples[row*across + column])*257), 0)
-            }
+            paint = .at(4, at)
         }
         fill(plane, polygons(path.operations, SVGState.identity), false, path.clips, paint)
     }
 
-    // Draws the glyphs of a text, as their outlines. A font with no outlines, as
-    // Helvetica, draws nothing here.
+    // Returns what a picture draws in each pixel, or nil for nothing.
+    @inline(never)
+    private func picturePaint(_ picture: SVGPicture, _ samples: SVGPictureSamples,
+            _ alpha: UInt32) -> ((Int, Int) -> (UInt32, Int32))? {
+        let m = SVGState.multiply(matrix, picture.matrix)
+        guard let inverse = SVGRaster.finiteInverse(m) else {
+            return nil
+        }
+        let data = picture.data.image
+        let w = Double(data.pixelWidth)
+        let h = Double(data.pixelHeight)
+        // The pixels of the picture in one of these, across and down
+        let across = SVGState.goMax(abs(inverse[0]), abs(inverse[2]))*w
+        let down = SVGState.goMax(abs(inverse[1]), abs(inverse[3]))*h
+        let grid = SVGRaster.PICTURE_GRID
+        let columns = Int(max(1.0, min(grid, (across - 0.001).rounded(.up))))
+        let rows = Int(max(1.0, min(grid, (down - 0.001).rounded(.up))))
+        let area = min(abs(m[0]*m[3] - m[1]*m[2]), Double(width*height))
+        if !spend(8*Int64(columns*rows + 3)*Int64(area)) {
+            return nil
+        }
+        let nearest = columns*rows > 1 || !data.interpolated
+        let to = SVGAffine(inverse)
+        return { (px, py) in
+            var sum = PictureSum(samples, data.pixelWidth, data.pixelHeight)
+            for row in 0..<rows {
+                let dy = Double(py) + (Double(row) + 0.5)/Double(rows)
+                for column in 0..<columns {
+                    let dx = Double(px) + (Double(column) + 0.5)/Double(columns)
+                    var (x, y) = to.at(dx, dy)
+                    x = SVGState.goMax(0.0, SVGState.goMin(w, x*w))
+                    y = SVGState.goMax(0.0, SVGState.goMin(h, y*h))
+                    if nearest {        // As it is
+                        sum.add(SVGRaster.whole(x), SVGRaster.whole(y), 1.0)
+                        continue
+                    }
+                    x = max(0.0, x - 0.5)
+                    y = max(0.0, y - 0.5)
+                    let left = SVGRaster.whole(x)
+                    let top = SVGRaster.whole(y)
+                    x -= Double(left)
+                    y -= Double(top)
+                    sum.add(left, top, (1.0 - x)*(1.0 - y))
+                    sum.add(left + 1, top, x*(1.0 - y))
+                    sum.add(left, top + 1, (1.0 - x)*y)
+                    sum.add(left + 1, top + 1, x*y)
+                }
+            }
+            let (a, color) = sum.mean()
+            return (SVGRaster.times(alpha, a), color)
+        }
+    }
+
+    // Adds up pixels of a picture.
+    private struct PictureSum {
+        private let samples: SVGPictureSamples
+        private let width: Int
+        private let height: Int
+        private var red = 0.0       // Times the alpha, as the others
+        private var green = 0.0
+        private var blue = 0.0
+        private var alpha = 0.0
+        private var weight = 0.0
+
+        init(_ samples: SVGPictureSamples, _ width: Int, _ height: Int) {
+            self.samples = samples
+            self.width = width
+            self.height = height
+        }
+
+        @inline(__always)
+        mutating func add(_ x: Int, _ y: Int, _ part: Double) {
+            let at = min(y, height - 1)*width + min(x, width - 1)
+            weight += part
+            let value = part*(samples.alpha.map { Double($0[at]) } ?? 255.0)
+            alpha += value
+            red += value*Double(samples.colors[3*at])
+            green += value*Double(samples.colors[3*at + 1])
+            blue += value*Double(samples.colors[3*at + 2])
+        }
+
+        // Returns the alpha and the color of what was added.
+        func mean() -> (UInt32, Int32) {
+            if !(alpha > 0.0) {
+                return (0, 0)
+            }
+            func channel(_ value: Double) -> Int32 {
+                return Int32(min(255.0, (value/alpha + 0.5).rounded(.down)))
+            }
+            return (SVGRaster.fixed(alpha/weight/255.0), channel(red) << 16 | channel(green) << 8 | channel(blue))
+        }
+    }
+
+    // Draws the glyphs of a text, as their outlines, and its lines. A font with no
+    // outlines, as Helvetica, draws nothing here.
     @inline(never)
     private func drawText(_ plane: SVGDrawnPlane, _ path: SVGPath) {
         let text = path.text!
-        let m = text.matrix
-        let scale = abs(m[0]*m[3] - m[1]*m[2]).squareRoot()
         for run in text.runs {
-            if SVGText.text(run).isEmpty || !(run.fontSize > 0.0) || run.invisible {
+            if run.drawn().isEmpty || !(run.fontSize > 0.0) || run.invisible {
                 continue
             }
+            fillLines(plane, path, run, SVGText.UNDERLINE | SVGText.OVERLINE)
             for pass in 0..<2 {
                 if (pass == 0) != run.strokeFirst {
-                    if run.fill == Color.transparent {
-                        continue
+                    if run.fill != Color.transparent, let paint = paintOf(text, run, false) {
+                        fillGlyphs(plane, text, run, nil, path.clips, paint)
                     }
-                    var (color, alpha) = (run.fill, run.fillAlpha)
-                    var gradient: SVGGradientFill?
-                    if let g = run.fillGradient {
-                        var spent = 0
-                        (color, alpha, gradient) = text.gradient(g, color, alpha, 0.0, &spent)
-                    }
-                    let paint = paintOf(color, alpha, gradient, run.fillPattern)
-                    fillGlyphs(plane, text, run, nil, path.clips, paint)
-                } else if run.stroke != Color.transparent {
+                } else if run.stroke != Color.transparent, let paint = paintOf(text, run, true) {
+                    let m = text.matrix
+                    let scale = abs(m[0]*m[3] - m[1]*m[2]).squareRoot()
                     let pen = Pen(width: Double(run.strokeWidth)*scale, lineCap: CapStyle.BUTT, lineJoin: run.lineJoin,
                             miterLimit: Double(run.miterLimit))
-                    var (color, alpha) = (run.stroke, run.strokeAlpha)
-                    var gradient: SVGGradientFill?
-                    if let g = run.strokeGradient {
-                        var spent = 0
-                        (color, alpha, gradient) = text.gradient(g, color, alpha,
-                                SVGImage.strokeReach(run.strokeWidth, run.miterLimit), &spent)
-                    }
-                    let paint = paintOf(color, alpha, gradient, run.strokePattern)
                     fillGlyphs(plane, text, run, pen, path.clips, paint)
                 }
             }
+            fillLines(plane, path, run, SVGText.LINE_THROUGH)
+        }
+    }
+
+    // Returns the paint of the fill or the stroke of a run, or nil for a pattern that
+    // draws nothing.
+    @inline(never)
+    private func paintOf(_ text: SVGText, _ run: SVGText.Run, _ stroke: Bool) -> Paint? {
+        var color = stroke ? run.stroke : run.fill
+        var alpha = stroke ? run.strokeAlpha : run.fillAlpha
+        var gradient: SVGGradientFill?
+        if let g = stroke ? run.strokeGradient : run.fillGradient {
+            var spent = 0
+            let reach = stroke ? SVGImage.strokeReach(run.strokeWidth, run.miterLimit) : 0.0
+            (color, alpha, gradient) = text.gradient(g, color, alpha, reach, &spent)
+        }
+        var pattern = stroke ? run.strokePattern : run.fillPattern
+        if let f = pattern {
+            pattern = patternOf(text, f)
+            if pattern == nil {
+                return nil
+            }
+        }
+        return paintOf(color, alpha, gradient, pattern)
+    }
+
+    // Returns the pattern in the box of the text, made once for its runs, or nil for
+    // one that draws nothing.
+    private func patternOf(_ text: SVGText, _ f: SVGPatternFill) -> SVGPatternFill? {
+        let key = SVGTextPattern(text: text, fill: f)
+        if let pattern = image.textPatterns[key] {
+            return pattern
+        }
+        if image.textPatterns.count >= SVGRaster.MAX_GRADIENT_TABLES {
+            image.textPatterns = [:]
+        }
+        let pattern = text.pattern(f)
+        image.textPatterns[key] = .some(pattern)
+        return pattern
+    }
+
+    // Fills the lines of the kinds that are in another color than the run.
+    private func fillLines(_ plane: SVGDrawnPlane, _ path: SVGPath, _ run: SVGText.Run, _ kinds: Int) {
+        for line in run.lines where !line.own && line.kinds & kinds != 0 && line.fill != Color.transparent {
+            fill(plane, polygons(run.linesOf(line, kinds), path.text!.matrix), false, path.clips,
+                    paintOf(line.fill, line.alpha, nil, nil))
         }
     }
 
     // Fills the glyphs of a run, or strokes them with the pen.
+    @inline(never)
     private func fillGlyphs(_ plane: SVGDrawnPlane, _ text: SVGText, _ run: SVGText.Run, _ pen: Pen?,
             _ clips: [SVGPath]?, _ paint: Paint) {
+        func draw(_ operations: [PathOp], _ m: [Double]) {
+            if let pen = pen {
+                fill(plane, strokes(operations, m, pen), false, clips, paint)
+            } else {
+                fill(plane, polygons(operations, m), false, clips, paint)
+            }
+        }
+        let lines = run.ownLines()
+        if !lines.isEmpty {
+            draw(lines, text.matrix)
+        }
+        eachGlyph(text, run, draw)
+    }
+
+    // Calls draw with the outline of each glyph of the run and the matrix from it to
+    // the space of the image.
+    @inline(never)
+    private func eachGlyph(_ text: SVGText, _ run: SVGText.Run, _ draw: ([PathOp], [Double]) -> Void) {
         let font = run.font!
         guard !font.isCoreFont && !font.isCJK, let outline = try? font.program?.outlines() else {
             return
         }
-        var letters = run.letters
-        if run.curve == nil {
+        var letters = run.letters ?? []
+        if run.letters == nil {
             var x = run.px
-            let clusters = SVGText.clusters(SVGText.text(run))
-            letters = []
+            let clusters = SVGText.clusters(run.drawn())
             for (i, cluster) in clusters.enumerated() {
                 letters.append(SVGLetter(text: cluster, x: Double(x), y: Double(run.py)))
                 x += run.advance(clusters, i)
             }
         }
         let size = Double(run.fontSize)
+        let unit = size / Double(font.unitsPerEm)
         for letter in letters {
             let at = SVGState.multiply(text.matrix, letter.matrix)
             var along = 0.0
+            var codePoints = [Int]()
+            var gids = [Int]()
+            var marked = false
             for ch in letter.text.unicodeScalars {
-                if Font.isJoinerOrRLM(ch.value) || ch.value == 0xFEFF || Font.isIgnorable(Int(ch.value)) {
+                let c = Int(ch.value)
+                if Font.isJoinerOrRLM(ch.value) || c == 0xFEFF || Font.isIgnorable(c) {
                     continue
                 }
-                let gid = Page.glyphOf(font, Int(ch.value))
+                codePoints.append(c)
+                gids.append(Page.glyphOf(font, c))
+                marked = marked || Page.isMark(c)
+            }
+            var offsets: [Int]?
+            if marked && font.gpos != nil {
+                offsets = Page.markOffsets(font, codePoints, gids)
+            }
+            for (k, gid) in gids.enumerated() {
+                var dx = along
+                var dy = 0.0
+                if let offsets = offsets {
+                    dx += Double(offsets[2*k])*unit
+                    dy = -(Double(offsets[2*k + 1])*unit)
+                }
+                let m = SVGState.multiply(at,
+                        SVGState.multiply([size, 0.0, 0.0, -size, dx, dy], outline.matrixOf(gid)))
+                spend(SVGRaster.GLYPH_COST)
                 let operations = glyph(font, outline, gid)
                 if !operations.isEmpty {
-                    let m = SVGState.multiply(at,
-                            SVGState.multiply([size, 0.0, 0.0, -size, along, 0.0], outline.matrixOf(gid)))
-                    if let pen = pen {
-                        fill(plane, strokes(operations, m, pen), false, clips, paint)
-                    } else {
-                        fill(plane, polygons(operations, m), false, clips, paint)
-                    }
+                    draw(operations, m)
                 }
-                along += Double(font.advanceWidthOf(Int(ch.value)))*size / Double(font.unitsPerEm)
+                along += Double(font.advanceWidthOf(codePoints[k]))*size / Double(font.unitsPerEm)
             }
         }
     }
@@ -531,7 +1192,7 @@ final class SVGRaster {
         if let operations = glyphs.operations[key] {
             return operations
         }
-        var b = SVGImage.Builder()
+        var b = SVGBuilder()
         if let path = try? outline.outline(gid) {
             var n = [Double]()
             // The contours are written to be filled, which closes them. A stroke
@@ -563,7 +1224,7 @@ final class SVGRaster {
     }
 
     // A subpath as points.
-    private struct Flattened {
+    struct Flattened {
         var points: [SVGPoint]
         var corner: [Bool]      // The point is one of the path, not one between those of a curve
         var closed = false
@@ -661,13 +1322,18 @@ final class SVGRaster {
     }
 
     // What a path is stroked with, in the space of the image.
-    private struct Pen {
+    struct Pen {
         let width: Double
         let lineCap: CapStyle
         let lineJoin: JoinStyle
         let miterLimit: Double
         var dashes = [Double]()     // None for a solid line
         var phase = 0.0
+        // The sum of the dashes, the one a subpath starts in and what is left of it
+        var started = false
+        var sum = 0.0
+        var left = 0.0
+        var first = 0
     }
 
     // The point that far along the direction and to the side of it.
@@ -678,6 +1344,7 @@ final class SVGRaster {
     // Returns the polygons that a stroke of the operations is, all of them the same
     // way round: a rectangle for each line, and its joins and its caps.
     private func strokes(_ operations: [PathOp], _ m: [Double], _ pen: Pen) -> [[SVGPoint]] {
+        var pen = pen
         var polygons = [[SVGPoint]]()
         let half = pen.width / 2.0
         if !(half > 0.0) || half.isInfinite {
@@ -701,7 +1368,7 @@ final class SVGRaster {
             polygons.append(points)
         }
         func round(_ p: SVGPoint) {
-            var b = SVGImage.Builder()
+            var b = SVGBuilder()
             b.ellipse(p.x, p.y, half, half)
             for subpath in flatten(b.operations, SVGState.identity) {
                 add(subpath.points)
@@ -770,7 +1437,7 @@ final class SVGRaster {
             }
         }
         for subpath in flatten(operations, m) {
-            for line in dashed(pen, subpath) {
+            for line in dashed(&pen, subpath) {
                 if !spend(16*Int64(line.points.count)) {
                     return polygons
                 }
@@ -794,12 +1461,15 @@ final class SVGRaster {
 
     // Returns the dashes of the subpath, or the subpath itself without dashes, or
     // with ones too short to be seen.
-    private func dashed(_ pen: Pen, _ subpath: Flattened) -> [Flattened] {
+    func dashed(_ pen: inout Pen, _ subpath: Flattened) -> [Flattened] {
         let dashes = pen.dashes
-        var sum = 0.0
-        for length in dashes {
-            sum += length
+        if !pen.started {
+            pen.sum = 0.0       // As a subpath before may have been left without dashes
+            for length in dashes {
+                pen.sum += length
+            }
         }
+        let sum = pen.sum
         if dashes.isEmpty || !(sum*scale >= 0.5) {
             return [subpath]
         }
@@ -809,13 +1479,19 @@ final class SVGRaster {
             points.append(points[0])
             corner.append(true)
         }
-        var index = 0
-        var left = pen.phase - (pen.phase/sum).rounded(.down)*sum
-        while left >= dashes[index] {
-            left -= dashes[index]
-            index = (index + 1) % dashes.count
+        if !pen.started {       // Once, for all the subpaths
+            var index = 0
+            var left = pen.phase - (pen.phase/sum).rounded(.down)*sum
+            while left > dashes[index] || left > 0.0 && left == dashes[index] {
+                left -= dashes[index]
+                index = (index + 1) % dashes.count
+            }
+            pen.first = index
+            pen.left = dashes[index] - left
+            pen.started = true
         }
-        left = dashes[index] - left     // Of the dash or the gap
+        var index = pen.first
+        var left = pen.left     // Of the dash or the gap
         var drawn = [Flattened]()
         if index % 2 == 0 {
             drawn.append(Flattened(points[0]))
@@ -899,7 +1575,7 @@ final class SVGRaster {
     }
 
     // How much of each pixel polygons cover, of the box of pixels they are in.
-    private struct Cover {
+    struct Cover {
         var values: [UInt16]
         let left: Int
         let top: Int
@@ -1102,6 +1778,9 @@ final class SVGRaster {
             }
             clipTo(inside.alpha, &cover)
         }
+        if !spend(paint.cost*Int64(cover.width)*Int64(cover.height)) {
+            return
+        }
         cover.values.withUnsafeBufferPointer { values in
             for y in 0..<cover.height {
                 fillRow(plane, values.baseAddress! + y*cover.width, cover.width, cover.left, cover.top + y, paint)
@@ -1140,7 +1819,7 @@ final class SVGRaster {
         case .solid(let a, let color):
             alpha = a
             rgb = color
-        case .at(let paint):
+        case .at(_, let paint):
             at = paint
         }
         var x = 0
@@ -1172,9 +1851,12 @@ final class SVGRaster {
         if let inside = clips[clip] {
             return inside
         }
+        if clips.count >= SVGRaster.MAX_CLIP_PLANES {
+            clips = [:]     // A plane is as large as all that is drawn
+        }
         let plane = newPlane(false)
         let paint = Paint(Color.black, 1.0)
-        if let parts = clip.parts {
+        if let parts = clip.parts, !parts.isEmpty {
             for part in parts {
                 for run in part.text!.runs where run.clips() {
                     fillGlyphs(plane, part.text!, run, nil, nil, paint)
@@ -1263,7 +1945,7 @@ final class SVGRaster {
     }
 
     // Copies the plane moved by whole pixels.
-    private func shift(_ to: SVGDrawnPlane, _ from: SVGDrawnPlane, _ dx: Double, _ dy: Double) {
+    func shift(_ to: SVGDrawnPlane, _ from: SVGDrawnPlane, _ dx: Double, _ dy: Double) {
         let moveX = SVGRaster.whole(SVGState.goMax(-1e6, SVGState.goMin(1e6, dx)) + 0.5)
         let moveY = SVGRaster.whole(SVGState.goMax(-1e6, SVGState.goMin(1e6, dy)) + 0.5)
         let first = max(0, moveX)
@@ -1334,7 +2016,7 @@ final class SVGRaster {
     }
 
     // Takes the colors of the plane from sRGB to linear RGB, or back.
-    private static func convert(_ plane: SVGDrawnPlane, _ linear: Bool) {
+    static func convert(_ plane: SVGDrawnPlane, _ linear: Bool) {
         let alphas = plane.alpha
         SVGFilter.linearized.withUnsafeBufferPointer { table in
             let table = table.baseAddress!
@@ -1356,28 +2038,53 @@ final class SVGRaster {
     // Blurs the channel by a standard deviation of so many pixels across and down:
     // the mean of a box of pixels around each, three times, as SVG says a blur is
     // near enough (Filter Effects, 9.12).
-    private func blur(_ channel: UnsafeMutablePointer<UInt16>, _ across: Double, _ down: Double) {
-        let size = Int64(width*height)
-        var line = [UInt16](repeating: 0, count: max(width, height))
-        line.withUnsafeMutableBufferPointer { line in
-            let line = line.baseAddress!
-            for box in SVGRaster.boxes(across, width) {
-                if !spend(size) {
-                    return
+    func blur(_ channel: UnsafeMutablePointer<UInt16>, _ across: Double, _ down: Double) {
+        if spent {
+            return      // The channel is of no pixels
+        }
+        blur(channel, SVGRaster.boxes(across, width), height, width, width, 1)
+        blur(channel, SVGRaster.boxes(down, height), width, 1, height, width)
+    }
+
+    // Blurs so many lines of pixels, that far apart, each of so many pixels, a stride
+    // apart.
+    @inline(never)
+    private func blur(_ channel: UnsafeMutablePointer<UInt16>, _ boxes: [(Int, Int)], _ count: Int, _ step: Int,
+            _ size: Int, _ stride: Int) {
+        if boxes.isEmpty || !spend(Int64(boxes.count*(width*height + count*boxes[0].0))) {
+            return
+        }
+        // What a box spreads past the ends comes back in the next one
+        var before = 0
+        var after = 0
+        for box in boxes {
+            before += box.1
+            after += box.0
+        }
+        let all = before + size + after
+        var lines = [UInt16](repeating: 0, count: 2*all)
+        lines.withUnsafeMutableBufferPointer { lines in
+            var line = lines.baseAddress!
+            var next = line + all
+            for i in 0..<count {
+                let pixels = channel + i*step
+                line.update(repeating: 0, count: all)
+                var k = 0
+                var drawn: UInt16 = 0
+                while k < size {
+                    let value = pixels[k*stride]
+                    line[before + k] = value
+                    drawn |= value
+                    k += 1
                 }
-                for y in 0..<height {
-                    SVGRaster.boxBlur(line, channel + y*width, width, 1, box)
-                    (channel + y*width).update(from: line, count: width)
+                if drawn == 0 {
+                    continue    // Nothing is blurred to nothing
                 }
-            }
-            for box in SVGRaster.boxes(down, height) {
-                if !spend(size) {
-                    return
+                for box in boxes {
+                    SVGRaster.boxBlur(next, line, all, box)
+                    swap(&line, &next)
                 }
-                for x in 0..<width {
-                    SVGRaster.boxBlur(line, channel + x, height, width, box)
-                    SVGRaster.setPixels(channel + x, line, height, width)
-                }
+                SVGRaster.setPixels(pixels, line + before, size, stride)
             }
         }
     }
@@ -1410,32 +2117,36 @@ final class SVGRaster {
     // Sets each pixel to the mean of those in the box around it, those past the
     // ends being none.
     private static func boxBlur(_ to: UnsafeMutablePointer<UInt16>, _ from: UnsafeMutablePointer<UInt16>,
-            _ count: Int, _ stride: Int, _ box: (Int, Int)) {
+            _ count: Int, _ box: (Int, Int)) {
         let (before, after) = box
-        let size = UInt64(before + after + 1)
-        let half = size/2
-        var sum: UInt64 = 0
+        let size = UInt32(before + after + 1)
+        // The mean by a multiplication, which is exact: the sum is under 2^53, and a
+        // quotient that is not whole is at least one part of the size from the next
+        let part = 1.0 / Double(size)
+        let half = Double(size/2)
+        var sum: Int64 = 0
         var i = 0
         while i < min(after, count) {
-            sum += UInt64(from[i*stride])
+            sum += Int64(from[i])
             i += 1
         }
         i = 0
         while i < count {
             if i + after < count {
-                sum += UInt64(from[(i + after)*stride])
+                sum += Int64(from[i + after])
             }
             if i - before - 1 >= 0 {
-                sum -= UInt64(from[(i - before - 1)*stride])
+                sum -= Int64(from[i - before - 1])
             }
-            to[i] = UInt16(truncatingIfNeeded: (sum + half) / size)
+            let mean = (Double(sum) + half)*part
+            to[i] = UInt16(truncatingIfNeeded: Int32(mean + 1e-9))
             i += 1
         }
     }
 
     // Sets each pixel to the most of those so many pixels around it, or, to shrink
     // what is drawn, to the least.
-    private func spread(_ channel: UnsafeMutablePointer<UInt16>, _ across: Double, _ down: Double, _ shrink: Bool) {
+    func spread(_ channel: UnsafeMutablePointer<UInt16>, _ across: Double, _ down: Double, _ shrink: Bool) {
         if !spend(4*Int64(width*height)) {
             return
         }
@@ -1534,6 +2245,12 @@ final class SVGRaster {
         }
         return ImageData(width, height, bits: 8, data: SVGRaster.deflated(pixels), alpha: SVGRaster.deflated(alpha),
                 palette: nil)
+    }
+
+    /// Returns the matrix of a picture of all the pixels, from the box in the user space
+    /// that they are of, by its matrix.
+    func placed(_ m: [Double], _ box: SVGBox) -> [Double] {
+        return SVGState.multiply(m, [Double(width) / unit.x, 0.0, 0.0, Double(height) / unit.y, box.x0, box.y0])
     }
 
     // Returns the bytes compressed, as those of a PNG are.

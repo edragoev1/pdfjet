@@ -57,7 +57,8 @@ type Page struct {
 	// raised by, past the names it holds, and the resources drawn with
 	resourceBase  int
 	readResources []readResource
-	form          *formDrawing // The form being drawn, or nil
+	readNames     map[string]bool // Those of the readResources
+	form          *formDrawing    // The form being drawn, or nil
 	// Whether a text rendering mode other than 0 was written
 	renderingModeSet bool
 	width            float32
@@ -346,9 +347,17 @@ func NewPageFromObject(pdf *PDF, pageObj *PDFobj) *Page {
 func (page *Page) Complete(objects *[]*PDFobj) {
 	page.RestoreGraphicsState()
 	page.checkBalanced()
+	var categories []string // In their order, each of them added to the page once
+	entries := make(map[string][]resourceEntry)
 	for _, resource := range page.readResources {
-		value := page.addReadResource(resource, objects)
-		page.pageObj.addResourceEntry(resource.category, resource.name, value, objects)
+		if _, found := entries[resource.category]; !found {
+			categories = append(categories, resource.category)
+		}
+		entries[resource.category] = append(entries[resource.category],
+			resourceEntry{resource.name, page.addReadResource(resource, objects)})
+	}
+	for _, category := range categories {
+		page.pageObj.addResourceEntries(category, entries[category], objects)
 	}
 	if !page.pageObj.wrapContents([]byte("q\n"), append([]byte("Q\n"), page.getContent()...), objects) {
 		page.pdf.fail("The /Contents of the page is not a stream or an array of streams: nothing can be drawn on it.")
@@ -435,17 +444,19 @@ func (page *Page) readResourceName(resource readResource, prefix string, n int) 
 // keepResource keeps the resource under its name, once, for the form being
 // drawn, or else for the page that was read.
 func (page *Page) keepResource(resource readResource) {
-	resources := &page.readResources
+	resources, names := &page.readResources, &page.readNames
 	if page.form != nil {
-		resources = &page.form.resources
+		resources, names = &page.form.resources, &page.form.names
 	} else if page.pageObj == nil {
 		return
 	}
-	for _, kept := range *resources {
-		if kept.name == resource.name {
-			return
-		}
+	if (*names)[resource.name] {
+		return
 	}
+	if *names == nil {
+		*names = make(map[string]bool)
+	}
+	(*names)[resource.name] = true
 	*resources = append(*resources, resource)
 }
 

@@ -38,13 +38,12 @@ internal class PathOp {
     /// after Z starts with, at the vertex the Z ends at.
     /// </summary>
     public bool inner;
-    /// <summary>The arguments of the command.</summary>
+    /// <summary>The arguments of the command of SVG, or null.</summary>
     public List<String> args;
 
     /// <summary>Creates a path operation with the specified command.</summary>
     public PathOp(char cmd) {
         this.cmd = cmd;
-        this.args = new List<String>();
     }
 
     /// <summary>Creates a path operation with the specified command and point.</summary>
@@ -52,7 +51,6 @@ internal class PathOp {
         this.cmd = cmd;
         this.x = x;
         this.y = y;
-        this.args = new List<String>();
     }
 
     /// <summary>Sets the two control points and the end point of a cubic curve.</summary>
@@ -67,6 +65,11 @@ internal class PathOp {
         this.x = x;
         this.y = y;
         return this;
+    }
+
+    /// <summary>Returns a copy of this operation.</summary>
+    internal PathOp Copy() {
+        return (PathOp) MemberwiseClone();
     }
 }
 }

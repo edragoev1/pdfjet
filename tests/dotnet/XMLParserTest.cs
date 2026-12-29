@@ -230,7 +230,7 @@ public class XMLParserTest {
     }
 
     [Fact]
-    public void SkipsADocumentTypeDeclarationAndDoesNotReadItsEntities() {
+    public void SkipsADocumentTypeDeclarationAndDoesNotReadTheEntitiesThatAttackAReader() {
         // The files of the drawing programs have a DOCTYPE, which
         // ParseSkippingDoctype skips, as SVGImage reads them; its entities
         // read files and URLs, and grow a short document into gigabytes, so
@@ -246,7 +246,7 @@ public class XMLParserTest {
         Assert.StartsWith("The entity &x; is not one of XML",
                 SkippingMessage("<!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><a>&x;</a>"),
                 StringComparison.Ordinal);
-        Assert.StartsWith("The entity &b; is not one of XML",
+        Assert.StartsWith("The entity &b; has an & in it that is not read",
                 SkippingMessage("<!DOCTYPE a [<!ENTITY a \"xx\"><!ENTITY b \"&a;&a;\">]><a>&b;</a>"),
                 StringComparison.Ordinal);
         Assert.StartsWith("The entity &x; is not one of XML", SkippingMessage("<a>&x;</a>"), StringComparison.Ordinal);
@@ -494,6 +494,39 @@ public class XMLParserTest {
             Message(xml);
         }
         Parse("<a><!----><?pi?><?pi data?></a>");
+    }
+
+    [Fact]
+    public void ReadsTheEntitiesOfTextOfASkippedDoctype() {
+        XMLNode svg = Skipping("<!DOCTYPE svg [\n"
+                + "\t<!ENTITY ns_svg 'http://www.w3.org/2000/svg'><!-- <!ENTITY red 'blue'> -->" + "\n"
+                + "\t<!ENTITY % red \"blue\"><!ENTITY red 'fill:&quot;#f&#48;0\"'><!ENTITY red \"second\">\n"
+                + "]><svg xmlns='&ns_svg;' style='&red;'>a &red; b</svg>");
+        Assert.Equal("http://www.w3.org/2000/svg", svg.GetNamespace());
+        Assert.Equal("fill:\"#f00\"", svg.GetAttribute("style"));
+        Assert.Equal("a fill:\"#f00\" b", svg.GetText());
+        Assert.StartsWith("The entity &x; has markup in it",
+                SkippingMessage("<!DOCTYPE a [<!ENTITY x '<b/>'>]><a>&x;</a>"), StringComparison.Ordinal);
+        // The characters they add have a limit
+        StringBuilder uses = new StringBuilder();
+        for (int i = 0; i < 11; i++) {
+            uses.Append("&x;");
+        }
+        Assert.StartsWith("The entities of the document type declaration add too much",
+                SkippingMessage("<!DOCTYPE a [<!ENTITY x '" + new string('x', 100000) + "'>]><a>" + uses + "</a>"),
+                StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LatinIsReadWhereTheDoctypeIsSkipped() {
+        byte[] document = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='ISO-8859-1'?><!DOCTYPE svg>"
+                + "<a b=\"caf\u00E9 \u0093\u0081\"/>");
+        Assert.Equal("caf\u00E9 \u201C\u0081", XMLParser.ParseSkippingDoctype(document).GetAttribute("b"));
+        // With the byte order mark of UTF-8 it is in UTF-8
+        Assert.Equal("caf\u00E9", XMLParser.ParseSkippingDoctype(Encoding.UTF8.GetBytes(
+                "\uFEFF<?xml version='1.0' encoding='ISO-8859-1'?><a b=\"caf\u00E9\"/>")).GetAttribute("b"));
+        Message("<?xml version='1.0' encoding='ISO-8859-1'?><a/>");
+        SkippingMessage("<?xml version='1.0' encoding='KOI8-R'?><a/>");
     }
 }
 }

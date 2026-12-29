@@ -44,6 +44,7 @@ public class Page {
     // raised by, past the names it holds, and the resources drawn with
     private int resourceBase;
     private readonly List<ReadResource> readResources = new List<ReadResource>();
+    private readonly HashSet<String> readNames = new HashSet<String>(StringComparer.Ordinal);   // Those of them
     private PageForm.Drawing form = null;   // The form being drawn, or null
     internal int objNumber;
 
@@ -251,9 +252,20 @@ public class Page {
         // once for the pages of the same objects.
         RestoreGraphicsState();
         CheckBalanced();
+        List<String> categories = new List<String>();   // In their order, each of them added to the page once
+        Dictionary<String, List<KeyValuePair<String, List<String>>>> entries =
+                new Dictionary<String, List<KeyValuePair<String, List<String>>>>(StringComparer.Ordinal);
         foreach (ReadResource resource in readResources) {
-            List<String> value = AddReadResource(resource, objects);
-            pageObj.AddResourceEntry(resource.category, resource.name, value, objects);
+            List<KeyValuePair<String, List<String>>> list;
+            if (!entries.TryGetValue(resource.category, out list)) {
+                list = new List<KeyValuePair<String, List<String>>>();
+                entries[resource.category] = list;
+                categories.Add(resource.category);
+            }
+            list.Add(new KeyValuePair<String, List<String>>(resource.name, AddReadResource(resource, objects)));
+        }
+        foreach (String category in categories) {
+            pageObj.AddResourceEntries(category, entries[category], objects);
         }
         byte[] content = GetContent();
         byte[] after = new byte[content.Length + 2];
@@ -369,17 +381,16 @@ public class Page {
     // else for the page that was read.
     private void KeepResource(ReadResource resource) {
         List<ReadResource> resources = readResources;
+        HashSet<String> names = readNames;
         if (form != null) {
             resources = form.resources;
+            names = form.names;
         } else if (pageObj == null) {
             return;
         }
-        foreach (ReadResource kept in resources) {
-            if (kept.name == resource.name) {
-                return;
-            }
+        if (names.Add(resource.name)) {
+            resources.Add(resource);
         }
-        resources.Add(resource);
     }
 
     // Checks that every SaveGraphicsState has its RestoreGraphicsState and every
@@ -1372,7 +1383,7 @@ public class Page {
     // like a Thai tone mark above an upper vowel, goes on that mark instead.
     // The marks of a letter are taken in logical order, sorted as HarfBuzz
     // sorts them, so a fatha goes above a shadda whichever was typed first.
-    private static int[] MarkOffsets(Font font, int[] codePoints, int[] gids, int n) {
+    internal static int[] MarkOffsets(Font font, int[] codePoints, int[] gids, int n) {
         // Where each glyph is drawn before it is moved, in font units.
         int[] x = new int[n];
         for (int i = 1; i < n; i++) {
@@ -3238,6 +3249,15 @@ public class Page {
         }
         Span<byte> bytes = stackalloc byte[FastFloat.MAX_LENGTH];
         buf.Write(bytes.Slice(0, FastFloat.Write(f, bytes)));
+    }
+
+    // Returns true when the PDF of the page can hold the number: PDF/A-1 has a
+    // limit of its own for those with a decimal point.
+    internal bool CanHold(float value) {
+        if (pdf.IsPDFA1()) {
+            return Math.Abs(value) <= 32767f;   // False for NaN
+        }
+        return FastFloat.IsWritable(value);
     }
 
     // Appends a number of a scale, written with five decimals, as hundredths

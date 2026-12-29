@@ -236,11 +236,11 @@ class XMLParserTest {
     }
 
     @Test
-    void skipsADocumentTypeDeclarationAndDoesNotReadItsEntities() throws Exception {
+    void skipsADocumentTypeDeclarationAndDoesNotReadTheEntitiesThatAttackAReader() throws Exception {
         // The files of the drawing programs have a DOCTYPE, which the parse of
-        // an SVG image skips; its entities read files and URLs, and grow a
-        // short document into gigabytes, so they are not read, and a reference
-        // to one is an error.
+        // an SVG image skips; the entities that read files and URLs, and those
+        // that grow a short document into gigabytes, are not read, and a
+        // reference to one is an error.
         XMLNode svg = parseSkipping("<?xml version=\"1.0\"?>\n"
                 + "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" "
                 + "\"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n"
@@ -252,7 +252,7 @@ class XMLParserTest {
         assertTrue(messageSkipping("<!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><a>&x;</a>")
                 .startsWith("The entity &x; is not one of XML"));
         assertTrue(messageSkipping("<!DOCTYPE a [<!ENTITY a \"xx\"><!ENTITY b \"&a;&a;\">]><a>&b;</a>")
-                .startsWith("The entity &b; is not one of XML"));
+                .startsWith("The entity &b; has an & in it that is not read"));
         assertTrue(messageSkipping("<a>&x;</a>").startsWith("The entity &x; is not one of XML"));
         assertTrue(messageSkipping("<!DOCTYPE a [<!ENTITY x \"y\">").contains("does not end"));
         assertEquals("svg", XMLParser.parseSkippingDoctype(new java.io.ByteArrayInputStream(
@@ -494,5 +494,42 @@ class XMLParserTest {
             message(xml);
         }
         parse("<a><!----><?pi?><?pi data?></a>");
+    }
+
+    @Test
+    void readsTheEntitiesOfTextOfASkippedDoctype() throws Exception {
+        XMLNode svg = parseSkipping("<!DOCTYPE svg [\n"
+                + "\t<!ENTITY ns_svg \"http://www.w3.org/2000/svg\"><!-- <!ENTITY red \"blue\"> -->\n"
+                + "\t<!ENTITY % red \"blue\"><!ENTITY red 'fill:&quot;#f&#48;0\"'><!ENTITY red \"second\">\n"
+                + "]><svg xmlns=\"&ns_svg;\" style=\"&red;\">a &red; b</svg>");
+        assertEquals("http://www.w3.org/2000/svg", svg.getNamespace());
+        assertEquals("fill:\"#f00\"", svg.getAttribute("style"));
+        assertEquals("a fill:\"#f00\" b", svg.getText());
+        assertTrue(messageSkipping("<!DOCTYPE a [<!ENTITY x \"<b/>\">]><a>&x;</a>")
+                .startsWith("The entity &x; has markup in it"));
+        // The characters they add have a limit
+        StringBuilder text = new StringBuilder("<!DOCTYPE a [<!ENTITY x \"");
+        for (int i = 0; i < 100000; i++) {
+            text.append('x');
+        }
+        text.append("\">]><a>");
+        for (int i = 0; i < 11; i++) {
+            text.append("&x;");
+        }
+        assertTrue(messageSkipping(text.append("</a>").toString())
+                .startsWith("The entities of the document type declaration add too much"));
+    }
+
+    @Test
+    void latinIsReadWhereTheDoctypeIsSkipped() throws Exception {
+        assertEquals("caf\u00e9", XMLParser.parseSkippingDoctype(("\ufeff<?xml version='1.0' encoding='ISO-8859-1'?>"
+                + "<a b='caf\u00e9'/>").getBytes("UTF-8")).getAttribute("b"));
+        String document = "<?xml version='1.0' encoding='ISO-8859-1'?><!DOCTYPE svg>"
+                + "<a b=\"caf\u00e9 \u0093\u0081\"/>";
+        XMLNode node = XMLParser.parseSkippingDoctype(document.getBytes(StandardCharsets.ISO_8859_1));
+        assertEquals("caf\u00e9 \u201c\u0081", node.getAttribute("b"));
+        assertThrows(XMLException.class, () -> XMLParser.parse(
+                "<?xml version='1.0' encoding='ISO-8859-1'?><a/>".getBytes(StandardCharsets.US_ASCII)));
+        assertThrows(XMLException.class, () -> parseSkipping("<?xml version='1.0' encoding='KOI8-R'?><a/>"));
     }
 }

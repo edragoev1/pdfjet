@@ -7,7 +7,10 @@
 package com.pdfjet;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
+import java.util.NoSuchElementException;
 
 /**
  * The SVG class.
@@ -47,12 +50,6 @@ class SVG {
         }
     }
 
-    /**
-     * Returns the path operations list.
-     *
-     * @param path the path.
-     * @return the list of SVG path operation.
-     */
     // Returns true when the character separates the numbers of path data: the
     // white space of SVG 1.1 section 8.3.9, which is the white space of XML.
     // Path data is often written over several lines.
@@ -60,80 +57,189 @@ class SVG {
         return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
     }
 
-    // Returns true when the number so far ends with the e of an exponent, so
-    // that the sign of the exponent belongs to it: the numbers of path data
-    // are written as SVG 1.1 section 8.3.9 gives them, sign, digits, point
-    // and exponent.
-    private static boolean afterExponent(StringBuilder buf) {
-        if (buf.length() == 0) {
-            return false;
+    // Returns how many numbers a command of path data takes, once or more often.
+    private static int argumentsOf(char command) {
+        switch (command) {
+        case 'M': case 'm': case 'L': case 'l': case 'T': case 't':
+            return 2;
+        case 'H': case 'h': case 'V': case 'v':
+            return 1;
+        case 'Q': case 'q': case 'S': case 's':
+            return 4;
+        case 'C': case 'c':
+            return 6;
+        case 'A': case 'a':
+            return 7;
+        default:
+            return 0;
         }
-        char last = buf.charAt(buf.length() - 1);
-        return last == 'e' || last == 'E';
     }
 
-    // Returns true when the next argument of the operation is one of the two
-    // flags of an elliptical arc. SVG 1.1 section 8.3.9 writes a flag as a
-    // single character, which needs no separator from what follows, so that
-    // the seven arguments of an arc are often written as "10 10 0 0120 20".
-    private static boolean isArcFlag(PathOp op) {
-        if (op.cmd != 'A' && op.cmd != 'a') {
-            return false;
+    // Returns where the text goes on after white space.
+    private static int skipSpaces(String text, int i) {
+        while (i < text.length() && isSpace(text.charAt(i))) {
+            i++;
         }
-        int argument = op.args.size() % 7;
-        return argument == 3 || argument == 4;
+        return i;
     }
 
-    static List<PathOp> getOperations(String path) {
-        List<PathOp> operations = new ArrayList<PathOp>();
-        // Path data starts with a command; the numbers before the first one
-        // belong to this operation, which is not added to the list.
-        PathOp op = new PathOp(' ');
-        StringBuilder buf = new StringBuilder();
-        boolean token = false;
-        for (int i = 0; i < path.length(); i++) {
-            char ch = path.charAt(i);
-            if (isCommand(ch)) {    // open path
-                if (token) {
-                    op.args.add(buf.toString());
-                    buf.setLength(0);
-                }
-                token = false;
-                op = new PathOp(ch);
-                operations.add(op);
-            } else if (isSpace(ch) || ch == ',') {
-                if (token) {
-                    op.args.add(buf.toString());
-                    buf.setLength(0);
-                }
-                token = false;
-            } else if (ch == '-' || ch == '+') {
-                // The sign starts a number, unless it is the sign of an
-                // exponent: 1e-3 is one number, and 10-3 is two.
-                if (token && !afterExponent(buf)) {
-                    op.args.add(buf.toString());
-                    buf.setLength(0);
-                }
-                token = true;
-                buf.append(ch);
-            } else if (ch == '.') {
-                if (buf.toString().contains(".")) {
-                    op.args.add(buf.toString());
-                    buf.setLength(0);
-                }
-                token = true;
-                buf.append(ch);
-            } else if (!token && isArcFlag(op) && (ch == '0' || ch == '1')) {
-                op.args.add(String.valueOf(ch));
-            } else {
-                token = true;
-                buf.append(ch);
+    // Returns where the text goes on after digits.
+    private static int skipDigits(String text, int i) {
+        while (i < text.length() && text.charAt(i) >= '0' && text.charAt(i) <= '9') {
+            i++;
+        }
+        return i;
+    }
+
+    // Returns where the text goes on after a sign, if there is one.
+    private static int skipSign(String text, int i) {
+        return i < text.length() && (text.charAt(i) == '-' || text.charAt(i) == '+') ? i + 1 : i;
+    }
+
+    // Returns the end of the number that starts there, as SVG 1.1 section 8.3.9
+    // writes it: sign, digits, point and exponent, or the start when none does.
+    // What follows may start another number, as in 10-3 and 1.5.5, or be an
+    // error, as in 5px.
+    static int numberEnd(String text, int start) {
+        int first = skipSign(text, start);
+        int end = skipDigits(text, first);
+        int count = end - first;
+        if (end < text.length() && text.charAt(end) == '.') {
+            int point = end;
+            end = skipDigits(text, point + 1);
+            count += end - point - 1;
+        }
+        if (count == 0) {
+            return start;
+        }
+        if (end < text.length() && (text.charAt(end) == 'e' || text.charAt(end) == 'E')) {
+            first = skipSign(text, end + 1);
+            int last = skipDigits(text, first);
+            if (last > first) {
+                end = last;
             }
         }
-        if (token) {    // The last number of a path that does not end with Z
-            op.args.add(buf.toString());
+        return end;
+    }
+
+    /**
+     * Returns the operations of the path data, one by one, each when its
+     * arguments are read, so that toPDF converts each before the next is read:
+     * a list of all, with a string for each number, is far larger than the path.
+     * They end at the first error, after what is before it, as in browsers.
+     *
+     * @param path the path data.
+     * @return the operations.
+     */
+    static Iterable<PathOp> getOperations(final String path) {
+        return new Iterable<PathOp>() {
+            @Override
+            public Iterator<PathOp> iterator() {
+                return new Operations(path);
+            }
+        };
+    }
+
+    // Reads the operations of path data.
+    private static class Operations implements Iterator<PathOp> {
+        private final String path;
+        private int i;
+        private boolean failed;
+        private PathOp next;
+
+        Operations(String path) {
+            this.path = path;
+            this.i = skipSpaces(path, 0);
+            this.next = read();
         }
-        return operations;
+
+        @Override
+        public boolean hasNext() {
+            return next != null;
+        }
+
+        @Override
+        public PathOp next() {
+            if (next == null) {
+                throw new NoSuchElementException();
+            }
+            PathOp op = next;
+            next = read();
+            return op;
+        }
+
+        // Java 8 has it as a default method, and older class libraries have not.
+        @Override
+        public void remove() {
+            throw new UnsupportedOperationException();
+        }
+
+        private PathOp read() {
+            if (failed || i >= path.length() || !isCommand(path.charAt(i))) {
+                return null;
+            }
+            PathOp op = new PathOp(path.charAt(i));
+            int count = argumentsOf(op.cmd);
+            i = skipSpaces(path, i + 1);
+            while (count > 0) {
+                int argument = op.args.size() % count;
+                if (!op.args.isEmpty() && argument == 0 && (i == path.length() || isCommand(path.charAt(i)))) {
+                    break;
+                }
+                int end;
+                if (count == 7 && (argument == 3 || argument == 4)) {
+                    // A flag of an arc is one character, which needs no
+                    // separator from what follows: 10 10 0 0120 20
+                    end = i < path.length() && (path.charAt(i) == '0' || path.charAt(i) == '1') ? i + 1 : i;
+                } else {
+                    end = numberEnd(path, i);
+                }
+                if (end == i) {
+                    failed = true;
+                    op.args.subList(op.args.size() - argument, op.args.size()).clear();
+                    break;
+                }
+                op.args.add(path.substring(i, end));
+                i = skipSpaces(path, end);
+                if (i < path.length() && path.charAt(i) == ',') {
+                    i = skipSpaces(path, i + 1);
+                }
+            }
+            return failed && op.args.isEmpty() ? null : op;
+        }
+    }
+
+    // Returns the numbers of a list, up to the first error, and in valid[0]
+    // whether there is none.
+    static double[] readPoints(String text, boolean[] valid) {
+        double[] numbers = new double[16];
+        int size = 0;
+        int i = skipSpaces(text, 0);
+        boolean comma = false;
+        valid[0] = false;
+        while (i < text.length()) {
+            int end = numberEnd(text, i);
+            if (end == i) {
+                return Arrays.copyOf(numbers, size);
+            }
+            double number;
+            try {
+                number = SVGState.parseNumber(text.substring(i, end), false);
+            } catch (NumberFormatException e) {
+                return Arrays.copyOf(numbers, size);
+            }
+            if (size == numbers.length) {
+                numbers = Arrays.copyOf(numbers, 2*size);
+            }
+            numbers[size++] = number;
+            i = skipSpaces(text, end);
+            comma = i < text.length() && text.charAt(i) == ',';
+            if (comma) {
+                i = skipSpaces(text, i + 1);
+            }
+        }
+        valid[0] = !comma;
+        return Arrays.copyOf(numbers, size);
     }
 
     // Returns the argument as a number, and refuses path data with one that is
@@ -163,13 +269,31 @@ class SVG {
     }
 
     /**
-     * Returns list of PDF path operations.
+     * Returns the PDF path operations of the SVG path operations, up to an
+     * argument of an operation that is not a number, as browsers draw a path.
      *
-     * @param list the list of SVG path operations.
-     * @return the list of PDF path operation.
+     * @param list the SVG path operations.
+     * @return the PDF path operations.
      */
-    static List<PathOp> toPDF(List<PathOp> list) {
+    static List<PathOp> toPDF(Iterable<PathOp> list) {
         List<PathOp> operations = new ArrayList<PathOp>();
+        try {
+            toPDF(list, operations);
+        } catch (IllegalArgumentException e) {
+            return operations;      // What is before the error
+        }
+        return operations;
+    }
+
+    /**
+     * Adds the PDF path operations of the SVG path operations to the list, and
+     * throws for an argument of an operation that is not a number, with those
+     * before it added.
+     *
+     * @param list the SVG path operations.
+     * @param operations the PDF path operations.
+     */
+    static void toPDF(Iterable<PathOp> list, List<PathOp> operations) {
         // The current point starts at the origin: path data that begins with a
         // command that needs one is drawn from there rather than throwing.
         PathOp lastOp = new PathOp(' ');
@@ -349,8 +473,11 @@ class SVG {
                     float rx = number(op.args.get(i));
                     float ry = number(op.args.get(i + 1));
                     float rotation = number(op.args.get(i + 2));
-                    boolean largeArc = !op.args.get(i + 3).equals("0");
-                    boolean sweep = !op.args.get(i + 4).equals("0");
+                    boolean largeArc = op.args.get(i + 3).equals("1");
+                    boolean sweep = op.args.get(i + 4).equals("1");
+                    if (!largeArc && !op.args.get(i + 3).equals("0") || !sweep && !op.args.get(i + 4).equals("0")) {
+                        throw new IllegalArgumentException("Invalid path data: the flags of an arc are not 0 or 1");
+                    }
                     float x = number(op.args.get(i + 5));
                     float y = number(op.args.get(i + 6));
                     if (op.cmd == 'a') {
@@ -370,7 +497,6 @@ class SVG {
                 operations.get(i).from = Character.toUpperCase(op.cmd);
             }
         }
-        return operations;
     }
 
     /**
@@ -395,7 +521,7 @@ class SVG {
             operations.add(line);
             return line;
         }
-        double phi = Math.toRadians(rotation);
+        double phi = rotation * Math.PI / 180.0;
         double cosPhi = Math.cos(phi);
         double sinPhi = Math.sin(phi);
         double dx = (x1 - x) / 2.0;

@@ -28,43 +28,37 @@ internal class SVGText {
     // chosen, placed and collapsed when it is drawn.
     internal bool languages = false;
     internal List<Run> all = null;
-    internal List<Move> moves = new List<Move>();   // Of the elements read since the last run
+    internal List<PathOp> box = null;       // Two corners of its bounding box, once its runs are placed
 
-    internal SVGTextCurve curve = null;     // The textPath being read, or null
+    // While it is read: the textPath, and the places and the textLength of the
+    // characters of the element and those around it, or null
+    internal SVGTextCurve curve = null;
+    internal List<SVGTextPlaces> places = null;
+    internal SVGTextFit fit = null;
+
+    // The lines of a text-decoration
+    internal const int UNDERLINE = 1;
+    internal const int OVERLINE = 2;
+    internal const int LINE_THROUGH = 4;
+
+    // The baselines of a text, by the font but for the middle ones and the
+    // hanging one, which are about where they are in the fonts of a browser.
+    internal const int BASELINE_ALPHABETIC = 0;
+    internal const int BASELINE_CENTRAL = 1;
+    internal const int BASELINE_HANGING = 2;
+    internal const int BASELINE_MIDDLE = 3;     // Half of the height of an x
+    internal const int BASELINE_MATHEMATICAL = 4;
+    internal const int BASELINE_BOTTOM = 5;
+    internal const int BASELINE_TOP = 6;
+
+    // What a run counts for as operations, as it is as large as some, and what a
+    // gradient or a pattern of a run does: each run has its own.
+    private const int RUN_COST = 8;
+    private const int PAINT_COST = 50;
 
     // Returns a copy, for other colors, of the same runs until it has its own.
     internal SVGText Copy() {
         return (SVGText) MemberwiseClone();
-    }
-
-    // The x, y, dx and dy of an element of a text, NaN where it has none, in the
-    // choices of the element: one that is not chosen does not move the first
-    // character after it, whose place stays with the elements around it.
-    internal sealed class Move {
-        internal readonly List<SVGImage.Choice> choices;
-        private readonly double[] at;
-
-        internal Move(List<SVGImage.Choice> choices, double[] at) {
-            this.choices = choices;
-            this.at = at;
-        }
-
-        // Sets the x, y, dx and dy the move has on those kept for the first
-        // character. A character takes each of them from the element closest
-        // to it that has it (SVG 1.1 section 10.5): the move of an element
-        // inside replaces what it has, and keeps the others.
-        internal void ApplyTo(double[] pending) {
-            for (int i = 0; i < 4; i++) {
-                if (!double.IsNaN(at[i])) {
-                    pending[i] = at[i];
-                }
-            }
-        }
-    }
-
-    // Returns the x, y, dx and dy of no element, kept until the first character.
-    internal static double[] NoMove() {
-        return new double[] {double.NaN, double.NaN, 0.0, 0.0};
     }
 
     // The characters of a text or a tspan element between the elements in it.
@@ -79,7 +73,15 @@ internal class SVGText {
         internal bool italic;
         internal int family;                // BundledFonts.SANS, SERIF or MONO
         internal int anchor;                // 0 start, 1 middle, 2 end
-        internal int baseline;              // 0 alphabetic, 1 middle, 2 hanging
+        internal int baseline;              // BASELINE_MIDDLE and the like
+        internal double shift = 0.0;        // The baseline-shift, upwards
+        internal double letterSpacing = 0.0;
+        internal double wordSpacing = 0.0;
+        internal double turn = 0.0;         // The rotate of its characters, in degrees
+        internal bool keepsSpaces = false;  // Its white space is not collapsed
+        internal List<SVGTextPlaces> places = null;     // Of its element and those around it, the closest last
+        internal SVGTextFit fit = null;     // The textLength of the closest of them that has one, or null
+        internal List<SVGTextLine> lines = null;    // Its text-decoration, or null
         internal int fill;
         internal int stroke;
         internal float fillAlpha;
@@ -94,7 +96,6 @@ internal class SVGText {
         internal float miterLimit;
         internal bool invisible;        // It keeps its place in the text, and a clip path leaves it out
         internal List<SVGImage.Choice> choices;  // Those of its element, and of the text
-        internal List<Move> moves;      // Of the elements that start at the run
         internal String read;           // The text as read, of a text with languages
 
         // Where the run is placed: its start, on its baseline, and its width.
@@ -103,48 +104,190 @@ internal class SVGText {
         internal float width;
         internal Font font;
 
+        // How far apart its characters are, besides their widths, and how much
+        // wider than they are, as its spacing and its textLength ask
+        internal double spacing = 0.0;
+        internal double stretch = 1.0;
+
         // Of the characters in a textPath: its path, where px and py are along
-        // it and off it, and the letters on it, once they are placed
+        // it and off it
         internal SVGTextCurve curve = null;
+        // The characters placed one by one, on a path, turned or spaced, once
+        // they are placed, or null
         internal List<SVGLetter> letters = null;
+
+        // Sets the x, y, dx and dy the run says, and its rotate.
+        internal void PlaceAt(double[] at, double turn) {
+            x = at[0];
+            y = at[1];
+            dx = at[2];
+            dy = at[3];
+            this.turn = turn;
+        }
 
         // Returns a copy, for other colors, which is placed by itself.
         internal Run Copy() {
             return (Run) MemberwiseClone();
         }
 
-        // Places the letters of the run on its path, once the run is placed as
-        // if the path were a line: each has the middle of its width on the
-        // path, and is turned the way the path goes there. One whose middle is
+        // Places the letters of the run, once the run is placed: on its path, as
+        // if that were a line, each with the middle of its width on the path and
+        // turned the way the path goes there, or in a line. One whose middle is
         // before the start of the path or past its end is not drawn.
-        internal void PlaceOnCurve() {
+        internal void PlaceLetters() {
             letters = new List<SVGLetter>();
             List<String> clusters = Clusters(Text(this));
             double along = (double) px;
+            double turnCos = 1.0;
+            double turnSin = 0.0;
+            if (turn != 0.0) {
+                turnCos = Math.Cos(turn * Math.PI / 180.0);
+                turnSin = Math.Sin(turn * Math.PI / 180.0);
+            }
             for (int i = 0; i < clusters.Count; i++) {
                 String cluster = clusters[i];
-                float clusterWidth = font.StringWidth(fontSize, cluster);
-                float advance = Advance(clusters, i);
-                double half = (double) clusterWidth/2.0;
-                double cx;
-                double cy;
-                double cos;
-                double sin;
-                bool ok = curve.curve.At(along + half, out cx, out cy, out cos, out sin);
-                along += (double) advance;
-                if (!ok || cluster.Equals(" ")) {
-                    continue;
-                }
-                double down = (double) py;
                 SVGLetter letter = new SVGLetter();
                 letter.text = cluster;
-                letter.cos = cos;
-                letter.sin = sin;
-                letter.width = clusterWidth;
-                letter.x = cx - cos*half - sin*down;
-                letter.y = cy - sin*half + cos*down;
+                letter.x = along;
+                letter.y = (double) py;
+                letter.width = font.StringWidth(fontSize, cluster);
+                letter.stretch = stretch;
+                double half = ((double) letter.width)*stretch/2.0;
+                double middle = along + half;
+                along += Spaced(clusters, i);
+                if (curve != null) {
+                    double cx;
+                    double cy;
+                    double cos;
+                    double sin;
+                    if (!curve.curve.At(middle, out cx, out cy, out cos, out sin) || cluster.Equals(" ")) {
+                        continue;
+                    }
+                    double down = (double) py;
+                    letter.cos = cos;
+                    letter.sin = sin;
+                    letter.x = cx - cos*half - sin*down;
+                    letter.y = cy - sin*half + cos*down;
+                }
+                if (turn != 0.0) {
+                    double cos = letter.cos;
+                    double sin = letter.sin;
+                    letter.cos = cos*turnCos - sin*turnSin;
+                    letter.sin = sin*turnCos + cos*turnSin;
+                }
                 letters.Add(letter);
             }
+        }
+
+        // Returns true when the characters are not as far apart as in the font.
+        internal bool IsSpaced() {
+            return spacing != 0.0 || wordSpacing != 0.0 || stretch != 1.0;
+        }
+
+        // Returns the width of the run, with the spacing of its characters.
+        internal float Measured() {
+            if (!IsSpaced()) {
+                return font.StringWidth(fontSize, Text(this));
+            }
+            double sum = 0.0;
+            List<String> clusters = Clusters(Text(this));
+            for (int i = 0; i < clusters.Count; i++) {
+                sum += Spaced(clusters, i);
+            }
+            return (float) sum;
+        }
+
+        // Returns how far the next of the characters is from one of them, with
+        // the spacing.
+        private double Spaced(List<String> clusters, int i) {
+            double advance = (double) Advance(clusters, i) + spacing;
+            if (clusters[i].Equals(" ") || clusters[i].Equals("\u00A0")) {
+                advance += wordSpacing;
+            }
+            return advance * stretch;
+        }
+
+        // Returns how far below its baseline the run is drawn.
+        internal float BaselineOffset() {
+            switch (baseline) {
+                case BASELINE_CENTRAL:
+                    return 0.35f * fontSize;
+                case BASELINE_HANGING:
+                    return 0.8f * fontSize;
+                case BASELINE_MIDDLE:
+                    return 0.26f * fontSize;
+                case BASELINE_MATHEMATICAL:
+                    return 0.5f * fontSize;
+                case BASELINE_BOTTOM:
+                    return -font.GetDescent(fontSize);
+                case BASELINE_TOP:
+                    return font.GetAscent(fontSize);
+                default:
+                    return 0f;
+            }
+        }
+
+        // Returns a line of the text-decoration of the run, one of the kinds, as
+        // a path in the space of the text, along the run or under each of its
+        // letters on a path. It is where a browser has it, and as thick.
+        private List<PathOp> Decoration(int kind) {
+            float thickness = fontSize / 10f;
+            float middle = thickness;   // Below the baseline by half of the line
+            if (kind == OVERLINE) {
+                middle = (float) (thickness / -2f) - font.GetAscent(fontSize);
+            } else if (kind == LINE_THROUGH) {
+                middle = font.GetAscent(fontSize) / -3f;
+            }
+            float above = (float) (thickness / 2f) - middle;
+            float below = (float) (thickness / 2f) + middle;
+            SVGReader.Builder b = new SVGReader.Builder();
+            if (curve == null) {
+                AddQuad(b, new double[] {1.0, 0.0, 0.0, 1.0, (double) px, (double) py}, width, above, below);
+                return b.operations;
+            }
+            if (letters != null) {
+                foreach (SVGLetter letter in letters) {
+                    AddQuad(b, letter.Matrix(), letter.width, above, below);
+                }
+            }
+            return b.operations;
+        }
+
+        private static void AddQuad(SVGReader.Builder b, double[] m, float width, float above, float below) {
+            float[] corner = SVGImage.Transform(m, 0f, -above);
+            b.MoveTo((double) corner[0], (double) corner[1]);
+            corner = SVGImage.Transform(m, width, -above);
+            b.LineTo((double) corner[0], (double) corner[1]);
+            corner = SVGImage.Transform(m, width, below);
+            b.LineTo((double) corner[0], (double) corner[1]);
+            corner = SVGImage.Transform(m, 0f, below);
+            b.LineTo((double) corner[0], (double) corner[1]);
+            b.ClosePath();
+        }
+
+        // Returns the lines of the text-decoration that are of the kinds, in the
+        // space of the text.
+        internal List<PathOp> LinesOf(SVGTextLine line, int kinds) {
+            List<PathOp> operations = new List<PathOp>();
+            foreach (int kind in new int[] {UNDERLINE, OVERLINE, LINE_THROUGH}) {
+                if ((line.kinds & kinds & kind) != 0) {
+                    operations.AddRange(Decoration(kind));
+                }
+            }
+            return operations;
+        }
+
+        // Returns the lines that are in the paint of the run.
+        internal List<PathOp> OwnLines() {
+            List<PathOp> operations = new List<PathOp>();
+            if (lines != null) {
+                foreach (SVGTextLine line in lines) {
+                    if (line.own) {
+                        operations.AddRange(LinesOf(line, line.kinds));
+                    }
+                }
+            }
+            return operations;
         }
 
         // Returns how far the next of the characters is from one of them, the
@@ -176,10 +319,10 @@ internal class SVGText {
         }
 
         // Returns the corners of the run, from above its baseline to below it,
-        // or those of each of its letters on a path, in the user space of the
-        // text.
+        // or those of each of its letters placed one by one, in the user space of
+        // the text.
         internal List<float[]> Corners(float above, float below) {
-            if (curve == null) {
+            if (letters == null) {
                 return new List<float[]> {
                     new float[] {px, (float) (py - above)}, new float[] {(float) (px + width), (float) (py - above)},
                     new float[] {px, (float) (py + below)}, new float[] {(float) (px + width), (float) (py + below)}};
@@ -215,7 +358,7 @@ internal class SVGText {
     internal int Operations() {
         int count = 0;
         foreach (Run run in runs) {
-            count += 1 + run.text.Length;
+            count += 1 + Util.CodePointCount(run.text);
         }
         return count;
     }
@@ -228,32 +371,102 @@ internal class SVGText {
         }
     }
 
-    // Makes the runs those of the language chosen, each where the moves of the
-    // elements chosen put it, and white space collapsed among them alone.
+    // Makes the runs those of the language chosen, each where the places of its
+    // characters put it, and white space collapsed among them alone.
     internal void Choose() {
         if (all == null) {
             return;
         }
         runs = new List<Run>(all.Count);
-        double[] pending = NoMove();
         foreach (Run run in all) {
-            foreach (Move move in run.moves) {
-                if (SVGPath.AreChosen(move.choices)) {
-                    move.ApplyTo(pending);
-                }
+            if (SVGPath.AreChosen(run.choices)) {
+                run.text = run.read;
+                runs.Add(run);
             }
-            if (!SVGPath.AreChosen(run.choices)) {
-                continue;
-            }
-            run.text = run.read;
-            run.x = pending[0];
-            run.y = pending[1];
-            run.dx = pending[2];
-            run.dy = pending[3];
-            pending = NoMove();
-            runs.Add(run);
         }
         CollapseSpaces();
+        Spread();
+    }
+
+    // Gives the characters the places of the elements they are in: a run is
+    // divided where a character has one, or a rotate, of its own. A character
+    // takes each of x, y, dx and dy from the element closest to it that has it,
+    // and a mark stays with its letter. It returns about how much it made, as
+    // operations.
+    internal long Spread() {
+        foreach (Run run in runs) {
+            if (run.places != null) {
+                foreach (SVGTextPlaces places in run.places) {
+                    places.count = 0;
+                }
+            }
+        }
+        long made = 0;
+        List<Run> parts = new List<Run>(runs.Count);
+        double[] at = new double[4];
+        foreach (Run run in runs) {
+            Run part = run.Copy();
+            part.PlaceAt(NO_PLACE, 0.0);
+            parts.Add(part);
+            int start = 0;
+            int lines = (run.lines == null) ? 0 : run.lines.Count;
+            int cost = RUN_COST * (1 + lines);
+            if (run.fillGradient != null || run.fillPattern != null) {
+                cost += PAINT_COST;
+            }
+            if (run.strokeGradient != null || run.strokePattern != null) {
+                cost += PAINT_COST;
+            }
+            if (run.curve != null) {    // Whose letters have their lines each
+                made += ((long) RUN_COST) * lines * Util.CodePointCount(run.text);
+            }
+            for (int i = 0; i < run.text.Length; i += Util.CharCount(run.text, i)) {
+                int c = Util.CodePointAt(run.text, i);
+                NO_PLACE.CopyTo(at, 0);
+                double turn = 0.0;
+                bool more = false;
+                if (run.places != null) {
+                    foreach (SVGTextPlaces places in run.places) {
+                        more = places.Take(at, ref turn) || more;
+                    }
+                }
+                if (!more && part.turn == 0.0) {
+                    break;      // None of the characters after it has either
+                }
+                if (i > start && (Page.IsMark(c) || Font.IsJoinerOrRLM(c) || Font.IsIgnorable(c))) {
+                    continue;
+                }
+                if (i > 0) {
+                    if (double.IsNaN(at[0]) && double.IsNaN(at[1]) && at[2] == 0.0 && at[3] == 0.0
+                            && turn == 0.0 && part.turn == 0.0) {
+                        continue;
+                    }
+                    part.text = run.text.Substring(start, i - start);
+                    part = run.Copy();
+                    start = i;
+                    parts.Add(part);
+                    made += cost;
+                }
+                part.PlaceAt(at, turn);
+            }
+            part.text = run.text.Substring(start);
+        }
+        runs = parts;
+        return made;
+    }
+
+    private static readonly double[] NO_PLACE = {double.NaN, double.NaN, 0.0, 0.0};
+
+    // Returns true when parts of the text are over each other: a fill and a
+    // stroke, or a line and the letters.
+    internal bool Overlaps() {
+        foreach (Run run in runs) {
+            if ((run.lines != null && run.lines.Count > 0) || run.letterSpacing < 0.0
+                    || (run.fill != Color.transparent && run.stroke != Color.transparent)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Collapses the white space of the runs as a browser does: a newline or a
@@ -262,6 +475,13 @@ internal class SVGText {
     internal void CollapseSpaces() {
         bool space = true;  // A space before the text: one at its start is left out
         foreach (Run run in runs) {
+            if (run.keepsSpaces) {  // As xml:space="preserve" asks
+                run.text = run.text.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Replace('\t', ' ');
+                if (run.text.Length > 0) {
+                    space = run.text[run.text.Length - 1] == ' ';
+                }
+                continue;
+            }
             StringBuilder buf = new StringBuilder(run.text.Length);
             foreach (char ch in run.text) {
                 if (ch == '\n' || ch == '\r' || ch == '\t' || ch == ' ') {
@@ -278,7 +498,7 @@ internal class SVGText {
         }
         for (int i = runs.Count - 1; i >= 0; i--) {
             Run run = runs[i];
-            if (run.text.EndsWith(" ", StringComparison.Ordinal)) {
+            if (run.text.EndsWith(" ", StringComparison.Ordinal) && !run.keepsSpaces) {
                 run.text = run.text.Substring(0, run.text.Length - 1);
                 break;
             }
@@ -295,6 +515,7 @@ internal class SVGText {
     // is along its path, whose dy is off it, and whose y is none; the text
     // after it goes on from the end of the path.
     internal void Place() {
+        Measure();
         double x = 0.0;
         double y = 0.0;
         int chunk = 0;      // The first run of the chunk
@@ -335,20 +556,71 @@ internal class SVGText {
             drawn = drawn || run.text.Length > 0;
             x += run.dx;
             y += run.dy;
-            run.width = run.font.StringWidth(run.fontSize, Text(run));
             run.px = (float) x;
-            run.py = (float) y;
-            if (run.baseline == 1) {
-                run.py += 0.35f*run.fontSize;
-            } else if (run.baseline == 2) {
-                run.py += 0.8f*run.fontSize;
-            }
+            run.py = (float) (((float) y + run.BaselineOffset()) - (float) run.shift);
             x += run.width;
         }
         Anchor(chunk, runs.Count);
         foreach (Run run in runs) {
-            if (run.curve != null) {
-                run.PlaceOnCurve();
+            if (run.curve != null || run.turn != 0.0 || run.IsSpaced()) {
+                run.PlaceLetters();
+            }
+        }
+        box = Bounds();
+    }
+
+    // Measures the runs in their fonts, with the spacing of their characters,
+    // and spreads or stretches those of an element with a textLength to it: n
+    // characters have n - 1 spaces between them. One whose characters start
+    // again at an x of their own is left as it is.
+    private void Measure() {
+        foreach (Run run in runs) {
+            run.letters = null;
+            run.spacing = run.letterSpacing;
+            run.stretch = 1.0;
+            run.width = run.Measured();
+        }
+        for (int i = 0; i < runs.Count; i++) {
+            SVGTextFit fit = runs[i].fit;
+            if (fit == null || (i > 0 && runs[i - 1].fit == fit)) {
+                continue;
+            }
+            double length = 0.0;
+            int count = 0;
+            int last = -1;
+            for (int end = i; end < runs.Count && runs[end].fit == fit; end++) {
+                Run run = runs[end];
+                if (run.text.Length == 0) {
+                    continue;
+                }
+                if (count > 0) {
+                    if (!double.IsNaN(run.x) || !double.IsNaN(run.y)) {
+                        count = 0;
+                        break;
+                    }
+                    length += run.dx;
+                }
+                length += (double) run.width;
+                count += Run.Clusters(Text(run)).Count;
+                last = end;
+            }
+            if (count == 0 || !(length > 0.0) || (!fit.glyphs && count == 1)) {
+                continue;
+            }
+            double stretch = fit.length/length;
+            double extra = (fit.length - length)/(double) (count - 1);
+            for (int k = i; k <= last; k++) {
+                Run run = runs[k];
+                if (fit.glyphs) {
+                    run.stretch = stretch;
+                    run.width = (float) (((double) run.width)*stretch);
+                    continue;
+                }
+                run.spacing += extra;
+                run.width = run.Measured();
+                if (k == last) {
+                    run.width -= (float) extra;
+                }
             }
         }
     }
@@ -366,6 +638,40 @@ internal class SVGText {
                 anchor = runs[i].anchor;
                 break;
             }
+        }
+        bool moved = false;     // With a dx after the first characters
+        bool first = true;
+        double start = 0.0;
+        double left = 0.0;
+        double right = 0.0;
+        for (int i = from; i < to; i++) {
+            Run run = runs[i];
+            if (run.text.Length == 0) {
+                continue;
+            }
+            double x = (double) run.px;
+            if (first) {
+                start = x;
+                left = x;
+                right = x;
+            } else if (run.dx != 0.0) {
+                moved = true;
+            }
+            first = false;
+            left = SVGBox.Least(left, x);
+            right = SVGBox.Most(right, x + (double) run.width);
+        }
+        if (moved) {
+            double by = start - left;
+            if (anchor == 1) {
+                by = start - (left + right)/2.0;
+            } else if (anchor == 2) {
+                by = start - right;
+            }
+            for (int i = from; i < to; i++) {
+                runs[i].px += (float) by;
+            }
+            return;
         }
         if (anchor == 0) {
             return;
@@ -398,7 +704,7 @@ internal class SVGText {
         SVGState state = new SVGState();
         state.matrix = matrix;
         state.viewport = viewport;
-        SVGGradientFill f = g.Fill(state, Bounds(), reach, ref spent);
+        SVGGradientFill f = g.Fill(state, null, box, reach, ref spent);
         if (f == null) {
             return null;
         }
@@ -413,7 +719,7 @@ internal class SVGText {
     // Returns how a run of the text is drawn in the pattern of it, or null when
     // it cannot be. The bounding box is as for a gradient.
     internal SVGPatternFill Pattern(SVGPatternFill f) {
-        SVGPatternFill fill = f.pattern.Fill(matrix, viewport, Bounds());
+        SVGPatternFill fill = f.pattern.Fill(matrix, viewport, box);
         if (fill != null) {
             fill.tile = f.tile;
         }
@@ -451,5 +757,89 @@ internal class SVGText {
         }
         return new List<PathOp> {new PathOp('M', x0, y0), new PathOp('L', x1, y1)};
     }
-}   // End of SVGText.cs
+}
+
+/// <summary>
+/// What an element says of the places of its characters: the lists of its x, y,
+/// dx and dy, NaN where one cannot be read, and of its rotate, and how many
+/// characters have taken theirs.
+/// </summary>
+internal sealed class SVGTextPlaces {
+    internal readonly double[][] at;
+    internal readonly List<double> rotate = new List<double>();
+    internal int count = 0;
+
+    internal SVGTextPlaces(double[] x, double[] y, double[] dx, double[] dy) {
+        at = new double[][] {x, y, dx, dy};
+    }
+
+    // Returns how many values there are.
+    internal int Count() {
+        int values = rotate.Count;
+        foreach (double[] list in at) {
+            values += list.Length;
+        }
+        return values;
+    }
+
+    // Sets the place of the next character where the element has one, and returns
+    // true when it has one or a rotate.
+    internal bool Take(double[] place, ref double turn) {
+        bool more = false;
+        for (int i = 0; i < 4; i++) {
+            if (count < at[i].Length) {
+                more = true;
+                if (!double.IsNaN(at[i][count])) {
+                    place[i] = at[i][count];
+                }
+            }
+        }
+        if (rotate.Count > 0) {
+            more = true;
+            turn = rotate[Math.Min(count, rotate.Count - 1)];
+        }
+        count++;
+        return more;
+    }
+}
+
+/// <summary>
+/// The textLength of an element, which its characters are spread or stretched to.
+/// </summary>
+internal sealed class SVGTextFit {
+    internal readonly double length;
+    internal readonly bool glyphs;      // The lengthAdjust: the glyphs are stretched too
+
+    internal SVGTextFit(double length, bool glyphs) {
+        this.length = length;
+        this.glyphs = glyphs;
+    }
+}
+
+/// <summary>
+/// A text-decoration of a run: its lines, in the paint of the run, or in the
+/// color of the element around it that has them.
+/// </summary>
+internal sealed class SVGTextLine {
+    internal int kinds = 0;     // SVGText.UNDERLINE and the like
+    internal bool own = false;
+    internal int fill = Color.black;
+    internal float alpha = 1f;
+
+    internal SVGTextLine Copy() {
+        return (SVGTextLine) MemberwiseClone();
+    }
+
+    // Returns a list of copies of the lines, or null for none.
+    internal static List<SVGTextLine> CopyOf(List<SVGTextLine> lines) {
+        if (lines == null) {
+            return null;
+        }
+        List<SVGTextLine> copies = new List<SVGTextLine>(lines.Count);
+        foreach (SVGTextLine line in lines) {
+            copies.Add(line.Copy());
+        }
+        return copies;
+    }
+}
 }   // End of PDFjet.NET namespace

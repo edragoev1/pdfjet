@@ -25,10 +25,32 @@ public class SVGImageTest {
     }
 
     private static string Draw(string svg) {
-        return WithoutMiterLimit(DrawAsItIs(svg));
+        return WithoutMiterLimit(DrawUncut(svg));
     }
 
-    private static string DrawAsItIs(string svg) {
+    private static string DrawUncut(string svg) {
+        return WithoutTheCut(DrawAsItIs(svg));
+    }
+
+    // What the image draws, without the clip to the size of the image.
+    internal static string WithoutTheCut(string content) {
+        int start = content.IndexOf("q\n0 792 m\n", StringComparison.Ordinal);
+        if (start != 0 && start != "q\n4 M\n".Length) {
+            return content;
+        }
+        int end = content.IndexOf("W\nn\n", StringComparison.Ordinal);
+        if (end < 0 || Count(content.Substring(start, end - start), "\n") != 5) {
+            return content;     // With h it is a viewport in the image
+        }
+        int last = content.LastIndexOf("Q\n", StringComparison.Ordinal);
+        if (start != 0) {
+            last = content.Substring(0, last).LastIndexOf("Q\n", StringComparison.Ordinal);
+        }
+        end += "W\nn\n".Length;
+        return content.Substring(0, start) + content.Substring(end, last - end) + content.Substring(last + 2);
+    }
+
+    internal static string DrawAsItIs(string svg) {
         Page page = new Page(TestSupport.NewPDF(), Letter.PORTRAIT);
         SVGImage image = Parse(svg);
         image.SetLocation(0f, 0f);
@@ -340,8 +362,8 @@ public class SVGImageTest {
     public void AGroupGivesItsPathsItsColorsAndWidthUnlessTheyHaveTheirOwn() {
         string content = Draw("<svg width=\"100\" height=\"100\"><g fill=\"red\" stroke=\"blue\" stroke-width=\"2\">"
                 + "<path d=\"M10 10 H90 V90 Z\"/><path d=\"M10 10 H50 V50 Z\" fill=\"green\" stroke-width=\"4\"/></g></svg>");
-        Assert.Equal("1 0 0 rg\n10 782 m\n90 782 l\n90 702 l\nf\n0 0 1 RG\n2 w\n10 782 m\n90 782 l\n90 702 l\nh\nS\n"
-                + "0 0.5 0 rg\n10 782 m\n50 782 l\n50 742 l\nf\n4 w\n10 782 m\n50 782 l\n50 742 l\nh\nS\n", content);
+        Assert.Equal("1 0 0 rg\n0 0 1 RG\n2 w\n10 782 m\n90 782 l\n90 702 l\nh\nB\n"
+                + "0 0.5 0 rg\n4 w\n10 782 m\n50 782 l\n50 742 l\nh\nB\n", content);
     }
 
     [Fact]
@@ -427,7 +449,8 @@ public class SVGImageTest {
                 "1 0 0 RG\n1 w\n10 782 m\n20 772 l\n10 772 l\nh\nS\n"},
             // Shapes of no size draw nothing.
             new string[] {
-                    "<rect width=\"0\" height=\"10\"/><circle r=\"0\"/><ellipse rx=\"5\"/><polygon points=\"1 2\"/><line/>", ""},
+                    "<rect width=\"0\" height=\"10\"/><circle r=\"0\"/><ellipse rx=\"5\" ry=\"0\"/>"
+                    + "<polygon points=\"1 2\"/><line/>", ""},
         };
         foreach (string[] shape in shapes) {
             string content = Draw("<svg width=\"100\" height=\"100\">" + shape[0] + "</svg>");
@@ -452,8 +475,9 @@ public class SVGImageTest {
             }
         }
         // The rules are applied in the order of the style sheet, whatever the
-        // order of the classes; .green is in no g, and a :hover is left out.
-        Assert.Equal("1 0 0 rg|0 0 1 rg|1 1 0 rg|1 0 0 RG|3 w|0 0 0 rg", string.Join("|", fills));
+        // order of the classes, and one that is !important wins over the style;
+        // .green is in no g, and a :hover is left out.
+        Assert.Equal("1 0 0 rg|0 0 1 rg|1 0 0 RG|3 w|0 0 0 rg", string.Join("|", fills));
     }
 
     [Fact]
@@ -468,6 +492,8 @@ public class SVGImageTest {
             new string[] {"fill=\"currentColor\"", "0 0 0 rg"},
             new string[] {"fill=\"url(#gradient) red\"", "1 0 0 rg"},
             new string[] {"fill=\"unknown\"", "0 0 0 rg"},
+            new string[] {"fill=\"#zzzzzz\"", "0 0 0 rg"},
+            new string[] {"fill=\"var(--none, var(--none, red))\"", "1 0 0 rg"},
             new string[] {"fill=\"rgb(nan, 0, 0)\"", "0 0 0 rg"}, // Not a number: as if not given
             new string[] {"fill=\"rgb(inf, 0, 0)\"", "0 0 0 rg"},
             new string[] {"style=\"fill: currentColor; color: #0000ff\"", "0 0 1 rg"},
@@ -480,7 +506,6 @@ public class SVGImageTest {
         // The current color is the color where the fill is used, not where it is set.
         Assert.StartsWith("1 0 0 rg\n", Draw("<svg width=\"100\" height=\"100\" fill=\"currentColor\"><g color=\"red\">"
                 + "<path d=\"M0 0 L10 0 L10 10 Z\"/></g></svg>"));
-        Assert.ThrowsAny<Exception>(() => Parse("<svg><path d=\"M0 0 L1 1\" fill=\"#zzzzzz\"/></svg>"));
     }
 
     [Fact]
@@ -547,7 +572,8 @@ public class SVGImageTest {
             new string[] {"xMaxYMax meet", "100 792 m\n200 692 l\n"},
             new string[] {"defer xMidYMid", "50 792 m\n150 692 l\n"},
             new string[] {"xMidYMin slice", "20 w\n0 792 m\n200 592 l\n"},    // Covers it, from the top
-            new string[] {"none", "0 792 m\n200 692 l\n"},
+            // The pen of the stroke is as much wider than it is high as the image
+            new string[] {"none", "14.14 w\nq\n1.41421 0 0 0.70711 0 231.97 cm\n0 792 m\n141.42 650.58 l\nS\nQ\n"},
         };
         foreach (string[] aspect in aspects) {
             content = Draw("<svg width=\"200\" height=\"100\" viewBox=\"0 0 10 10\" preserveAspectRatio=\""
@@ -634,17 +660,17 @@ public class SVGImageTest {
     }
 
     [Fact]
-    public void RefusesPathDataWithANumberThatIsNotOne() {
-        // The numbers the fuzzers made of path data: refused in words, in the
+    public void DrawsPathDataUpToANumberThatIsNotOne() {
+        // The numbers the fuzzers made of path data: drawn up to them, in the
         // four ports, where C# failed with a FormatException (found by the
         // fuzz replay, 8 October 2026).
-        // And the numbers one language reads and the others do not, refused by
+        // And the numbers one language reads and the others do not, left out by
         // SVG's grammar in the four (the review of 9 October 2026).
         foreach (string number in new string[] {"-.", ".", "2.@5", "1d775", "1e40", "-1e40",
                 "0x1p3", "1_0", "1f", "1e"}) {
-            string svg = "<svg width=\"100\" height=\"100\"><path d=\"M 0 0 L " + number + " 5\"/></svg>";
-            Exception e = Assert.ThrowsAny<Exception>(() => Parse(svg));
-            Assert.Contains("invalid path data", e.Message.ToLowerInvariant());
+            string content = Draw("<svg width=\"100\" height=\"100\"><path d=\"M 0 0 L 9 0 9 9 " + number
+                    + " 5\"/></svg>");
+            Assert.True(content == "0 0 0 rg\n0 792 m\n9 792 l\n9 783 l\nf\n", number + " draws " + content);
         }
     }
 
@@ -670,19 +696,16 @@ public class SVGImageTest {
     // invariant culture left it as it was (review of 17 October 2026)
     [Fact]
     public void ADottedCapitalIInAColorIsI() {
-        var parse = typeof(PDF).Assembly.GetType("PDFjet.NET.SVGState").GetMethod("ParseColor",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-        object[] args = {"fill", "L\u0130ME", 0, 0f};
-        Assert.True((bool) parse.Invoke(null, args));
-        object[] lime = {"fill", "lime", 0, 0f};
-        parse.Invoke(null, lime);
-        Assert.Equal(lime[2], args[2]);
+        int color;
+        float alpha;
+        Assert.True(SVGState.ParseColor("L\u0130ME", out color, out alpha));
+        Assert.Equal(Color.lime, color);
     }
 
     [Fact]
     public void DrawsTheSeedOfTheFuzzTestOfGroupsTransformsShapesAndStyles() {
         // The seed of the Go port's fuzz test for what drawing programs write.
-        string content = Draw(
+        string content = DrawAsItIs(
                 "<svg width=\"100\" height=\"50\" viewBox=\"0 0 200 100\" preserveAspectRatio=\"xMinYMax slice\">"
                 + "<style>.a{fill:rgb(10%,20,30);stroke:currentColor;stroke-width:2px} .b{opacity:.5}</style>"
                 + "<g transform=\"translate(10,5) rotate(30 5 5) skewX(10)\" color=\"blue\" class=\"a\" fill-rule=\"evenodd\">"
@@ -692,11 +715,10 @@ public class SVGImageTest {
                 + "<polyline points=\"0,50 10,60 20,50\"/><polygon points=\"30 50 40 60 50 50\"/></g>"
                 + "<defs><path d=\"M0 0 L5 5\"/></defs><g display=\"none\"><rect width=\"5\" height=\"5\"/></g></svg>");
         // Every shape but the line, which has no inside, is filled with the
-        // even-odd rule; the first in a graphics state of its opacity.
-        Assert.Equal(5, Count(content, "\nf*\n"));
+        // even-odd rule; the first is in a group, for its opacity.
+        Assert.Equal(4, Count(content, "\nf*\n") + Count(content, "\nB*\n"));
         // The slice draws past the size of the image, which cuts it off.
-        Assert.True(content.StartsWith("q\n0 792 m\n100 792 l\n100 742 l\n0 742 l\nW\nn\n"
-                + "q\n/GS1 gs\n0.1 0.08 0.12 rg\n8.4 788.21 m\n17.93 782.71 l\n"), content);
+        Assert.Contains("q\n0 792 m\n100 792 l\n100 742 l\n0 742 l\nW\nn\nq\n/GS1 gs\n/Fm", content);
     }
 
     // The text of a chart: text and tspan elements, placed as a browser
@@ -858,7 +880,7 @@ public class SVGImageTest {
         // Turned 90 degrees down the path and twice the size, for the stroke
         // width: from 10, 48 to 8, 52.
         Assert.True(content.Contains(
-                "S\nq\n10 744 m\n10 736 l\n2 736 l\n2 744 l\nh\nW\nn\n10 744 m\n10 740 l\n8 740 l\n8 744 l\nf\nQ\n"),
+                "B\nq\n10 744 m\n10 736 l\n2 736 l\n2 744 l\nh\nW\nn\n10 744 m\n10 740 l\n8 740 l\n8 744 l\nf\nQ\n"),
                 content);
     }
 
@@ -1054,9 +1076,18 @@ public class SVGImageTest {
         // A use names a text.
         Assert.Contains("1 0 0 1 5 772 Tm\n", Draw(
                 "<svg width=\"100\" height=\"100\"><defs><text id=\"t\" y=\"20\">Hi</text></defs><clipPath id=\"c\"><use href=\"#t\" x=\"5\"/></clipPath><rect width=\"50\" height=\"50\" clip-path=\"url(#c)\"/></svg>"));
-        // Shapes and texts: a PDF cannot have them in one path, and the shapes stay.
-        content = Draw(
-                "<svg width=\"100\" height=\"100\"><clipPath id=\"c\"><text y=\"20\">Hi</text><rect width=\"5\" height=\"5\"/></clipPath><rect width=\"50\" height=\"50\" clip-path=\"url(#c)\"/></svg>");
+        // Shapes and texts: a PDF cannot have them in one path, and a mask draws them.
+        string both = "<clipPath id=\"c\"><text y=\"20\">Hi</text><rect width=\"5\" height=\"5\"/></clipPath>"
+                + "<rect width=\"50\" height=\"50\" clip-path=\"url(#c)\"/>";
+        string[] drawn = SVGMaskTest.MaskPDF(both, Compliance.PDF_1_7);
+        List<string> forms = SVGMaskTest.Forms(drawn[1]);
+        Assert.DoesNotContain("W\n", drawn[0]);
+        Assert.Contains("/SM", drawn[0]);
+        Assert.Equal(2, forms.Count);
+        Assert.Contains("BT\n", forms[0]);
+        Assert.Contains("787 l\nf\n", forms[0]);
+        // PDF/A-1 has none, and there the shapes stay
+        content = SVGMaskTest.MaskPDF(both, Compliance.PDF_A_1A)[0];
         Assert.DoesNotContain(" Tr\n", content);
         Assert.Contains("h\nW\nn\n", content);
         // With no glyph it clips all away; out of the range of a PDF nothing is drawn.
@@ -1286,6 +1317,28 @@ public class SVGImageTest {
         return TestSupport.Content(page);
     }
 
+    // The box of what a use element draws is measured as the SVG is read, before
+    // its texts have fonts.
+    [Fact]
+    public void AContextFillWithATextInItIsRead() {
+        string content = Draw("<svg width=\"100\" height=\"100\"><defs><linearGradient id=\"a\">"
+                + "<stop offset=\"0\" stop-color=\"red\"/><stop offset=\"1\" stop-color=\"blue\"/>"
+                + "</linearGradient><g id=\"g\"><rect width=\"50\" height=\"50\" fill=\"context-fill\"/>"
+                + "<text y=\"40\" fill=\"context-fill\">Text</text></g></defs>"
+                + "<use href=\"#g\" fill=\"url(#a)\"/></svg>");
+        Assert.Contains(" sh\n", content);
+    }
+
+    [Fact]
+    public void ATextWithALanguageFades() {
+        foreach (string svg in new string[] {
+            "<text y=\"20\" opacity=\"0.5\">a<tspan systemLanguage=\"en\">b</tspan></text>",
+            "<g opacity=\"0.5\"><text y=\"20\">a<tspan systemLanguage=\"en\">b</tspan></text></g>",
+        }) {
+            Assert.Contains(" gs\n", DrawInLanguage("<svg width=\"100\" height=\"50\">" + svg + "</svg>", "en"));
+        }
+    }
+
     [Fact]
     public void ASwitchHonorsTheSystemLanguage() {
         string svg =
@@ -1460,78 +1513,78 @@ public class SVGImageTest {
         {
             string content = Draw(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"red\" stroke=\"blue\" /></svg>");
-            Assert.Contains("f\n0 0 1 RG\n", content);
+            Assert.EndsWith("h\nB\n", content);
         }
         {
             string content = Draw(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"red\" stroke=\"blue\" paint-order=\"fill stroke\"/></svg>");
-            Assert.Contains("f\n0 0 1 RG\n", content);
+            Assert.EndsWith("h\nB\n", content);
         }
         {
             string content = Draw(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"red\" stroke=\"blue\" paint-order=\"normal\"/></svg>");
-            Assert.Contains("f\n0 0 1 RG\n", content);
+            Assert.EndsWith("h\nB\n", content);
         }
     }
 
     [Fact]
     public void TheMiterLimitOfAStrokeIsWritten() {
         {
-            string content = DrawAsItIs(
+            string content = DrawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" /></svg>");
             Assert.StartsWith("q\n4 M\n1 0 0 RG\n", content);
         }
         {
-            string content = DrawAsItIs(
+            string content = DrawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"2.5\"/></svg>");
             Assert.StartsWith("q\n2.5 M\n", content);
         }
         {
-            string content = DrawAsItIs(
+            string content = DrawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" style=\"stroke-miterlimit:1\"/></svg>");
             Assert.StartsWith("q\n1 M\n", content);
         }
         {
-            string content = DrawAsItIs(
+            string content = DrawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"10\"/></svg>");
             Assert.StartsWith("q\n10 M\n", content);
         }
         {
-            string content = DrawAsItIs(
+            string content = DrawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"0.5\"/></svg>");
             Assert.StartsWith("q\n4 M\n1 0 0 RG\n", content);
         }
         {
-            string content = DrawAsItIs(
+            string content = DrawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"1e30\"/></svg>");
             Assert.StartsWith("q\n4 M\n1 0 0 RG\n", content);
         }
         {
-            string content = DrawAsItIs(
+            string content = DrawUncut(
                     "<svg width=\"100\" height=\"100\"><g fill=\"none\" stroke=\"red\"><path d=\"M0 0 L10 0 L10 10 Z\"/><path d=\"M0 0 L9 0 L9 9 Z\"/></g></svg>");
             Assert.Equal(1, content.Split(new string[] {" M\n"}, StringSplitOptions.None).Length - 1);
         }
         {
-            string content = DrawAsItIs(
+            string content = DrawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-linejoin=\"round\"/></svg>");
             Assert.DoesNotContain(" M\n", content);
         }
         {
-            string content = DrawAsItIs("<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\"/></svg>");
+            string content = DrawUncut("<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\"/></svg>");
             Assert.DoesNotContain(" M\n", content);
         }
         {
-            string content = DrawAsItIs(
+            string content = DrawUncut(
                     "<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\" stroke=\"red\">a</text></svg>");
             Assert.StartsWith("q\n4 M\n", content);
         }
         {
-            string content = DrawAsItIs(
+            string content = DrawUncut(
                     "<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\" stroke=\"red\" stroke-miterlimit=\"3\">a</text></svg>");
             Assert.Contains("3 M\n", content);
         }
         {
-            string content = DrawAsItIs("<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\">a</text></svg>");
+            string content = DrawUncut("<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\">a</text></svg>");
             Assert.DoesNotContain(" M\n", content);
         }
     }
@@ -1839,8 +1892,8 @@ public class SVGImageTest {
         Assert.DoesNotContain("W\n", DrawInLanguage(
                 "<svg width=\"100\" height=\"100\"><path systemLanguage=\"de\" d=\"M0 0 L900 900\" stroke=\"blue\"/><rect width=\"5\" height=\"5\"/></svg>", "en"));
         // The limits count what is read: the language is known when it is drawn.
-        string nested = "<svg width=\"100\" height=\"100\">" + Repeat("<g systemLanguage=\"de\">", SVGImage.MAX_DEPTH
-                + 1) + Repeat("</g>", SVGImage.MAX_DEPTH + 1) + "</svg>";
+        string nested = "<svg width=\"100\" height=\"100\">" + Repeat("<g systemLanguage=\"de\">", SVGReader.MAX_DEPTH
+                + 1) + Repeat("</g>", SVGReader.MAX_DEPTH + 1) + "</svg>";
         Assert.ThrowsAny<Exception>(() => Parse(nested));
     }
 

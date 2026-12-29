@@ -173,7 +173,7 @@ func TestSVGBlendAStepOfAFilterBlendsItsLayers(t *testing.T) {
 			`<feColorMatrix values="0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0"/>`, []blendmode.BlendMode{"", ""}},
 	} {
 		modes := make([]blendmode.BlendMode, 0)
-		for _, part := range testFilterParts(t, `<filter id="f">`+test.steps+`</filter>`+shape) {
+		for _, part := range testFilterParts(t, `<filter id="f" color-interpolation-filters="sRGB">`+test.steps+`</filter>`+shape) {
 			modes = append(modes, part.blend)
 		}
 		if !slices.Equal(modes, test.want) {
@@ -181,7 +181,7 @@ func TestSVGBlendAStepOfAFilterBlendsItsLayers(t *testing.T) {
 		}
 	}
 	// With what the filter draws, not with what is under the element
-	_, pdf := testFilterPDF(t, `<filter id="f">`+flood+`<feBlend in="SourceGraphic" in2="a" mode="multiply"/></filter>`+
+	_, pdf := testFilterPDF(t, `<filter id="f" color-interpolation-filters="sRGB">`+flood+`<feBlend in="SourceGraphic" in2="a" mode="multiply"/></filter>`+
 		shape, compliance.PDF_1_7)
 	if a, b := strings.Count(pdf, "/CS /DeviceRGB /I true >>"), strings.Count(pdf, "/BM /Multiply "); a != 1 || b != 1 {
 		t.Errorf("%d groups, %d modes, %q", a, b, testMaskForms(pdf))
@@ -190,7 +190,7 @@ func TestSVGBlendAStepOfAFilterBlendsItsLayers(t *testing.T) {
 
 func TestSVGBlendAShadowUnderABlendedElementIsNotCutByIt(t *testing.T) {
 	// The shadow shows through the element that is multiplied with it
-	parts := testFilterParts(t, `<filter id="f"><feFlood flood-color="red" result="a"/><feComposite in="a" `+
+	parts := testFilterParts(t, `<filter id="f" color-interpolation-filters="sRGB"><feFlood flood-color="red" result="a"/><feComposite in="a" `+
 		`in2="SourceAlpha" operator="out" result="b"/><feBlend in="SourceGraphic" in2="b" mode="multiply"/></filter>`+
 		`<rect x="20" y="20" width="60" height="60" filter="url(#f)"/>`)
 	if len(parts) != 2 || parts[0].cut != svgPlaneOut || parts[1].blend != blendmode.Multiply {

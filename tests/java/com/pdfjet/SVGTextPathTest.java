@@ -27,7 +27,7 @@ class SVGTextPathTest {
 
     // Returns the letters of the texts of the SVG image drawn, in Helvetica, by
     // their characters, "a", or "a2" for the second a.
-    private static Map<String, SVGCurve.Letter> letters(String svg) throws Exception {
+    static Map<String, SVGCurve.Letter> letters(String svg) throws Exception {
         SVGImage image = newSVG("<svg width='300' height='300'>" + svg + "</svg>");
         PDF pdf = TestSupport.newPDF();
         image.setFont(TestSupport.helvetica(pdf));
@@ -35,10 +35,14 @@ class SVGTextPathTest {
         Map<String, SVGCurve.Letter> letters = new HashMap<String, SVGCurve.Letter>();
         for (SVGPath path : image.paths) {
             for (SVGText.Run run : path.text.runs) {
-                if (run.curve == null) {
-                    if (!run.text.isEmpty()) {
-                        letters.put(run.text, new SVGCurve.Letter("", (double) run.px, (double) run.py, 1.0, 0.0, 0f));
-                    }
+                if (run.curve == null && !run.text.isEmpty()) {
+                    SVGCurve.Letter letter = new SVGCurve.Letter();
+                    letter.text = "";
+                    letter.x = (double) run.px;
+                    letter.y = (double) run.py;
+                    letters.put(run.text, letter);
+                }
+                if (run.letters == null) {
                     continue;
                 }
                 for (SVGCurve.Letter letter : run.letters) {

@@ -157,12 +157,14 @@ class SVGBlendTest {
 
     private static void assertModes(String steps, BlendMode... modes) throws Exception {
         List<BlendMode> found = new ArrayList<BlendMode>();
-        for (SVGFilterDraw.Part part : SVGFilterTest.parts("<filter id='f'>" + steps + "</filter>" + SHAPE)) {
+        for (SVGFilterDraw.Part part : SVGFilterTest.parts("<filter id='f'" + SRGB + ">" + steps
+                + "</filter>" + SHAPE)) {
             found.add(part.blend);
         }
         assertEquals(Arrays.asList(modes), found, steps);
     }
 
+    private static final String SRGB = " color-interpolation-filters='sRGB'";
     private static final String SHAPE =
             "<rect x='20' y='20' width='60' height='60' fill='#3080c0' filter='url(#f)'/>";
 
@@ -180,8 +182,8 @@ class SVGBlendTest {
         assertModes(flood + multiply + "<feColorMatrix values='0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/>",
                 null, null);
         // With what the filter draws, not with what is under the element
-        String pdf = SVGFilterTest.filterPDF("<filter id='f'>" + flood + multiply + "</filter>" + SHAPE,
-                Compliance.PDF_1_7)[1];
+        String pdf = SVGFilterTest.filterPDF("<filter id='f'" + SRGB + ">" + flood + multiply + "</filter>"
+                + SHAPE, Compliance.PDF_1_7)[1];
         assertEquals(1, count(pdf, "/CS /DeviceRGB /I true >>"));
         assertEquals(1, count(pdf, "/BM /Multiply "));
     }
@@ -189,7 +191,8 @@ class SVGBlendTest {
     @Test
     void aShadowUnderABlendedElementIsNotCutByIt() throws Exception {
         // The shadow shows through the element that is multiplied with it
-        List<SVGFilterDraw.Part> parts = SVGFilterTest.parts("<filter id='f'><feFlood flood-color='red' result='a'/>"
+        List<SVGFilterDraw.Part> parts = SVGFilterTest.parts("<filter id='f'" + SRGB + ">"
+                + "<feFlood flood-color='red' result='a'/>"
                 + "<feComposite in='a' in2='SourceAlpha' operator='out' result='b'/>"
                 + "<feBlend in='SourceGraphic' in2='b' mode='multiply'/></filter>"
                 + "<rect x='20' y='20' width='60' height='60' filter='url(#f)'/>");

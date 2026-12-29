@@ -33,16 +33,35 @@ final class SVGBox {
         return !(x0 < x1 && y0 < y1);
     }
 
+    // Returns true when the other is in the box.
+    boolean contains(SVGBox other) {
+        return other.isEmpty() || other.x0 >= x0 && other.y0 >= y0 && other.x1 <= x1 && other.y1 <= y1;
+    }
+
+    // Returns the smaller of the two. Of an endless one and one that is not a number,
+    // which numbers past the largest make, it is the endless one, as in the other
+    // ports, where Math.min returns the other.
+    static double least(double a, double b) {
+        return (a == Double.NEGATIVE_INFINITY || b == Double.NEGATIVE_INFINITY)
+                ? Double.NEGATIVE_INFINITY : Math.min(a, b);
+    }
+
+    // Returns the larger of the two, as least does the smaller.
+    static double most(double a, double b) {
+        return (a == Double.POSITIVE_INFINITY || b == Double.POSITIVE_INFINITY)
+                ? Double.POSITIVE_INFINITY : Math.max(a, b);
+    }
+
     // Returns the box around both.
     SVGBox with(SVGBox other) {
-        return new SVGBox(Math.min(x0, other.x0), Math.min(y0, other.y0),
-                Math.max(x1, other.x1), Math.max(y1, other.y1));
+        return new SVGBox(least(x0, other.x0), least(y0, other.y0),
+                most(x1, other.x1), most(y1, other.y1));
     }
 
     // Returns what is in both.
     SVGBox within(SVGBox other) {
-        return new SVGBox(Math.max(x0, other.x0), Math.max(y0, other.y0),
-                Math.min(x1, other.x1), Math.min(y1, other.y1));
+        return new SVGBox(most(x0, other.x0), most(y0, other.y0),
+                least(x1, other.x1), least(y1, other.y1));
     }
 
     // Returns the box that much wider on each side.

@@ -10,6 +10,127 @@ using System.Globalization;
 
 namespace PDFjet.NET {
 /// <summary>
+/// The alpha and the color of each step of a gradient, and those before it.
+/// </summary>
+internal sealed class SVGGradientTable {
+    internal int alpha;
+    internal int color;
+    internal int[] alphas;
+    internal int[] colors;
+}
+
+/// <summary>
+/// A gradient, faded.
+/// </summary>
+internal struct SVGGradientKey : IEquatable<SVGGradientKey> {
+    private readonly SVGGradient gradient;
+    private readonly double alpha;
+
+    internal SVGGradientKey(SVGGradient gradient, double alpha) {
+        this.gradient = gradient;
+        this.alpha = alpha;
+    }
+
+    public bool Equals(SVGGradientKey other) {
+        return gradient == other.gradient && alpha == other.alpha;
+    }
+
+    public override bool Equals(Object other) {
+        return other is SVGGradientKey && Equals((SVGGradientKey) other);
+    }
+
+    public override int GetHashCode() {
+        return 31*gradient.GetHashCode() + alpha.GetHashCode();
+    }
+}
+
+/// <summary>
+/// A pattern of a text.
+/// </summary>
+internal struct SVGTextPattern : IEquatable<SVGTextPattern> {
+    private readonly SVGText text;
+    private readonly SVGPatternFill fill;
+
+    internal SVGTextPattern(SVGText text, SVGPatternFill fill) {
+        this.text = text;
+        this.fill = fill;
+    }
+
+    public bool Equals(SVGTextPattern other) {
+        return text == other.text && fill == other.fill;
+    }
+
+    public override bool Equals(Object other) {
+        return other is SVGTextPattern && Equals((SVGTextPattern) other);
+    }
+
+    public override int GetHashCode() {
+        return 31*text.GetHashCode() + fill.GetHashCode();
+    }
+}
+
+/// <summary>
+/// The red, the green and the blue of each pixel of a picture, and their alpha, or
+/// null for one that has none.
+/// </summary>
+internal sealed class SVGPictureSamples {
+    internal byte[] colors = null;
+    internal byte[] alpha = null;
+}
+
+/// <summary>
+/// Adds up pixels of a picture.
+/// </summary>
+internal sealed class SVGPictureSum {
+    private readonly SVGPictureSamples samples;
+    private readonly int width;
+    private readonly int height;
+    private double red;     // Times their alpha
+    private double green;
+    private double blue;
+    private double alpha;
+    private double weight;
+
+    internal SVGPictureSum(SVGPictureSamples samples, int width, int height) {
+        this.samples = samples;
+        this.width = width;
+        this.height = height;
+    }
+
+    internal void Clear() {
+        red = 0.0;
+        green = 0.0;
+        blue = 0.0;
+        alpha = 0.0;
+        weight = 0.0;
+    }
+
+    internal void Add(int x, int y, double by) {
+        int at = Math.Min(y, height - 1)*width + Math.Min(x, width - 1);
+        weight += by;
+        by = by*((samples.alpha != null) ? (double) samples.alpha[at] : 255.0);
+        alpha += by;
+        red += by*(double) samples.colors[3*at];
+        green += by*(double) samples.colors[3*at + 1];
+        blue += by*(double) samples.colors[3*at + 2];
+    }
+
+    // Returns the alpha of what was added, and sets its color.
+    internal int Mean(out int rgb) {
+        rgb = 0;
+        if (!(alpha > 0.0)) {
+            return 0;
+        }
+        rgb = (Level(red) << 16) | (Level(green) << 8) | Level(blue);
+        return SVGRaster.Fixed(alpha/weight/255.0);
+    }
+
+    private int Level(double sum) {
+        return (int) Math.Min(255.0, Math.Floor(sum/alpha + 0.5));
+    }
+}
+
+/// <summary>
 /// Draws what an element draws as pixels, for the filter that blurs it. A PDF
 /// has no blur, so what is blurred is a picture; what is not is drawn as it
 /// always is.
@@ -18,26 +139,29 @@ namespace PDFjet.NET {
 /// A plane holds the pixels of what a filter blurs: its channels are their
 /// alpha, or their alpha, and their red, green and blue times it.
 /// </remarks>
-internal sealed class SVGRaster {
+internal sealed partial class SVGRaster {
     // The whole of a channel or of a coverage.
-    private const int ONE = 65535;
+    internal const int ONE = 65535;
 
     // The most that is done for the filters of an image, about the pixels of
     // all their planes and the edges that cross the rows of these.
     internal const long MAX_WORK = 1000000000;
 
-    private readonly SVGImage image;
+    internal readonly SVGImage image;
     internal readonly int width;
     internal readonly int height;
-    private readonly double[] matrix;       // From the space of the image to the pixels
-    private readonly double scale;          // Of a length by it, on average
+    internal double[] matrix;       // From the space of the image to the pixels
+    internal double scale;          // Of a length by it, on average
     internal double[] unit = {0.0, 0.0};    // Pixels in a unit of the space of the filter
     internal int outerClips = 0;    // The clip paths the element is in, which clip what the filter draws
-    private readonly Dictionary<SVGPath, ushort[]> clips = new Dictionary<SVGPath, ushort[]>();
+    private Dictionary<SVGPath, ushort[]> clips = new Dictionary<SVGPath, ushort[]>();
     private Dictionary<GlyphKey, List<PathOp>> glyphs = new Dictionary<GlyphKey, List<PathOp>>();
     // The planes drawn, of their alpha and in colors
     private readonly Dictionary<SVGPlane, ushort[][]> drawn = new Dictionary<SVGPlane, ushort[][]>();
     private readonly Dictionary<SVGPlane, ushort[][]> drawnInColors = new Dictionary<SVGPlane, ushort[][]>();
+    private int maxTile = 0;        // The most pixels across and down of the tile of a pattern, or 0
+    private int nested = 0;         // How many filters it is in the raster of
+    private Dictionary<SVGPatternFill, Paint> tiles = null;     // The paints of the patterns
     internal bool unread = false;   // A picture is drawn in colors, which are not read
     internal bool spent = false;    // The image has more to draw than MAX_WORK
 
@@ -47,6 +171,16 @@ internal sealed class SVGRaster {
         this.height = height;
         this.matrix = matrix;
         this.scale = scale;
+    }
+
+    // Returns another of the same pixels.
+    private SVGRaster Copy() {
+        return (SVGRaster) MemberwiseClone();
+    }
+
+    // Returns the number of the clip paths.
+    internal static int CountOf(List<SVGPath> clips) {
+        return (clips == null) ? 0 : clips.Count;
     }
 
     // A glyph of a font.
@@ -88,7 +222,7 @@ internal sealed class SVGRaster {
     }
 
     // Counts the work, and returns true when it can be done.
-    private bool Spend(long work) {
+    internal bool Spend(long work) {
         image.filterWork += work;
         if (image.filterWork > MAX_WORK) {
             spent = true;
@@ -97,7 +231,7 @@ internal sealed class SVGRaster {
     }
 
     // Returns an empty plane, of its alpha or in colors.
-    private ushort[][] NewPlane(bool colored) {
+    internal ushort[][] NewPlane(bool colored) {
         ushort[][] plane = new ushort[colored ? 4 : 1][];
         int size = width*height;
         if (!Spend((long) size*plane.Length)) {
@@ -110,60 +244,103 @@ internal sealed class SVGRaster {
     }
 
     // Returns the product of two fractions of ONE.
-    private static int Times(int a, int b) {
+    internal static int Times(int a, int b) {
         return (int) (((long) a*(long) b + ONE/2) / ONE);
     }
 
     // Returns the alpha of a pixel, and its color, not times the alpha.
     private delegate int PaintAt(int x, int y, out int rgb);
 
+    // What gives the alpha and the color of a pixel, and the work of that.
+    private sealed class Paint {
+        internal PaintAt at;
+        internal long cost;
+
+        internal Paint(PaintAt at, long cost) {
+            this.at = at;
+            this.cost = cost;
+        }
+    }
+
     // Returns the paint of one color.
-    private static PaintAt Solid(int c, double alpha) {
+    private static Paint Solid(int c, double alpha) {
         int a = Fixed(alpha);
-        return delegate(int x, int y, out int rgb) {
+        return new Paint(delegate(int x, int y, out int rgb) {
             rgb = c;
             return a;
-        };
+        }, 4);
     }
 
     // Returns the fraction, from 0 to 1, as one of ONE.
-    private static int Fixed(double value) {
-        return (int) Math.Floor(Math.Max(0.0, Math.Min(1.0, value))*(double) ONE + 0.5);
+    internal static int Fixed(double value) {
+        if (!(value > 0.0)) {   // Or none
+            return 0;
+        }
+        return (int) Math.Floor(Math.Min(1.0, value)*(double) ONE + 0.5);
     }
 
     // Draws the paths in the plane, over what is in it.
-    private void Draw(ushort[][] plane, List<SVGPath> paths) {
+    internal void Draw(ushort[][] plane, List<SVGPath> paths) {
         foreach (SVGPath path in paths) {
             if (spent) {
                 return;
             }
-            if (path.group != null) {
+            if (path.blend != null && plane.Length > 1) {
+                DrawBlended(plane, path);
+            } else if (path.group != null) {
                 DrawGroup(plane, path);
             } else if (path.text != null) {
                 DrawText(plane, path);
             } else if (path.picture != null) {
                 DrawPicture(plane, path);
+            } else if (path.knocks && path.fillAlpha < 1f) {
+                // One group, of the fill and the stroke over it
+                SVGPath whole = path.Copy();
+                whole.fillAlpha = 1f;
+                whole.strokeAlpha = 1f;
+                whole.knocks = false;
+                SVGPath group = SVGImage.NewGroup(new List<SVGPath> {whole});
+                group.opacity = path.fillAlpha;
+                DrawGroup(plane, group);
             } else {
                 DrawPath(plane, path);
             }
         }
     }
 
-    // Draws a group, faded by its opacity and its mask. A filter in what a
-    // filter blurs is left out.
-    private void DrawGroup(ushort[][] plane, SVGPath path) {
-        ushort[][] group = NewPlane(plane.Length > 1);
-        List<SVGPath> paths = path.group;
-        if (path.filter != null) {
-            paths = SVGRecoloring.Paths(image.Recoloring(path.filter.recolor), paths);
+    // Draws the path mixed with what is in the plane by its blend mode.
+    private void DrawBlended(ushort[][] plane, SVGPath path) {
+        ushort[][] own = NewPlane(true);
+        ushort[][] mixed = NewPlane(true);
+        SVGPath whole = path.Copy();
+        whole.blend = null;
+        Draw(own, new List<SVGPath> {whole});
+        if (spent || unread) {
+            return;
         }
-        Draw(group, paths);
+        SVGPixelFilter.Blend(mixed, own, plane, path.blend);
+        mixed.CopyTo(plane, 0);
+    }
+
+    // Draws a group, faded by its opacity and its mask, or what its filter draws
+    // of it.
+    private void DrawGroup(ushort[][] plane, SVGPath path) {
+        ushort[][] group;
+        if (path.filter != null) {
+            group = DrawFiltered(path);
+            if (group == null) {
+                return;
+            }
+        } else {
+            group = NewPlane(plane.Length > 1);
+            Draw(group, path.group);
+        }
         ushort[][] mask = null;
         if (path.mask != null) {
             mask = NewPlane(!path.maskAlpha);
             int outer = outerClips;
             outerClips = 0;     // The paths of a mask have its clip paths alone
-            Draw(mask, path.mask);
+            Draw(mask, image.MaskOf(path));
             outerClips = outer;
         }
         if (spent) {
@@ -192,6 +369,129 @@ internal sealed class SVGRaster {
         }
     }
 
+    // Returns what the filter of the path draws, or null for nothing.
+    private ushort[][] DrawFiltered(SVGPath path) {
+        SVGElementFilter element = path.filter;
+        double[] inverse = FiniteInverse(element.matrix);
+        if (inverse == null || element.filter.steps.Count == 0) {
+            return null;
+        }
+        SVGBox bounds = image.Extent(path.group, inverse, false).With(
+                image.Extent(element.unpainted, inverse, false));
+        if (bounds.x0 > bounds.x1) {
+            if (!element.filter.userSpace) {
+                return null;
+            }
+            bounds = new SVGBox(0.0, 0.0, 0.0, 0.0);
+        }
+        double[] m = SVGState.Multiply(matrix, element.matrix);
+        SVGBox region;
+        bool ok = element.filter.RegionOf(element, bounds, out region);
+        if (element.filter.unbounded) {     // Farther than a filter in it can bring it back from
+            region = new SVGBox(0.0, 0.0, (double) width, (double) height).Wider(
+                    (double) width, (double) height).Around(SVGGradient.Inverse(m));
+        }
+        int outer = outerClips;
+        int count = CountOf(path.clips);
+        outerClips = Math.Max(outer, count);    // They clip what the filter draws
+        ushort[][] group = null;
+        if (ok) {
+            if (m[1] == 0.0 && m[2] == 0.0 && m[0] > 0.0 && m[3] > 0.0 && Shows(region.Around(m))) {
+                group = Filtered(element, path.group, bounds, region);
+            } else {
+                group = FilteredApart(path, bounds, region);
+            }
+        }
+        outerClips = outer;
+        if (group == null || spent) {
+            return null;
+        }
+        for (int i = Math.Min(outer, count); i < count; i++) {
+            ushort[] cover = ClipCover(path.clips[i]);
+            if (spent) {
+                return null;
+            }
+            SVGPixelFilter.Keep(group, cover);
+        }
+        return group;
+    }
+
+    // Returns true when the box, of its pixels, is in the raster.
+    private bool Shows(SVGBox box) {
+        return box.x0 >= -0.01 && box.y0 >= -0.01 && box.x1 <= (double) width + 0.01
+                && box.y1 <= (double) height + 0.01;
+    }
+
+    // Returns what the filter of the path draws, as Filtered does, of an element
+    // that is turned, whose filter works along the axes of the element, or that is
+    // not all in the raster, where the filter can move what is outside it: drawn
+    // in a raster of its own, upright, and the pixels taken from there.
+    private ushort[][] FilteredApart(SVGPath path, SVGBox bounds, SVGBox region) {
+        SVGElementFilter element = path.filter;
+        double[] m = SVGState.Multiply(matrix, element.matrix);
+        double[] inverse = FiniteInverse(m);
+        double[] toImage = FiniteInverse(element.matrix);
+        if (inverse == null || toImage == null || !(scale > 0.0)) {
+            return null;
+        }
+        // What is farther out than the raster is large is not seen
+        SVGBox all = new SVGBox(0.0, 0.0, (double) width, (double) height);
+        SVGBox box = region.Within(all.Wider((double) width, (double) height).Around(inverse));
+        SVGBox source = image.Extent(path.group, toImage, true);
+        box = box.Within(element.filter.DrawnBox(element, bounds, source,
+                1.0/SVGCurve.Distance(m[0], m[1]), 1.0/SVGCurve.Distance(m[2], m[3])));
+        if (box.IsEmpty()) {
+            return null;
+        }
+        int planes = (4*(3 + element.filter.steps.Count + SVGImage.Nesting(path.group))) << Math.Min(8, nested + 1);
+        SVGRaster own = image.RasterOf(path, box, 1.0/scale, 64L*planes + element.filter.Cost(), planes);
+        if (own == null) {
+            return null;
+        }
+        own.nested = nested + 1;
+        own.glyphs = glyphs;
+        own.maxTile = maxTile;
+        SVGBox whole = element.filter.unbounded ? box : region;
+        ushort[][] drawn = own.Filtered(element, path.group, bounds, whole);
+        spent = spent || own.spent;
+        unread = unread || own.unread;
+        if (drawn == null || spent || unread) {
+            return null;
+        }
+        ushort[][] plane = NewPlane(true);
+        double[] to = FiniteInverse(matrix);
+        if (to == null || !Spend(20L*width*height)) {
+            return null;
+        }
+        to = SVGState.Multiply(own.matrix, to);
+        for (int i = 0; i < plane[0].Length; i++) {
+            double dx = (double) (i%width) + 0.5;
+            double dy = (double) (i/width) + 0.5;
+            double x = to[0]*dx + to[2]*dy + to[4] - 0.5;
+            double y = to[1]*dx + to[3]*dy + to[5] - 0.5;
+            if (!(x > -1.0 && y > -1.0 && x < (double) own.width && y < (double) own.height)) {
+                continue;
+            }
+            double left = Math.Floor(x);
+            double top = Math.Floor(y);
+            x = x - left;
+            y = y - top;
+            for (int k = 0; k < 4; k++) {
+                double value = 0.0;
+                for (int corner = 0; corner < 4; corner++) {
+                    double weight = ((corner & 1) == 0 ? 1.0 - x : x)*(corner < 2 ? 1.0 - y : y);
+                    int column = (int) left + (corner & 1);
+                    int row = (int) top + (corner >> 1);
+                    if (column >= 0 && row >= 0 && column < own.width && row < own.height) {
+                        value += weight*(double) drawn[k][row*own.width + column];
+                    }
+                }
+                plane[k][i] = (ushort) Math.Floor(value + 0.5);
+            }
+        }
+        return plane;
+    }
+
     // Draws the fill and the stroke of a path.
     private void DrawPath(ushort[][] plane, SVGPath path) {
         for (int pass = 0; pass < 2; pass++) {
@@ -199,10 +499,10 @@ internal sealed class SVGRaster {
                 if (path.fill == Color.transparent) {
                     continue;
                 }
-                PaintAt paint = PaintOf(path.fill, path.fillAlpha, path.gradient, path.pattern);
+                Paint paint = PaintOf(path.fill, path.fillAlpha, path.gradient, path.pattern);
                 Fill(plane, Polygons(path.operations, SVGState.IDENTITY), path.evenOdd, path.clips, outerClips, paint);
             } else if (path.stroke != Color.transparent) {
-                PaintAt paint = PaintOf(path.stroke, path.strokeAlpha, path.strokeGradient, path.strokePattern);
+                Paint paint = PaintOf(path.stroke, path.strokeAlpha, path.strokeGradient, path.strokePattern);
                 Pen pen = new Pen();
                 pen.width = (double) path.strokeWidth;
                 pen.lineCap = path.lineCap;
@@ -215,15 +515,34 @@ internal sealed class SVGRaster {
                     }
                     pen.phase = (double) SVGImage.DashPhase(path);
                 }
-                Fill(plane, Strokes(path.operations, SVGState.IDENTITY, pen), false, path.clips, outerClips, paint);
+                SVGRaster drawn = this;
+                double[] m = SVGState.IDENTITY;
+                if (path.pen != null) {
+                    // The path goes through the inverse of the pen's matrix, and the stroke back
+                    double[] turned = {path.pen[0], path.pen[1], path.pen[2], path.pen[3], 0.0, 0.0};
+                    double[] inverse = FiniteInverse(turned);
+                    if (inverse != null) {
+                        drawn = Copy();
+                        drawn.matrix = SVGState.Multiply(matrix, turned);
+                        drawn.scale = scale*SVGImage.LargestScale(turned);
+                        m = inverse;
+                    }
+                }
+                List<Dot[]> polygons = drawn.Strokes(path.operations, m, pen);
+                spent = spent || drawn.spent;
+                Fill(plane, polygons, false, path.clips, outerClips, paint);
             }
         }
     }
 
     // Returns the paint of a fill or a stroke: its color, its gradient, or the
     // mean of what its pattern draws.
-    private PaintAt PaintOf(int c, float alpha, SVGGradientFill gradient, SVGPatternFill pattern) {
+    private Paint PaintOf(int c, float alpha, SVGGradientFill gradient, SVGPatternFill pattern) {
         if (pattern != null) {
+            Paint tile = TilePaint(pattern, (double) alpha);
+            if (tile != null) {
+                return tile;
+            }
             double meanAlpha;
             int mean = MeanOf(pattern, out meanAlpha);
             return Solid(mean, (double) alpha*meanAlpha);
@@ -232,6 +551,149 @@ internal sealed class SVGRaster {
             return GradientPaint(gradient, (double) alpha);
         }
         return Solid(c, (double) alpha);
+    }
+
+    // The most pixels across and down of a tile drawn here.
+    private const int MAX_TILE_PIXELS = 1024;
+
+    // Returns the paint of a pattern: the pixels of its tile, or null for one so
+    // small that its mean is drawn.
+    private Paint TilePaint(SVGPatternFill f, double alpha) {
+        Paint paint;
+        if (tiles == null || !tiles.TryGetValue(f, out paint)) {
+            if (tiles == null || tiles.Count == MAX_CLIP_PLANES) {
+                tiles = new Dictionary<SVGPatternFill, Paint>();
+            }
+            paint = DrawnTile(f);
+            tiles[f] = paint;
+        }
+        if (paint == null) {
+            return null;
+        }
+        int faded = Fixed(alpha);
+        PaintAt at = paint.at;
+        return new Paint(delegate(int x, int y, out int rgb) {
+            return Times(at(x, y, out rgb), faded);
+        }, paint.cost);
+    }
+
+    // Draws the tile of a pattern, and returns the paint of it.
+    private Paint DrawnTile(SVGPatternFill f) {
+        double[] m = SVGState.Multiply(matrix, f.matrix);
+        double[] inverse = FiniteInverse(m);
+        double[] cell = f.cell;
+        double[] t = f.tile.matrix;
+        double across = cell[2]*SVGCurve.Distance(m[0], m[1]);
+        double down = cell[3]*SVGCurve.Distance(m[2], m[3]);
+        if (inverse == null || !(across >= 2.0 && down >= 2.0) || !(across < 1e9 && down < 1e9)) {
+            return null;
+        }
+        double most = (double) ((maxTile == 0) ? MAX_TILE_PIXELS : maxTile);
+        if (maxTile == 0 && (across > most || down > most)) {   // In a tile they would be kept for each level
+            // Larger than its pixels here: the cells that are seen, as large as they are
+            SVGBox shown = new SVGBox(0.0, 0.0, (double) width, (double) height).Around(inverse);
+            double x0 = Math.Floor((shown.x0 - cell[0])/cell[2]);
+            double y0 = Math.Floor((shown.y0 - cell[1])/cell[3]);
+            double x1 = Math.Ceiling((shown.x1 - cell[0])/cell[2]);
+            double y1 = Math.Ceiling((shown.y1 - cell[1])/cell[3]);
+            if ((x1 - x0)*(y1 - y0) <= MAX_SHOWN_CELLS) {
+                return DrawnCells(f, m, (int) (x1 - x0), (int) (y1 - y0), x0, y0,
+                        shown.Wider(cell[2]/across, cell[3]/down));
+            }
+        }
+        int w = Math.Max(1, (int) Math.Ceiling(Math.Min(across, most)));
+        int h = Math.Max(1, (int) Math.Ceiling(Math.Min(down, most)));
+        double sx = (double) w/(t[0]*cell[2]);
+        double sy = (double) h/(t[3]*cell[3]);
+        SVGRaster part = new SVGRaster(image, w, h, new double[] {
+            sx, 0.0, 0.0, sy, -((t[0]*cell[0] + t[4])*sx), -((t[3]*cell[1] + t[5])*sy)}, Math.Sqrt(sx*sy));
+        part.glyphs = glyphs;
+        part.nested = nested;
+        part.maxTile = Math.Max(64, (int) most/2);      // Of those in it
+        ushort[][] plane = part.NewPlane(true);
+        part.Draw(plane, SVGImage.Chosen(f.tile.paths));
+        spent = spent || part.spent;
+        unread = unread || part.unread;
+        if (spent || unread) {
+            return null;
+        }
+        return new Paint(delegate(int px, int py, out int rgb) {
+            double dx = (double) px + 0.5;
+            double dy = (double) py + 0.5;
+            double x = (inverse[0]*dx + inverse[2]*dy + inverse[4] - cell[0])/cell[2];
+            double y = (inverse[1]*dx + inverse[3]*dy + inverse[5] - cell[1])/cell[3];
+            int column = Math.Min(w - 1, (int) ((x - Math.Floor(x))*(double) w));
+            int row = Math.Min(h - 1, (int) ((y - Math.Floor(y))*(double) h));
+            return ColorAt(plane, row*w + column, out rgb);
+        }, 20);
+    }
+
+    // Returns the alpha of a pixel of the plane, and its color.
+    private static int ColorAt(ushort[][] plane, int i, out int rgb) {
+        rgb = 0;
+        long alpha = plane[0][i];
+        if (alpha == 0) {
+            return 0;
+        }
+        for (int k = 1; k < 4; k++) {
+            rgb = (rgb << 8) | (int) Math.Min(255L, ((long) plane[k][i]*255 + alpha/2)/alpha);
+        }
+        return (int) alpha;
+    }
+
+    // The most cells of a pattern that are drawn one by one.
+    private const double MAX_SHOWN_CELLS = 9.0;
+
+    // Draws the cells of the pattern, that many across and down from the one of
+    // the column and the row, in the box that is shown, in the pixels of the
+    // raster, and returns the paint of them.
+    private Paint DrawnCells(SVGPatternFill f, double[] m, int columns, int rows, double column, double row,
+            SVGBox shown) {
+        double[] toTile = FiniteInverse(f.tile.matrix);
+        if (toTile == null) {
+            return null;
+        }
+        ushort[][] plane = NewPlane(true);
+        for (int i = 0; i < columns*rows && !spent; i++) {
+            double x = (column + (double) (i%columns))*f.cell[2];
+            double y = (row + (double) (i/columns))*f.cell[3];
+            SVGRaster part = Copy();
+            part.matrix = SVGState.Multiply(
+                    SVGState.Multiply(m, new double[] {1.0, 0.0, 0.0, 1.0, x, y}), toTile);
+            double[] n = part.matrix;
+            part.scale = Math.Sqrt(Math.Abs(n[0]*n[3] - n[1]*n[2]));
+            part.outerClips = 0;
+            part.tiles = null;
+            part.clips = new Dictionary<SVGPath, ushort[]>();
+            part.maxTile = Math.Max(64, ((maxTile == 0) ? MAX_TILE_PIXELS : maxTile)/2);
+            ushort[][] drawn = part.NewPlane(true);
+            part.Draw(drawn, SVGImage.Chosen(f.tile.paths));
+            spent = spent || part.spent;
+            unread = unread || part.unread;
+            if (spent || unread) {
+                return null;
+            }
+            double left = f.cell[0] + x;
+            double top = f.cell[1] + y;
+            SVGBox box = new SVGBox(left, top, left + f.cell[2], top + f.cell[3]).Within(shown);
+            if (box.IsEmpty()) {
+                continue;
+            }
+            SVGPath cell = new SVGPath();
+            cell.operations = box.Operations(f.matrix);
+            ushort[] cover = ClipCover(cell);
+            if (spent) {
+                break;
+            }
+            SVGPixelFilter.Keep(drawn, cover);
+            SVGPixelFilter.Over(plane, drawn);
+        }
+        if (spent) {
+            return null;
+        }
+        return new Paint(delegate(int px, int py, out int rgb) {
+            return ColorAt(plane, py*width + px, out rgb);
+        }, 20);
     }
 
     // How many pixels across and down the mean of a tile is taken of.
@@ -245,7 +707,6 @@ internal sealed class SVGRaster {
             alpha = f.meanAlpha;
             return f.mean;
         }
-        f.averaged = true;
         double[] cell = f.cell;
         double[] t = f.tile.matrix;
         double across = t[0]*cell[2]/(double) MEAN_SIZE;
@@ -265,6 +726,7 @@ internal sealed class SVGRaster {
         if (part.spent) {
             return Color.black;
         }
+        f.averaged = true;
         long[] sums = new long[4];
         for (int k = 0; k < 4; k++) {
             foreach (ushort value in plane[k]) {
@@ -288,15 +750,19 @@ internal sealed class SVGRaster {
         return from + part*(to - from);
     }
 
-    // Returns the paint of a gradient.
-    private PaintAt GradientPaint(SVGGradientFill f, double alpha) {
-        SVGGradient g = f.gradient;
-        double[] inverse = FiniteInverse(SVGState.Multiply(matrix, f.matrix));
-        if (inverse == null || g == null) {
-            return Solid(Color.black, 0.0);
-        }
+    // How many of the tables of gradients are kept.
+    private const int MAX_GRADIENT_TABLES = 256;
+
+    // Works out the steps of a gradient.
+    private SVGGradientTable GradientTable(SVGGradient g, double alpha) {
+        SVGGradientTable table = new SVGGradientTable();
         int[] alphas = new int[GRADIENT_STEPS + 1];
         int[] colors = new int[GRADIENT_STEPS + 1];
+        table.alphas = alphas;
+        table.colors = colors;
+        Spend(20L*GRADIENT_STEPS);
+        table.alpha = Fixed(alpha*g.stops[0].opacity);
+        table.color = g.stops[0].color & 0xFFFFFF;
         int next = 0;   // The first stop after the step
         for (int i = 0; i < colors.Length; i++) {
             double t = (double) i / (double) GRADIENT_STEPS;
@@ -315,9 +781,28 @@ internal sealed class SVGRaster {
                 colors[i] = (colors[i] << 8) | (int) Math.Floor(value + 0.5);
             }
         }
+        return table;
+    }
+
+    // Returns the paint of a gradient.
+    private Paint GradientPaint(SVGGradientFill f, double alpha) {
+        SVGGradient g = f.gradient;
+        double[] inverse = FiniteInverse(SVGState.Multiply(matrix, f.matrix));
+        if (inverse == null || g == null) {
+            return Solid(Color.black, 0.0);
+        }
+        SVGGradientKey key = new SVGGradientKey(g, alpha);
+        SVGGradientTable table;
+        if (image.gradientTables == null || !image.gradientTables.TryGetValue(key, out table)) {
+            table = GradientTable(g, alpha);
+            if (image.gradientTables == null || image.gradientTables.Count >= MAX_GRADIENT_TABLES) {
+                image.gradientTables = new Dictionary<SVGGradientKey, SVGGradientTable>();
+            }
+            image.gradientTables[key] = table;
+        }
         // The gradient from 0 to 1, without its copies
         double[] c = f.coords;
-        return delegate(int px, int py, out int rgb) {
+        return new Paint(delegate(int px, int py, out int rgb) {
             double dx = (double) px + 0.5;
             double dy = (double) py + 0.5;
             double x = inverse[0]*dx + inverse[2]*dy + inverse[4];
@@ -347,10 +832,14 @@ internal sealed class SVGRaster {
                     }
                 }
             }
-            int i = (int) Math.Floor(Math.Max(0.0, Math.Min(1.0, t))*(double) GRADIENT_STEPS + 0.5);
-            rgb = colors[i];
-            return alphas[i];
-        };
+            if (t < 0.0) {  // Several stops can be at 0, the first of them for what is before it
+                rgb = table.color;
+                return table.alpha;
+            }
+            int i = (int) Math.Floor(Math.Min(1.0, t)*(double) GRADIENT_STEPS + 0.5);
+            rgb = table.colors[i];
+            return table.alphas[i];
+        }, g.radial ? 40 : 20);
     }
 
     // Returns the inverse of the matrix, or null for one that has none, or whose
@@ -410,43 +899,65 @@ internal sealed class SVGRaster {
         return r + low*dr >= 0.0;
     }
 
-    // Draws the picture of an image element. Its colors are not read, only its
-    // alpha.
-    private void DrawPicture(ushort[][] plane, SVGPath path) {
-        if (plane.Length > 1) {
-            unread = true;
-            return;
-        }
+    // How many pixels of a picture that is made smaller are read for one, across
+    // and down.
+    private const double PICTURE_GRID = 8.0;
+
+    // Draws the picture of an image element. The colors of a JPEG are not read.
+    internal void DrawPicture(ushort[][] plane, SVGPath path) {
         int alpha = Fixed((double) path.fillAlpha);
-        PaintAt paint = delegate(int px, int py, out int rgb) {
-            rgb = 0;
-            return alpha;
-        };
+        Paint paint = Solid(Color.black, (double) path.fillAlpha);
         ImageData data = path.picture.data;
-        if (data.alpha != null) {
-            if (!Spend((long) data.pixelWidth*data.pixelHeight)) {
+        bool colored = plane.Length > 1;
+        if (colored || data.alpha != null || data.colorKeyMask != null) {
+            SVGPictureSamples pixels = SamplesOf(data);
+            if (pixels == null) {
+                unread = unread || colored;
                 return;
             }
-            byte[] samples;
-            bool exact;
-            try {
-                samples = Decompressor.InflateExact(data.alpha, data.pixelWidth*data.pixelHeight, out exact);
-            } catch (Exception) {
+            double[] m = SVGState.Multiply(matrix, path.picture.matrix);
+            double[] inverse = FiniteInverse(m);
+            if (inverse == null) {
                 return;
             }
-            double[] inverse = FiniteInverse(SVGState.Multiply(matrix, path.picture.matrix));
-            if (!exact || inverse == null) {
+            double w = (double) data.pixelWidth;
+            double h = (double) data.pixelHeight;
+            // The pixels of the picture in one of these, across and down
+            double across = SVGBox.Most(Math.Abs(inverse[0]), Math.Abs(inverse[2]))*w;
+            double down = SVGBox.Most(Math.Abs(inverse[1]), Math.Abs(inverse[3]))*h;
+            int columns = (int) Math.Max(1.0, Math.Min(PICTURE_GRID, Math.Ceiling(across - 0.001)));
+            int rows = (int) Math.Max(1.0, Math.Min(PICTURE_GRID, Math.Ceiling(down - 0.001)));
+            double area = Math.Abs(m[0]*m[3] - m[1]*m[2]);
+            if (!Spend(8L*(columns*rows + 3)*(long) Math.Min(area, (double) (width*height)))) {
                 return;
             }
-            paint = delegate(int px, int py, out int rgb) {
-                double dx = (double) px + 0.5;
-                double dy = (double) py + 0.5;
-                double x = (inverse[0]*dx + inverse[2]*dy + inverse[4])*(double) data.pixelWidth;
-                double y = (inverse[1]*dx + inverse[3]*dy + inverse[5])*(double) data.pixelHeight;
-                int column = (int) Math.Max(0.0, Math.Min((double) (data.pixelWidth - 1), Math.Floor(x)));
-                int row = (int) Math.Max(0.0, Math.Min((double) (data.pixelHeight - 1), Math.Floor(y)));
-                rgb = 0;
-                return Times(alpha, samples[row*data.pixelWidth + column]*257);
+            SVGPictureSum sum = new SVGPictureSum(pixels, data.pixelWidth, data.pixelHeight);
+            paint.at = delegate(int px, int py, out int rgb) {
+                sum.Clear();
+                for (int row = 0; row < rows; row++) {
+                    for (int column = 0; column < columns; column++) {
+                        double dx = (double) px + ((double) column + 0.5)/(double) columns;
+                        double dy = (double) py + ((double) row + 0.5)/(double) rows;
+                        double x = (inverse[0]*dx + inverse[2]*dy + inverse[4])*w;
+                        double y = (inverse[1]*dx + inverse[3]*dy + inverse[5])*h;
+                        if (columns*rows > 1 || !data.interpolated) {   // Or as it is
+                            sum.Add((int) Math.Floor(Math.Max(0.0, Math.Min(w, x))),
+                                    (int) Math.Floor(Math.Max(0.0, Math.Min(h, y))), 1.0);
+                            continue;
+                        }
+                        x = Math.Max(0.0, Math.Min(w, x) - 0.5);
+                        y = Math.Max(0.0, Math.Min(h, y) - 0.5);
+                        int left = (int) Math.Floor(x);
+                        int top = (int) Math.Floor(y);
+                        x = x - (double) left;
+                        y = y - (double) top;
+                        sum.Add(left, top, (1.0 - x)*(1.0 - y));
+                        sum.Add(left + 1, top, x*(1.0 - y));
+                        sum.Add(left, top + 1, (1.0 - x)*y);
+                        sum.Add(left + 1, top + 1, x*y);
+                    }
+                }
+                return Times(alpha, sum.Mean(out rgb));
             };
         }
         Fill(plane, Polygons(path.operations, SVGState.IDENTITY), false, path.clips, outerClips, paint);
@@ -462,6 +973,7 @@ internal sealed class SVGRaster {
             if (SVGText.Text(run).Length == 0 || !(run.fontSize > 0f) || run.invisible) {
                 continue;
             }
+            FillLines(plane, path, run, SVGText.UNDERLINE | SVGText.OVERLINE);
             for (int pass = 0; pass < 2; pass++) {
                 if ((pass == 0) != run.strokeFirst) {
                     if (run.fill == Color.transparent) {
@@ -474,8 +986,15 @@ internal sealed class SVGRaster {
                     if (run.fillGradient != null) {
                         gradient = text.Gradient(run.fillGradient, ref c, ref alpha, 0.0, ref pieces);
                     }
+                    SVGPatternFill pattern = run.fillPattern;
+                    if (pattern != null) {
+                        pattern = PatternOf(text, pattern);
+                        if (pattern == null) {
+                            continue;
+                        }
+                    }
                     FillGlyphs(plane, text, run, null, path.clips, outerClips,
-                            PaintOf(c, alpha, gradient, run.fillPattern));
+                            PaintOf(c, alpha, gradient, pattern));
                 } else if (run.stroke != Color.transparent) {
                     Pen pen = new Pen();
                     pen.width = (double) run.strokeWidth*size;
@@ -489,17 +1008,61 @@ internal sealed class SVGRaster {
                         gradient = text.Gradient(run.strokeGradient, ref c, ref alpha,
                                 SVGImage.StrokeReach(run.strokeWidth, run.miterLimit), ref pieces);
                     }
+                    SVGPatternFill pattern = run.strokePattern;
+                    if (pattern != null) {
+                        pattern = PatternOf(text, pattern);
+                        if (pattern == null) {
+                            continue;
+                        }
+                    }
                     FillGlyphs(plane, text, run, pen, path.clips, outerClips,
-                            PaintOf(c, alpha, gradient, run.strokePattern));
+                            PaintOf(c, alpha, gradient, pattern));
                 }
+            }
+            FillLines(plane, path, run, SVGText.LINE_THROUGH);
+        }
+    }
+
+    // Returns the pattern in the box of the text, made once for its runs, or null
+    // for one that draws nothing.
+    private SVGPatternFill PatternOf(SVGText text, SVGPatternFill f) {
+        SVGTextPattern key = new SVGTextPattern(text, f);
+        SVGPatternFill pattern;
+        if (image.textPatterns == null || !image.textPatterns.TryGetValue(key, out pattern)) {
+            if (image.textPatterns == null || image.textPatterns.Count >= MAX_GRADIENT_TABLES) {
+                image.textPatterns = new Dictionary<SVGTextPattern, SVGPatternFill>();
+            }
+            pattern = text.Pattern(f);
+            image.textPatterns[key] = pattern;
+        }
+        return pattern;
+    }
+
+    // Fills the lines of the kinds that are in another color than the run.
+    private void FillLines(ushort[][] plane, SVGPath path, SVGText.Run run, int kinds) {
+        if (run.lines == null) {
+            return;
+        }
+        foreach (SVGTextLine line in run.lines) {
+            if (!line.own && (line.kinds & kinds) != 0 && line.fill != Color.transparent) {
+                Fill(plane, Polygons(run.LinesOf(line, kinds), path.text.matrix), false, path.clips, outerClips,
+                        PaintOf(line.fill, line.alpha, null, null));
             }
         }
     }
 
+    // The work of a glyph besides its points and pixels.
+    private const int GLYPH_COST = 2000;
+
     // Fills the glyphs of a run, or strokes them with the pen: the outline of
     // each, with the matrix from it to the space of the image.
     private void FillGlyphs(ushort[][] plane, SVGText text, SVGText.Run run, Pen pen,
-            List<SVGPath> clips, int outer, PaintAt paint) {
+            List<SVGPath> clips, int outer, Paint paint) {
+        List<PathOp> lines = run.OwnLines();
+        if (lines.Count > 0) {
+            Fill(plane, (pen != null) ? Strokes(lines, text.matrix, pen) : Polygons(lines, text.matrix),
+                    false, clips, outer, paint);
+        }
         Font font = run.font;
         if (font.isCoreFont || font.isCJK || font.program == null) {
             return;
@@ -511,7 +1074,7 @@ internal sealed class SVGRaster {
             return;
         }
         List<SVGLetter> letters = run.letters;
-        if (run.curve == null) {
+        if (letters == null) {
             float x = run.px;
             List<String> clusters = SVGText.Run.Clusters(SVGText.Text(run));
             letters = new List<SVGLetter>(clusters.Count);
@@ -530,20 +1093,40 @@ internal sealed class SVGRaster {
             double[] at = SVGState.Multiply(text.matrix, letter.Matrix());
             double along = 0.0;
             String str = letter.text;
+            int[] codePoints = new int[str.Length];
+            int[] gids = new int[str.Length];
+            int count = 0;
+            bool marked = false;
             for (int i = 0; i < str.Length; i += Util.CharCount(str, i)) {
                 int c = Util.CodePointAt(str, i);
                 if (Font.IsJoinerOrRLM(c) || c == 0xFEFF || Font.IsIgnorable(c)) {
                     continue;
                 }
-                int gid = Page.GlyphOf(font, c);
+                codePoints[count] = c;
+                gids[count++] = Page.GlyphOf(font, c);
+                marked = marked || Page.IsMark(c);
+            }
+            int[] offsets = null;
+            if (marked && font.gpos != null) {
+                offsets = Page.MarkOffsets(font, codePoints, gids, count);
+            }
+            double em = size/(double) font.unitsPerEm;
+            for (int i = 0; i < count; i++) {
+                double dx = along;
+                double dy = 0.0;
+                if (offsets != null) {
+                    dx += (double) offsets[2*i]*em;
+                    dy = -((double) offsets[2*i + 1]*em);
+                }
                 double[] m = SVGState.Multiply(at, SVGState.Multiply(
-                        new double[] {size, 0.0, 0.0, -size, along, 0.0}, outline.MatrixOf(gid)));
-                List<PathOp> operations = Glyph(font, outline, gid);
+                        new double[] {size, 0.0, 0.0, -size, dx, dy}, outline.MatrixOf(gids[i])));
+                Spend(GLYPH_COST);
+                List<PathOp> operations = Glyph(font, outline, gids[i]);
                 if (operations.Count > 0) {
                     Fill(plane, (pen != null) ? Strokes(operations, m, pen) : Polygons(operations, m),
                             false, clips, outer, paint);
                 }
-                along += (double) font.AdvanceWidthOf(c)*size/(double) font.unitsPerEm;
+                along += (double) font.AdvanceWidthOf(codePoints[i])*size/(double) font.unitsPerEm;
             }
         }
     }
@@ -555,7 +1138,7 @@ internal sealed class SVGRaster {
         if (glyphs.TryGetValue(key, out operations)) {
             return operations;
         }
-        SVGImage.Builder b = new SVGImage.Builder();
+        SVGReader.Builder b = new SVGReader.Builder();
         String operators;
         try {
             operators = outline.Outline(gid).operators;
@@ -592,7 +1175,7 @@ internal sealed class SVGRaster {
     private static readonly char[] SPACES = {' ', '\n', '\r', '\t'};
 
     // A subpath as points.
-    private sealed class Flattened {
+    internal sealed class Flattened {
         internal readonly List<Dot> points = new List<Dot>();
         // The point is one of the path, not one between those of a curve
         internal readonly List<bool> corner = new List<bool>();
@@ -614,8 +1197,8 @@ internal sealed class SVGRaster {
 
     // How far a curve is from its chords, of one of its coordinates.
     private static double Bend(double bend, double p0, double p1, double p2, double p3) {
-        bend = Math.Max(bend, Math.Abs(p0 - 2.0*p1 + p2));
-        return Math.Max(bend, Math.Abs(p1 - 2.0*p2 + p3));
+        bend = SVGBox.Most(bend, Math.Abs(p0 - 2.0*p1 + p2));
+        return SVGBox.Most(bend, Math.Abs(p1 - 2.0*p2 + p3));
     }
 
     // Returns the subpaths of the operations as points, the matrix taking them
@@ -689,13 +1272,18 @@ internal sealed class SVGRaster {
     }
 
     // What a path is stroked with, in the space of the image.
-    private sealed class Pen {
+    internal sealed class Pen {
         internal double width = 0.0;
         internal CapStyle lineCap = CapStyle.BUTT;
         internal JoinStyle lineJoin = JoinStyle.MITER;
         internal double miterLimit = 0.0;
         internal double[] dashes = null;
         internal double phase = 0.0;
+        // The sum of the dashes, the one a subpath starts in and what is left of it
+        internal bool started = false;
+        internal double sum = 0.0;
+        internal double left = 0.0;
+        internal int first = 0;
     }
 
     // Adds the polygon, the same way round as the others.
@@ -718,7 +1306,7 @@ internal sealed class SVGRaster {
 
     // Adds a circle of the radius around the point.
     private void AddRound(List<Dot[]> polygons, Dot p, double radius) {
-        SVGImage.Builder b = new SVGImage.Builder();
+        SVGReader.Builder b = new SVGReader.Builder();
         b.Ellipse(p.x, p.y, radius, radius);
         foreach (Flattened subpath in Flatten(b.operations, SVGState.IDENTITY)) {
             AddPolygon(polygons, subpath.points.ToArray());
@@ -880,13 +1468,14 @@ internal sealed class SVGRaster {
 
     // Returns the dashes of the subpath, or the subpath itself without dashes,
     // or with ones too short to be seen.
-    private List<Flattened> Dashed(Pen pen, Flattened subpath) {
-        double sum = 0.0;
-        if (pen.dashes != null) {
+    internal List<Flattened> Dashed(Pen pen, Flattened subpath) {
+        if (!pen.started && pen.dashes != null) {
+            pen.sum = 0.0;      // As a subpath before may have been left without dashes
             foreach (double length in pen.dashes) {
-                sum += length;
+                pen.sum += length;
             }
         }
+        double sum = pen.sum;
         if (pen.dashes == null || !(sum*scale >= 0.5)) {
             return new List<Flattened> {subpath};
         }
@@ -897,12 +1486,19 @@ internal sealed class SVGRaster {
         DashState dash = new DashState();
         dash.dashes = pen.dashes;
         dash.sum = sum;
-        double left = pen.phase - Math.Floor(pen.phase/sum)*sum;
-        while (left >= pen.dashes[dash.index]) {
-            left -= pen.dashes[dash.index];
-            dash.index = (dash.index + 1) % pen.dashes.Length;
+        if (!pen.started) {     // Once, for all the subpaths
+            double left = pen.phase - Math.Floor(pen.phase/sum)*sum;
+            int index = 0;
+            while (left > pen.dashes[index] || (left > 0.0 && left == pen.dashes[index])) {
+                left -= pen.dashes[index];
+                index = (index + 1) % pen.dashes.Length;
+            }
+            pen.first = index;
+            pen.left = pen.dashes[index] - left;
+            pen.started = true;
         }
-        dash.left = pen.dashes[dash.index] - left;  // Of the dash or the gap
+        dash.index = pen.first;
+        dash.left = pen.left;   // Of the dash or the gap
         List<Flattened> dashes = new List<Flattened>();
         if (dash.IsDash()) {
             dashes.Add(new Flattened(points[0]));
@@ -1005,8 +1601,8 @@ internal sealed class SVGRaster {
                     q = swap;
                     edge.winding = -1;
                 }
-                left = Math.Min(left, Math.Min(p.x, q.x));
-                right = Math.Max(right, Math.Max(p.x, q.x));
+                left = SVGBox.Least(left, SVGBox.Least(p.x, q.x));
+                right = SVGBox.Most(right, SVGBox.Most(p.x, q.x));
                 // The rows whose middle it crosses
                 edge.from = RowOf(p.y);
                 edge.to = RowOf(q.y);
@@ -1152,7 +1748,7 @@ internal sealed class SVGRaster {
     // Fills the polygons with the paint, inside the clip paths, but for the
     // first of them, as many as outer.
     private void Fill(ushort[][] plane, List<Dot[]> polygons, bool evenOdd, List<SVGPath> clips, int outer,
-            PaintAt paint) {
+            Paint paint) {
         int[] box = new int[4];
         ushort[] cover = Coverage(polygons, evenOdd, box);
         if (cover == null) {
@@ -1171,6 +1767,10 @@ internal sealed class SVGRaster {
                 }
             }
         }
+        if (!Spend(paint.cost*box[2]*box[3])) {
+            return;
+        }
+        PaintAt colorOf = paint.at;
         ushort[] alphas = plane[0];
         for (int y = 0; y < box[3]; y++) {
             for (int x = 0; x < box[2]; x++) {
@@ -1179,7 +1779,7 @@ internal sealed class SVGRaster {
                     continue;
                 }
                 int rgb;
-                int alpha = Times(paint(box[0] + x, box[1] + y, out rgb), value);
+                int alpha = Times(colorOf(box[0] + x, box[1] + y, out rgb), value);
                 int at = (box[1] + y)*width + box[0] + x;
                 int rest = ONE - alpha;
                 alphas[at] = (ushort) (Times(alphas[at], rest) + alpha);
@@ -1192,14 +1792,20 @@ internal sealed class SVGRaster {
         }
     }
 
+    // How many clip paths are kept, drawn.
+    private const int MAX_CLIP_PLANES = 8;
+
     // Returns how much of each pixel is inside the clip path, read once.
-    private ushort[] ClipCover(SVGPath clip) {
+    internal ushort[] ClipCover(SVGPath clip) {
         ushort[] inside;
         if (clips.TryGetValue(clip, out inside)) {
             return inside;
         }
+        if (clips.Count >= MAX_CLIP_PLANES) {
+            clips.Clear();      // A plane is as large as all that is drawn
+        }
         ushort[][] plane = NewPlane(false);
-        PaintAt paint = Solid(Color.black, 1.0);
+        Paint paint = Solid(Color.black, 1.0);
         if (clip.parts == null || clip.parts.Count == 0) {
             Fill(plane, Polygons(clip.operations, SVGState.IDENTITY), clip.evenOdd, null, 0, paint);
         } else {
@@ -1306,7 +1912,7 @@ internal sealed class SVGRaster {
     }
 
     // Copies the plane moved by whole pixels.
-    private void Shift(ushort[][] to, ushort[][] from, double dx, double dy) {
+    internal void Shift(ushort[][] to, ushort[][] from, double dx, double dy) {
         int moveX = (int) Math.Floor(Math.Max(-1e6, Math.Min(1e6, dx)) + 0.5);
         int moveY = (int) Math.Floor(Math.Max(-1e6, Math.Min(1e6, dy)) + 0.5);
         int first = Math.Max(0, moveX);
@@ -1322,7 +1928,7 @@ internal sealed class SVGRaster {
     }
 
     // Takes the colors of the plane from sRGB to linear RGB, or back.
-    private static void Convert(ushort[][] plane, bool linear) {
+    internal static void Convert(ushort[][] plane, bool linear) {
         ushort[] alphas = plane[0];
         for (int i = 0; i < alphas.Length; i++) {
             long a = alphas[i];
@@ -1344,26 +1950,41 @@ internal sealed class SVGRaster {
     // Blurs the channel by a standard deviation of so many pixels across and
     // down: the mean of a box of pixels around each, three times, as SVG says a
     // blur is near enough (Filter Effects, 9.12).
-    private void Blur(ushort[] channel, double across, double down) {
-        ushort[] line = new ushort[Math.Max(width, height)];
-        foreach (int[] box in Boxes(across, width)) {
-            if (!Spend(channel.Length)) {
-                return;
-            }
-            for (int y = 0; y < height; y++) {
-                BoxBlur(line, width, channel, y*width, 1, box[0], box[1]);
-                Array.Copy(line, 0, channel, y*width, width);
-            }
+    internal void Blur(ushort[] channel, double across, double down) {
+        if (channel.Length > 0) {
+            Blur(channel, Boxes(across, width), height, width, width, 1);
+            Blur(channel, Boxes(down, height), width, 1, height, width);
         }
-        foreach (int[] box in Boxes(down, height)) {
-            if (!Spend(channel.Length)) {
-                return;
+    }
+
+    // Blurs so many lines of the channel, step apart, each of the size and with
+    // its pixels stride apart.
+    private void Blur(ushort[] channel, int[][] boxes, int count, int step, int size, int stride) {
+        if (boxes.Length == 0 || !Spend((long) boxes.Length*(channel.Length + (long) count*boxes[0][0]))) {
+            return;
+        }
+        // What a box spreads past the ends comes back in the next one
+        int before = 0;
+        int after = 0;
+        foreach (int[] box in boxes) {
+            before += box[1];
+            after += box[0];
+        }
+        ushort[] line = new ushort[before + size + after];
+        ushort[] next = new ushort[line.Length];
+        for (int i = 0; i < count; i++) {
+            Array.Clear(line, 0, line.Length);
+            for (int k = 0; k < size; k++) {
+                line[before + k] = channel[i*step + k*stride];
             }
-            for (int x = 0; x < width; x++) {
-                BoxBlur(line, height, channel, x, width, box[0], box[1]);
-                for (int y = 0; y < height; y++) {
-                    channel[y*width + x] = line[y];
-                }
+            foreach (int[] box in boxes) {
+                BoxBlur(next, line, box[0], box[1]);
+                ushort[] swap = line;
+                line = next;
+                next = swap;
+            }
+            for (int k = 0; k < size; k++) {
+                channel[i*step + k*stride] = line[before + k];
             }
         }
     }
@@ -1385,18 +2006,18 @@ internal sealed class SVGRaster {
 
     // Sets each of the pixels to the mean of those in the box around it, those
     // past the ends being none.
-    private static void BoxBlur(ushort[] to, int length, ushort[] from, int offset, int stride, int before, int after) {
+    private static void BoxBlur(ushort[] to, ushort[] from, int before, int after) {
         long size = before + after + 1;
         long sum = 0;
-        for (int i = 0; i < Math.Min(after, length); i++) {
-            sum += from[offset + i*stride];
+        for (int i = 0; i < Math.Min(after, to.Length); i++) {
+            sum += from[i];
         }
-        for (int i = 0; i < length; i++) {
-            if (i + after < length) {
-                sum += from[offset + (i + after)*stride];
+        for (int i = 0; i < to.Length; i++) {
+            if (i + after < to.Length) {
+                sum += from[i + after];
             }
             if (i - before - 1 >= 0) {
-                sum -= from[offset + (i - before - 1)*stride];
+                sum -= from[i - before - 1];
             }
             to[i] = (ushort) ((sum + size/2)/size);
         }
@@ -1404,7 +2025,7 @@ internal sealed class SVGRaster {
 
     // Sets each pixel to the most of those so many pixels around it, or, to
     // shrink what is drawn, to the least.
-    private void Spread(ushort[] channel, double across, double down, bool shrink) {
+    internal void Spread(ushort[] channel, double across, double down, bool shrink) {
         if (!Spend(4L*channel.Length)) {
             return;
         }

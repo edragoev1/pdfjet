@@ -36,6 +36,8 @@ public class Image : Drawable {
     private var orientation = 0
     // True for a CMYK JPEG that Adobe software wrote, with its inks inverted.
     private var invertedInks = false
+    // Its pixels are mixed when it is drawn larger, which PDF/A does not allow
+    private var interpolated = false
     // The /Mask of the transparent color of a grayscale or truecolor PNG, or
     // nil.
     private var colorKeyMask: [Int]?
@@ -118,6 +120,7 @@ public class Image : Drawable {
         decodeColors = d.decodeColors
         palette = d.palette
         invertedInks = d.invertedInks
+        interpolated = d.interpolated
         recolor = d.recolor
     }
 
@@ -733,8 +736,17 @@ public class Image : Drawable {
         pdf.append("/BitsPerComponent ")
         pdf.append(bitsPerComponent)
         pdf.append(Token.newline)
+        appendInterpolate(pdf)
         pdf.appendStreamBody(pdf.encrypted(alpha))
         objNumber = pdf.getObjNumber()
+    }
+
+    // Asks for a picture that is smooth when it is drawn larger. On a page of a
+    // PDF that was read, which may be a PDF/A, none is.
+    private func appendInterpolate(_ pdf: PDF) {
+        if interpolated && !pdf.isPDFA() {
+            pdf.append("/Interpolate true\n")
+        }
     }
 
     // Adds the function of the colors of a JPEG, and returns the number of its
@@ -805,6 +817,7 @@ public class Image : Drawable {
         pdf.append("/BitsPerComponent ")
         pdf.append(bitsPerComponent)
         pdf.append(Token.newline)
+        appendInterpolate(pdf)
         if colorSpace == "DeviceCMYK" && invertedInks {
             // Adobe software, Photoshop among them, stores the inks inverted.
             pdf.append("/Decode [1.0 0.0 1.0 0.0 1.0 0.0 1.0 0.0]\n")
@@ -917,6 +930,9 @@ public class Image : Drawable {
         obj.dict.append("/XObject")
         obj.dict.append("/Subtype")
         obj.dict.append("/Image")
+        if interpolated {
+            obj.dict.append(contentsOf: ["/Interpolate", "true"])
+        }
         if imageType == ImageType.JPG {
             obj.dict.append("/Filter")
             obj.dict.append("/DCTDecode")

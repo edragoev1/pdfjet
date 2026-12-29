@@ -36,6 +36,16 @@ internal class SVGPath {
     internal float[] dashArray = null;
     /// <summary>The dash offset, in the space of the svg element.</summary>
     internal float dashOffset = 0f;
+    /// <summary>True when the stroke width is that of the image, whatever the viewBox.</summary>
+    internal bool nonScaling = false;
+    /// <summary>The pen of the stroke, or null for a round one: see SVGImage.StrokePen.</summary>
+    internal double[] pen = null;
+    /// <summary>True in a marker, and not in the bounding box of its element.</summary>
+    internal bool outside = false;
+    /// <summary>True when it is faded with its stroke over its fill, as one.</summary>
+    internal bool knocks = false;
+    /// <summary>True when the luminance of its mask is that of linear RGB.</summary>
+    internal bool maskLinear = false;
     /// <summary>True to draw the stroke before the fill.</summary>
     internal bool strokeFirst = false;
     /// <summary>The clip paths it is drawn inside, all of them, or null.</summary>
@@ -67,6 +77,8 @@ internal class SVGPath {
     internal List<SVGPath> mask = null;
     /// <summary>True when the alpha of the mask fades it, or else its luminosity.</summary>
     internal bool maskAlpha = false;
+    /// <summary>Of a mask that is a clip path: the union of its shapes, for PDF/A-1, or null.</summary>
+    internal SVGPath flat = null;
     /// <summary>How it is mixed with what is under it, or null for painted over it.</summary>
     internal BlendMode? blend = null;
     /// <summary>True for a group in which something is blended, with what is in the group alone.</summary>
@@ -77,6 +89,12 @@ internal class SVGPath {
     /// <summary>True when it is in the children chosen of the switches it is in.</summary>
     internal bool IsChosen() {
         return AreChosen(choices);
+    }
+
+    /// <summary>True when one operator can fill and stroke the path.</summary>
+    internal bool PaintsAtOnce() {
+        return !strokeFirst && pen == null && gradient == null && strokeGradient == null
+                && pattern == null && strokePattern == null && !nonScaling;
     }
 
     /// <summary>Returns a copy of this path, for other paths of a mask to be chosen in, or for other colors.</summary>

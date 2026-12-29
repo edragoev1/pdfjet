@@ -235,20 +235,22 @@ internal sealed class SVGTextCurve {
 
 /// <summary>
 /// A character of a text on a path, with the marks on it: where it starts, on
-/// its baseline, which way it goes, and its width.
+/// its baseline, which way it goes, its width, and how much wider than it is it
+/// is drawn.
 /// </summary>
 internal sealed class SVGLetter {
     internal String text;
     internal double x;
     internal double y;
-    internal double cos;
-    internal double sin;
+    internal double cos = 1.0;
+    internal double sin = 0.0;
     internal float width;
+    internal double stretch = 1.0;
 
     // Returns the matrix from the letter to the user space of its text, for
     // glyphs whose y goes down.
     internal double[] Matrix() {
-        return new double[] {cos, sin, -sin, cos, x, y};
+        return new double[] {cos*stretch, sin*stretch, -sin, cos, x, y};
     }
 }
 
@@ -265,11 +267,14 @@ internal struct SVGTextPiece {
     }
 }
 
-public partial class SVGImage {
+internal sealed partial class SVGReader {
+    // The paths of the textPath elements, null for none
+    private readonly Dictionary<SVGTextCurve.Key, SVGCurve> curves = new Dictionary<SVGTextCurve.Key, SVGCurve>();
+
     // Returns the path of a textPath element and where its text starts on it,
     // or null for one with no path, whose text is not drawn: its path
     // attribute, or the shape its href names, with the transform of the shape.
-    private SVGTextCurve TextCurve(XMLNode node, float fontSize) {
+    private SVGTextCurve TextCurve(XMLNode node, SVGState state) {
         bool reversed = SVGState.Trim(Attribute(node, "side")).Equals("right");
         String data = node.GetAttribute("path");
         XMLNode source = node;
@@ -290,10 +295,12 @@ public partial class SVGImage {
                 name = source.GetLocalName();
                 attributes = Attributes(source, new List<String>());
             }
-            List<PathOp> operations = ShapeOperations(name, attributes);
-            double[] matrix = SVGState.ParseTransform(Attribute(attributes, "transform"));
+            SVGState path = new SVGState();
+            path.viewport = state.viewport;
+            List<PathOp> operations = ShapeOperations(name, attributes, path);
+            double[] matrix = SVGState.ParseTransform(Attribute(attributes, "transform"), null);
             if (matrix != null) {
-                Transform(matrix, operations);
+                SVGImage.Transform(matrix, operations);
             }
             if (reversed) {
                 operations = Reversed(operations);
@@ -316,7 +323,7 @@ public partial class SVGImage {
                 start = value/100.0*curve.length;
             }
         } else {
-            double value = TextLength(offset, fontSize);
+            double value = TextLength(offset, state);
             if (!double.IsNaN(value)) {
                 start = value;
                 if (curve.given > 0.0) {
@@ -330,17 +337,19 @@ public partial class SVGImage {
         return new SVGTextCurve(curve, start);
     }
 
+}
+
+public partial class SVGImage {
     // Returns what is drawn of the run on the page: its characters, or each of
-    // its letters on a path.
+    // its letters placed one by one.
     private List<SVGTextPiece> TextPieces(SVGText text, SVGText.Run run, Page page) {
-        if (run.curve == null) {
+        if (run.letters == null) {
             return new List<SVGTextPiece> {new SVGTextPiece(SVGText.Text(run),
                     TextMatrix(text.matrix, (double) run.px, (double) run.py, page))};
         }
         List<SVGTextPiece> pieces = new List<SVGTextPiece>(run.letters.Count);
         foreach (SVGLetter letter in run.letters) {
-            double[] m = SVGState.Multiply(text.matrix,
-                    new double[] {letter.cos, letter.sin, -letter.sin, letter.cos, 0.0, 0.0});
+            double[] m = SVGState.Multiply(text.matrix, letter.Matrix());
             m[4] = 0.0;
             m[5] = 0.0;
             float[] matrix = TextMatrix(m, 0.0, 0.0, page);

@@ -37,20 +37,40 @@ class SVGCurve {
     // A character of a text on a path, with the marks on it: where it starts, on
     // its baseline, which way it goes, and its width.
     static final class Letter {
-        final String text;
-        final double x;
-        final double y;
-        final double cos;
-        final double sin;
-        final float width;
+        String text;
+        double x;
+        double y;
+        double cos = 1.0;
+        double sin = 0.0;
+        float width;
+        double stretch = 1.0;   // How much wider than it is it is drawn
 
-        Letter(String text, double x, double y, double cos, double sin, float width) {
-            this.text = text;
-            this.x = x;
-            this.y = y;
-            this.cos = cos;
-            this.sin = sin;
-            this.width = width;
+        // Returns the matrix from the space of the letter, where it starts at
+        // 0,0, to that of the text.
+        double[] matrix() {
+            return new double[] {cos*stretch, sin*stretch, -sin, cos, x, y};
+        }
+    }
+
+    // What the path of a textPath is read once for: its element, and whether it
+    // is reversed.
+    static final class Key {
+        private final XMLNode source;
+        private final boolean reversed;
+
+        Key(XMLNode source, boolean reversed) {
+            this.source = source;
+            this.reversed = reversed;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Key && source == ((Key) other).source && reversed == ((Key) other).reversed;
+        }
+
+        @Override
+        public int hashCode() {
+            return 2*System.identityHashCode(source) + (reversed ? 1 : 0);
         }
     }
 

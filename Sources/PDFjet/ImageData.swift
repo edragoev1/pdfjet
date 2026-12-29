@@ -43,6 +43,8 @@ public struct ImageData: Sendable {
     var palette: [UInt8]?
     // True for a CMYK JPEG that Adobe software wrote, with its inks inverted
     let invertedInks: Bool
+    // The picture of an SVG, which is smooth however large it is drawn
+    var interpolated = false
     // The samples, compressed, of the function that gives an RGB JPEG of an SVG
     // other colors, SVGRecoloring.GRID of each of its three, or nil
     var recolor: [UInt8]?

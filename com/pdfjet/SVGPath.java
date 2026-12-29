@@ -29,9 +29,14 @@ class SVGPath implements Cloneable {
     float strokeAlpha = 1f;
     float[] dashArray = null;       // The dashes and the gaps, in the space of the svg element; null is solid
     float dashOffset = 0f;
+    boolean nonScaling = false;     // The stroke width is that of the image, whatever the viewBox
+    double[] pen = null;            // The pen of the stroke, or null for a round one: see SVGImage.strokePen
+    boolean outside = false;        // In a marker, and not in the bounding box of its element
+    boolean knocks = false;         // Faded with its stroke over its fill, as one
+    boolean maskLinear = false;     // The luminance of its mask is that of linear RGB
     boolean strokeFirst = false;    // paint-order: the stroke drawn before the fill
     List<SVGPath> clips = null;     // The clip paths it is drawn inside, all of them
-    List<SVGImage.Choice> choices = null;   // The children of the switches it is in
+    List<SVGReader.Choice> choices = null;   // The children of the switches it is in
     SVGText text = null;            // A text, drawn instead of the operations
     List<SVGPath> parts = null;     // Of a clip path that clips with texts: one for each, with its text
     int glyphs = 0;                 // Of such a clip path: what is written for its texts, as operations
@@ -47,6 +52,7 @@ class SVGPath implements Cloneable {
     float opacity = 1f;
     List<SVGPath> mask = null;
     boolean maskAlpha = false;
+    SVGPath flat = null;            // Of a mask that is a clip path, the union of its shapes, for PDF/A-1
     BlendMode blend = null;         // How it is mixed with what is under it, or null for painted over it
     boolean isolated = false;       // A group in which something is blended, with what is in the group alone
     // The filter of the element, or null, and the clip paths are those of the element
@@ -84,9 +90,9 @@ class SVGPath implements Cloneable {
     }
 
     // Returns true when each of the choices is the child chosen.
-    static boolean areChosen(List<SVGImage.Choice> choices) {
+    static boolean areChosen(List<SVGReader.Choice> choices) {
         if (choices != null) {
-            for (SVGImage.Choice choice : choices) {
+            for (SVGReader.Choice choice : choices) {
                 if (!choice.isChosen()) {
                     return false;
                 }

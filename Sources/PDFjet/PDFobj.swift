@@ -1538,21 +1538,25 @@ public final class PDFobj {
         return maximum
     }
 
-    // Adds the name and its value to a dictionary of the resources of this
-    // page, like /ExtGState, unless it has the name.
-    final func addResourceEntry(
-            _ category: String, _ name: String, _ value: [String], _ objects: inout [PDFobj]) {
+    // Adds the names and their values to a dictionary of the resources of this
+    // page, like /ExtGState, but for the names it has: the last one first, all at once.
+    final func addResourceEntries(
+            _ category: String, _ entries: [(name: String, value: [String])], _ objects: inout [PDFobj]) {
         guard let (resources, index) = resourceEntries(category, &objects) else {
             return
         }
+        var names = Set<String>()
         var i = index
         while i < resources.dict.count && resources.dict[i] != ">>" {
-            if resources.dict[i] == name {
-                return
-            }
+            names.insert(resources.dict[i])
             i = PDF.valueEnd(resources.dict, i + 1)
         }
-        resources.dict.insert(contentsOf: [name] + value, at: index)
+        var added = [String]()
+        for entry in entries.reversed() where !names.contains(entry.name) {
+            added.append(entry.name)
+            added.append(contentsOf: entry.value)
+        }
+        resources.dict.insert(contentsOf: added, at: index)
     }
 
     // Returns the object that holds a dictionary of the resources of this page,

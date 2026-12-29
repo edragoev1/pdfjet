@@ -7,7 +7,6 @@
 package com.pdfjet;
 
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -18,7 +17,7 @@ import java.util.Map;
 class SVGPattern {
     // The least width and height of a tile that is drawn, in points: a page of
     // smaller ones would have a viewer draw hundreds of millions.
-    static final double MIN_TILE = 0.1;
+    static final double MIN_TILE = 0.0999999999;     // Not 0.1, which the last bit of a sine would decide on
 
     private static final String[] ATTRIBUTES = {
         "x", "y", "width", "height", "patternUnits", "patternContentUnits",
@@ -33,6 +32,7 @@ class SVGPattern {
     private String w;
     private String h;
     private double[] transform = SVGState.IDENTITY;
+    private String origin = "";     // Its transform-origin, or ""
     private String aspect;
 
     // What a pattern draws in a tile, read once for all the shapes it fills at
@@ -120,12 +120,12 @@ class SVGPattern {
     // does not have, and the children when it has none, of the patterns its href
     // names, up to ten of them, which may go round in a circle. A pattern of no
     // children is none, and is left out.
-    static Map<String, SVGPattern> readPatterns(Map<String, XMLNode> ids) {
-        Map<XMLNode, XMLNode> hrefs = new IdentityHashMap<XMLNode, XMLNode>();
+    static Map<String, SVGPattern> readPatterns(SVGReader r) {
+        SVGGradient.Links links = new SVGGradient.Links(r.ids);
         Map<String, SVGPattern> patterns = new HashMap<String, SVGPattern>();
         Map<XMLNode, double[]> transforms = new HashMap<XMLNode, double[]>();
         Map<XMLNode, double[]> boxes = new HashMap<XMLNode, double[]>();
-        for (Map.Entry<String, XMLNode> entry : ids.entrySet()) {
+        for (Map.Entry<String, XMLNode> entry : r.ids.entrySet()) {
             XMLNode chain = entry.getValue();
             if (!chain.getLocalName().equals("pattern")) {
                 continue;
@@ -135,20 +135,20 @@ class SVGPattern {
             boolean haveTransform = false;
             boolean haveBox = false;
             for (int i = 0; i < 10 && chain != null && chain.getLocalName().equals("pattern"); i++) {
+                SVGGradient.Link link = links.of(chain);
                 for (String name : ATTRIBUTES) {
-                    if (!given.containsKey(name)) {
-                        String value = chain.getAttribute(name);
-                        if (value != null) {
-                            given.put(name, shortValue(value));
-                        }
+                    String value = link.values.get(name);
+                    if (value != null && !given.containsKey(name)) {
+                        given.put(name, shortValue(value));
                     }
                 }
-                String transform = chain.getAttribute("patternTransform");
+                String transform = link.values.get("patternTransform");
                 if (transform != null && !haveTransform) {
-                    p.transform = transformOf(transforms, chain, transform);
-                    haveTransform = true;
+                    double[] read = transformOf(transforms, chain, transform);
+                    haveTransform = read != null;
+                    p.transform = haveTransform ? read : SVGState.IDENTITY;
                 }
-                String viewBox = chain.getAttribute("viewBox");
+                String viewBox = link.values.get("viewBox");
                 if (viewBox != null && !haveBox) {
                     if (!boxes.containsKey(chain)) {
                         double[] numbers = SVGState.parseNumbers(viewBox);
@@ -160,7 +160,7 @@ class SVGPattern {
                 if (p.node == null && !chain.getChildren().isEmpty()) {
                     p.node = chain;
                 }
-                chain = SVGImage.hrefElement(ids, hrefs, chain);
+                chain = link.next;
             }
             if (p.node == null) {
                 continue;
@@ -172,24 +172,23 @@ class SVGPattern {
             p.userSpace = SVGState.trim(value(given, "patternUnits")).equals("userSpaceOnUse");
             p.contentInBox = SVGState.trim(value(given, "patternContentUnits")).equals("objectBoundingBox");
             p.aspect = value(given, "preserveAspectRatio");
+            if (!SVGState.isIdentity(p.transform)) {
+                p.origin = shortValue(r.property(entry.getValue(), "transform-origin"));
+            }
             patterns.put(entry.getKey(), p);
         }
         return patterns;
     }
 
-    // Returns the transform of a gradient or a pattern element, read once however
-    // many of them take it by href: N of them that name one of N transforms were
-    // N x N read, 20 s for 416 KB.
+    // Returns the transform of a gradient or a pattern element, or null for none
+    // or for one that is an error, which leaves it to the one it names, read once
+    // however many of them take it by href: N of them that name one of N
+    // transforms were N x N read, 20 s for 416 KB.
     static double[] transformOf(Map<XMLNode, double[]> read, XMLNode node, String value) {
-        double[] m = read.get(node);
-        if (m == null) {
-            m = SVGState.parseTransform(value);
-            if (m == null) {
-                m = SVGState.IDENTITY;
-            }
-            read.put(node, m);
+        if (!read.containsKey(node)) {
+            read.put(node, SVGState.trim(value).isEmpty() ? null : SVGState.parseTransform(value, null));
         }
-        return m;
+        return read.get(node);
     }
 
     // Returns the value of an attribute that is a number or a word or two, or ""
@@ -231,10 +230,10 @@ class SVGPattern {
         double tileW;
         double tileH;
         if (userSpace) {
-            tileX = SVGImage.viewportLength(x, viewport[0], 0.0);
-            tileY = SVGImage.viewportLength(y, viewport[1], 0.0);
-            tileW = SVGImage.viewportLength(w, viewport[0], 0.0);
-            tileH = SVGImage.viewportLength(h, viewport[1], 0.0);
+            tileX = SVGReader.viewportLength(x, viewport[0], 0.0);
+            tileY = SVGReader.viewportLength(y, viewport[1], 0.0);
+            tileW = SVGReader.viewportLength(w, viewport[0], 0.0);
+            tileH = SVGReader.viewportLength(h, viewport[1], 0.0);
         } else {
             tileX = bx + SVGGradient.fraction(x, 0.0)*bw;
             tileY = by + SVGGradient.fraction(y, 0.0)*bh;
@@ -245,7 +244,8 @@ class SVGPattern {
             return null;
         }
         // The content starts at the corner of the tile, whatever its x and y
-        double[] m = SVGState.multiply(SVGState.multiply(matrix, transform),
+        double[] m = SVGState.multiply(SVGState.multiply(matrix,
+                SVGGradient.transformAbout(origin, transform, new SVGState(), viewport)),
                 new double[] {1, 0, 0, 1, tileX, tileY});
         double[] cell = {0, 0, tileW, tileH};
         if (viewBox != null) {

@@ -517,11 +517,11 @@ import Testing
 
     @Test func aCommandAfterZStartsAtTheStartOfTheSubpathItClosed() throws {
         // A line after Z, with no moveto, starts where the closed subpath did;
-        // the path is stroked once, and filled with every subpath in place.
+        // the path is filled and stroked once, with every subpath in place.
         let content = try draw("<svg width=\"100\" height=\"100\">"
                 + "<path d=\"M10 10 L50 10 L50 50 Z L 90 90\" fill=\"red\" stroke=\"black\"/></svg>")
-        #expect(content == "1 0 0 rg\n10 782 m\n50 782 l\n50 742 l\n10 782 m\n90 702 l\nf\n"
-                + "0 0 0 RG\n1 w\n10 782 m\n50 782 l\n50 742 l\nh\n10 782 m\n90 702 l\nS\n")
+        #expect(content == "1 0 0 rg\n0 0 0 RG\n1 w\n"
+                + "10 782 m\n50 782 l\n50 742 l\nh\n10 782 m\n90 702 l\nB\n")
     }
 
     private static func bigEndian32(_ value: UInt32, _ bytes: inout [UInt8]) {

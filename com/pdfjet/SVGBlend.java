@@ -21,6 +21,8 @@ class SVGBlend {
     float opacity = 1f;
     BlendMode mode = null;
     boolean isolates = false;   // What is blended in it is mixed with what is in it alone
+    boolean clips = false;      // Its clip path waits until it is drawn, and is that of a mask or null
+    SVGReader.Clip clip = null;
 
     private static Map<String, BlendMode> modes() {
         Map<String, BlendMode> modes = new HashMap<String, BlendMode>();

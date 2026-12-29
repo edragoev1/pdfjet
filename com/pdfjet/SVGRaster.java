@@ -8,6 +8,7 @@ package com.pdfjet;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -24,7 +25,7 @@ import java.util.function.Consumer;
  */
 class SVGRaster {
     // The whole of a channel or of a coverage.
-    private static final int ONE = 65535;
+    static final int ONE = 65535;
 
     // The most that is done for the filters of an image, about the pixels of all
     // their planes and the edges that cross the rows of these.
@@ -36,34 +37,50 @@ class SVGRaster {
     // How many colors a gradient is drawn in here.
     private static final int GRADIENT_STEPS = 1024;
 
+    // How many tables of them are kept, and how many patterns of the texts.
+    private static final int MAX_TABLES = 256;
+
+    // The most pixels across and down of a tile drawn here, and the most cells of
+    // a pattern that are drawn one by one.
+    private static final int MAX_TILE = 1024;
+    private static final int MAX_SHOWN_CELLS = 9;
+
+    // How many clip paths are kept, drawn, and how many patterns.
+    private static final int MAX_CLIP_PLANES = 8;
+
+    // How many pixels of a picture that is made smaller are read for one, across
+    // and down.
+    private static final int PICTURE_GRID = 8;
+
+    // The work of a glyph besides its points and pixels.
+    private static final int GLYPH_COST = 2000;
+
     // How many rows of a pixel its coverage is measured in.
     private static final int ROWS = 4;
 
     // The farthest point of what is drawn here, in pixels.
     private static final double MAX_COORDINATE = 1e9;
 
-    private final SVGImage image;
+    final SVGImage image;
     final int width;
     final int height;
-    private final double[] matrix;      // From the space of the image to the pixels
-    private final double scale;         // Of a length by it, on average
-    private final double[] unit;        // Pixels in a unit of the space of the filter
-    private int outerClips;             // The clip paths the element is in, which clip what the filter draws
-    private final Map<SVGPath, char[]> clips = new IdentityHashMap<SVGPath, char[]>();
-    private final Map<Font, Map<Integer, List<PathOp>>> glyphs;
+    double[] matrix;            // From the space of the image to the pixels
+    double scale;               // Of a length by it, on average
+    final double[] unit;        // Pixels in a unit of the space of the filter
+    int outerClips;             // The clip paths the element is in, which clip what the filter draws
+    private Map<SVGPath, char[]> clips = new IdentityHashMap<SVGPath, char[]>();
+    Map<Font, Map<Integer, List<PathOp>>> glyphs = new IdentityHashMap<Font, Map<Integer, List<PathOp>>>();
     // The planes drawn, of their alpha and in colors
     private final Map<SVGFilter.Plane, char[][]> drawn = new IdentityHashMap<SVGFilter.Plane, char[][]>();
     private final Map<SVGFilter.Plane, char[][]> drawnColored = new IdentityHashMap<SVGFilter.Plane, char[][]>();
+    int maxTile = 0;            // The most pixels across and down of the tile of a pattern
+    int nested = 0;             // How many filters it is in the raster of
+    // The paints of the patterns, null for one so small that its mean is drawn
+    private Map<SVGPattern.Fill, PaintAt> tiles = new IdentityHashMap<SVGPattern.Fill, PaintAt>();
     boolean unread = false;     // A picture is drawn in colors, which are not read
     boolean spent = false;      // The image has more to draw than MAX_WORK
 
     SVGRaster(SVGImage image, int width, int height, double[] matrix, double scale, double[] unit, int outerClips) {
-        this(image, width, height, matrix, scale, unit, outerClips,
-                new IdentityHashMap<Font, Map<Integer, List<PathOp>>>());
-    }
-
-    private SVGRaster(SVGImage image, int width, int height, double[] matrix, double scale, double[] unit,
-            int outerClips, Map<Font, Map<Integer, List<PathOp>>> glyphs) {
         this.image = image;
         this.width = width;
         this.height = height;
@@ -71,11 +88,39 @@ class SVGRaster {
         this.scale = scale;
         this.unit = unit;
         this.outerClips = outerClips;
-        this.glyphs = glyphs;
+    }
+
+    // A raster of no pixels, for the mean of a pattern.
+    SVGRaster(SVGImage image) {
+        this(image, 0, 0, SVGState.IDENTITY, 1.0, new double[] {0.0, 0.0}, 0);
+    }
+
+    // Returns the raster with another matrix and another scale, and what is drawn
+    // for it already.
+    private SVGRaster with(double[] matrix, double scale) {
+        SVGRaster copied = new SVGRaster(image, width, height, matrix, scale, unit, outerClips);
+        copied.clips = clips;
+        copied.glyphs = glyphs;
+        copied.tiles = tiles;
+        copied.maxTile = maxTile;
+        copied.nested = nested;
+        copied.unread = unread;
+        copied.spent = spent;
+        return copied;
+    }
+
+    // Returns the raster with another matrix, for what has clip paths of its own.
+    SVGRaster apart(double[] matrix) {
+        double scale = Math.sqrt(Math.abs(matrix[0]*matrix[3] - matrix[1]*matrix[2]));
+        SVGRaster copied = with(matrix, scale);
+        copied.outerClips = 0;
+        copied.clips = new IdentityHashMap<SVGPath, char[]>();
+        copied.tiles = new IdentityHashMap<SVGPattern.Fill, PaintAt>();
+        return copied;
     }
 
     // Counts the work, and returns true when it can be done.
-    private boolean spend(long work) {
+    boolean spend(long work) {
         image.filterWork += work;
         if (image.filterWork > MAX_WORK) {
             spent = true;
@@ -84,7 +129,7 @@ class SVGRaster {
     }
 
     // Returns an empty plane, of its alpha or in colors.
-    private char[][] newPlane(boolean colored) {
+    char[][] newPlane(boolean colored) {
         char[][] plane = new char[colored ? 4 : 1][];
         int size = width*height;
         if (!spend((long) size * plane.length)) {
@@ -97,14 +142,25 @@ class SVGRaster {
     }
 
     // Returns the product of two fractions of ONE.
-    private static int times(int a, int b) {
+    static int times(int a, int b) {
         return (int) (((long) a * (long) b + ONE/2) / ONE);
     }
 
     // The alpha, times 2 to the power of 32, and the color, not times the alpha,
     // of a pixel.
-    private interface PaintAt {
+    private interface PixelAt {
         long at(int x, int y);
+    }
+
+    // What is painted at each pixel, and the work of that.
+    private static final class PaintAt {
+        final PixelAt pixels;
+        final int cost;
+
+        PaintAt(PixelAt pixels, int cost) {
+            this.pixels = pixels;
+            this.cost = cost;
+        }
     }
 
     private static long pixel(int alpha, int rgb) {
@@ -114,47 +170,79 @@ class SVGRaster {
     // Returns the paint of one color.
     private static PaintAt solid(int color, double alpha) {
         long pixel = pixel(fixed(alpha), color);
-        return (x, y) -> pixel;
+        return new PaintAt((x, y) -> pixel, 4);
     }
 
     // Returns the fraction, from 0 to 1, as one of ONE.
-    private static int fixed(double value) {
-        return (int) Math.floor(Math.max(0.0, Math.min(1.0, value))*ONE + 0.5);
+    static int fixed(double value) {
+        if (!(value > 0.0)) {   // Or none
+            return 0;
+        }
+        return (int) Math.floor(Math.min(1.0, value)*ONE + 0.5);
     }
 
     // Draws the paths in the plane, over what is in it.
-    private void draw(char[][] plane, List<SVGPath> paths) {
+    void draw(char[][] plane, List<SVGPath> paths) {
         for (SVGPath path : paths) {
             if (spent) {
                 return;
             }
-            if (path.group != null) {
+            if (path.blend != null && plane.length > 1) {
+                drawBlended(plane, path);
+            } else if (path.group != null) {
                 drawGroup(plane, path);
             } else if (path.text != null) {
                 drawText(plane, path);
             } else if (path.picture != null) {
                 drawPicture(plane, path);
+            } else if (path.knocks && path.fillAlpha < 1f) {
+                // One group, of the fill and the stroke over it
+                SVGPath whole = path.clone();
+                whole.fillAlpha = 1f;
+                whole.strokeAlpha = 1f;
+                whole.knocks = false;
+                SVGPath group = SVGImage.newGroup(Collections.singletonList(whole));
+                group.opacity = path.fillAlpha;
+                drawGroup(plane, group);
             } else {
                 drawPath(plane, path);
             }
         }
     }
 
-    // Draws a group, faded by its opacity and its mask. A filter in what a filter
-    // blurs is left out.
-    private void drawGroup(char[][] plane, SVGPath path) {
-        char[][] group = newPlane(plane.length > 1);
-        List<SVGPath> paths = path.group;
-        if (path.filter != null) {
-            paths = SVGRecolor.paths(image.recoloring(path.filter.recolor), paths);
+    // Draws the path mixed with what is in the plane by its blend mode.
+    private void drawBlended(char[][] plane, SVGPath path) {
+        char[][] own = newPlane(true);
+        char[][] mixed = newPlane(true);
+        SVGPath whole = path.clone();
+        whole.blend = null;
+        draw(own, Collections.singletonList(whole));
+        if (spent || unread) {
+            return;
         }
-        draw(group, paths);
+        SVGPixels.blend(mixed, own, plane, path.blend);
+        System.arraycopy(mixed, 0, plane, 0, mixed.length);
+    }
+
+    // Draws a group, faded by its opacity and its mask, or what its filter draws of
+    // it.
+    private void drawGroup(char[][] plane, SVGPath path) {
+        char[][] group;
+        if (path.filter != null) {
+            group = drawFiltered(path);
+            if (group == null) {
+                return;
+            }
+        } else {
+            group = newPlane(plane.length > 1);
+            draw(group, path.group);
+        }
         char[][] mask = null;
         if (path.mask != null) {
             mask = newPlane(!path.maskAlpha);
             int outer = outerClips;
             outerClips = 0;     // The paths of a mask have its clip paths alone
-            draw(mask, path.mask);
+            draw(mask, image.maskOf(path));
             outerClips = outer;
         }
         if (spent) {
@@ -181,6 +269,129 @@ class SVGRaster {
         }
     }
 
+    // Returns what the filter of the path draws, or null for nothing.
+    private char[][] drawFiltered(SVGPath path) {
+        SVGFilterDraw.ElementFilter element = path.filter;
+        SVGFilter filter = element.filter;
+        double[] inverse = finiteInverse(element.matrix);
+        if (inverse == null || filter.steps.isEmpty()) {
+            return null;
+        }
+        SVGBox bounds = image.extent(path.group, inverse, false).with(image.extent(element.unpainted, inverse, false));
+        if (bounds.x0 > bounds.x1) {
+            if (!filter.userSpace) {
+                return null;
+            }
+            bounds = new SVGBox(0.0, 0.0, 0.0, 0.0);
+        }
+        double[] m = SVGState.multiply(matrix, element.matrix);
+        SVGBox region = filter.regionOf(element, bounds);
+        if (filter.unbounded) {     // Farther than a filter in it can bring it back from
+            SVGBox all = new SVGBox(0.0, 0.0, (double) width, (double) height);
+            region = all.wider(all.x1, all.y1).around(inverseOf(m));
+        }
+        int count = (path.clips == null) ? 0 : path.clips.size();
+        int outer = outerClips;
+        outerClips = Math.max(outer, count);    // They clip what the filter draws
+        char[][] group = null;
+        if (region != null) {
+            if (m[1] == 0.0 && m[2] == 0.0 && m[0] > 0.0 && m[3] > 0.0 && shows(region.around(m))) {
+                group = new SVGPixels(this, element, path.group, bounds, region).draw();
+            } else {
+                group = filteredApart(path, bounds, region);
+            }
+        }
+        outerClips = outer;
+        if (group == null || spent) {
+            return null;
+        }
+        for (int i = Math.min(outer, count); i < count; i++) {
+            char[] cover = clipCover(path.clips.get(i));
+            if (spent) {
+                return null;
+            }
+            SVGPixels.keep(group, cover);
+        }
+        return group;
+    }
+
+    // Returns true when the box, of its pixels, is in the raster.
+    private boolean shows(SVGBox box) {
+        return box.x0 >= -0.01 && box.y0 >= -0.01
+                && box.x1 <= ((double) width) + 0.01 && box.y1 <= ((double) height) + 0.01;
+    }
+
+    // Returns what the filter of the path draws, as drawFiltered does, of an element
+    // that is turned, whose filter works along the axes of the element, or that is
+    // not all in the raster, where the filter can move what is outside it: drawn in
+    // a raster of its own, upright, and the pixels taken from there.
+    private char[][] filteredApart(SVGPath path, SVGBox bounds, SVGBox region) {
+        SVGFilterDraw.ElementFilter element = path.filter;
+        SVGFilter filter = element.filter;
+        double[] m = SVGState.multiply(matrix, element.matrix);
+        double[] inverse = finiteInverse(m);
+        double[] toImage = finiteInverse(element.matrix);
+        if (inverse == null || toImage == null || !(scale > 0.0)) {
+            return null;
+        }
+        // What is farther out than the raster is large is not seen
+        SVGBox all = new SVGBox(0.0, 0.0, (double) width, (double) height);
+        SVGBox box = region.within(all.wider(all.x1, all.y1).around(inverse));
+        SVGBox source = image.extent(path.group, toImage, true);
+        box = box.within(filter.drawnBox(element, bounds, source,
+                1.0/SVGCurve.distance(m[0], m[1]), 1.0/SVGCurve.distance(m[2], m[3])));
+        if (box.isEmpty()) {
+            return null;
+        }
+        int planes = (4*(3 + filter.steps.size() + SVGFilterDraw.nesting(path.group))) << Math.min(8, nested + 1);
+        SVGRaster own = new SVGFilterDraw(image).rasterOf(path, box, 1.0/scale, 64L*planes + filter.cost(), planes);
+        if (own == null) {
+            return null;
+        }
+        own.nested = nested + 1;
+        own.glyphs = glyphs;
+        own.maxTile = maxTile;
+        char[][] drawn = new SVGPixels(own, element, path.group, bounds, filter.unbounded ? box : region).draw();
+        spent = spent || own.spent;
+        unread = unread || own.unread;
+        if (drawn == null || spent || unread) {
+            return null;
+        }
+        char[][] plane = newPlane(true);
+        double[] to = finiteInverse(matrix);
+        if (to == null || !spend(20L*width*height)) {
+            return null;
+        }
+        to = SVGState.multiply(own.matrix, to);
+        for (int i = 0; i < plane[0].length; i++) {
+            double dx = ((double) (i % width)) + 0.5;
+            double dy = ((double) (i / width)) + 0.5;
+            double x = to[0]*dx + to[2]*dy + to[4] - 0.5;
+            double y = to[1]*dx + to[3]*dy + to[5] - 0.5;
+            if (!(x > -1.0 && y > -1.0 && x < (double) own.width && y < (double) own.height)) {
+                continue;
+            }
+            double left = Math.floor(x);
+            double top = Math.floor(y);
+            x -= left;
+            y -= top;
+            for (int k = 0; k < drawn.length; k++) {
+                double value = 0.0;
+                for (int corner = 0; corner < 4; corner++) {
+                    int column = (int) left + (corner & 1);
+                    int row = (int) top + (corner >> 1);
+                    if (column >= 0 && row >= 0 && column < own.width && row < own.height) {
+                        double across = ((corner & 1) == 0) ? 1.0 - x : x;
+                        double down = ((corner >> 1) == 0) ? 1.0 - y : y;
+                        value += across*down*((double) drawn[k][row*own.width + column]);
+                    }
+                }
+                plane[k][i] = (char) Math.floor(value + 0.5);
+            }
+        }
+        return plane;
+    }
+
     // Draws the fill and the stroke of a path.
     private void drawPath(char[][] plane, SVGPath path) {
         for (int pass = 0; pass < 2; pass++) {
@@ -200,16 +411,34 @@ class SVGRaster {
                     }
                     pen.phase = (double) SVGImage.dashPhase(path);
                 }
-                fill(plane, strokes(path.operations, SVGState.IDENTITY, pen), false, path.clips, paint);
+                Polygons polygons = null;
+                if (path.pen != null) {
+                    // The path goes through the inverse of the pen's matrix, and the stroke back
+                    double[] m = {path.pen[0], path.pen[1], path.pen[2], path.pen[3], 0.0, 0.0};
+                    double[] inverse = finiteInverse(m);
+                    if (inverse != null) {
+                        SVGRaster copied = with(SVGState.multiply(matrix, m), scale*SVGImage.largestScale(m));
+                        polygons = copied.strokes(path.operations, inverse, pen);
+                        spent = spent || copied.spent;
+                    }
+                }
+                if (polygons == null) {
+                    polygons = strokes(path.operations, SVGState.IDENTITY, pen);
+                }
+                fill(plane, polygons, false, path.clips, paint);
             }
         }
     }
 
     // Returns the paint of a fill or a stroke: its color, its gradient, or the
-    // mean of what its pattern draws.
+    // tile of its pattern, or the mean of what a small one draws.
     private PaintAt paintOf(int color, float alpha, SVGGradient.Fill gradient, SVGPattern.Fill pattern) {
         if (pattern != null) {
-            findMean(pattern);
+            PaintAt tile = tilePaint(pattern, (double) alpha);
+            if (tile != null) {
+                return tile;
+            }
+            meanOf(pattern);
             return solid(pattern.mean, ((double) alpha)*pattern.meanAlpha);
         }
         if (gradient != null) {
@@ -218,13 +447,142 @@ class SVGRaster {
         return solid(color, (double) alpha);
     }
 
+    // Returns the paint of a pattern: the pixels of its tile, or null for one so
+    // small that its mean is drawn.
+    private PaintAt tilePaint(SVGPattern.Fill f, double alpha) {
+        PaintAt paint = tiles.get(f);
+        if (paint == null && !tiles.containsKey(f)) {
+            if (tiles.size() == MAX_CLIP_PLANES) {
+                tiles = new IdentityHashMap<SVGPattern.Fill, PaintAt>();
+            }
+            paint = drawnTile(f);
+            tiles.put(f, paint);
+        }
+        if (paint == null) {
+            return null;
+        }
+        int faded = fixed(alpha);
+        PixelAt pixels = paint.pixels;
+        return new PaintAt((x, y) -> {
+            long pixel = pixels.at(x, y);
+            return pixel(times((int) (pixel >>> 32), faded), (int) pixel);
+        }, paint.cost);
+    }
+
+    // Draws the tile of a pattern, and returns the paint of it.
+    private PaintAt drawnTile(SVGPattern.Fill f) {
+        double[] m = SVGState.multiply(matrix, f.matrix);
+        double[] inverse = finiteInverse(m);
+        double[] cell = f.cell;
+        double[] t = f.tile.matrix;
+        double across = cell[2]*SVGCurve.distance(m[0], m[1]);
+        double down = cell[3]*SVGCurve.distance(m[2], m[3]);
+        if (inverse == null || !(across >= 2.0 && down >= 2.0) || !(across < 1e9 && down < 1e9)) {
+            return null;
+        }
+        double most = (double) ((maxTile == 0) ? MAX_TILE : maxTile);
+        if (maxTile == 0 && (across > most || down > most)) {   // In a tile they would be kept for each level
+            // Larger than its pixels here: the cells that are seen, as large as they are
+            SVGBox shown = new SVGBox(0.0, 0.0, (double) width, (double) height).around(inverse);
+            double x0 = Math.floor((shown.x0 - cell[0])/cell[2]);
+            double y0 = Math.floor((shown.y0 - cell[1])/cell[3]);
+            double x1 = Math.ceil((shown.x1 - cell[0])/cell[2]);
+            double y1 = Math.ceil((shown.y1 - cell[1])/cell[3]);
+            if ((x1 - x0)*(y1 - y0) <= MAX_SHOWN_CELLS) {
+                return drawnCells(f, m, (int) (x1 - x0), (int) (y1 - y0), x0, y0,
+                        shown.wider(cell[2]/across, cell[3]/down));
+            }
+        }
+        int w = Math.max(1, (int) Math.ceil(Math.min(across, most)));
+        int h = Math.max(1, (int) Math.ceil(Math.min(down, most)));
+        double sx = ((double) w)/(t[0]*cell[2]);
+        double sy = ((double) h)/(t[3]*cell[3]);
+        double[] toPart = {sx, 0, 0, sy, -((t[0]*cell[0] + t[4])*sx), -((t[3]*cell[1] + t[5])*sy)};
+        SVGRaster part = new SVGRaster(image, w, h, toPart, Math.sqrt(sx*sy), new double[] {0.0, 0.0}, 0);
+        part.glyphs = glyphs;
+        part.nested = nested;
+        part.maxTile = Math.max(64, ((int) most)/2);    // Of those in it
+        char[][] plane = part.newPlane(true);
+        part.draw(plane, SVGImage.chosen(f.tile.paths));
+        spent = spent || part.spent;
+        unread = unread || part.unread;
+        if (spent || unread) {
+            return null;
+        }
+        return new PaintAt((px, py) -> {
+            double dx = ((double) px) + 0.5;
+            double dy = ((double) py) + 0.5;
+            double x = (inverse[0]*dx + inverse[2]*dy + inverse[4] - cell[0])/cell[2];
+            double y = (inverse[1]*dx + inverse[3]*dy + inverse[5] - cell[1])/cell[3];
+            int column = Math.min(w - 1, (int) ((x - Math.floor(x))*((double) w)));
+            int row = Math.min(h - 1, (int) ((y - Math.floor(y))*((double) h)));
+            return pixelOf(plane, row*w + column);
+        }, 20);
+    }
+
+    // Returns the pixel of the plane.
+    private static long pixelOf(char[][] plane, int i) {
+        long alpha = plane[0][i];
+        if (alpha == 0) {
+            return 0L;
+        }
+        int color = 0;
+        for (int k = 1; k < 4; k++) {
+            color = color << 8 | (int) Math.min(255, (((long) plane[k][i])*255 + alpha/2)/alpha);
+        }
+        return pixel((int) alpha, color);
+    }
+
+    // Draws the cells of the pattern, that many across and down from the one of
+    // the column and the row, in the box that is shown, in the pixels of the
+    // raster, and returns the paint of them.
+    private PaintAt drawnCells(SVGPattern.Fill f, double[] m, int columns, int rows, double column, double row,
+            SVGBox shown) {
+        double[] toTile = finiteInverse(f.tile.matrix);
+        if (toTile == null) {
+            return null;
+        }
+        char[][] plane = newPlane(true);
+        for (int i = 0; i < columns*rows && !spent; i++) {
+            double x = (column + (double) (i % columns))*f.cell[2];
+            double y = (row + (double) (i / columns))*f.cell[3];
+            SVGRaster part = apart(SVGState.multiply(
+                    SVGState.multiply(m, new double[] {1, 0, 0, 1, x, y}), toTile));
+            part.maxTile = Math.max(64, ((part.maxTile == 0) ? MAX_TILE : part.maxTile)/2);
+            char[][] drawn = part.newPlane(true);
+            part.draw(drawn, SVGImage.chosen(f.tile.paths));
+            spent = spent || part.spent;
+            unread = unread || part.unread;
+            if (spent || unread) {
+                return null;
+            }
+            double left = f.cell[0] + x;
+            double top = f.cell[1] + y;
+            SVGBox box = new SVGBox(left, top, left + f.cell[2], top + f.cell[3]).within(shown);
+            if (box.isEmpty()) {
+                continue;
+            }
+            SVGPath cell = new SVGPath();
+            cell.operations = box.operations(f.matrix);
+            char[] cover = clipCover(cell);
+            if (spent) {
+                break;
+            }
+            SVGPixels.keep(drawn, cover);
+            SVGPixels.over(plane, drawn);
+        }
+        if (spent) {
+            return null;
+        }
+        return new PaintAt((px, py) -> pixelOf(plane, py*width + px), 20);
+    }
+
     // Finds the mean color of what a tile draws, and its alpha.
-    void findMean(SVGPattern.Fill f) {
+    void meanOf(SVGPattern.Fill f) {
         if (f.averaged) {
             unread = unread || f.unread;
             return;
         }
-        f.averaged = true;
         double[] cell = f.cell;
         double[] t = f.tile.matrix;
         double across = t[0]*cell[2]/MEAN_SIZE;
@@ -235,7 +593,8 @@ class SVGRaster {
         double[] m = {1.0/across, 0, 0, 1.0/down,
                 -(t[0]*cell[0] + t[4])/across, -(t[3]*cell[1] + t[5])/down};
         SVGRaster part = new SVGRaster(image, MEAN_SIZE, MEAN_SIZE, m, Math.sqrt(m[0]*m[3]),
-                new double[] {0.0, 0.0}, 0, glyphs);
+                new double[] {0.0, 0.0}, 0);
+        part.glyphs = glyphs;
         char[][] plane = part.newPlane(true);
         part.draw(plane, SVGImage.chosen(f.tile.paths));
         spent = spent || part.spent;
@@ -244,6 +603,7 @@ class SVGRaster {
         if (part.spent) {
             return;
         }
+        f.averaged = true;
         long[] sums = new long[4];
         for (int k = 0; k < 4; k++) {
             for (char value : plane[k]) {
@@ -258,16 +618,42 @@ class SVGRaster {
         }
     }
 
-    // Returns the paint of a gradient.
-    private PaintAt gradientPaint(SVGGradient.Fill f, double alpha) {
-        SVGGradient g = f.gradient;
-        double[] inverse = inverse(SVGState.multiply(matrix, f.matrix));
-        if (inverse == null || g == null) {
-            return solid(Color.black, 0.0);
+    // The alpha and the color of each step of a gradient, and those before it.
+    static final class GradientTable {
+        private final long[] pixels = new long[GRADIENT_STEPS + 1];
+        private long before;
+    }
+
+    // A gradient, faded.
+    static final class GradientKey {
+        private final SVGGradient gradient;
+        private final double alpha;
+
+        GradientKey(SVGGradient gradient, double alpha) {
+            this.gradient = gradient;
+            this.alpha = alpha;
         }
-        long[] pixels = new long[GRADIENT_STEPS + 1];
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof GradientKey && gradient == ((GradientKey) other).gradient
+                    && alpha == ((GradientKey) other).alpha;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31*System.identityHashCode(gradient) + Double.hashCode(alpha + 0.0);
+        }
+    }
+
+    // Works out the steps of a gradient.
+    private GradientTable gradientTable(SVGGradient g, double alpha) {
+        GradientTable table = new GradientTable();
+        spend(20*GRADIENT_STEPS);
+        SVGGradient.Stop first = g.stops.get(0);
+        table.before = pixel(fixed(alpha*first.opacity), first.color & 0xFFFFFF);
         int next = 0;   // The first stop after the step
-        for (int i = 0; i < pixels.length; i++) {
+        for (int i = 0; i < table.pixels.length; i++) {
             double t = ((double) i)/GRADIENT_STEPS;
             while (next < g.stops.size() && g.stops.get(next).offset <= t) {
                 next++;
@@ -283,11 +669,31 @@ class SVGRaster {
                 double value = mix(part, (double) (a.color >> shift & 0xFF), (double) (b.color >> shift & 0xFF));
                 rgb = rgb << 8 | (int) Math.floor(value + 0.5);
             }
-            pixels[i] = pixel(fixed(alpha*mix(part, a.opacity, b.opacity)), rgb);
+            table.pixels[i] = pixel(fixed(alpha*mix(part, a.opacity, b.opacity)), rgb);
         }
+        return table;
+    }
+
+    // Returns the paint of a gradient.
+    private PaintAt gradientPaint(SVGGradient.Fill f, double alpha) {
+        SVGGradient g = f.gradient;
+        double[] inverse = finiteInverse(SVGState.multiply(matrix, f.matrix));
+        if (inverse == null || g == null) {
+            return solid(Color.black, 0.0);
+        }
+        GradientKey key = new GradientKey(g, alpha);
+        GradientTable known = (image.gradientTables == null) ? null : image.gradientTables.get(key);
+        if (known == null) {
+            known = gradientTable(g, alpha);
+            if (image.gradientTables == null || image.gradientTables.size() >= MAX_TABLES) {
+                image.gradientTables = new HashMap<GradientKey, GradientTable>();
+            }
+            image.gradientTables.put(key, known);
+        }
+        GradientTable table = known;
         // The gradient from 0 to 1, without its copies
         double[] c = f.coords;
-        return (px, py) -> {
+        return new PaintAt((px, py) -> {
             double dx = ((double) px) + 0.5;
             double dy = ((double) py) + 0.5;
             double x = inverse[0]*dx + inverse[2]*dy + inverse[4];
@@ -316,8 +722,11 @@ class SVGRaster {
                     }
                 }
             }
-            return pixels[(int) Math.floor(Math.max(0.0, Math.min(1.0, t))*GRADIENT_STEPS + 0.5)];
-        };
+            if (t < 0.0) {  // Several stops can be at 0, the first of them for what is before it
+                return table.before;
+            }
+            return table.pixels[(int) Math.floor(Math.min(1.0, t)*GRADIENT_STEPS + 0.5)];
+        }, g.radial ? 40 : 20);
     }
 
     private static double mix(double part, double from, double to) {
@@ -364,7 +773,7 @@ class SVGRaster {
 
     // Returns the inverse of the matrix, or null for one that is flat, or whose
     // inverse has no numbers that can be calculated with.
-    static double[] inverse(double[] m) {
+    static double[] finiteInverse(double[] m) {
         if (m[0]*m[3] - m[1]*m[2] == 0.0) {
             return null;
         }
@@ -377,44 +786,111 @@ class SVGRaster {
         return inverse;
     }
 
-    // Draws the picture of an image element. Its colors are not read, only its
-    // alpha.
-    private void drawPicture(char[][] plane, SVGPath path) {
-        if (plane.length > 1) {
-            unread = true;
-            return;
-        }
-        int alpha = fixed((double) path.fillAlpha);
-        PaintAt paint = (x, y) -> pixel(alpha, 0);
+    // Returns the inverse of a matrix that has one.
+    static double[] inverseOf(double[] m) {
+        double[] inverse = finiteInverse(m);
+        return (inverse == null) ? SVGState.IDENTITY : inverse;
+    }
+
+    // Draws the picture of an image element. The colors of a JPEG are not read.
+    void drawPicture(char[][] plane, SVGPath path) {
+        PaintAt paint = solid(Color.black, (double) path.fillAlpha);
         ImageData data = path.picture.data;
-        if (data.alpha != null) {
-            int across = data.pixelWidth;
-            int down = data.pixelHeight;
-            if (!spend((long) across*down)) {
+        boolean colored = plane.length > 1;
+        if (colored || data.alpha != null || data.colorKeyMask != null) {
+            SVGPixels.Samples samples = SVGPixels.samplesOf(this, data);
+            if (samples == null) {
+                unread = unread || colored;
                 return;
             }
-            Decompressor.Inflated inflated;
-            try {
-                inflated = Decompressor.inflateExact(data.alpha, across*down);
-            } catch (Exception e) {
+            double[] m = SVGState.multiply(matrix, path.picture.matrix);
+            double[] inverse = finiteInverse(m);
+            if (inverse == null) {
                 return;
             }
-            double[] inverse = inverse(SVGState.multiply(matrix, path.picture.matrix));
-            if (!inflated.exact || inverse == null) {
+            double w = (double) data.pixelWidth;
+            double h = (double) data.pixelHeight;
+            // The pixels of the picture in one of these, across and down
+            double across = Math.max(Math.abs(inverse[0]), Math.abs(inverse[2]))*w;
+            double down = Math.max(Math.abs(inverse[1]), Math.abs(inverse[3]))*h;
+            int columns = (int) Math.max(1.0, Math.min((double) PICTURE_GRID, Math.ceil(across - 0.001)));
+            int rows = (int) Math.max(1.0, Math.min((double) PICTURE_GRID, Math.ceil(down - 0.001)));
+            double area = Math.abs(m[0]*m[3] - m[1]*m[2]);
+            if (!spend(8L*(columns*rows + 3)*(long) Math.min(area, (double) (width*height)))) {
                 return;
             }
-            byte[] samples = inflated.data;
-            paint = (px, py) -> {
-                double dx = ((double) px) + 0.5;
-                double dy = ((double) py) + 0.5;
-                double x = (inverse[0]*dx + inverse[2]*dy + inverse[4])*((double) across);
-                double y = (inverse[1]*dx + inverse[3]*dy + inverse[5])*((double) down);
-                int column = (int) Math.max(0.0, Math.min((double) (across - 1), Math.floor(x)));
-                int row = (int) Math.max(0.0, Math.min((double) (down - 1), Math.floor(y)));
-                return pixel(times(alpha, (samples[row*across + column] & 0xFF)*257), 0);
-            };
+            int alpha = fixed((double) path.fillAlpha);
+            boolean nearest = columns*rows > 1 || !data.interpolated;   // Or as it is
+            paint = new PaintAt((px, py) -> {
+                PictureSum sum = new PictureSum(samples, data.pixelWidth, data.pixelHeight);
+                for (int row = 0; row < rows; row++) {
+                    for (int column = 0; column < columns; column++) {
+                        double dx = ((double) px) + (((double) column) + 0.5)/((double) columns);
+                        double dy = ((double) py) + (((double) row) + 0.5)/((double) rows);
+                        double x = (inverse[0]*dx + inverse[2]*dy + inverse[4])*w;
+                        double y = (inverse[1]*dx + inverse[3]*dy + inverse[5])*h;
+                        if (nearest) {
+                            sum.add((int) Math.floor(Math.max(0.0, Math.min(w, x))),
+                                    (int) Math.floor(Math.max(0.0, Math.min(h, y))), 1.0);
+                            continue;
+                        }
+                        x = Math.max(0.0, Math.min(w, x) - 0.5);
+                        y = Math.max(0.0, Math.min(h, y) - 0.5);
+                        double left = Math.floor(x);
+                        double top = Math.floor(y);
+                        x -= left;
+                        y -= top;
+                        sum.add((int) left, (int) top, (1.0 - x)*(1.0 - y));
+                        sum.add((int) left + 1, (int) top, x*(1.0 - y));
+                        sum.add((int) left, (int) top + 1, (1.0 - x)*y);
+                        sum.add((int) left + 1, (int) top + 1, x*y);
+                    }
+                }
+                return sum.mean(alpha);
+            }, 4);
         }
         fill(plane, polygons(path.operations, SVGState.IDENTITY), false, path.clips, paint);
+    }
+
+    // Adds up pixels of a picture.
+    private static final class PictureSum {
+        private final SVGPixels.Samples samples;
+        private final int width;
+        private final int height;
+        private double red = 0.0;       // Times their alpha
+        private double green = 0.0;
+        private double blue = 0.0;
+        private double alpha = 0.0;
+        private double weight = 0.0;
+
+        PictureSum(SVGPixels.Samples samples, int width, int height) {
+            this.samples = samples;
+            this.width = width;
+            this.height = height;
+        }
+
+        void add(int x, int y, double part) {
+            int at = Math.min(y, height - 1)*width + Math.min(x, width - 1);
+            weight += part;
+            part *= (samples.alpha != null) ? (double) (samples.alpha[at] & 0xFF) : 255.0;
+            alpha += part;
+            red += part*((double) (samples.colors[3*at] & 0xFF));
+            green += part*((double) (samples.colors[3*at + 1] & 0xFF));
+            blue += part*((double) (samples.colors[3*at + 2] & 0xFF));
+        }
+
+        // Returns the alpha, times the one given, and the color of what was added.
+        long mean(int fade) {
+            if (!(alpha > 0.0)) {
+                return 0L;
+            }
+            return pixel(times(fade, fixed(alpha/weight/255.0)),
+                    channelOf(red) << 16 | channelOf(green) << 8 | channelOf(blue));
+        }
+
+        private int channelOf(double sum) {
+            return (int) Math.min(255.0, Math.floor(sum/alpha + 0.5));
+        }
     }
 
     // Draws the glyphs of a text, as their outlines. A font with no outlines, as
@@ -424,9 +900,10 @@ class SVGRaster {
         double[] m = text.matrix;
         double scale = Math.sqrt(Math.abs(m[0]*m[3] - m[1]*m[2]));
         for (SVGText.Run run : text.runs) {
-            if (SVGText.text(run).isEmpty() || !(run.fontSize > 0f) || run.invisible) {
+            if (run.drawn().isEmpty() || !(run.fontSize > 0f) || run.invisible) {
                 continue;
             }
+            fillLines(plane, path, run, SVGText.UNDERLINE | SVGText.OVERLINE);
             for (int pass = 0; pass < 2; pass++) {
                 if ((pass == 0) != run.strokeFirst) {
                     if (run.fill == Color.transparent) {
@@ -435,8 +912,15 @@ class SVGRaster {
                     SVGText.Paint fill = (run.fillGradient != null)
                             ? text.gradient(run.fillGradient, run.fill, run.fillAlpha, 0.0, new int[1])
                             : new SVGText.Paint(run.fill, run.fillAlpha, null);
+                    SVGPattern.Fill pattern = null;
+                    if (run.fillPattern != null) {
+                        pattern = patternOf(text, run.fillPattern);
+                        if (pattern == null) {
+                            continue;
+                        }
+                    }
                     fillGlyphs(plane, text, run, null, path.clips,
-                            paintOf(fill.color, fill.alpha, fill.gradient, run.fillPattern));
+                            paintOf(fill.color, fill.alpha, fill.gradient, pattern));
                 } else if (run.stroke != Color.transparent) {
                     Pen pen = new Pen(((double) run.strokeWidth)*scale, CapStyle.BUTT, run.lineJoin,
                             (double) run.miterLimit);
@@ -444,9 +928,42 @@ class SVGRaster {
                             ? text.gradient(run.strokeGradient, run.stroke, run.strokeAlpha,
                                     SVGImage.strokeReach(run.strokeWidth, run.miterLimit), new int[1])
                             : new SVGText.Paint(run.stroke, run.strokeAlpha, null);
+                    SVGPattern.Fill pattern = null;
+                    if (run.strokePattern != null) {
+                        pattern = patternOf(text, run.strokePattern);
+                        if (pattern == null) {
+                            continue;
+                        }
+                    }
                     fillGlyphs(plane, text, run, pen, path.clips,
-                            paintOf(stroke.color, stroke.alpha, stroke.gradient, run.strokePattern));
+                            paintOf(stroke.color, stroke.alpha, stroke.gradient, pattern));
                 }
+            }
+            fillLines(plane, path, run, SVGText.LINE_THROUGH);
+        }
+    }
+
+    // Returns the pattern in the box of the text, made once for its runs, or null
+    // for one that draws nothing.
+    private SVGPattern.Fill patternOf(SVGText text, SVGPattern.Fill f) {
+        List<Object> key = Arrays.<Object>asList(text, f);
+        if (image.textPatterns != null && image.textPatterns.containsKey(key)) {
+            return image.textPatterns.get(key);
+        }
+        if (image.textPatterns == null || image.textPatterns.size() >= MAX_TABLES) {
+            image.textPatterns = new HashMap<List<Object>, SVGPattern.Fill>();
+        }
+        SVGPattern.Fill pattern = text.pattern(f);
+        image.textPatterns.put(key, pattern);
+        return pattern;
+    }
+
+    // Fills the lines of the kinds that are in another color than the run.
+    private void fillLines(char[][] plane, SVGPath path, SVGText.Run run, int kinds) {
+        for (SVGText.Line line : run.lines) {
+            if (!line.own && (line.kinds & kinds) != 0 && line.fill != Color.transparent) {
+                fill(plane, polygons(run.linesOf(line, kinds), path.text.matrix), false, path.clips,
+                        paintOf(line.fill, line.alpha, null, null));
             }
         }
     }
@@ -455,6 +972,11 @@ class SVGRaster {
     // each, by the matrix from it to the space of the image.
     private void fillGlyphs(char[][] plane, SVGText text, SVGText.Run run, Pen pen, List<SVGPath> clips,
             PaintAt paint) {
+        List<PathOp> lines = run.ownLines();
+        if (!lines.isEmpty()) {
+            fill(plane, (pen != null) ? strokes(lines, text.matrix, pen) : polygons(lines, text.matrix),
+                    false, clips, paint);
+        }
         Font font = run.font;
         if (font.isCoreFont || font.isCJK || font.program == null) {
             return;
@@ -466,35 +988,55 @@ class SVGRaster {
             return;
         }
         List<SVGCurve.Letter> letters = run.letters;
-        if (run.curve == null) {
+        if (letters == null) {
             float x = run.px;
-            List<String> clusters = SVGCurve.clusters(SVGText.text(run));
+            List<String> clusters = SVGCurve.clusters(run.drawn());
             letters = new ArrayList<SVGCurve.Letter>(clusters.size());
             for (int i = 0; i < clusters.size(); i++) {
-                letters.add(new SVGCurve.Letter(clusters.get(i), (double) x, (double) run.py, 1.0, 0.0, 0f));
+                SVGCurve.Letter letter = new SVGCurve.Letter();
+                letter.text = clusters.get(i);
+                letter.x = (double) x;
+                letter.y = (double) run.py;
+                letters.add(letter);
                 x += run.advance(clusters, i);
             }
         }
         double size = (double) run.fontSize;
+        double unit = size / (double) font.unitsPerEm;
         for (SVGCurve.Letter letter : letters) {
-            double[] at = SVGState.multiply(text.matrix, new double[] {
-                    letter.cos, letter.sin, -letter.sin, letter.cos, letter.x, letter.y});
+            double[] at = SVGState.multiply(text.matrix, letter.matrix());
             double along = 0.0;
+            int[] codePoints = new int[letter.text.length()];
+            int[] gids = new int[codePoints.length];
+            int count = 0;
+            boolean marked = false;
             for (int i = 0; i < letter.text.length(); ) {
                 int c = letter.text.codePointAt(i);
                 i += Character.charCount(c);
                 if (Font.isJoinerOrRLM(c) || c == 0xFEFF || Font.isIgnorable(c)) {
                     continue;
                 }
-                int gid = Page.glyphOf(font, c);
-                List<PathOp> operations = glyph(font, outline, gid);
+                codePoints[count] = c;
+                gids[count++] = Page.glyphOf(font, c);
+                marked = marked || Page.isMark(c);
+            }
+            int[] offsets = (marked && font.gpos != null) ? Page.markOffsets(font, codePoints, gids, count) : null;
+            for (int k = 0; k < count; k++) {
+                double dx = along;
+                double dy = 0.0;
+                if (offsets != null) {
+                    dx += ((double) offsets[2*k])*unit;
+                    dy = -(((double) offsets[2*k + 1])*unit);
+                }
+                double[] m = SVGState.multiply(at, SVGState.multiply(
+                        new double[] {size, 0, 0, -size, dx, dy}, outline.matrixOf(gids[k])));
+                spend(GLYPH_COST);
+                List<PathOp> operations = glyph(font, outline, gids[k]);
                 if (!operations.isEmpty()) {
-                    double[] m = SVGState.multiply(at, SVGState.multiply(
-                            new double[] {size, 0, 0, -size, along, 0}, outline.matrixOf(gid)));
                     fill(plane, (pen != null) ? strokes(operations, m, pen) : polygons(operations, m),
                             false, clips, paint);
                 }
-                along += ((double) font.advanceWidthOf(c))*size / (double) font.unitsPerEm;
+                along += ((double) font.advanceWidthOf(codePoints[k]))*size / (double) font.unitsPerEm;
             }
         }
     }
@@ -565,7 +1107,7 @@ class SVGRaster {
     }
 
     // Polygons in pixels, one after the other in one array.
-    private static final class Polygons {
+    static final class Polygons {
         double[] xy = new double[64];
         int[] ends = new int[8];    // The end of each in the array
         int length = 0;
@@ -653,7 +1195,7 @@ class SVGRaster {
     }
 
     // Returns the polygons that a fill of the operations is, in pixels.
-    private Polygons polygons(List<PathOp> operations, double[] m) {
+    Polygons polygons(List<PathOp> operations, double[] m) {
         Polygons polygons = new Polygons();
         flatten(operations, m, subpath -> {
             toPixels(subpath.xy, 2*subpath.count);
@@ -681,6 +1223,11 @@ class SVGRaster {
         final double miterLimit;
         double[] dashes = null;
         double phase = 0.0;
+        // The sum of the dashes, the one a subpath starts in and what is left of it
+        boolean started = false;
+        double sum = 0.0;
+        double left = 0.0;
+        int first = 0;
 
         Pen(double width, CapStyle lineCap, JoinStyle lineJoin, double miterLimit) {
             this.width = width;
@@ -843,20 +1390,26 @@ class SVGRaster {
         final double[] dashes;
         final double sum;
         final Consumer<Points> each;
-        int index = 0;
+        int index;
         double left;        // Of the dash or the gap
         Points dash = null;
 
-        Dashes(double[] dashes, double sum, double phase, Consumer<Points> each) {
-            this.dashes = dashes;
-            this.sum = sum;
+        Dashes(Pen pen, Consumer<Points> each) {
+            this.dashes = pen.dashes;
+            this.sum = pen.sum;
             this.each = each;
-            left = phase - Math.floor(phase/sum)*sum;
-            while (left >= dashes[index]) {
-                left -= dashes[index];
-                index = (index + 1) % dashes.length;
+            if (!pen.started) {     // Once, for all the subpaths
+                left = pen.phase - Math.floor(pen.phase/sum)*sum;
+                while (left > dashes[index] || left > 0.0 && left == dashes[index]) {
+                    left -= dashes[index];
+                    index = (index + 1) % dashes.length;
+                }
+                pen.first = index;
+                pen.left = dashes[index] - left;
+                pen.started = true;
             }
-            left = dashes[index] - left;
+            index = pen.first;
+            left = pen.left;
         }
 
         boolean isDrawn() {
@@ -895,13 +1448,13 @@ class SVGRaster {
     // Hands each of the dashes of the subpath, or the subpath itself without
     // dashes, or with ones too short to be seen.
     private void dashed(Pen pen, Points subpath, Consumer<Points> each) {
-        double sum = 0.0;
-        if (pen.dashes != null) {
+        if (!pen.started && pen.dashes != null) {
+            pen.sum = 0.0;  // As a subpath before may have been left without dashes
             for (double length : pen.dashes) {
-                sum += length;
+                pen.sum += length;
             }
         }
-        if (pen.dashes == null || !(sum*scale >= 0.5)) {
+        if (pen.dashes == null || !(pen.sum*scale >= 0.5)) {
             each.accept(subpath);
             return;
         }
@@ -909,12 +1462,12 @@ class SVGRaster {
             subpath.add(subpath.xy[0], subpath.xy[1], true);
         }
         double[] xy = subpath.xy;
-        Dashes d = new Dashes(pen.dashes, sum, pen.phase, each);
+        Dashes d = new Dashes(pen, each);
         if (d.isDrawn()) {
             d.begin(xy[0], xy[1]);
         }
         SVGBox near = new SVGBox(0.0, 0.0, (double) width, (double) height);
-        double[] inverse = inverse(matrix);
+        double[] inverse = finiteInverse(matrix);
         if (inverse != null) {
             double reach = pen.width*Math.max(1.0, pen.miterLimit);
             near = near.around(inverse).wider(reach, reach);
@@ -974,7 +1527,7 @@ class SVGRaster {
     }
 
     // How much of each pixel polygons cover, of the box of pixels they are in.
-    private static final class Cover {
+    static final class Cover {
         char[] values;
         int x;
         int y;
@@ -983,7 +1536,7 @@ class SVGRaster {
     }
 
     // Returns how much of each pixel the polygons cover, or null for none.
-    private Cover coverage(Polygons polygons, boolean evenOdd) {
+    Cover coverage(Polygons polygons, boolean evenOdd) {
         if (spent) {
             return null;    // Nothing is drawn, and the polygons can be many
         }
@@ -1195,6 +1748,9 @@ class SVGRaster {
                 }
             }
         }
+        if (!spend((long) paint.cost*cover.width*cover.height)) {
+            return;
+        }
         char[] alphas = plane[0];
         for (int i = 0; i < cover.values.length; i++) {
             int value = cover.values[i];
@@ -1203,7 +1759,7 @@ class SVGRaster {
             }
             int x = cover.x + i % cover.width;
             int y = cover.y + i / cover.width;
-            long pixel = paint.at(x, y);
+            long pixel = paint.pixels.at(x, y);
             int alpha = times((int) (pixel >>> 32), value);
             int rgb = (int) pixel;
             int at = y*width + x;
@@ -1221,6 +1777,9 @@ class SVGRaster {
         char[] inside = clips.get(clip);
         if (inside != null) {
             return inside;
+        }
+        if (clips.size() >= MAX_CLIP_PLANES) {
+            clips.clear();      // A plane is as large as all that is drawn
         }
         char[][] plane = newPlane(false);
         PaintAt paint = solid(Color.black, 1.0);
@@ -1334,7 +1893,7 @@ class SVGRaster {
     }
 
     // Copies the plane moved by whole pixels.
-    private void shift(char[][] to, char[][] from, double dx, double dy) {
+    void shift(char[][] to, char[][] from, double dx, double dy) {
         int moveX = (int) Math.floor(Math.max(-1e6, Math.min(1e6, dx)) + 0.5);
         int moveY = (int) Math.floor(Math.max(-1e6, Math.min(1e6, dy)) + 0.5);
         int first = Math.max(0, moveX);
@@ -1350,7 +1909,7 @@ class SVGRaster {
     }
 
     // Takes the colors of the plane from sRGB to linear RGB, or back.
-    private static void convert(char[][] plane, boolean linear) {
+    static void convert(char[][] plane, boolean linear) {
         for (int i = 0; i < plane[0].length; i++) {
             long a = plane[0][i];
             if (a == 0) {
@@ -1371,26 +1930,41 @@ class SVGRaster {
     // Blurs the channel by a standard deviation of so many pixels across and
     // down: the mean of a box of pixels around each, three times, as SVG says a
     // blur is near enough (Filter Effects, 9.12).
-    private void blur(char[] channel, double across, double down) {
-        char[] line = new char[Math.max(width, height)];
-        for (int[] box : boxes(across, width)) {
-            if (!spend(channel.length)) {
-                return;
-            }
-            for (int y = 0; y < height; y++) {
-                boxBlur(line, width, channel, y*width, 1, box[0], box[1]);
-                System.arraycopy(line, 0, channel, y*width, width);
-            }
+    void blur(char[] channel, double across, double down) {
+        if (channel.length > 0) {
+            blur(channel, boxes(across, width), height, width, width, 1);
+            blur(channel, boxes(down, height), width, 1, height, width);
         }
-        for (int[] box : boxes(down, height)) {
-            if (!spend(channel.length)) {
-                return;
+    }
+
+    // Blurs the lines of the channel, that many of them, each a step after the one
+    // before, of the size, whose pixels are a stride apart.
+    private void blur(char[] channel, int[][] boxes, int count, int step, int size, int stride) {
+        if (boxes.length == 0 || !spend(boxes.length*((long) channel.length + (long) count*boxes[0][0]))) {
+            return;
+        }
+        // What a box spreads past the ends comes back in the next one
+        int before = 0;
+        int after = 0;
+        for (int[] box : boxes) {
+            before += box[1];
+            after += box[0];
+        }
+        char[] line = new char[before + size + after];
+        char[] next = new char[before + size + after];
+        for (int i = 0; i < count; i++) {
+            Arrays.fill(line, (char) 0);
+            for (int k = 0; k < size; k++) {
+                line[before + k] = channel[i*step + k*stride];
             }
-            for (int x = 0; x < width; x++) {
-                boxBlur(line, height, channel, x, width, box[0], box[1]);
-                for (int y = 0; y < height; y++) {
-                    channel[y*width + x] = line[y];
-                }
+            for (int[] box : boxes) {
+                boxBlur(next, line, box[0], box[1]);
+                char[] blurred = next;
+                next = line;
+                line = blurred;
+            }
+            for (int k = 0; k < size; k++) {
+                channel[i*step + k*stride] = line[before + k];
             }
         }
     }
@@ -1412,18 +1986,18 @@ class SVGRaster {
 
     // Sets each pixel to the mean of those in the box around it, those past the
     // ends being none.
-    private static void boxBlur(char[] to, int length, char[] from, int offset, int stride, int before, int after) {
+    private static void boxBlur(char[] to, char[] from, int before, int after) {
         long size = before + after + 1;
         long sum = 0;
-        for (int i = 0; i < Math.min(after, length); i++) {
-            sum += from[offset + i*stride];
+        for (int i = 0; i < Math.min(after, to.length); i++) {
+            sum += from[i];
         }
-        for (int i = 0; i < length; i++) {
-            if (i + after < length) {
-                sum += from[offset + (i + after)*stride];
+        for (int i = 0; i < to.length; i++) {
+            if (i + after < to.length) {
+                sum += from[i + after];
             }
             if (i - before - 1 >= 0) {
-                sum -= from[offset + (i - before - 1)*stride];
+                sum -= from[i - before - 1];
             }
             to[i] = (char) ((sum + size/2)/size);
         }
@@ -1431,7 +2005,7 @@ class SVGRaster {
 
     // Sets each pixel to the most of those so many pixels around it, or, to
     // shrink what is drawn, to the least.
-    private void spread(char[] channel, double across, double down, boolean shrink) {
+    void spread(char[] channel, double across, double down, boolean shrink) {
         if (!spend(4L*channel.length)) {
             return;
         }

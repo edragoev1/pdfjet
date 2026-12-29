@@ -152,6 +152,13 @@ public class ReviewNineOneNineTest {
         Assert.Throws<ArgumentException>(() => outline.Outline(1));
     }
 
+    // An index below zero is the top of the stack, which was read with nothing on it.
+    [Fact]
+    public void ACFFIndexOfAnEmptyStackIsRefused() {
+        GlyphOutline outline = CFFOutlineWithCharString(new byte[] {0x8A, 0x0C, 0x1D, 0x0E});  // -1 index endchar
+        Assert.Throws<ArgumentException>(() => outline.Outline(1));
+    }
+
     private static byte[] Concat(params byte[][] parts) {
         List<byte> all = new List<byte>();
         foreach (byte[] p in parts) {

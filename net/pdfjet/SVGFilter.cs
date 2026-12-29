@@ -13,10 +13,11 @@ namespace PDFjet.NET {
 /// A filter element, or the functions of a filter property: its steps, in their
 /// order, the last of which is what is drawn.
 /// </summary>
-internal sealed class SVGFilter {
+internal sealed partial class SVGFilter {
     internal List<SVGFilterStep> steps = new List<SVGFilterStep>();
     internal bool userSpace = false;    // filterUnits="userSpaceOnUse"
     internal bool inBox = false;        // primitiveUnits="objectBoundingBox"
+    internal bool exact = false;        // It is drawn as pixels whatever its layers are
     internal bool blends = false;       // A feBlend of it has a mode that is not normal
     internal bool unbounded = false;    // Functions, which have no x, y, width and height
     internal String x = "";
@@ -99,7 +100,7 @@ internal sealed class SVGFilter {
     // for none, and 0 for one below it.
     internal static void PairOf(String value, double given, out double x, out double y) {
         List<double> numbers = SVGState.ParseNumbers(value);
-        if (numbers == null || numbers.Count == 0) {
+        if (numbers == null || numbers.Count == 0 || numbers.Count > 2) {
             x = given;
             y = given;
             return;
@@ -133,9 +134,10 @@ internal sealed class SVGFilter {
             }
             return hue ? SVGColorStep.HueRotation(value) : SVGColorStep.Saturation(value, 0.213, 0.072);
         }
-        if (kind.Length > 0 && !kind.Equals("matrix")) {
+        if (kind.Equals("luminanceToAlpha")) {
             return null;
         }
+        // One that is none is a matrix
         if (numbers == null || numbers.Count != 20) {
             return null;
         }
@@ -207,12 +209,16 @@ internal sealed class SVGFilter {
 
     // Returns what the filter draws of an element whose bounding box is of the
     // width and height, or null for a filter that is not drawn, whose element
-    // is drawn as it is.
-    internal List<SVGLayer> Layers(double width, double height) {
+    // is drawn as it is. exact is false for one whose layers are not what it
+    // is, and opaque is for an element that nothing shows through, and mixes is
+    // true for one that mixes their colors in linear RGB, which a PDF does not.
+    internal List<SVGLayer> Layers(double width, double height, bool opaque, out bool exact, out bool mixes) {
         SVGPlane source = new SVGPlane(SVGPlane.SOURCE, null, null);
         SVGPlane flood = new SVGPlane(SVGPlane.FLOOD, null, null);
         List<SVGLayer>[] results = new List<SVGLayer>[steps.Count];
         bool partly = false;    // Something of it is not drawn
+        exact = !this.exact;
+        mixes = false;
         double scaleX = 1.0;
         double scaleY = 1.0;
         if (inBox) {
@@ -228,17 +234,21 @@ internal sealed class SVGFilter {
             double dx = step.x*scaleX;
             double dy = step.y*scaleY;
             List<SVGLayer> result = input;
+            exact = exact && !step.pixels.given;
             switch (step.name) {
                 case "feOffset":
+                    exact = exact && !HasFlood(input);
                     result = Each(input, delegate(SVGPlane a) { return a.Moved(dx, dy); });
                     break;
                 case "feGaussianBlur":
+                    exact = exact && !HasFlood(input) && input.Count < 2;
                     result = Each(input, delegate(SVGPlane a) { return a.Blurred(dx, dy, step.linear); });
                     break;
                 case "feMorphology":
                     if (dx == 0.0 && dy == 0.0) {
                         break;  // It does nothing
                     }
+                    exact = exact && !HasFlood(input);
                     double shrink = step.operation.Equals("dilate") ? 0.0 : 1.0;
                     result = Each(input, delegate(SVGPlane a) {
                         SVGPlane spread = new SVGPlane(SVGPlane.SPREAD, a, null);
@@ -249,7 +259,11 @@ internal sealed class SVGFilter {
                     });
                     break;
                 case "feFlood":
-                    result = new List<SVGLayer> {new SVGLayer(flood.Scaled(step.alpha, 0.0), step.color)};
+                    exact = exact && steps.Count > 1;
+                    result = new List<SVGLayer>();
+                    if (step.alpha > 0.0) {
+                        result.Add(new SVGLayer(flood.Scaled(step.alpha, 0.0), step.color));
+                    }
                     break;
                 case "feDropShadow":
                     result = new List<SVGLayer>();
@@ -257,18 +271,28 @@ internal sealed class SVGFilter {
                     if (shadow != null) {
                         shadow = shadow.Blurred(step.k[0]*scaleX, step.k[1]*scaleY, false).Moved(dx, dy);
                         result.Add(new SVGLayer(shadow.Scaled(step.alpha, 0.0), step.color));
+                        mixes = mixes || (step.linear && !opaque);
                     }
                     result.AddRange(input);
                     break;
                 case "feMerge":
                     result = new List<SVGLayer>();
                     foreach (int merged in step.inputs) {
-                        result.AddRange(ResultOf(merged, results, source));
+                        List<SVGLayer> over = ResultOf(merged, results, source);
+                        mixes = mixes || (result.Count > 0 && step.linear && !(opaque && IsSolid(over)));
+                        result.AddRange(over);
+                        if (result.Count > MAX_LAYERS) {
+                            break;      // Drawn as pixels
+                        }
                     }
                     break;
                 case "feBlend":
                     result = Over(input2, input);
+                    mixes = mixes || (input2.Count > 0 && step.linear
+                            && !(step.blend == null && opaque && IsSolid(input)));
                     if (step.blend != null) {
+                        // The input is blended as one, not each of its layers
+                        exact = exact && input.Count < 2 && (input.Count == 0 || input[0].blend == null);
                         for (int k = input2.Count; k < result.Count; k++) {
                             SVGLayer mixed = result[k];
                             if (mixed.blend == null) {
@@ -287,6 +311,12 @@ internal sealed class SVGFilter {
                     result = new List<SVGLayer>(input.Count);
                     for (int k = 0; k < input.Count; k++) {
                         SVGLayer layer = input[k];
+                        SVGTransfer[] transfer = step.pixels.transfer;
+                        if ((layer.graphic && (step.matrix[15] != 0.0 || step.matrix[16] != 0.0
+                                || step.matrix[17] != 0.0))
+                                || (transfer != null && transfer[0] != null && transfer[0].kind != 'l')) {
+                            exact = false;
+                        }
                         double fade = step.matrix[18];
                         if (fade > 0.0 && fade < 1.0) {
                             // What is under another layer does not show through it once it fades
@@ -299,6 +329,10 @@ internal sealed class SVGFilter {
                     }
                     break;
                 case "feComposite":
+                    exact = exact && input.Count < 2 && (!step.operation.Equals("xor") || input2.Count < 2)
+                            && !step.operation.Equals("lighter");
+                    mixes = mixes || (IsOver(step.operation) && input2.Count > 0 && step.linear
+                            && !(opaque && IsSolid(input)));
                     result = Composite(step, input, input2, flood);
                     break;
                 case "feDisplacementMap":
@@ -311,7 +345,9 @@ internal sealed class SVGFilter {
                     break;
             }
             if (result.Count > MAX_LAYERS) {
-                return null;
+                exact = false;
+                mixes = false;
+                return this.exact ? new List<SVGLayer>() : null;
             }
             results[i] = result;
         }
@@ -327,7 +363,60 @@ internal sealed class SVGFilter {
             layer.plane = layer.plane.Ordered();
             drawn.Add(layer);
         }
+        exact = exact && !partly;
         return (graphic || !partly) ? drawn : null;
+    }
+
+    // Returns true for an operator of feComposite that draws both inputs, the
+    // first over the second.
+    private static bool IsOver(String operation) {
+        switch (operation) {
+            case "in":
+            case "out":
+            case "xor":
+            case "lighter":
+            case "arithmetic":
+                return false;
+        }
+        return true;
+    }
+
+    // Returns true when one of the layers is of the region of the filter, whose
+    // edges are seen once it is moved or blurred.
+    private static bool HasFlood(List<SVGLayer> layers) {
+        foreach (SVGLayer layer in layers) {
+            if (IsFlooded(layer.plane)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsFlooded(SVGPlane plane) {
+        for (; plane != null; plane = plane.a) {
+            if (plane.kind == SVGPlane.SCALE && plane.k[0] == 0.0) {
+                return plane.k[1] > 0.0;
+            }
+            if (plane.kind == SVGPlane.FLOOD || (plane.kind == SVGPlane.SCALE && plane.k[1] > 0.0)
+                    || (plane.kind == SVGPlane.ARITHMETIC && plane.k[3] > 0.0)) {
+                return true;
+            }
+            if (plane.kind == SVGPlane.IN) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    // Returns true when the layers are the element as it is, or one made like
+    // it, whose edges alone are mixed with what is under them.
+    private static bool IsSolid(List<SVGLayer> layers) {
+        foreach (SVGLayer layer in layers) {
+            if (!layer.graphic || (layer.plane.kind != SVGPlane.SOURCE && layer.plane.kind != SVGPlane.OFFSET)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // Returns the layers of an input of a step.
@@ -366,6 +455,8 @@ internal sealed class SVGFilter {
                 return Over(input2, With(SVGPlane.IN, input, shape2));
             case "xor":
                 return Over(With(SVGPlane.OUT, input2, shape), With(SVGPlane.OUT, input, shape2));
+            case "lighter":
+                return input;   // Without pixels, the first input as it is
             case "arithmetic":
                 SVGPlane empty = flood.Scaled(0.0, 0.0);
                 if (shape == null) {
@@ -424,9 +515,18 @@ internal sealed class SVGFilterStep {
     // Of feColorMatrix and feComponentTransfer, or null for one that is not drawn
     internal double[] matrix = null;
     internal SVGColorStep recolor = null;   // What it does to the colors, or null for nothing
+    internal SVGPixelStep pixels = null;
 
     internal SVGFilterStep(int input) {
         inputs.Add(input);
+    }
+
+    // Returns a copy, with inputs and pixels of its own.
+    internal SVGFilterStep Copy() {
+        SVGFilterStep step = (SVGFilterStep) MemberwiseClone();
+        step.inputs = new List<int>(inputs);
+        step.pixels = pixels.Copy();
+        return step;
     }
 }
 
@@ -600,32 +700,123 @@ internal struct SVGLayer {
     }
 }
 
-public partial class SVGImage {
+internal sealed partial class SVGReader {
     // Returns the filter of the element whose state it is, read once, or null
     // for none, or for one that is not there or is not drawn.
-    private SVGFilter FilterOf(SVGState state, SVGStyleSheet rules) {
-        String id = SVGState.UrlId(state.filter);
-        if (String.IsNullOrEmpty(id)) {
-            if (String.IsNullOrEmpty(state.filter)) {
-                return null;
-            }
-            SVGFilter.FunctionsKey key = new SVGFilter.FunctionsKey(state);
-            SVGFilter read;
-            if (!functions.TryGetValue(key, out read)) {
-                read = FilterFunctions(state);
-                functions[key] = read;
-            }
-            return read;
+    private SVGFilter FilterOf(SVGState state) {
+        if (String.IsNullOrEmpty(state.filter)) {
+            return null;
         }
+        String id = SVGState.UrlId(state.filter);
+        if (!String.IsNullOrEmpty(id)
+                && SVGState.Trim(state.filter.Substring(state.filter.IndexOf(')') + 1)).Length == 0) {
+            return FilterNamed(id);
+        }
+        // Functions, or it is not the only one
+        SVGFilter.FunctionsKey key = new SVGFilter.FunctionsKey(state);
+        SVGFilter read;
+        if (!functions.TryGetValue(key, out read)) {
+            read = HasUrl(state.filter) ? FilterList(state) : FilterFunctions(state);
+            functions[key] = read;
+        }
+        return read;
+    }
+
+    private static bool HasUrl(String filter) {
+        return SVGState.ToLower(filter).IndexOf("url(", StringComparison.Ordinal) >= 0;
+    }
+
+    // Returns the filter element of the id, read once, or null for one that is
+    // not there or is not drawn.
+    private SVGFilter FilterNamed(String id) {
         SVGFilter filter;
         if (!filters.TryGetValue(id, out filter)) {
+            filters[id] = null;     // It may name an element that has it
             XMLNode node = ElementOf(id);
             if (node != null && node.GetLocalName().Equals("filter")) {
-                filter = ReadFilter(node, rules, state.paints);
+                filter = ReadFilter(node);
             }
             filters[id] = filter;
         }
         return filter;
+    }
+
+    // Returns the filter of a filter property that names filters by their urls
+    // among its functions, or several of them: the steps of all, one after the
+    // other, or null when one of them is none.
+    private SVGFilter FilterList(SVGState state) {
+        SVGFilter all = new SVGFilter();
+        all.unbounded = true;
+        all.exact = true;
+        String text = state.filter;
+        while (SVGState.Trim(text).Length > 0) {
+            int depth = 0;
+            int end = 0;
+            while (end < text.Length) {
+                end++;
+                if (text[end - 1] == '(') {
+                    depth++;
+                } else if (text[end - 1] == ')') {
+                    depth--;
+                    if (depth <= 0) {
+                        break;
+                    }
+                }
+            }
+            SVGState one = state.Copy();
+            one.filter = SVGState.Trim(text.Substring(0, end));
+            text = text.Substring(end);
+            if (depth != 0) {
+                return null;    // A parenthesis is not closed, or not opened
+            }
+            SVGFilter filter = null;
+            String id = SVGState.UrlId(one.filter);
+            if (!String.IsNullOrEmpty(id)) {
+                filter = FilterNamed(id);
+                if (filter == null) {
+                    continue;   // One that is not there does nothing
+                }
+            } else if (!HasUrl(one.filter)) {   // Not in a function
+                filter = FilterOf(one);
+            }
+            if (filter == null) {
+                return null;
+            }
+            int before = all.steps.Count;
+            if (before + filter.steps.Count + 1 > SVGFilter.MAX_STEPS) {
+                return null;
+            }
+            int shape = SVGFilter.SOURCE_ALPHA;
+            if (before > 0 && !filter.unbounded) {  // The alpha of what the one before draws
+                shape = before;
+                SVGFilterStep step = new SVGFilterStep(before - 1);
+                step.name = "feColorMatrix";
+                step.matrix = new double[20];
+                step.matrix[18] = 1.0;
+                step.pixels = new SVGPixelStep();
+                step.pixels.matrix = step.matrix;
+                all.steps.Add(step);
+            }
+            int first = all.steps.Count;
+            foreach (SVGFilterStep given in filter.steps) {
+                SVGFilterStep step = given.Copy();
+                for (int i = 0; i < step.inputs.Count; i++) {
+                    int input = step.inputs[i];
+                    if (input >= 0) {
+                        step.inputs[i] = first + input;
+                    } else if (input == SVGFilter.SOURCE_ALPHA) {
+                        step.inputs[i] = shape;
+                    } else if (input == SVGFilter.SOURCE_GRAPHIC && before > 0) {
+                        step.inputs[i] = before - 1;
+                    }
+                }
+                if (!filter.unbounded) {
+                    step.pixels.region = filter;
+                }
+                all.steps.Add(step);
+            }
+        }
+        return (all.steps.Count == 0) ? null : all;     // An empty filter in a list does nothing
     }
 
     // Returns the attribute of an element of a filter, or "" for none or for
@@ -651,19 +842,14 @@ public partial class SVGImage {
                 return SVGFilter.SOURCE_GRAPHIC;
             case "SourceAlpha":
                 return SVGFilter.SOURCE_ALPHA;
-            case "BackgroundImage":
-            case "BackgroundAlpha":
-            case "FillPaint":
-            case "StrokePaint":
-                return SVGFilter.NO_SOURCE;
         }
         int step;
         return named.TryGetValue(value, out step) ? step : last;
     }
 
-    // Reads a filter element, and returns null for one with no steps or with
-    // too many.
-    private static SVGFilter ReadFilter(XMLNode node, SVGStyleSheet rules, Dictionary<String, int> paints) {
+    // Reads a filter element, and returns null for one with too many steps. One
+    // of none draws nothing.
+    private SVGFilter ReadFilter(XMLNode node) {
         SVGFilter filter = new SVGFilter();
         filter.userSpace = FilterAttribute(node, "filterUnits").Equals("userSpaceOnUse");
         filter.inBox = FilterAttribute(node, "primitiveUnits").Equals("objectBoundingBox");
@@ -672,8 +858,9 @@ public partial class SVGImage {
         filter.w = FilterAttribute(node, "width");
         filter.h = FilterAttribute(node, "height");
         const String space = "color-interpolation-filters";
-        String given = Property(Properties(node, rules, space), space);
-        Dictionary<String, int> named = new Dictionary<String, int>();
+        Dictionary<String, String> own = Properties(node, space, "flood-color", "flood-opacity");
+        String given = Attribute(own, space);
+        Dictionary<String, int> named = new Dictionary<String, int>(StringComparer.Ordinal);
         foreach (XMLNode child in node.GetChildren()) {
             String name = child.GetLocalName();
             if (!name.StartsWith("fe", StringComparison.Ordinal)) {
@@ -682,11 +869,19 @@ public partial class SVGImage {
             if (filter.steps.Count == SVGFilter.MAX_STEPS) {
                 return null;
             }
-            Dictionary<String, String> properties = Properties(child, rules, space, "flood-color", "flood-opacity");
+            Dictionary<String, String> properties = Properties(child, space, "flood-color", "flood-opacity");
+            foreach (String inherited in new String[] {"flood-color", "flood-opacity"}) {
+                if (Attribute(properties, inherited).Equals("inherit")) {
+                    properties[inherited] = Attribute(own, inherited);
+                }
+            }
             int last = filter.steps.Count - 1;  // The step before, or the element itself
             SVGFilterStep step = new SVGFilterStep(FilterInput(child, "in", named, last));
             step.name = name;
-            String linear = Property(properties, space);
+            if (name.Equals("feFlood") || name.Equals("feTurbulence") || name.Equals("feImage")) {
+                step.inputs.Clear();
+            }
+            String linear = Attribute(properties, space);
             if (linear.Length == 0 || linear.Equals("inherit")) {
                 linear = given;
             }
@@ -694,8 +889,11 @@ public partial class SVGImage {
             switch (name) {
                 case "feDropShadow":
                 case "feFlood":
-                    step.color = FloodColor(paints, Property(properties, "flood-color"),
-                            Property(properties, "flood-opacity"), out step.alpha);
+                    step.color = FloodColor(Attribute(properties, "flood-color"),
+                            Attribute(properties, "flood-opacity"), out step.alpha);
+                    if (name.Equals("feFlood")) {
+                        break;
+                    }
                     step.x = FilterNumber(child, "dx", 2.0);
                     step.y = FilterNumber(child, "dy", 2.0);
                     SVGFilter.PairOf(FilterAttribute(child, "stdDeviation"), 2.0, out step.k[0], out step.k[1]);
@@ -716,6 +914,9 @@ public partial class SVGImage {
                     step.blend = SVGBlend.ModeOf(FilterAttribute(child, "mode"));
                     filter.blends = filter.blends || step.blend != null;
                     break;
+                case "feDisplacementMap":
+                    step.inputs.Add(FilterInput(child, "in2", named, last));
+                    break;
                 case "feComposite":
                     step.inputs.Add(FilterInput(child, "in2", named, last));
                     step.operation = FilterAttribute(child, "operator");
@@ -725,8 +926,7 @@ public partial class SVGImage {
                 case "feMerge":
                     step.inputs.Clear();
                     foreach (XMLNode merged in child.GetChildren()) {
-                        if (merged.GetLocalName().Equals("feMergeNode")
-                                && step.inputs.Count < SVGFilter.MAX_LAYERS) {
+                        if (merged.GetLocalName().Equals("feMergeNode")) {
                             step.inputs.Add(FilterInput(merged, "in", named, last));
                         }
                     }
@@ -743,44 +943,19 @@ public partial class SVGImage {
                             step.linear);
                     break;
             }
+            step.pixels = ReadPixelStep(child, step);
             filter.steps.Add(step);
             String result = FilterAttribute(child, "result");
             if (result.Length > 0) {
                 named[result] = filter.steps.Count - 1;
             }
         }
-        return (filter.steps.Count == 0) ? null : filter;
-    }
-
-    // Returns the properties of the names that the element has, by its
-    // attributes, the rules for it, and its style.
-    private static Dictionary<String, String> Properties(XMLNode node, SVGStyleSheet rules, params String[] names) {
-        List<String[]> declarations = StopDeclarations(node, rules);
-        Dictionary<String, String> properties = new Dictionary<String, String>();
-        foreach (String name in names) {
-            String value = node.GetAttribute(name);
-            if (value != null) {
-                properties[name] = SVGState.Trim(value);
-            }
-            foreach (String[] declaration in declarations) {
-                if (declaration[0].Equals(name)) {
-                    properties[name] = SVGState.Trim(declaration[1]);
-                }
-            }
-        }
-        return properties;
-    }
-
-    // Returns the property, or "" for none.
-    private static String Property(Dictionary<String, String> properties, String name) {
-        String value;
-        return properties.TryGetValue(name, out value) ? value : "";
+        return filter;
     }
 
     // Returns the flood-color, black unless given, and its opacity.
-    private static int FloodColor(Dictionary<String, int> paints, String color, String opacity, out double alpha) {
+    private static int FloodColor(String color, String opacity, out double alpha) {
         SVGState state = new SVGState();
-        state.paints = paints;
         if (color.Length > 0) {
             state.SetProperty("fill", color);
         }
@@ -836,8 +1011,8 @@ public partial class SVGImage {
         return matrix;
     }
 
-    // Returns the filter of the functions of a filter property: one that it
-    // cannot read left out, or null for none.
+    // Returns the filter of the functions of a filter property: null for
+    // none, or when it cannot read one of them.
     private static SVGFilter FilterFunctions(SVGState state) {
         SVGFilter filter = new SVGFilter();
         filter.unbounded = true;
@@ -867,7 +1042,7 @@ public partial class SVGImage {
             SVGFilterStep step = new SVGFilterStep(filter.steps.Count - 1);
             if (name.Equals("blur")) {
                 step.name = "feGaussianBlur";
-                double length = TextLength(value, state.fontSize);
+                double length = TextLength(value, state);
                 if (length > 0.0) {
                     step.x = length;
                     step.y = length;
@@ -876,7 +1051,7 @@ public partial class SVGImage {
                 List<double> lengths = new List<double>();
                 List<String> paint = new List<String>();
                 foreach (String part in SVGFilter.ShadowParts(value)) {
-                    double length = TextLength(part, state.fontSize);
+                    double length = TextLength(part, state);
                     if (!double.IsNaN(length)) {
                         lengths.Add(length);
                     } else {
@@ -884,7 +1059,7 @@ public partial class SVGImage {
                     }
                 }
                 if (lengths.Count < 2 || lengths.Count > 3 || paint.Count > 1) {
-                    continue;
+                    return null;
                 }
                 step.name = "feDropShadow";
                 step.x = lengths[0];
@@ -896,23 +1071,25 @@ public partial class SVGImage {
                 step.color = state.color;
                 step.alpha = (double) state.colorAlpha;
                 if (paint.Count == 1 && !paint[0].Equals("currentcolor")) {
-                    step.color = FloodColor(state.paints, paint[0], "", out step.alpha);
+                    step.color = FloodColor(paint[0], "", out step.alpha);
                 }
             } else if (name.Equals("opacity")) {
                 float opacity;
                 if (!SVGState.ParseOpacity(value, out opacity)) {
-                    continue;
+                    return null;
                 }
                 step.name = "feColorMatrix";
                 step.matrix = SVGFilter.FadeMatrix((double) opacity);
             } else {
                 step.matrix = SVGColorStep.ColorFunction(name, value);
                 if (step.matrix == null) {
-                    continue;
+                    return null;
                 }
                 step.name = "feColorMatrix";
                 step.recolor = SVGColorStep.Of(step.matrix, null, false);
             }
+            step.pixels = new SVGPixelStep();
+            step.pixels.matrix = step.matrix;
             filter.steps.Add(step);
         }
         return (filter.steps.Count == 0) ? null : filter;

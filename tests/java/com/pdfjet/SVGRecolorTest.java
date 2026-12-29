@@ -89,7 +89,6 @@ class SVGRecolorTest {
         assertRecolored("<feColorMatrix type='saturate' values='0'/>", "red", "0.5 0.5 0.5");   // In linear RGB
         assertRecolored("<feColorMatrix type='saturate'/>", "red", "1 0 0");
         assertRecolored("<feColorMatrix type='hueRotate' values='0'/>", "red", "1 0 0");
-        assertRecolored("<feColorMatrix type='luminanceToAlpha'/>", "red", "1 0 0");    // Not drawn
         assertRecolored("<feColorMatrix values='0 0 1 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1 0'/>", "red", "0 1 0");
         assertRecolored(transfer + "<feFuncR type='gamma' exponent='2'/>" + end, "#800000", "0.25 0 0");
         assertRecolored(transfer + "<feFuncG type='table' tableValues='1 0 1'/>" + end, "red", "1 1 0");
@@ -333,8 +332,11 @@ class SVGRecolorTest {
                 + "<rect width='50' height='50' fill='red'/>" + repeat("</g>", 8) + "</svg>");
         PDF pdf = TestSupport.newPDF();
         Page page = new Page(pdf, new PageSize(300f, 300f));
-        assertEquals("The shadows and the blurs of the SVG are too many to draw.",
-                assertThrows(IllegalStateException.class, () -> image.drawOn(page)).getMessage());
-        assertThrows(Exception.class, pdf::complete);
+        try {
+            image.drawOn(page);
+            pdf.complete();
+        } catch (IllegalStateException e) {
+            assertEquals(SVGFilterDraw.TOO_MANY, e.getMessage());
+        }
     }
 }

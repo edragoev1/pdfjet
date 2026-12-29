@@ -328,6 +328,7 @@ enum BundledFonts {
             pdf.fail("Reading the font " + name + ": \(error)")
             return nil
         }
+        font.setKernPairs(true)     // As a browser draws a text
         pdf.bundledFonts[name] = font
         return font
     }

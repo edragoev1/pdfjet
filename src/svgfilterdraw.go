@@ -18,6 +18,7 @@ import (
 	"github.com/edragoev1/pdfjet/v9/src/internal/compressor"
 	"github.com/edragoev1/pdfjet/v9/src/internal/fastfloat"
 	"github.com/edragoev1/pdfjet/v9/src/joinstyle"
+	"github.com/edragoev1/pdfjet/v9/src/xmlparser"
 )
 
 const (
@@ -35,10 +36,12 @@ const (
 // svgElementFilter is the filter of an element, and the user space of the
 // element, its matrix to the space of the image and its viewport.
 type svgElementFilter struct {
-	filter   *svgFilter
-	matrix   [6]float64
-	viewport [2]float64
-	recolor  []*svgColorStep // What the filters it is in do to the colors it draws, or nil
+	width, height float64 // Of its bounding box, once it is drawn
+	filter        *svgFilter
+	matrix        [6]float64
+	viewport      [2]float64
+	unpainted     []*svgPath      // What it does not paint, but is in its bounding box
+	recolor       []*svgColorStep // What the filters it is in do to the colors it draws, or nil
 }
 
 // svgFilterPart is what a layer of a filter draws: the element, or its shape in
@@ -52,6 +55,7 @@ type svgFilterPart struct {
 	cut     byte         // svgPlaneIn or svgPlaneOut, by the shape of the element, or 0
 	region  []*svgPathOp // The box of the filter, when it cuts the element, or nil
 	picture *svgPicture
+	flat    *svgRecoloring      // To the color, for PDF/A-1
 	blend   blendmode.BlendMode // How it is mixed with the parts under it, or ""
 }
 
@@ -117,9 +121,19 @@ func (box svgBox) operations(m [6]float64) []*svgPathOp {
 	return b.operations
 }
 
+// fillsRegion reports whether the element is a group of nothing whose filter draws
+// in a region that is not its own.
+func (r *svgReader) fillsRegion(node *xmlparser.XMLNode, state *svgState) bool {
+	if node.LocalName() != "g" || len(node.Children()) > 0 {
+		return false
+	}
+	filter, err := r.filterOf(state)
+	return err == nil && filter != nil && filter.userSpace
+}
+
 // addFilter makes what an element drew, the paths since before, a group that
 // its filter draws.
-func (r *svgReader) addFilter(state *svgState, before int) error {
+func (r *svgReader) addFilter(state *svgState, before int, unpainted []*svgPath) error {
 	filter, err := r.filterOf(state)
 	if err != nil || filter == nil {
 		return err
@@ -131,7 +145,8 @@ func (r *svgReader) addFilter(state *svgState, before int) error {
 	path.choices = state.choices
 	path.clips = state.clips
 	path.isolated = r.blended
-	path.filter = &svgElementFilter{filter: filter, matrix: state.matrix, viewport: state.viewport}
+	path.filter = &svgElementFilter{filter: filter, matrix: state.matrix, viewport: state.viewport,
+		unpainted: slices.Clone(unpainted)}
 	if err := r.countOperations(len(filter.steps) + svgClipOperations(state.clips)); err != nil {
 		return err
 	}
@@ -139,15 +154,23 @@ func (r *svgReader) addFilter(state *svgState, before int) error {
 	return nil
 }
 
-// svgExtent returns the box of the paths taken by the matrix, with their
+// extent returns the box of the paths taken by the matrix, with their
 // strokes or without.
-func svgExtent(paths []*svgPath, m [6]float64, strokes bool) svgBox {
+func (image *SVGImage) extent(paths []*svgPath, m [6]float64, strokes bool) svgBox {
 	box := svgNoBox()
 	for _, path := range paths {
-		if path.group != nil {
-			box = box.with(svgExtent(path.group, m, strokes))
+		if path.outside && !strokes {
 			continue
 		}
+		if path.group != nil {
+			if strokes && path.filter != nil {
+				box = box.with(image.filteredExtent(path, m))
+			} else {
+				box = box.with(image.extent(path.group, m, strokes))
+			}
+			continue
+		}
+		image.filterWork += int64(1 + len(path.operations))
 		width := 0.0
 		if path.stroke != color.Transparent {
 			width = float64(path.strokeWidth) / 2.0
@@ -160,7 +183,7 @@ func svgExtent(paths []*svgPath, m [6]float64, strokes bool) svgBox {
 			corners := make([]*svgPathOp, 0)
 			width = 0.0
 			for _, run := range path.text.runs {
-				if run.drawn() == "" || !(run.fontSize > 0.0) {
+				if run.font == nil || run.drawn() == "" || !(run.fontSize > 0.0) {
 					continue
 				}
 				for _, p := range run.corners(run.font.GetAscent(run.fontSize), run.font.GetDescent(run.fontSize)) {
@@ -189,6 +212,13 @@ func svgExtent(paths []*svgPath, m [6]float64, strokes bool) svgBox {
 		}
 	}
 	return box
+}
+
+// svgHasText reports whether there is a text in the paths.
+func svgHasText(paths []*svgPath) bool {
+	return slices.ContainsFunc(paths, func(path *svgPath) bool {
+		return path.text != nil || svgHasText(path.group)
+	})
 }
 
 // svgAreOpaque reports whether nothing of what the paths draw is see-through.
@@ -248,7 +278,7 @@ func svgOneColor(paths []*svgPath, found int32) (int32, bool) {
 	for _, path := range paths {
 		ok := true
 		switch {
-		case path.filter != nil && path.filter.recolor != nil:
+		case path.filter != nil:
 			ok = false
 		case path.group != nil:
 			found, ok = svgOneColor(path.group, found)
@@ -347,6 +377,32 @@ func (e *svgExtents) of(plane *svgPlane) svgBox {
 	return box
 }
 
+// regionOf returns the region of the filter for an element of the bounding box, in
+// its user space, or false for one of no size.
+func (filter *svgFilter) regionOf(element *svgElementFilter, bounds svgBox) (svgBox, bool) {
+	if filter.unbounded {
+		return svgBox{math.Inf(-1), math.Inf(-1), math.Inf(1), math.Inf(1)}, true
+	}
+	width, height := bounds[2]-bounds[0], bounds[3]-bounds[1]
+	var x, y, w, h float64
+	if filter.userSpace {
+		view := element.viewport
+		x = svgViewportLength(filter.x, view[0], float64(-0.1*view[0]))
+		y = svgViewportLength(filter.y, view[1], float64(-0.1*view[1]))
+		w = svgViewportLength(filter.w, view[0], float64(1.2*view[0]))
+		h = svgViewportLength(filter.h, view[1], float64(1.2*view[1]))
+	} else {
+		if !(width > 0.0 && height > 0.0) {
+			return svgBox{}, false
+		}
+		x = bounds[0] + float64(width*svgFraction(filter.x, -0.1))
+		y = bounds[1] + float64(height*svgFraction(filter.y, -0.1))
+		w = float64(width * svgFraction(filter.w, 1.2))
+		h = float64(height * svgFraction(filter.h, 1.2))
+	}
+	return svgBox{x, y, x + w, y + h}, w > 0.0 && h > 0.0
+}
+
 // filterParts returns what the filter of the path draws, or false to draw the
 // element as it is.
 func (image *SVGImage) filterParts(path *svgPath) ([]svgFilterPart, bool) {
@@ -355,48 +411,47 @@ func (image *SVGImage) filterParts(path *svgPath) ([]svgFilterPart, bool) {
 	if !ok {
 		return nil, false
 	}
-	bounds := svgExtent(path.group, inverse, false)
-	if bounds[0] > bounds[2] {
-		return nil, true // Nothing is drawn
-	}
 	filter := element.filter
+	if len(filter.steps) == 0 {
+		return nil, true // A filter of nothing draws nothing
+	}
+	bounds := image.extent(path.group, inverse, false).with(image.extent(element.unpainted, inverse, false))
+	if bounds[0] > bounds[2] {
+		if !filter.userSpace {
+			return nil, true // Nothing is drawn
+		}
+		bounds = svgBox{}
+	}
 	width, height := bounds[2]-bounds[0], bounds[3]-bounds[1]
-	source := svgExtent(path.group, inverse, true)
+	element.width, element.height = width, height
+	source := image.extent(path.group, inverse, true)
 	visible := svgBox{-svgMaxFilterReach, -svgMaxFilterReach, 14400.0, 14400.0}
 	if !image.inTile && image.w > 0.0 && image.h > 0.0 {
 		visible = svgBox{0.0, 0.0, float64(image.w), float64(image.h)}.wider(svgMaxFilterReach, svgMaxFilterReach)
 	}
-	region := visible.around(inverse)
-	if !filter.unbounded {
-		var x, y, w, h float64
-		if filter.userSpace {
-			view := element.viewport
-			x = svgViewportLength(filter.x, view[0], float64(-0.1*view[0]))
-			y = svgViewportLength(filter.y, view[1], float64(-0.1*view[1]))
-			w = svgViewportLength(filter.w, view[0], float64(1.2*view[0]))
-			h = svgViewportLength(filter.h, view[1], float64(1.2*view[1]))
-		} else {
-			if !(width > 0.0 && height > 0.0) {
-				return nil, false
-			}
-			x = bounds[0] + float64(width*svgFraction(filter.x, -0.1))
-			y = bounds[1] + float64(height*svgFraction(filter.y, -0.1))
-			w = float64(width * svgFraction(filter.w, 1.2))
-			h = float64(height * svgFraction(filter.h, 1.2))
-		}
-		if !(w > 0.0 && h > 0.0) {
-			return nil, false
-		}
-		region = region.within(svgBox{x, y, x + w, y + h})
+	region, ok := filter.regionOf(element, bounds)
+	if !ok {
+		return nil, true // One of no size draws nothing
 	}
-	layers, ok := filter.layers(width, height)
+	whole := region
+	region = region.within(visible.around(inverse))
+	opaque := svgAreOpaque(path.group)
+	layers, exact, mixes, ok := filter.layers(width, height, opaque)
+	// A text stays one, though its shadow is then mixed with it in sRGB
+	if (!exact || mixes && !svgHasText(path.group)) && !image.noPixels {
+		if part, drawn, spent := image.pixelLayer(path, source, bounds, region, whole); spent || drawn {
+			if part == nil {
+				return nil, true
+			}
+			return []svgFilterPart{*part}, true
+		}
+	}
 	if !ok {
 		return nil, false
 	}
 	m := element.matrix
 	across, down := svgDistance(m[0], m[1]), svgDistance(m[2], m[3]) // Points in a unit
-	opaque := svgAreOpaque(path.group)
-	covered := false // By the element itself, drawn after the layer
+	covered := false                                                 // By the element itself, drawn after the layer
 	parts := make([]svgFilterPart, 0, len(layers))
 	for i := len(layers) - 1; i >= 0; i-- {
 		layer := layers[i]
@@ -439,6 +494,11 @@ func (image *SVGImage) filterParts(path *svgPath) ([]svgFilterPart, bool) {
 		if moved[0] < inside[0] || moved[1] < inside[1] || moved[2] > inside[2] || moved[3] > inside[3] {
 			part.region = region.operations(m)
 		}
+		if image.noPixels && !part.graphic {
+			c := func(shift int) float64 { return float64(part.color>>shift&0xFF) / 255.0 }
+			part.flat = image.recoloring([]*svgColorStep{
+				{matrix: &[20]float64{4: c(16), 9: c(8), 14: c(0), 18: 1.0}}})
+		}
 		covered = covered || part.graphic && dx == 0.0 && dy == 0.0 && alpha == 1.0 && part.cut == 0 &&
 			part.blend == ""
 		parts = append(parts, part)
@@ -450,6 +510,211 @@ func (image *SVGImage) filterParts(path *svgPath) ([]svgFilterPart, bool) {
 	return parts, true
 }
 
+// pixelLayer draws all of the filter as a picture, for one whose layers are not
+// what it is. It returns false when it cannot, as with a JPEG, which is not
+// decoded, and no part for a filter that draws nothing.
+func (image *SVGImage) pixelLayer(path *svgPath, source, bounds, region, whole svgBox) (part *svgFilterPart,
+	drawn, spent bool) {
+	element := path.filter
+	m := element.matrix
+	across, down := svgDistance(m[0], m[1]), svgDistance(m[2], m[3])
+	box := region.within(element.filter.drawnBox(element, bounds, source, 1.0/across, 1.0/down))
+	// The part of the element outside the region that a step moves or blurs into it
+	if x, y := element.filter.sourceReach(bounds[2]-bounds[0], bounds[3]-bounds[1]); x > 0.0 || y > 0.0 {
+		if around := box.wider(x+1.0/across, y+1.0/down).within(source); !box.isEmpty() && !around.isEmpty() {
+			box = box.with(around)
+		}
+	}
+	if !image.inTile && image.w > 0.0 && image.h > 0.0 {
+		// What is farther out of the image than it is large is not seen
+		inverse, _ := svgFiniteInverse(m)
+		shown := svgBox{0.0, 0.0, float64(image.w), float64(image.h)}
+		box = box.within(shown.wider(shown[2], shown[3]).around(inverse))
+	}
+	if box.isEmpty() {
+		return nil, true, false
+	}
+	planes := 4 * (3 + len(element.filter.steps) + svgNesting(path.group))
+	raster := image.rasterOf(path, box, svgFilterPixel, int64(64*planes)+element.filter.cost(), planes)
+	if raster == nil {
+		return nil, false, false
+	}
+	if element.filter.unbounded {
+		whole = box
+	}
+	plane := raster.filtered(element, path.group, bounds, whole)
+	if raster.spent {
+		return nil, false, true
+	}
+	if raster.unread {
+		return nil, false, false
+	}
+	data := (*ImageData)(nil)
+	if plane != nil {
+		data = raster.picture(plane, color.Black)
+	}
+	if data == nil {
+		return nil, true, false
+	}
+	return &svgFilterPart{alpha: 1.0, picture: &svgPicture{data, svgMultiply(m, [6]float64{
+			float64(raster.width) / raster.unit[0], 0, 0, float64(raster.height) / raster.unit[1], box[0], box[1]})}},
+		true, false
+}
+
+// contains reports whether the other is in the box.
+func (box svgBox) contains(other svgBox) bool {
+	return other.isEmpty() || other[0] >= box[0] && other[1] >= box[1] && other[2] <= box[2] && other[3] <= box[3]
+}
+
+// cost returns the work of the steps for each pixel that is more than that of others.
+func (filter *svgFilter) cost() int64 {
+	cost := int64(0)
+	for i := range filter.steps {
+		switch p := filter.steps[i].pixels; {
+		case p.convolve != nil:
+			cost += 4 * int64(len(p.convolve.kernel))
+		case p.noise != nil:
+			cost += 80 * int64(p.noise.octaves)
+		case p.light != nil:
+			cost += 60
+		}
+	}
+	return cost
+}
+
+// drawnBox returns the box that what the filter draws is in, or an endless one.
+func (filter *svgFilter) drawnBox(element *svgElementFilter, bounds, source svgBox, pixelX, pixelY float64) svgBox {
+	if filter.unbounded || filter.exact {
+		return filter.listBox(element, bounds, source)
+	}
+	if x, y := filter.reach(bounds[2]-bounds[0], bounds[3]-bounds[1]); !math.IsInf(x, 1) && !source.isEmpty() {
+		return source.wider(x+pixelX, y+pixelY)
+	}
+	return svgBox{math.Inf(-1), math.Inf(-1), math.Inf(1), math.Inf(1)}
+}
+
+// sourceReach returns how far the steps bring the element itself.
+func (filter *svgFilter) sourceReach(width, height float64) (x, y float64) {
+	for i := range filter.steps {
+		if step := filter.steps[i]; svgMovesSource[step.name] && step.inputs[0] < 0 {
+			dx, dy := (&svgFilter{inBox: filter.inBox, steps: []svgFilterStep{step}}).reach(width, height)
+			x, y = math.Max(x, dx), math.Max(y, dy)
+		}
+	}
+	return x, y
+}
+
+// filteredExtent returns the box, taken by the matrix, of what the filter of the path
+// draws.
+func (image *SVGImage) filteredExtent(path *svgPath, m [6]float64) svgBox {
+	element := path.filter
+	region, known := image.filterExtents[element]
+	if !known { // Once, as filters can be in filters
+		region = image.drawnRegion(path)
+		if image.filterExtents == nil {
+			image.filterExtents = make(map[*svgElementFilter]svgBox)
+		}
+		image.filterExtents[element] = region
+	}
+	if region.isEmpty() {
+		return svgNoBox()
+	}
+	return region.around(svgMultiply(m, element.matrix))
+}
+
+// drawnRegion returns the box of what the filter of the path draws, in the user space
+// of the element.
+func (image *SVGImage) drawnRegion(path *svgPath) svgBox {
+	element := path.filter
+	filter := element.filter
+	inverse, ok := svgFiniteInverse(element.matrix)
+	if !ok || len(filter.steps) == 0 {
+		return svgNoBox()
+	}
+	bounds := image.extent(path.group, inverse, false).with(image.extent(element.unpainted, inverse, false))
+	if bounds[0] > bounds[2] {
+		if !filter.userSpace {
+			return svgNoBox()
+		}
+		bounds = svgBox{}
+	}
+	region, ok := filter.regionOf(element, bounds)
+	if !ok {
+		return svgNoBox()
+	}
+	if filter.unbounded {
+		region = filter.listBox(element, bounds, image.extent(path.group, inverse, true))
+	}
+	return region
+}
+
+// listBox returns the box of all that the steps of a list of filters draw: each
+// filter in its region, and each function around what it is of.
+func (filter *svgFilter) listBox(element *svgElementFilter, bounds, source svgBox) svgBox {
+	all, last := source, source
+	for i := range filter.steps {
+		step := filter.steps[i]
+		if own := step.pixels.region; own != nil {
+			region, ok := own.regionOf(element, bounds)
+			if !ok {
+				region = svgNoBox()
+			}
+			last = region
+		} else {
+			step.inputs = nil
+			x, y := (&svgFilter{steps: []svgFilterStep{step}}).reach(0.0, 0.0)
+			if !math.IsInf(x, 1) && !last.isEmpty() {
+				last = last.wider(x+1.0, y+1.0)
+			}
+		}
+		all = all.with(last)
+	}
+	return all
+}
+
+// svgFilterPixel is a pixel of a filter that is drawn as pixels, in points.
+const svgFilterPixel = 0.25
+
+// svgNesting returns how many groups are in one another in the paths, each of which
+// has pixels of its own as it is drawn.
+func svgNesting(paths []*svgPath) int {
+	deepest := 0
+	for _, path := range paths {
+		if path.group != nil {
+			deepest = max(deepest, 1+max(svgNesting(path.group), svgNesting(path.mask)))
+		}
+	}
+	return deepest
+}
+
+// svgMaxLivePixels is the most pixels of channels that are kept at a time.
+const svgMaxLivePixels = 64000000
+
+// rasterOf returns a raster for the box, in the user space of the filter of the
+// path, or nil for one of no size. The pixel is in points, and larger once there
+// is much to draw, of a cost for each pixel, or many channels are kept, so that an
+// image of many is drawn still.
+func (image *SVGImage) rasterOf(path *svgPath, box svgBox, pixel float64, cost int64, channels int) *svgRaster {
+	m := path.filter.matrix
+	across, down := svgDistance(m[0], m[1]), svgDistance(m[2], m[3])
+	w, h := float64((box[2]-box[0])*across), float64((box[3]-box[1])*down)
+	left := int64(svgMaxFilterWork/10*9) - image.filterWork
+	most := float64(max(1024, min(svgMaxFilterPixels, left/cost, int64(svgMaxLivePixels/max(1, channels)))))
+	pixel = math.Max(pixel, math.Sqrt(float64(w*h)/most))
+	pixel = math.Max(pixel, math.Max(w, h)/most)
+	inverse, ok := svgFiniteInverse(m)
+	if !ok || !(w > 0.0 && h > 0.0) || math.IsInf(pixel, 0) {
+		return nil
+	}
+	unit := [2]float64{across / pixel, down / pixel}
+	return &svgRaster{image: image, unit: unit, scale: 1.0 / pixel, outerClips: len(path.clips),
+		width: int(math.Ceil(w / pixel)), height: int(math.Ceil(h / pixel)),
+		clips: make(map[*svgPath][]uint16), glyphs: make(map[svgGlyphKey][]*svgPathOp),
+		drawn: make(map[svgPlaneKey]*svgDrawnPlane),
+		matrix: svgMultiply([6]float64{unit[0], 0, 0, unit[1], float64(-box[0] * unit[0]), float64(-box[1] * unit[1])},
+			inverse)}
+}
+
 // blurLayer draws a layer that needs a picture, as the part. It returns false
 // for one that draws nothing, and spent for an image with more to draw than
 // svgMaxFilterWork.
@@ -459,10 +724,19 @@ func (image *SVGImage) blurLayer(path *svgPath, layer svgLayer, plane *svgPlane,
 	across, down := svgDistance(m[0], m[1]), svgDistance(m[2], m[3])
 	extents := &svgExtents{source: source, region: region, boxes: make(map[*svgPlane]svgBox), all: svgNoBox(),
 		least: math.Inf(1), across: across, down: down}
-	if extents.of(plane).within(region).isEmpty() {
+	drawn := extents.of(plane).within(region)
+	image.filterWork += int64(64 * len(extents.boxes)) // Though nothing may be drawn
+	if drawn.isEmpty() {
 		return false, false
 	}
 	box := extents.all.within(region)
+	if !region.contains(source) {
+		// What is outside the region and is blurred or moved into it is drawn too
+		if x, y := path.filter.filter.sourceReach(path.filter.width, path.filter.height); x > 0.0 || y > 0.0 {
+			box = extents.all.within(region.wider(x+1.0/across, y+1.0/down))
+			part.region = region.operations(m)
+		}
+	}
 	if box.isEmpty() {
 		return false, false
 	}
@@ -471,7 +745,6 @@ func (image *SVGImage) blurLayer(path *svgPath, layer svgLayer, plane *svgPlane,
 		pixel = 0.25 // It is not blurred, but grown or put together
 	}
 	pixel = math.Max(svgMinFilterPixel, math.Min(svgMaxFilterPixel, pixel))
-	w, h := float64((box[2]-box[0])*across), float64((box[3]-box[1])*down)
 	colored := layer.graphic
 	paths := part.recolor.paths(path.group)
 	if colored {
@@ -485,22 +758,16 @@ func (image *SVGImage) blurLayer(path *svgPath, layer svgLayer, plane *svgPlane,
 	if colored {
 		cost *= 4
 	}
-	left := int64(svgMaxFilterWork/10*9) - image.filterWork
-	most := float64(max(1024, min(svgMaxFilterPixels, left/cost)))
-	pixel = math.Max(pixel, math.Sqrt(float64(w*h)/most))
-	pixel = math.Max(pixel, math.Max(w, h)/most)
-	if !(w > 0.0 && h > 0.0) || math.IsInf(pixel, 0) {
+	channels := len(extents.boxes) + 2 + svgNesting(path.group)
+	if colored {
+		channels *= 4
+	}
+	raster := image.rasterOf(path, box, pixel, cost, channels)
+	if raster == nil {
 		return false, false
 	}
-	inverse, _ := svgFiniteInverse(m)
-	unit := [2]float64{across / pixel, down / pixel}
-	raster := &svgRaster{image: image, unit: unit, scale: 1.0 / pixel, outerClips: len(path.clips),
-		width: int(math.Ceil(w / pixel)), height: int(math.Ceil(h / pixel)),
-		clips: make(map[*svgPath][]uint16), glyphs: make(map[svgGlyphKey][]*svgPathOp),
-		drawn: make(map[svgPlaneKey]*svgDrawnPlane),
-		matrix: svgMultiply([6]float64{unit[0], 0, 0, unit[1], float64(-box[0] * unit[0]), float64(-box[1] * unit[1])},
-			inverse)}
-	drawn := raster.drawnPlane(plane, paths, colored)
+	unit := raster.unit
+	pixels := raster.drawnPlane(plane, paths, colored)
 	if raster.spent {
 		return false, true
 	}
@@ -510,7 +777,7 @@ func (image *SVGImage) blurLayer(path *svgPath, layer svgLayer, plane *svgPlane,
 		part.region = region.operations(m)
 		return true, false
 	}
-	data := raster.picture(drawn, part.color)
+	data := raster.picture(pixels, part.color)
 	if data == nil {
 		return false, false
 	}
@@ -528,11 +795,51 @@ func (image *SVGImage) blurLayer(path *svgPath, layer svgLayer, plane *svgPlane,
 	return true, false
 }
 
+// svgFilterPartCost is the work of a part of a filter that is drawn, for the forms
+// and the masks that are written for it.
+const svgFilterPartCost = 8000
+
 const svgTooManyFilters = "The shadows and the blurs of the SVG are too many to draw."
 
+// drawOpaque draws what a filter draws in PDF/A-1, which has no transparency: the
+// element, or else what is as sharp and as opaque as it, or else the element
+// without its filter.
+func (image *SVGImage) drawOpaque(path *svgPath, parts []svgFilterPart, page *Page) {
+	for _, part := range parts {
+		if part.graphic && part.dx == 0.0 && part.dy == 0.0 {
+			image.drawPaths(part.recolor.paths(path.group), page)
+			return
+		}
+	}
+	drawn := len(parts) == 0
+	for _, part := range parts {
+		matrix := []float32{1, 0, 0, 1, float32(part.dx), float32(-part.dy)}
+		if part.picture != nil || part.alpha < 0.999 || part.cut != 0 || !fastfloat.IsWritable(matrix[4]) ||
+			!fastfloat.IsWritable(matrix[5]) || !image.clipsAreWritable(path.clips, page) {
+			continue
+		}
+		recolor := part.recolor
+		if !part.graphic {
+			recolor = part.flat
+		}
+		drawn = true
+		page.SaveGraphicsState()
+		image.clip(path.clips, page)
+		page.appendString(string(appendMatrixOf(nil, matrix)))
+		page.appendString(" cm\n")
+		outer := image.outerClips
+		image.outerClips = len(path.clips)
+		image.drawPaths(recolor.paths(path.group), page)
+		image.outerClips = outer
+		page.RestoreGraphicsState()
+	}
+	if !drawn {
+		image.drawPaths(image.recoloring(path.filter.recolor).paths(path.group), page)
+	}
+}
+
 // drawFilter draws an element with a filter: its layers, from the bottom. What
-// is blurred is drawn once however many pages have the image. PDF/A-1 has no
-// transparency, so there only the element is drawn.
+// is blurred is drawn once however many pages have the image.
 func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 	if image.filterWork > svgMaxFilterWork {
 		return // It failed: what is left is not worked through
@@ -541,7 +848,7 @@ func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 	if !made {
 		drawn, ok := image.filterParts(path)
 		if image.filterWork > svgMaxFilterWork {
-			page.pdf.fail(svgTooManyFilters)
+			image.failFilters(page)
 			return
 		}
 		if !ok {
@@ -551,21 +858,19 @@ func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 		for i := range parts {
 			if parts[i].graphic {
 				parts[i].recolor.paths(path.group) // Counted, and made once for all pages
+			} else if parts[i].flat != nil {
+				parts[i].flat.paths(path.group)
 			}
+			image.filterWork += int64(svgFilterPartCost + 20*svgClipOperations(path.clips))
 		}
 		if image.filterWork > svgMaxFilterWork {
-			page.pdf.fail(svgTooManyFilters)
+			image.failFilters(page)
 			return
 		}
 		image.filtered[path] = parts
 	}
 	if page.pdf.isPDFA1() {
-		for _, part := range parts {
-			if part.graphic && part.dx == 0.0 && part.dy == 0.0 {
-				image.drawPaths(part.recolor.paths(path.group), page)
-				return
-			}
-		}
+		image.drawOpaque(path, parts, page)
 		return
 	}
 	plain := func(part *svgFilterPart) bool {
@@ -599,9 +904,16 @@ func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 	forms := make(map[*svgRecoloring]*pageForm)
 	formOf := func(recolor *svgRecoloring, box [4]float32) *pageForm {
 		if forms[recolor] == nil {
+			// Without the clip paths of the element, which stay where they are when
+			// it is moved, and what is moved into the image from outside it
+			clips, reach := image.outerClips, image.reach
+			image.outerClips = len(path.clips)
+			image.reach[0] += float32(math.Ceil(dx))
+			image.reach[1] += float32(math.Ceil(dy))
 			page.beginForm()
 			image.drawPaths(recolor.paths(path.group), page)
 			forms[recolor] = page.endForm(box, svgGroupSpace(path.isolated))
+			image.outerClips, image.reach = clips, reach
 		}
 		return forms[recolor]
 	}
@@ -638,7 +950,16 @@ func (image *SVGImage) drawFilter(path *svgPath, page *Page) {
 			}
 			image.drawFilterPart(path, part, group, forms[nil], box, page)
 		case uses > 0:
-			page.drawForm(formOf(part.recolor, box))
+			form := formOf(part.recolor, box)
+			clipped := len(path.clips) > image.outerClips && image.clipsAreWritable(path.clips, page)
+			if clipped {
+				page.SaveGraphicsState()
+				image.clip(path.clips, page)
+			}
+			page.drawForm(form)
+			if clipped {
+				page.RestoreGraphicsState()
+			}
 		default:
 			image.drawPaths(part.recolor.paths(path.group), page)
 		}
@@ -689,6 +1010,9 @@ func (image *SVGImage) drawFilterPart(path *svgPath, part *svgFilterPart, group,
 		drawn.operations = svgBox{0.0, 0.0, 1.0, 1.0}.operations(part.picture.matrix)
 		drawn.fillAlpha = 1.0
 		drawn.clips = path.clips
+		if part.region != nil {
+			drawn.clips = append(slices.Clone(path.clips), &svgPath{operations: part.region})
+		}
 		drawn.picture = part.picture
 		image.drawPicture(drawn, page)
 		return
@@ -723,6 +1047,15 @@ func (image *SVGImage) drawFilterPart(path *svgPath, part *svgFilterPart, group,
 		appendSVGBox(page, box)
 	}
 	page.RestoreGraphicsState()
+}
+
+// failFilters fails the PDF for filters that are too much to draw. What was made
+// since they were is not kept for another PDF.
+func (image *SVGImage) failFilters(page *Page) {
+	page.pdf.fail(svgTooManyFilters)
+	image.forgetFilters()
+	image.filtered = make(map[*svgPath][]svgFilterPart)
+	image.filterPictures = make(map[string]*ImageData)
 }
 
 // appendSVGBox fills the box, in the coordinates of the page.

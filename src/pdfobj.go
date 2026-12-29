@@ -1575,19 +1575,32 @@ func maxNameNumber(tokens []string) int {
 	return maximum
 }
 
-// addResourceEntry adds the name and its value to a dictionary of the
-// resources of this page, like /ExtGState, unless it has the name.
-func (obj *PDFobj) addResourceEntry(category, name string, value []string, objects *[]*PDFobj) {
+// resourceEntry is an entry of a dictionary of the resources of a page.
+type resourceEntry struct {
+	name  string
+	value []string
+}
+
+// addResourceEntries adds the names and their values to a dictionary of the
+// resources of this page, like /ExtGState, but for the names that it has: the
+// last one first, and all at once, as one after the other took a time that grows
+// with the square of their number.
+func (obj *PDFobj) addResourceEntries(category string, entries []resourceEntry, objects *[]*PDFobj) {
 	resources, index := obj.resourceEntries(category, objects)
 	if resources == nil {
 		return
 	}
+	names := make(map[string]bool)
 	for i := index; i < len(resources.dict) && resources.dict[i] != ">>"; i = dictValueEnd(resources.dict, i+1) {
-		if resources.dict[i] == name {
-			return
+		names[resources.dict[i]] = true
+	}
+	var added []string
+	for i := len(entries) - 1; i >= 0; i-- {
+		if !names[entries[i].name] {
+			added = append(append(added, entries[i].name), entries[i].value...)
 		}
 	}
-	resources.dict = insertArrayAt(resources.dict, append([]string{name}, value...), index)
+	resources.dict = insertArrayAt(resources.dict, added, index)
 }
 
 // resourceEntries returns the object that holds a dictionary of the resources

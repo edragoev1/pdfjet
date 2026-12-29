@@ -61,11 +61,14 @@ import Testing
     @Test func selectorsOfNamesIdsAndClasses() throws {
         for selector in ["rect", "*", "#i", ".b", "rect.b", "rect#i.c.b", "*.c", "g rect", ".a .b",
                 ".a>g>.b", ".a > g > rect", "svg g>rect", "svg > .a rect", "g > g rect", "g g .b", "\n svg\t#i ",
-                "circle, .b", ":is(.x, .y), rect", "/* a */rect", ".a > * > .b"] {
+                "circle, .b", ":is(.x, .y), rect", "/* a */rect", ".a > * > .b", ":root rect",
+                "svg:root g > .b", "[id]", "rect[id=i][width='5'].b", "[class~=\"c\"]", "[class^=b]", "[class$=c]",
+                "[class*=c]", "[id|=i]"] {
             #expect(try styledFill(selector + "{fill:red}") == "1 0 0", "\(selector)")
         }
         for selector in ["circle", ".a", "#b", ".a > .b", "svg > rect", "g > g > g > rect", "rect g",
-                ".b.a", "rect#x", "Rect", "", ">", "g >", "> rect", "g > > rect", "rect:hover", "rect::before", "[id]",
+                ".b.a", "rect#x", "Rect", "", ">", "g >", "> rect", "g > > rect", "rect:hover", "rect::before", "[x]",
+                "rect:root", ":root", "[id=j]", "[id", "[]", "[=i]", "[class=b]", "[class~='']", "[id='i]", "[id^='']",
                 "g + rect", "g ~ rect", ".", "#", ":is(.a, .b, .c)", "rect.", "..b", "rect*", "svg > svg g rect"] {
             #expect(try styledFill(selector + "{fill:red}") == "0 0 1", "\(selector)")
         }
@@ -105,11 +108,12 @@ import Testing
                 + "<stop class=\"x\"/><stop offset=\"1\" class=\"y\" stop-color=\"blue\"/></linearGradient>"
                 + "<rect width=\"5\" height=\"5\" fill=\"url(#g)\"/></svg>")
         #expect(gradient.contains("/C0 [ 1 0 0 ] /C1 [ 0 1 0 ]"), "the rules are not for the stops")
-        // An element drawn again is in the elements of the file, not in the use
+        // An element drawn again is in no element of the file: neither in those around it nor in
+        // those around the use, as in a browser
         content = try draw("<svg width=\"10\" height=\"10\"><style>.u rect{fill:red} .d rect{stroke:blue}</style>"
                 + "<g class=\"d\"><rect id=\"r\" width=\"5\" height=\"5\"/></g>"
                 + "<g class=\"u\"><use href=\"#r\"/></g></svg>")
-        #expect(!content.contains("1 0 0 rg") && count(content, "h\nS\n") == 2, "\(content)")
+        #expect(!content.contains("1 0 0 rg") && count(content, "h\nB\n") == 1, "\(content)")
     }
 
     @Test func aValueOfMoreThan4096BytesIsLeftOut() throws {
@@ -254,5 +258,68 @@ import Testing
             _ = try SVGImage(stream: InputStream(data: Data(svg.utf8)))
         }
         #expect(time < limit, "it took \(time)")
+    }
+
+    @Test func theVariablesOfCSSAreRead() throws {
+        for (style, want) in [
+            (":root{--a:red}.b{fill:var(--a)}", "1 0 0"),
+            // The class wins, and is inherited
+            ("svg{--a:lime}.a{--a:red}g{--a:blue}g>g{--b:0}.a>g{--a:red}.b{fill:var( --a )}", "1 0 0"),
+            (".b{fill:var(--A, red);--a:lime}", "1 0 0"),       // In the case they are written
+            (".b{fill:rgb(var(--a),0,0);--a:var(--b);--b:255}", "1 0 0"),
+            (".b{fill:var(--x, rgb(255, 0, 0))}", "1 0 0"),
+            (".b{fill:red}.c{fill:var(--x)}", "0 0 0"),         // Of none: as if not given
+            (".b{fill:var(--a)}.a{--a:var(--b);--b:red}.b{--b:lime}", "1 0 0"),     // Where it is declared
+            (".b{fill:red}#i{fill:var(--a);--a:var(--b);--b:var(--a)}", "0 0 0"),   // Of each other
+            (".b{fill:red!important}#i{fill:lime}", "1 0 0"),
+            (".b{FILL:Red ! IMPORTANT}", "1 0 0"),
+        ] {
+            #expect(try styledFill(style) == want, "\(style)")
+        }
+        // Variables that name each other many times do not take long
+        var style = ".b{--a0:x"
+        for i in 1..<12 {
+            style += ";--a\(i):" + String(repeating: "var(--a\(i - 1),)", count: 300)
+        }
+        let start = Date()
+        #expect(throws: (any Error).self) {
+            _ = try draw("<svg><style>" + style + ";fill:var(--a11)}</style><rect class=\"b\"/></svg>")
+        }
+        #expect(Date().timeIntervalSince(start) <= 20.0)    // Of a debug build
+    }
+
+    @Test func colorsOfStopsAndFloodsMayBeTheCurrentColorOrAVariable() throws {
+        for stop in ["stop-color=\"currentColor\"", "style=\"stop-color:var(--a)\"",
+                "style=\"color:red;stop-color:currentcolor\""] {
+            let content = try draw("<svg width=\"10\" height=\"10\" color=\"red\" style=\"--a:red\"><g>"
+                    + "<linearGradient id=\"g\"><stop " + stop + "/></linearGradient></g>"
+                    + "<rect width=\"5\" height=\"5\" fill=\"url(#g)\"/></svg>")
+            #expect(content.hasPrefix("1 0 0 rg\n"), "\(stop): \(content)")
+        }
+    }
+
+    @Test func lengthsHaveUnitsAndPercentages() throws {
+        for (shape, same) in [
+            (##"<rect x="10%" y="10%" width="50%" height="1in"/>"##,
+                ##"<rect x="20" y="10" width="100" height="96"/>"##),
+            (##"<g font-size="10"><rect x="1em" width="2ex" height="1rem"/></g>"##,
+                ##"<rect x="10" width="10" height="16"/>"##),
+            (##"<circle cx="3pc" cy="9pt" r="25.4mm"/>"##, ##"<circle cx="48" cy="12" r="96"/>"##),
+            (##"<ellipse cx="9" cy="9" rx="5"/>"##, ##"<circle cx="9" cy="9" r="5"/>"##),
+            (##"<ellipse cx="9" cy="9" rx="-1" ry="5"/>"##, ##"<circle cx="9" cy="9" r="5"/>"##),
+            (##"<path d="M0 0H9" stroke="red" style="stroke-width:3pt"/>"##,
+                ##"<path d="M0 0H9" stroke="red" stroke-width="4"/>"##),
+            (##"<rect width="9" height="9" style="transform:translate(5px,10%)"/>"##,
+                ##"<rect x="5" y="10" width="9" height="9"/>"##),
+            (##"<rect width="9" height="9" transform="rotate(90)" transform-origin="4.5 4.5"/>"##,
+                ##"<rect width="9" height="9" transform="rotate(90 4.5 4.5)"/>"##),
+            (##"<rect width="9" height="9" style="transform:rotate(.25turn);transform-origin:right 50%"/>"##,
+                ##"<rect width="9" height="9" transform="rotate(90 200 50)"/>"##),
+            (##"<rect width="9" height="9"><rect width="99" height="9"/></rect>"##, ##"<rect width="9" height="9"/>"##),
+        ] {
+            let content = try draw(##"<svg width="200" height="100">"## + shape + "</svg>")
+            let want = try draw(##"<svg width="200" height="100">"## + same + "</svg>")
+            #expect(content == want && want != "", "\(shape)")
+        }
     }
 }

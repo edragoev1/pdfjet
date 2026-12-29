@@ -325,6 +325,7 @@ func bundledFont(pdf *PDF, family, weight int, italic bool) *Font {
 	font.pdf = pdf
 	registerOpenTypeFont(pdf, font, buf)
 	font.SetSize(defaultFontSize)
+	font.SetKernPairs(true) // As a browser draws a text
 	if pdf.bundledFonts == nil {
 		pdf.bundledFonts = make(map[string]*Font)
 	}

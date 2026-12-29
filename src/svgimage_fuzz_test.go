@@ -28,6 +28,10 @@ import (
 // fuzzes. An input that fails is kept in testdata/fuzz, and go test runs it
 // from then on.
 
+// fuzzSVGMaxAlloc is more memory than the filters of an SVG take in all: one plane of
+// pixels after another, of which few are kept at a time, up to svgMaxFilterWork.
+const fuzzSVGMaxAlloc = 2 * 1024 * 1024 * 1024
+
 // FuzzSVGImage fuzzes whole SVG documents.
 func FuzzSVGImage(f *testing.F) {
 	paths, err := filepath.Glob("../resources/images/svg/*.svg")
@@ -102,6 +106,30 @@ func FuzzSVGImage(f *testing.F) {
 		`<pattern id="p" width=".5" height=".5"><circle r="9" class="m"/></pattern><mask id="k"><rect width="40" ` +
 		`height="40" fill="#fff" class="m"/></mask><g class="m" filter="url(#f)" mask="url(#k)"><circle r="20" ` +
 		`fill="url(#p)" class="m"/><g class="i" opacity=".5"><text y="20" class="m">a</text></g></g></svg>`)
+	// The steps of a filter that make a picture.
+	f.Add(`<svg width="50" height="50"><filter id="f" primitiveUnits="objectBoundingBox"><feTurbulence ` +
+		`baseFrequency=".1 .2" numOctaves="3" seed="2" stitchTiles="stitch" type="fractalNoise" result="n"/>` +
+		`<feDisplacementMap in="SourceGraphic" in2="n" scale=".2" xChannelSelector="R"/><feConvolveMatrix order="3 2" ` +
+		`kernelMatrix="1 0 1 0 -1 2" divisor="2" bias=".1" edgeMode="wrap" preserveAlpha="true"/><feTile result="t"/>` +
+		`<feSpecularLighting surfaceScale="3" specularExponent="9" lighting-color="lime"><feSpotLight x="9" y="9" z="9" ` +
+		`pointsAtX="1" limitingConeAngle="30"/></feSpecularLighting><feDiffuseLighting in="t"><feDistantLight ` +
+		`azimuth="9" elevation="40"/></feDiffuseLighting><feComposite in2="t" operator="lighter"/><feImage href="#c"/>` +
+		`</filter><circle id="c" r="9" cx="20" cy="20" fill="red" filter="url(#f) blur(1px) url(#f)"/></svg>`)
+	// The places, the lengths and the lines of texts, and the styles of CSS.
+	f.Add(`<!DOCTYPE svg [<!ENTITY e "fill:red">]><svg width="50" height="50" style="background:lime" transform="rotate(9)">` +
+		`<style>:root{--a:blue}[id^="t"] tspan{fill:var(--a,red)!important}#r{width:2em;transform:rotate(9deg);` +
+		`transform-origin:50% 1px}</style><text id="t" style="&e;" x="1 9 20" dy="9,1" rotate="9 20" textLength="40" ` +
+		`lengthAdjust="spacingAndGlyphs" letter-spacing="1" text-decoration="underline">ab <tspan baseline-shift="super" ` +
+		`xml:space="preserve" text-decoration="line-through"> cd</tspan></text><rect id="r" height="9"/></svg>`)
+	// Clip paths, markers, uneven pens and an SVG in another.
+	f.Add(`<svg width="50" height="50"><clipPath id="d"><text y="9">a</text></clipPath><clipPath id="c" clip-path="url(#d)" ` +
+		`clipPathUnits="objectBoundingBox"><path clip-rule="evenodd" d="M0 0H1V1H0ZM.2 .2H.8V.8H.2Z"/><circle r=".3"/>` +
+		`</clipPath><marker id="m" orient="auto-start-reverse" viewBox="0 0 9 9" refX="50%"><path d="M0 0L9 5" ` +
+		`fill="context-stroke"/></marker><g clip-path="url(#c)" transform="scale(3 1)"><path d="M1 9H9L4 20Z" ` +
+		`stroke="red" stroke-dasharray="1 2" pathLength="9" marker-mid="url(#m)" marker-start="url(#m)" ` +
+		`paint-order="markers stroke"/><path d="M5 5L5 5" stroke-linecap="square" stroke="lime" ` +
+		`vector-effect="non-scaling-stroke"/></g><image width="9" height="9" ` +
+		`href="data:image/svg+xml,&lt;svg viewBox='0 0 9 9'>&lt;circle r='9'/>&lt;/svg>"/></svg>`)
 	f.Fuzz(func(t *testing.T, svg string) {
 		fuzzRun(t, len(svg), func() {
 			fuzzDrawSVGDocument(t, svg, false)

@@ -1386,7 +1386,7 @@ func (cs *charString) escaped(b1 int) error {
 		// Compared as a number before it is made an integer, which differs
 		// from language to language and from processor to processor for
 		// one too large
-		if math.IsNaN(v) || v >= float64(cs.sp) {
+		if math.IsNaN(v) || cs.sp == 0 || v >= float64(cs.sp) {
 			return errNotSubset
 		}
 		index := 0

@@ -333,7 +333,7 @@ func TestXMLParserRefusesADocumentTypeDeclarationAndWithItTheEntitiesThatAttackA
 	testStartsWith(t, testMessage(t, "<a>&x;</a>"), "The entity &x; is not one of XML")
 }
 
-func TestXMLParserSkipsADocumentTypeDeclarationAndDoesNotReadItsEntities(t *testing.T) {
+func TestXMLParserSkipsADocumentTypeDeclarationAndDoesNotReadTheEntitiesThatAttackAReader(t *testing.T) {
 	// The files of the drawing programs have a DOCTYPE, which an SVG image is
 	// read past; its entities are not read, and a reference to one is an
 	// error.
@@ -347,7 +347,7 @@ func TestXMLParserSkipsADocumentTypeDeclarationAndDoesNotReadItsEntities(t *test
 	testStartsWith(t, testMessageSkipping(t, `<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>`),
 		"The entity &x; is not one of XML")
 	testStartsWith(t, testMessageSkipping(t, `<!DOCTYPE a [<!ENTITY a "xx"><!ENTITY b "&a;&a;">]><a>&b;</a>`),
-		"The entity &b; is not one of XML")
+		"The entity &b; has an & in it that is not read")
 	testContains(t, testMessageSkipping(t, `<!DOCTYPE a [<!ENTITY x "y">`), "does not end")
 }
 
@@ -587,4 +587,42 @@ func TestXMLParserACommentEndsAfterItsStartAndAProcessingInstructionHasATarget(t
 		}
 	}
 	testParse(t, "<a><!----><?pi?><?pi data?></a>")
+}
+
+func TestXMLParserReadsTheEntitiesOfTextOfASkippedDoctype(t *testing.T) {
+	svg := testParseSkipping(t, `<!DOCTYPE svg [
+	<!ENTITY ns_svg "http://www.w3.org/2000/svg"><!-- <!ENTITY red "blue"> -->
+	<!ENTITY % red "blue"><!ENTITY red 'fill:&quot;#f&#48;0"'><!ENTITY red "second">
+]><svg xmlns="&ns_svg;" style="&red;">a &red; b</svg>`)
+	testEqualText(t, "http://www.w3.org/2000/svg", svg.Namespace())
+	testEqualAttribute(t, svg, "style", `fill:"#f00"`)
+	testEqualText(t, `a fill:"#f00" b`, svg.Text())
+	testStartsWith(t, testMessageSkipping(t, `<!DOCTYPE a [<!ENTITY x "<b/>">]><a>&x;</a>`), "The entity &x; has markup in it")
+	// The characters they add have a limit
+	long := `<!DOCTYPE a [<!ENTITY x "` + strings.Repeat("x", 100000) + `">]><a>` + strings.Repeat("&x;", 11) + `</a>`
+	testStartsWith(t, testMessageSkipping(t, long), "The entities of the document type declaration add too much")
+}
+
+func TestLatinIsReadWhereTheDoctypeIsSkipped(t *testing.T) {
+	const document = "<?xml version='1.0' encoding='ISO-8859-1'?><!DOCTYPE svg><a b=\"caf\xe9 \x93\x81\"/>"
+	node, err := ParseSkippingDoctype([]byte(document))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, _ := node.Attribute("b"); value != "caf\u00e9 \u201c\u0081" {
+		t.Errorf("%q", value)
+	}
+	node, err = ParseSkippingDoctype([]byte("\xEF\xBB\xBF<?xml version='1.0' encoding='ISO-8859-1'?><a b=\"caf\u00e9\"/>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, _ := node.Attribute("b"); value != "caf\u00e9" {
+		t.Errorf("with a byte order mark: %q", value)
+	}
+	if _, err := Parse([]byte("<?xml version='1.0' encoding='ISO-8859-1'?><a/>")); err == nil {
+		t.Error("read as a message")
+	}
+	if _, err := ParseSkippingDoctype([]byte("<?xml version='1.0' encoding='KOI8-R'?><a/>")); err == nil {
+		t.Error("KOI8-R is read")
+	}
 }

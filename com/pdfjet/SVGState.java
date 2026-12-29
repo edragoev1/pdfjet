@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  * it and its style attribute, in that order, and the transform from
  * its user space to that of the svg element.
  */
-class SVGState {
+class SVGState implements Cloneable {
     int fill = Color.black;             // Color.transparent is none
     int stroke = Color.transparent;
     boolean fillCurrent = false;        // currentColor: the color property, as it is where it is used
@@ -41,10 +41,18 @@ class SVGState {
     double[] matrix = IDENTITY;         // Never changed in place: a new transform is a new array
     double[] viewport = {0.0, 0.0};     // The width and the height of the viewport, in user units; replaced too
     boolean hidden = false;             // In <defs> and the like, or under display="none": not drawn
+    boolean undisplayed = false;        // display="none", of the element itself, not inherited
+    boolean nonScaling = false;         // vector-effect="non-scaling-stroke", not inherited
+    Context context = null;             // Of what is in a marker or a use: the element it is drawn for, or null
+    Context fillContext = null;         // Whose bounding box the gradient or the pattern of the fill is in, or null
+    Context strokeContext = null;
     boolean invisible = false;          // visibility: not painted, but its children may be
     float[] dashArray = null;           // stroke-dasharray, in the user space; null is a solid line
     float dashOffset = 0f;
     boolean strokeFirst = false;        // paint-order: the stroke drawn before the fill
+    int markersAt = 0;                  // How many of the fill and the stroke are drawn after the markers
+    boolean pixelated = false;          // image-rendering, of a picture whose pixels stay squares
+    boolean linear = false;             // color-interpolation="linearRGB", of a gradient or a mask
     float fontSize = 16f;               // In the user space; medium, as a browser has it
     int fontWeight = 400;               // normal 400, bold 700
     // The size and the weight of the parent, which em, %, bolder and lighter are
@@ -53,8 +61,16 @@ class SVGState {
     int parentFontWeight = 400;
     boolean italic = false;             // A font-style of italic or oblique
     int fontFamily = BundledFonts.SANS; // The family of the bundled fonts its names stand for
+    double letterSpacing = 0.0;
+    double wordSpacing = 0.0;
+    boolean keepsSpaces = false;        // xml:space="preserve", or a white-space of pre
+    double shift = 0.0;                 // The baseline-shifts of a tspan and of those around it, upwards
+    double ownShift = 0.0;
+    int decoration = 0;                 // The text-decoration of the element itself, not inherited
+    // The text-decorations of the element and those around it; never changed in place
+    List<SVGText.Line> lines = null;
     int textAnchor = 0;                 // 0 start, 1 middle, 2 end
-    int baseline = 0;                   // dominant-baseline: 0 the alphabetic, 1 the middle, 2 the hanging
+    int baseline = 0;                   // dominant-baseline: SVGText.BASELINE_MIDDLE and the like
     String markerStart = null;          // The ids of the markers, inherited
     String markerMid = null;
     String markerEnd = null;
@@ -64,10 +80,17 @@ class SVGState {
     String blend = null;                // mix-blend-mode, of the element itself, not inherited
     String isolation = null;            // isolation, not inherited
     boolean maskAlpha = false;          // mask-type="alpha", of a mask element, not inherited
+    double[] transform = IDENTITY;      // Of the element itself, not inherited
+    String origin = null;               // transform-origin, as written, not inherited
+    boolean originInBox = false;        // Which is in the bounding box of the shape
+    String maskMode = null;             // The first one, not inherited
+    int background = 0;                 // Of the svg element of the file
+    float backgroundAlpha = 0f;
+    SVGStyleSheet.Variables variables = null;   // The variables of CSS it has or inherits, or null
     String overflow = null;             // The overflow of the element, not inherited unless it says inherit
-    List<SVGPath> clips = null;         // The clip paths of the element and of its ancestors
+    List<SVGPath> clips = null;         // The clip paths of the element and of its ancestors; never changed in place
     // The children of the switches it is in, and its tests of systemLanguage; never changed in place
-    List<SVGImage.Choice> choices = null;
+    List<SVGReader.Choice> choices = null;
     Map<String, Integer> paints = null; // The colors of the gradients, by id, shared by every state
     // The gradients, by id, shared by every state, and those the fill and the
     // stroke are, or null
@@ -86,57 +109,36 @@ class SVGState {
     SVGState() {
     }
 
-    /** A copy of the state, for a child element or a shape. */
-    SVGState(SVGState parent) {
-        this.fill = parent.fill;
-        this.stroke = parent.stroke;
-        this.fillCurrent = parent.fillCurrent;
-        this.strokeCurrent = parent.strokeCurrent;
-        this.color = parent.color;
-        this.fillAlpha = parent.fillAlpha;
-        this.strokeAlpha = parent.strokeAlpha;
-        this.colorAlpha = parent.colorAlpha;
-        this.strokeWidth = parent.strokeWidth;
-        this.evenOdd = parent.evenOdd;
-        this.clipEvenOdd = parent.clipEvenOdd;
-        this.lineCap = parent.lineCap;
-        this.lineJoin = parent.lineJoin;
-        this.miterLimit = parent.miterLimit;
-        this.fillOpacity = parent.fillOpacity;
-        this.strokeOpacity = parent.strokeOpacity;
-        this.opacity = parent.opacity;
-        this.ownOpacity = parent.ownOpacity;
-        this.matrix = parent.matrix;
-        this.viewport = parent.viewport;
-        this.hidden = parent.hidden;
-        this.invisible = parent.invisible;
-        this.dashArray = parent.dashArray;
-        this.dashOffset = parent.dashOffset;
-        this.strokeFirst = parent.strokeFirst;
-        this.fontSize = parent.fontSize;
-        this.fontWeight = parent.fontWeight;
-        this.italic = parent.italic;
-        this.fontFamily = parent.fontFamily;
-        this.textAnchor = parent.textAnchor;
-        this.baseline = parent.baseline;
-        this.markerStart = parent.markerStart;
-        this.markerMid = parent.markerMid;
-        this.markerEnd = parent.markerEnd;
-        this.clips = parent.clips;
-        this.choices = parent.choices;
-        this.mask = parent.mask;            // For draw, which keeps a copy of a state with a mask or a filter
-        this.filter = parent.filter;
-        this.maskAlpha = parent.maskAlpha;
-        this.overflow = parent.overflow;    // For a use element, as the parent of what it draws
-        this.blend = parent.blend;
-        this.isolation = parent.isolation;
-        this.paints = parent.paints;
-        this.gradients = parent.gradients;
-        this.fillGradient = parent.fillGradient;
-        this.strokeGradient = parent.strokeGradient;
-        this.patterns = parent.patterns;
-        this.fillPattern = parent.fillPattern;
-        this.strokePattern = parent.strokePattern;
+    /** Returns a copy of the state, for a child element or a shape. */
+    SVGState copy() {
+        try {
+            return (SVGState) super.clone();
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * What a marker or a use is drawn for: the element whose fill and stroke are
+     * the context-fill and the context-stroke of what is in it.
+     */
+    static final class Context {
+        SVGState state = null;
+        List<PathOp> box = null;    // Its bounding box, in its user space, or null when it is not known
+        XMLNode uses = null;        // The element a use names, until its box is
+    }
+
+    /** A declaration of a style attribute or of a rule. */
+    static final class Declaration {
+        final String name;
+        final String value;
+        final boolean important;
+
+        Declaration(String name, String value, boolean important) {
+            this.name = name;
+            this.value = value;
+            this.important = important;
+        }
     }
 
     // Splits the text at every separator, keeping the empty parts, as the
@@ -152,36 +154,65 @@ class SVGState {
 
     // Returns true for a value that is too long to be read. One of more
     // characters than the bytes allowed is not encoded to count them.
-    private static boolean isTooLong(String value) {
+    static boolean isTooLong(String value) {
         return value.length() > MAX_PROPERTY
                 || value.length() > MAX_PROPERTY / 3 && Util.utf8(value).length > MAX_PROPERTY;
     }
 
     // Returns the declarations of a style attribute or of a rule, name: value;
-    // each, without !important, but for those too long.
-    static List<String[]> parseDeclarations(String text) {
-        List<String[]> declarations = new ArrayList<String[]>();
-        for (String declaration : split(text, ";")) {
+    // each, but for those too long. The names of properties are in any case, and
+    // those of variables, which start with --, as they are written.
+    static List<Declaration> parseDeclarations(String text) {
+        List<Declaration> declarations = new ArrayList<Declaration>();
+        for (String declaration : split(withoutComments(text), ";")) {
             int colon = declaration.indexOf(':');
             if (colon < 0) {
                 continue;
             }
             String name = trim(declaration.substring(0, colon));
+            if (!name.startsWith("--")) {
+                name = toLower(name);
+            }
             String value = trim(declaration.substring(colon + 1));
-            if (value.endsWith("!important")) {
-                value = trim(value.substring(0, value.length() - "!important".length()));
+            boolean important = false;
+            int mark = value.lastIndexOf('!');
+            if (mark >= 0 && trim(value.substring(mark + 1)).equalsIgnoreCase("important")) {
+                value = trim(value.substring(0, mark));
+                important = true;
             }
             if (!name.isEmpty() && !value.isEmpty() && !isTooLong(value)) {
-                declarations.add(new String[] {name, value});
+                declarations.add(new Declaration(name, value, important));
             }
         }
         return declarations;
     }
 
+    // Returns the text of CSS without its comments, a space for each. One that is
+    // not closed runs to the end of the text.
+    static String withoutComments(String text) {
+        int start = text.indexOf("/*");
+        if (start < 0) {
+            return text;
+        }
+        StringBuilder uncommented = new StringBuilder();
+        int from = 0;
+        while (start >= 0) {
+            uncommented.append(text, from, start);
+            int end = text.indexOf("*/", start + 2);
+            if (end < 0) {
+                return uncommented.toString();
+            }
+            uncommented.append(' ');
+            from = end + 2;
+            start = text.indexOf("/*", from);
+        }
+        uncommented.append(text, from, text.length());
+        return uncommented.toString();
+    }
+
     // Sets a property of the state, of a presentation attribute, a rule or a
     // style attribute. Properties that PDFjet does not draw, and values it
-    // cannot read, are left as they are inherited; it throws only for a color
-    // that starts with # and is not hexadecimal, as it always has.
+    // cannot read, are left as they are inherited.
     void setProperty(ColorMap colorMap, String name, String value) {
         value = trim(value);
         if (isTooLong(value)) {
@@ -214,22 +245,22 @@ class SVGState {
             }
             return;
         }
-        if (name.equals("fill") || name.equals("stroke")) {
+        if ((name.equals("fill") || name.equals("stroke"))
+                && (value.equals("context-fill") || value.equals("context-stroke"))) {
+            takePaint(name.equals("stroke"), value.equals("context-stroke"));
+        } else if (name.equals("fill") || name.equals("stroke")) {
             setPaint(colorMap, name, value);
         } else if (name.equals("color")) {
             float[] alpha = {1f};
-            Integer c = parseColor(colorMap, name, value, alpha);
+            Integer c = parseColor(colorMap, value, alpha);
             if (c != null) {
                 this.color = c;
                 this.colorAlpha = alpha[0];
             }
         } else if (name.equals("stroke-width")) {
-            if (value.endsWith("%")) {
-                return;
-            }
-            Float width = parseLength(value);
-            if (width != null && width >= 0f) {
-                this.strokeWidth = width;
+            Double width = length(value, diagonal());
+            if (width != null && width >= 0.0) {
+                this.strokeWidth = (float) (double) width;
             }
         } else if (name.equals("fill-rule")) {
             if (value.equals("evenodd")) {
@@ -261,7 +292,7 @@ class SVGState {
             }
         } else if (name.equals("stroke-miterlimit")) {
             // Below 1 is an error in SVG, and a PDF has to be able to hold it
-            Float limit = parseLength(value);
+            Float limit = parseNumberOf(value);
             if (limit != null && limit >= 1f && FastFloat.isWritable(limit)) {
                 this.miterLimit = limit;
             }
@@ -278,9 +309,7 @@ class SVGState {
                 this.strokeOpacity = alpha;
             }
         } else if (name.equals("display")) {
-            if (value.equals("none")) {
-                this.hidden = true;
-            }
+            this.undisplayed = value.equals("none");
         } else if (name.equals("visibility")) {
             if (value.equals("hidden") || value.equals("collapse")) {
                 this.invisible = true;
@@ -290,17 +319,33 @@ class SVGState {
         } else if (name.equals("stroke-dasharray")) {
             this.dashArray = parseDashArray(value);
         } else if (name.equals("stroke-dashoffset")) {
-            Float offset = value.endsWith("%") ? null : parseLength(value);
+            Double offset = length(value, diagonal());
             if (offset != null) {
-                this.dashOffset = offset;
+                this.dashOffset = (float) (double) offset;
             }
         } else if (name.equals("paint-order")) {
-            // The stroke is drawn first when it comes before the fill, and
-            // the markers, which PDFjet draws last, are left out.
-            List<String> order = fields(value);
-            int stroke = order.indexOf("stroke");
-            int fill = order.indexOf("fill");
-            this.strokeFirst = stroke >= 0 && (fill < 0 || stroke < fill);
+            setPaintOrder(fields(value));
+        } else if (name.equals("image-rendering")) {
+            this.pixelated = value.equals("pixelated") || value.equals("crisp-edges")
+                    || value.equals("optimizeSpeed");
+        } else if (name.equals("color-interpolation")) {
+            this.linear = value.equals("linearRGB");
+        } else if (name.equals("background") || name.equals("background-color")) {
+            float[] alpha = {1f};
+            Integer c = parseColor(colorMap, value, alpha);
+            if (c != null) {
+                this.background = c;
+                this.backgroundAlpha = alpha[0];
+            }
+        } else if (name.equals("mask-mode")) {
+            String[] modes = split(value, ",");
+            for (int i = 0; i < modes.length; i++) {
+                modes[i] = trim(modes[i]);
+                if (!modes[i].equals("alpha") && !modes[i].equals("luminance") && !modes[i].equals("match-source")) {
+                    return;
+                }
+            }
+            this.maskMode = modes[0];
         } else if (name.equals("font-size")) {
             Float size = parseFontSize(value, this.parentFontSize);
             if (size != null) {
@@ -329,14 +374,52 @@ class SVGState {
             } else if (value.equals("end")) {
                 this.textAnchor = 2;
             }
-        } else if (name.equals("dominant-baseline") || name.equals("alignment-baseline")) {
-            if (value.equals("middle") || value.equals("central")) {
-                this.baseline = 1;
-            } else if (value.equals("hanging") || value.equals("text-before-edge")) {
-                this.baseline = 2;
-            } else if (value.equals("auto") || value.equals("alphabetic") || value.equals("baseline")) {
-                this.baseline = 0;
+        } else if (name.equals("letter-spacing") || name.equals("word-spacing")) {
+            Double spacing = value.equals("normal") ? (Double) 0.0 : length(value, (double) this.fontSize);
+            if (spacing == null) {
+                return;
             }
+            if (name.equals("letter-spacing")) {
+                this.letterSpacing = spacing;
+            } else {
+                this.wordSpacing = spacing;
+            }
+        } else if (name.equals("xml:space")) {
+            this.keepsSpaces = value.equals("preserve");
+        } else if (name.equals("white-space")) {
+            if (value.equals("pre") || value.equals("pre-wrap") || value.equals("break-spaces")
+                    || value.equals("preserve")) {
+                this.keepsSpaces = true;
+            } else if (value.equals("normal") || value.equals("nowrap") || value.equals("pre-line")
+                    || value.equals("collapse")) {
+                this.keepsSpaces = false;
+            }
+        } else if (name.equals("baseline-shift")) {
+            if (value.equals("baseline")) {
+                this.ownShift = 0.0;
+            } else if (value.equals("sub")) {
+                this.ownShift = -0.2*((double) this.parentFontSize);
+            } else if (value.equals("super")) {
+                this.ownShift = 0.33*((double) this.parentFontSize);
+            } else {
+                Double shift = length(value, (double) this.fontSize);
+                if (shift != null) {
+                    this.ownShift = shift;
+                }
+            }
+        } else if (name.equals("text-decoration") || name.equals("text-decoration-line")) {
+            this.decoration = 0;
+            for (String field : fields(value)) {
+                if (field.equals("underline")) {
+                    this.decoration |= SVGText.UNDERLINE;
+                } else if (field.equals("overline")) {
+                    this.decoration |= SVGText.OVERLINE;
+                } else if (field.equals("line-through")) {
+                    this.decoration |= SVGText.LINE_THROUGH;
+                }
+            }
+        } else if (name.equals("dominant-baseline") || name.equals("alignment-baseline")) {
+            setBaseline(value);
         } else if (name.equals("marker-start")) {
             this.markerStart = urlId(value);
         } else if (name.equals("marker-mid")) {
@@ -353,16 +436,255 @@ class SVGState {
             this.mask = urlId(value);
         } else if (name.equals("filter")) {
             this.filter = value.equals("none") || value.isEmpty() ? null : value;
+        } else if (name.equals("transform")) {
+            // One it cannot read is none
+            double[] matrix = parseTransform(value, this.viewport);
+            if (matrix != null) {
+                this.transform = matrix;
+            } else if (value.equals("none")) {
+                this.transform = IDENTITY;
+            }
+        } else if (name.equals("vector-effect")) {
+            this.nonScaling = value.equals("non-scaling-stroke");
+        } else if (name.equals("transform-origin")) {
+            this.origin = value;
+        } else if (name.equals("transform-box")) {
+            this.originInBox = value.equals("fill-box");
         } else if (name.equals("mask-type")) {
             this.maskAlpha = value.equals("alpha");
         }
+    }
+
+    // Sets the order of the fill, the stroke and the markers, unless the words
+    // are in error.
+    private void setPaintOrder(List<String> given) {
+        List<String> order = new ArrayList<String>();
+        for (String name : given) {
+            if (!name.equals("fill") && !name.equals("stroke") && !name.equals("markers")
+                    && (!name.equals("normal") || given.size() > 1) || order.contains(name)) {
+                return;     // An error
+            }
+            order.add(name);
+        }
+        // Those that are not named come after the others, in the usual order
+        for (String name : new String[] {"fill", "stroke", "markers"}) {
+            if (!order.contains(name)) {
+                order.add(name);
+            }
+        }
+        order.remove("normal");
+        this.strokeFirst = order.indexOf("stroke") < order.indexOf("fill");
+        this.markersAt = 2 - order.indexOf("markers");
+    }
+
+    // Sets the baseline of a dominant-baseline or an alignment-baseline.
+    private void setBaseline(String value) {
+        if (value.equals("middle")) {
+            this.baseline = SVGText.BASELINE_MIDDLE;
+        } else if (value.equals("central")) {
+            this.baseline = SVGText.BASELINE_CENTRAL;
+        } else if (value.equals("hanging")) {
+            this.baseline = SVGText.BASELINE_HANGING;
+        } else if (value.equals("auto") || value.equals("alphabetic") || value.equals("baseline")) {
+            this.baseline = SVGText.BASELINE_ALPHABETIC;
+        } else if (value.equals("ideographic") || value.equals("text-after-edge")
+                || value.equals("after-edge") || value.equals("text-bottom")) {
+            this.baseline = SVGText.BASELINE_BOTTOM;
+        } else if (value.equals("text-before-edge") || value.equals("before-edge") || value.equals("text-top")) {
+            this.baseline = SVGText.BASELINE_TOP;
+        } else if (value.equals("mathematical")) {
+            this.baseline = SVGText.BASELINE_MATHEMATICAL;
+        }
+    }
+
+    // Makes the fill or the stroke that of the path that has the marker the
+    // element is in, or none.
+    private void takePaint(boolean stroke, boolean fromStroke) {
+        int paint = Color.transparent;
+        float alpha = 1f;
+        SVGGradient gradient = null;
+        SVGPattern pattern = null;
+        SVGState from = null;
+        Context box = this.context;     // The gradient or the pattern is in the bounding box of the same element
+        if (this.context != null) {
+            from = this.context.state;
+            if (fromStroke && from.strokeContext != null) {
+                box = from.strokeContext;
+            } else if (!fromStroke && from.fillContext != null) {
+                box = from.fillContext;
+            }
+        }
+        if (from != null && (fromStroke ? from.strokeCurrent : from.fillCurrent)) {
+            paint = from.color;
+            alpha = from.colorAlpha;
+        } else if (from != null && fromStroke) {
+            paint = from.stroke;
+            alpha = from.strokeAlpha;
+            gradient = from.strokeGradient;
+            pattern = from.strokePattern;
+        } else if (from != null) {
+            paint = from.fill;
+            alpha = from.fillAlpha;
+            gradient = from.fillGradient;
+            pattern = from.fillPattern;
+        }
+        if (stroke) {
+            this.stroke = paint;
+            this.strokeAlpha = alpha;
+            this.strokeGradient = gradient;
+            this.strokePattern = pattern;
+            this.strokeCurrent = false;
+            this.strokeContext = box;
+        } else {
+            this.fill = paint;
+            this.fillAlpha = alpha;
+            this.fillGradient = gradient;
+            this.fillPattern = pattern;
+            this.fillCurrent = false;
+            this.fillContext = box;
+        }
+    }
+
+    // Makes the property what it is in the other state, and returns false for
+    // one that is not inherited, or not one of a state.
+    boolean copyProperty(SVGState from, String name) {
+        switch (name) {
+        case "fill":
+            this.fill = from.fill;
+            this.fillAlpha = from.fillAlpha;
+            this.fillCurrent = from.fillCurrent;
+            this.fillGradient = from.fillGradient;
+            this.fillPattern = from.fillPattern;
+            this.fillContext = from.fillContext;
+            break;
+        case "stroke":
+            this.stroke = from.stroke;
+            this.strokeAlpha = from.strokeAlpha;
+            this.strokeCurrent = from.strokeCurrent;
+            this.strokeGradient = from.strokeGradient;
+            this.strokePattern = from.strokePattern;
+            this.strokeContext = from.strokeContext;
+            break;
+        case "color":
+            this.color = from.color;
+            this.colorAlpha = from.colorAlpha;
+            break;
+        case "stroke-width":
+            this.strokeWidth = from.strokeWidth;
+            break;
+        case "fill-rule":
+            this.evenOdd = from.evenOdd;
+            break;
+        case "clip-rule":
+            this.clipEvenOdd = from.clipEvenOdd;
+            break;
+        case "stroke-linecap":
+            this.lineCap = from.lineCap;
+            break;
+        case "stroke-linejoin":
+            this.lineJoin = from.lineJoin;
+            break;
+        case "baseline-shift":
+            this.ownShift = from.ownShift;
+            break;
+        case "image-rendering":
+            this.pixelated = from.pixelated;
+            break;
+        case "color-interpolation":
+            this.linear = from.linear;
+            break;
+        case "paint-order":
+            this.strokeFirst = from.strokeFirst;
+            this.markersAt = from.markersAt;
+            break;
+        case "stroke-miterlimit":
+            this.miterLimit = from.miterLimit;
+            break;
+        case "fill-opacity":
+            this.fillOpacity = from.fillOpacity;
+            break;
+        case "stroke-opacity":
+            this.strokeOpacity = from.strokeOpacity;
+            break;
+        case "visibility":
+            this.invisible = from.invisible;
+            break;
+        case "stroke-dasharray":
+            this.dashArray = from.dashArray;
+            break;
+        case "stroke-dashoffset":
+            this.dashOffset = from.dashOffset;
+            break;
+        case "font-size":
+            this.fontSize = from.fontSize;
+            break;
+        case "font-weight":
+            this.fontWeight = from.fontWeight;
+            break;
+        case "font-style":
+            this.italic = from.italic;
+            break;
+        case "font-family":
+            this.fontFamily = from.fontFamily;
+            break;
+        case "text-anchor":
+            this.textAnchor = from.textAnchor;
+            break;
+        case "letter-spacing":
+            this.letterSpacing = from.letterSpacing;
+            break;
+        case "word-spacing":
+            this.wordSpacing = from.wordSpacing;
+            break;
+        case "marker-start":
+            this.markerStart = from.markerStart;
+            break;
+        case "marker-mid":
+            this.markerMid = from.markerMid;
+            break;
+        case "marker-end":
+            this.markerEnd = from.markerEnd;
+            break;
+        case "opacity":
+            this.ownOpacity = from.ownOpacity;
+            break;
+        default:
+            return false;
+        }
+        return true;
+    }
+
+    // Makes the dashes those of a path whose length is the pathLength it is
+    // given.
+    void fitDashes(List<PathOp> operations, String pathLength) {
+        Float given = parseLength(pathLength);
+        if (given != null && given == 0f) {
+            this.dashArray = null;      // The dashes are without end
+            return;
+        }
+        SVGCurve curve = SVGCurve.of(operations);
+        if (given == null || !(given > 0f) || curve == null) {
+            return;
+        }
+        float scale = (float) (curve.length/((double) given));
+        float[] dashes = new float[this.dashArray.length];
+        for (int i = 0; i < dashes.length; i++) {
+            dashes[i] = this.dashArray[i]*scale;
+        }
+        this.dashArray = dashes;
+        this.dashOffset = this.dashOffset*scale;
+    }
+
+    // Returns true when the value starts as url(#id) does.
+    static boolean isURL(String value) {
+        return value.length() > 4 && toLower(value.substring(0, 4)).equals("url(");
     }
 
     // Returns the id of a reference, url(#id), with or without quotes, and
     // null for none or for a value of another kind.
     static String urlId(String value) {
         value = trim(value);
-        if (!value.startsWith("url(")) {
+        if (!isURL(value)) {
             return null;
         }
         int end = value.indexOf(')');
@@ -384,17 +706,17 @@ class SVGState {
     // many again when they are an odd number. It returns null, a solid line,
     // for none, for a length below zero or one it cannot read, and for
     // lengths that are all zero.
-    static float[] parseDashArray(String value) {
+    private float[] parseDashArray(String value) {
         if (value.equals("none")) {
             return null;
         }
         List<Float> lengths = new ArrayList<Float>();
         for (String field : fields(value.replace(',', ' '))) {
-            Float length = field.endsWith("%") ? null : parseLength(field);
-            if (length == null || length < 0f || Float.isNaN(length) || Float.isInfinite(length)) {
+            Double length = length(field, diagonal());
+            if (length == null || length < 0.0) {
                 return null;
             }
-            lengths.add(length);
+            lengths.add((float) (double) length);
         }
         float sum = 0f;
         for (float length : lengths) {
@@ -413,8 +735,8 @@ class SVGState {
 
     // The font sizes of the keywords, as a browser has them.
     private static final String[] SIZE_NAMES = {
-            "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"};
-    private static final float[] SIZES = {9f, 10f, 13f, 16f, 18f, 24f, 32f};
+            "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large"};
+    private static final float[] SIZES = {9f, 10f, 13f, 16f, 18f, 24f, 32f, 48f};
 
     // Reads a font-size: a length, a number of em or a percentage of the
     // font size of the parent, or a keyword. It returns null for a size it
@@ -425,8 +747,19 @@ class SVGState {
                 return SIZES[i];
             }
         }
+        if (value.equals("larger")) {
+            return parentSize*1.2f;
+        } else if (value.equals("smaller")) {
+            return parentSize/1.2f;
+        }
         Float size;
-        if (value.endsWith("em") && !value.endsWith("rem")) {
+        if (value.endsWith("rem")) {
+            size = parseFactor(value.substring(0, value.length() - 3));
+            size = (size == null) ? null : size*16f;
+        } else if (value.endsWith("ex")) {
+            size = parseFactor(value.substring(0, value.length() - 2));
+            size = (size == null) ? null : size*parentSize/2f;
+        } else if (value.endsWith("em")) {
             size = parseFactor(value.substring(0, value.length() - 2));
             size = (size == null) ? null : size*parentSize;
         } else if (value.endsWith("%")) {
@@ -441,10 +774,15 @@ class SVGState {
         return size;
     }
 
-    // Reads a number, or returns null.
+    // Reads a number with white space around it or not, or returns null.
     private static Float parseFactor(String text) {
+        return parseNumberOf(trim(text));
+    }
+
+    // Reads a number, or returns null.
+    private static Float parseNumberOf(String text) {
         try {
-            return (float) parseNumber(trim(text), true);
+            return (float) parseNumber(text, true);
         } catch (NumberFormatException e) {
             return null;
         }
@@ -464,7 +802,7 @@ class SVGState {
             return (parentWeight < 550) ? 100 : (parentWeight < 750) ? 400 : 700;
         }
         Float weight = parseFactor(value);
-        if (weight == null || weight < 1f || weight > 1000f) {
+        if (weight == null || !(weight >= 1f && weight <= 1000f)) {
             return null;
         }
         return Math.round(weight);
@@ -482,8 +820,8 @@ class SVGState {
             int slash = field.indexOf('/');
             String size = (slash < 0) ? field : field.substring(0, slash);
             // A size has a unit or is a keyword; a number alone is a weight.
-            if (!size.isEmpty() && UnicodeCategories.of(size.charAt(
-                    size.length() - 1)) != Character.DECIMAL_DIGIT_NUMBER) {
+            char last = size.isEmpty() ? '0' : size.charAt(size.length() - 1);
+            if (last < '0' || last > '9') {
                 Float fontSize = parseFontSize(size, this.parentFontSize);
                 if (fontSize != null) {
                     this.fontSize = fontSize;
@@ -541,7 +879,7 @@ class SVGState {
     private void setPaint(ColorMap colorMap, String name, String value) {
         String given = value;
         Integer gradient = null;
-        if (value.startsWith("url(")) {
+        if (isURL(value)) {
             int end = value.indexOf(')');
             if (end < 0) {
                 return;
@@ -564,7 +902,7 @@ class SVGState {
         } else if (keyword.equals("currentcolor")) {
             current = true;
         } else {
-            Integer c = parseColor(colorMap, name, value, alpha);
+            Integer c = parseColor(colorMap, value, alpha);
             if (c == null) {
                 return;
             }
@@ -572,18 +910,20 @@ class SVGState {
         }
         SVGGradient shading = null;
         SVGPattern pattern = null;
-        if (given.startsWith("url(")) {
+        if (isURL(given)) {
             String id = urlId(given);
             shading = (id == null || gradients == null) ? null : gradients.get(id);
             pattern = (id == null || patterns == null) ? null : patterns.get(id);
         }
         if (name.equals("fill")) {
+            this.fillContext = null;
             this.fill = paint;
             this.fillAlpha = alpha[0];
             this.fillCurrent = current;
             this.fillGradient = shading;
             this.fillPattern = pattern;
         } else {
+            this.strokeContext = null;
             this.stroke = paint;
             this.strokeAlpha = alpha[0];
             this.strokeCurrent = current;
@@ -595,9 +935,9 @@ class SVGState {
     // Reads a color, and its alpha into alpha[0]: #rgb, #rgba, #rrggbb,
     // #rrggbbaa, rgb() of three numbers or percentages, hsl(), with an alpha
     // after them in either, or a name. It returns null for a color it does
-    // not know, and throws for one that starts with # but is not hexadecimal.
+    // not know.
     // The digits are counted in bytes of UTF-8, as the Go port counts them.
-    static Integer parseColor(ColorMap colorMap, String property, String value, float[] alpha) {
+    static Integer parseColor(ColorMap colorMap, String value, float[] alpha) {
         if (value.startsWith("#")) {
             byte[] hex = Util.utf8(value.substring(1));
             if (hex.length == 3 || hex.length == 4) {
@@ -624,8 +964,7 @@ class SVGState {
                 }
                 return rgb;
             } catch (NumberFormatException e) {
-                throw new NumberFormatException(
-                        "Invalid SVG " + property + ": invalid color \"" + value + "\"");
+                return null;
             }
         }
         String lower = toLower(value);
@@ -662,12 +1001,14 @@ class SVGState {
                 return parseHSL(parts);
             }
             int rgb = 0;
+            int percents = 0;
             for (int i = 0; i < 3; i++) {
                 String number = parts.get(i);
                 double scale = 1.0;
                 if (number.endsWith("%")) {
                     number = number.substring(0, number.length() - 1);
                     scale = 2.55;
+                    percents++;
                 }
                 double channel;
                 try {
@@ -680,6 +1021,9 @@ class SVGState {
                 }
                 channel = round(channel*scale);
                 rgb = rgb << 8 | (int) Math.max(0.0, Math.min(255.0, channel));
+            }
+            if (percents != 0 && percents != 3) {
+                return null;    // Numbers and percentages
             }
             return rgb;
         }
@@ -708,33 +1052,35 @@ class SVGState {
     // Reads a hue, in degrees unless it has a unit, and returns it from 0 to
     // 360, or null for one it cannot read.
     private static Double parseHue(String text) {
-        double scale = 1.0;
-        if (text.endsWith("deg")) {
-            text = text.substring(0, text.length() - 3);
-        } else if (text.endsWith("grad")) {
-            text = text.substring(0, text.length() - 4);
-            scale = 0.9;
-        } else if (text.endsWith("rad")) {
-            text = text.substring(0, text.length() - 3);
-            scale = 57.29577951308232;
-        } else if (text.endsWith("turn")) {
-            text = text.substring(0, text.length() - 4);
-            scale = 360.0;
+        Double angle = parseAngle(text);
+        if (angle == null) {
+            return null;
         }
-        double number;
+        double hue = angle % 360.0;
+        return (hue < 0.0) ? hue + 360.0 : hue;
+    }
+
+    private static final String[] ANGLES = {"deg", "grad", "rad", "turn"};
+    private static final double[] ANGLE_SCALES = {1.0, 0.9, 57.29577951308232, 360.0};
+
+    // Reads an angle, in degrees unless it has a unit, and returns it in
+    // degrees, or null for one it cannot read.
+    static Double parseAngle(String text) {
+        double scale = 1.0;
+        for (int i = 0; i < ANGLES.length; i++) {
+            if (text.endsWith(ANGLES[i])) {
+                text = text.substring(0, text.length() - ANGLES[i].length());
+                scale = ANGLE_SCALES[i];
+                break;
+            }
+        }
         try {
-            number = parseNumber(text, false);
+            double angle = parseNumber(text, false)*scale;
+            // It can be too large for its unit
+            return (Double.isNaN(angle) || Double.isInfinite(angle)) ? null : (Double) angle;
         } catch (NumberFormatException e) {
             return null;
         }
-        if (Double.isNaN(number) || Double.isInfinite(number)) {
-            return null;
-        }
-        double hue = (number*scale) % 360.0;
-        if (Double.isNaN(hue)) {
-            return null;    // Too large for its unit
-        }
-        return (hue < 0.0) ? hue + 360.0 : hue;
     }
 
     // Reads a saturation or a lightness, with or without its percent sign,
@@ -777,22 +1123,28 @@ class SVGState {
         return (float) Math.max(0.0, Math.min(1.0, number*scale));
     }
 
-    // The units of a length of an SVG file, in points. A number without a
-    // unit is in the user unit of the file, which PDFjet draws as a point,
-    // and so is a number in px.
+    // The units of the width and the height of the svg element, in points. A
+    // number without a unit is in the user unit of the file, which PDFjet draws
+    // as a point, and so is a number in px.
     static final String[] UNITS = {"px", "pt", "pc", "in", "mm", "cm"};
     static final float[] POINTS = {1f, 1f, 12f, 72f, 72f/25.4f, 72f/2.54f};
 
-    // Reads a length in user units, which PDFjet draws as points, with or
+    // The units of a length in an SVG file, in its user units, of which an inch
+    // has 96.
+    private static final String[] USER_UNITS = {"px", "pt", "pc", "in", "mm", "cm", "Q"};
+    private static final float[] USER_SIZES = {
+            1f, (float) (96.0/72.0), 16f, 96f, (float) (96.0/25.4), (float) (96.0/2.54), (float) (96.0/101.6)};
+
+    // Reads a length in user units, with or
     // without a unit; an empty value is 0, as an omitted attribute. It returns
     // null for a length it cannot read.
     static Float parseLength(String value) {
         value = trim(value);
         float scale = 1f;
-        for (int i = 0; i < UNITS.length; i++) {
-            if (value.endsWith(UNITS[i])) {
-                value = trim(value.substring(0, value.length() - UNITS[i].length()));
-                scale = POINTS[i];
+        for (int i = 0; i < USER_UNITS.length; i++) {
+            if (value.endsWith(USER_UNITS[i])) {
+                value = trim(value.substring(0, value.length() - USER_UNITS[i].length()));
+                scale = USER_SIZES[i];
                 break;
             }
         }
@@ -809,6 +1161,49 @@ class SVGState {
             return null;
         }
         return number*scale;
+    }
+
+    // Reads a length of the element, in user units: a percentage is of the whole,
+    // and an em, an ex and a rem are of the font size. It returns null for one it
+    // cannot read, or that is not finite as a float.
+    Double length(String value, double whole) {
+        return length(value, whole, this.fontSize);
+    }
+
+    private static Double length(String value, double whole, float fontSize) {
+        value = trim(value);
+        double unit;
+        int size;
+        if (value.endsWith("%")) {
+            unit = whole/100.0;
+            size = 1;
+        } else if (value.endsWith("rem")) {
+            unit = 16.0;
+            size = 3;
+        } else if (value.endsWith("em")) {
+            unit = (double) fontSize;
+            size = 2;
+        } else if (value.endsWith("ex")) {
+            unit = ((double) fontSize)/2.0;
+            size = 2;
+        } else {
+            Float length = parseLength(value);
+            return (length == null || value.isEmpty() || Float.isInfinite(length)) ? null : (Double) (double) length;
+        }
+        try {
+            double length = parseNumber(trim(value.substring(0, value.length() - size)), false)*unit;
+            return (Double.isNaN(length) || Math.abs(length) > Float.MAX_VALUE) ? null : (Double) length;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    // Returns what a percentage that is neither of a width nor of a height is of:
+    // the diagonal of the viewport over the square root of 2.
+    double diagonal() {
+        double w = viewport[0];
+        double h = viewport[1];
+        return Math.sqrt(w*w + h*h)/Math.sqrt(2.0);
     }
 
     // Reads a coordinate or a size of a shape, and returns 0 for one it
@@ -1001,11 +1396,14 @@ class SVGState {
         };
     }
 
-    // Returns the matrix of a transform attribute, the list of its matrix,
-    // translate, scale, rotate, skewX and skewY, applied from the last to the
-    // first, or null for a list PDFjet cannot read, which is drawn as if the
-    // element had none.
-    static double[] parseTransform(String text) {
+    // Returns the matrix of a transform, the list of its matrix, translate,
+    // scale, rotate, skewX and skewY, applied from the last to the first, and
+    // those of CSS alone: translateX and Y, scaleX and Y, and skew, lengths in px
+    // and the other units or, of the viewport, in percent, and angles in deg,
+    // grad, rad and turn. The transform attribute, which is read with no viewport,
+    // has numbers alone. It returns null for a list PDFjet cannot read, which is
+    // drawn as if the element had none.
+    static double[] parseTransform(String text, double[] viewport) {
         double[] matrix = IDENTITY;
         String rest = trim(text);
         int next = 0;   // Where the next transform is: the rest was copied for each
@@ -1016,46 +1414,183 @@ class SVGState {
                 return null;
             }
             String name = trim(rest.substring(next, open));
-            double[] args = parseNumbers(rest.substring(open + 1, end));
+            double[] args = parseArguments(name, rest.substring(open + 1, end), viewport);
             if (args == null) {
                 return null;
             }
-            next = end + 1;
-            while (next < rest.length() && " \t\r\n,".indexOf(rest.charAt(next)) >= 0) {
-                next++;
-            }
-            double[] m;
-            if (name.equals("matrix") && args.length == 6) {
-                m = new double[] {args[0], args[1], args[2], args[3], args[4], args[5]};
-            } else if (name.equals("translate") && args.length == 1) {
-                m = new double[] {1, 0, 0, 1, args[0], 0};
-            } else if (name.equals("translate") && args.length == 2) {
-                m = new double[] {1, 0, 0, 1, args[0], args[1]};
-            } else if (name.equals("scale") && args.length == 1) {
-                m = new double[] {args[0], 0, 0, args[0], 0, 0};
-            } else if (name.equals("scale") && args.length == 2) {
-                m = new double[] {args[0], 0, 0, args[1], 0, 0};
-            } else if (name.equals("rotate") && (args.length == 1 || args.length == 3)) {
-                double angle = args[0]*Math.PI/180.0;
-                double cos = Math.cos(angle);
-                double sin = Math.sin(angle);
-                m = new double[] {cos, sin, -sin, cos, 0, 0};
-                if (args.length == 3) {
-                    m = multiply(new double[] {1, 0, 0, 1, args[1], args[2]},
-                            multiply(m, new double[] {1, 0, 0, 1, -args[1], -args[2]}));
+            next = afterSpaces(rest, end + 1);
+            if (next < rest.length() && rest.charAt(next) == ',') {
+                next = afterSpaces(rest, next + 1);
+                if (next == rest.length()) {
+                    return null;
                 }
-            } else if ((name.equals("skewX") || name.equals("skewY")) && args.length == 1
-                    && Math.abs(args[0]) % 180.0 == 90.0) {
-                return null;    // A skew of 90 degrees flattens everything: not a transform
-            } else if (name.equals("skewX") && args.length == 1) {
-                m = new double[] {1, 0, Math.tan(args[0]*Math.PI/180.0), 1, 0, 0};
-            } else if (name.equals("skewY") && args.length == 1) {
-                m = new double[] {1, Math.tan(args[0]*Math.PI/180.0), 0, 1, 0, 0};
-            } else {
+            }
+            if (viewport == null && (name.endsWith("Y") && !name.equals("skewY")
+                    || name.equals("translateX") || name.equals("scaleX") || name.equals("skew"))) {
+                return null;
+            }
+            double[] m = matrixOf(name, args);
+            if (m == null) {
                 return null;
             }
             matrix = multiply(matrix, m);
         }
         return matrix;
+    }
+
+    // Returns where the text goes on after the white space at the index.
+    private static int afterSpaces(String text, int index) {
+        while (index < text.length() && isSVGSpace(text.charAt(index))) {
+            index++;
+        }
+        return index;
+    }
+
+    // Returns the matrix of a function of a transform, or null for one it cannot
+    // read.
+    private static double[] matrixOf(String name, double[] args) {
+        int count = args.length;
+        switch (name) {
+        case "matrix":
+            return (count == 6) ? args : null;
+        case "translate":
+            if (count == 2) {
+                return new double[] {1, 0, 0, 1, args[0], args[1]};
+            }
+            return (count == 1) ? new double[] {1, 0, 0, 1, args[0], 0} : null;
+        case "translateX":
+            return (count == 1) ? new double[] {1, 0, 0, 1, args[0], 0} : null;
+        case "translateY":
+            return (count == 1) ? new double[] {1, 0, 0, 1, 0, args[0]} : null;
+        case "scale":
+            if (count == 2) {
+                return new double[] {args[0], 0, 0, args[1], 0, 0};
+            }
+            return (count == 1) ? new double[] {args[0], 0, 0, args[0], 0, 0} : null;
+        case "scaleX":
+            return (count == 1) ? new double[] {args[0], 0, 0, 1, 0, 0} : null;
+        case "scaleY":
+            return (count == 1) ? new double[] {1, 0, 0, args[0], 0, 0} : null;
+        case "rotate":
+            if (count != 1 && count != 3) {
+                return null;
+            }
+            double angle = turn(args[0]);
+            double cos = Math.cos(angle);
+            double sin = Math.sin(angle);
+            double[] m = {cos, sin, -sin, cos, 0, 0};
+            if (count == 3) {
+                m = multiply(new double[] {1, 0, 0, 1, args[1], args[2]},
+                        multiply(m, new double[] {1, 0, 0, 1, -args[1], -args[2]}));
+            }
+            return m;
+        case "skewX":
+        case "skewY":
+        case "skew":
+            if (count == 0 || Math.abs(args[0]) % 180.0 == 90.0 || Math.abs(args[count - 1]) % 180.0 == 90.0) {
+                return null;    // A skew of 90 degrees flattens everything: not a transform
+            }
+            if (count == 1 && name.equals("skewY")) {
+                return new double[] {1, Math.tan(turn(args[0])), 0, 1, 0, 0};
+            } else if (count == 1) {
+                return new double[] {1, 0, Math.tan(turn(args[0])), 1, 0, 0};
+            } else if (count == 2 && name.equals("skew")) {
+                return new double[] {1, Math.tan(turn(args[1])), Math.tan(turn(args[0])), 1, 0, 0};
+            }
+            return null;
+        default:
+            return null;
+        }
+    }
+
+    // Returns the radians of an angle of a transform.
+    private static double turn(double degrees) {
+        return degrees*Math.PI/180.0;
+    }
+
+    // Reads the arguments of a function of a transform: numbers, or, for those of
+    // CSS, lengths and angles with their units. It returns null for ones it
+    // cannot read.
+    private static double[] parseArguments(String name, String text, double[] viewport) {
+        if (viewport == null) {
+            boolean[] valid = {false};
+            double[] args = SVG.readPoints(text, valid);
+            return valid[0] ? args : null;
+        }
+        double[] args = parseNumbers(text);
+        if (args != null) {
+            return args;
+        }
+        List<String> fields = new ArrayList<String>();
+        for (int i = 0, start = 0; i <= text.length(); i++) {
+            if (i == text.length() || text.charAt(i) == ',' || isSVGSpace(text.charAt(i))) {
+                if (i > start) {
+                    fields.add(text.substring(start, i));
+                }
+                start = i + 1;
+            }
+        }
+        args = new double[fields.size()];
+        for (int i = 0; i < args.length; i++) {
+            Double value = null;
+            if (name.startsWith("translate")) {
+                double whole = (i == 1 || name.equals("translateY")) ? viewport[1] : viewport[0];
+                value = length(fields.get(i), whole, 16f);
+            } else if (name.startsWith("skew") || name.equals("rotate") && i == 0) {
+                value = parseAngle(fields.get(i));
+            } else if (name.startsWith("scale")) {
+                value = SVGGradient.fraction(fields.get(i), Double.NaN);
+            }
+            if (value == null || Double.isNaN(value)) {
+                return null;
+            }
+            args[i] = value;
+        }
+        return args;
+    }
+
+    // Returns the transform about the transform-origin.
+    double[] transformed() {
+        if (origin == null || origin.isEmpty() || isIdentity(transform)) {
+            return transform;
+        }
+        double[] at = originOf(origin);
+        return multiply(new double[] {1.0, 0.0, 0.0, 1.0, at[0], at[1]},
+                multiply(transform, new double[] {1.0, 0.0, 0.0, 1.0, -at[0], -at[1]}));
+    }
+
+    // Returns the point of the transform-origin, 0, 0 for one it cannot read: one
+    // or two lengths or percentages of the viewport, or words.
+    double[] originOf(String value) {
+        List<String> fields = (value == null) ? new ArrayList<String>() : fields(value);
+        if (fields.isEmpty() || fields.size() > 3) {
+            return new double[] {0.0, 0.0};
+        }
+        String first = fields.get(0);
+        String second = (fields.size() > 1) ? fields.get(1) : "center";
+        if (first.equals("top") || first.equals("bottom") || second.equals("left") || second.equals("right")) {
+            String across = second;
+            second = first;
+            first = across;
+        }
+        Double x = length(ofWord(first), viewport[0]);
+        Double y = length(ofWord(second), viewport[1]);
+        return (x == null || y == null) ? new double[] {0.0, 0.0} : new double[] {x, y};
+    }
+
+    // Returns the percentage that a word of a transform-origin is, or the value.
+    private static String ofWord(String value) {
+        switch (value) {
+        case "left":
+        case "top":
+            return "0%";
+        case "center":
+            return "50%";
+        case "right":
+        case "bottom":
+            return "100%";
+        default:
+            return value;
+        }
     }
 }   // End of SVGState.java

@@ -11,7 +11,7 @@ import Foundation
 final class SVGPattern {
     /// The least width and height of a tile that is drawn, in points: a page of
     /// smaller ones would have a viewer draw hundreds of millions.
-    static let MIN_TILE = 0.1
+    static let MIN_TILE = 0.0999999999      // Not 0.1, which the last bit of a sine would decide on
 
     var node: PDFjetXMLNode?    // While the file is read
     var userSpace = false       // patternUnits="userSpaceOnUse"
@@ -21,6 +21,7 @@ final class SVGPattern {
     var width = ""
     var height = ""
     var transform = SVGState.identity
+    var origin = ""             // Its transform-origin, or ""
     var viewBox: [Double]?
     var aspect = ""
 
@@ -48,10 +49,10 @@ final class SVGPattern {
         var w: Double
         var h: Double
         if userSpace {
-            x = SVGImage.viewportLength(self.x, viewport[0], 0.0)
-            y = SVGImage.viewportLength(self.y, viewport[1], 0.0)
-            w = SVGImage.viewportLength(width, viewport[0], 0.0)
-            h = SVGImage.viewportLength(height, viewport[1], 0.0)
+            x = SVGReader.viewportLength(self.x, viewport[0], 0.0)
+            y = SVGReader.viewportLength(self.y, viewport[1], 0.0)
+            w = SVGReader.viewportLength(width, viewport[0], 0.0)
+            h = SVGReader.viewportLength(height, viewport[1], 0.0)
         } else {
             x = SVGGradient.fraction(self.x, 0.0)*bw
             x = bx + x
@@ -64,13 +65,21 @@ final class SVGPattern {
             return nil
         }
         // The content starts at the corner of the tile, whatever its x and y
+        var transform = self.transform
+        if !origin.isEmpty {
+            let moved = SVGState()
+            moved.viewport = viewport
+            moved.transform = transform
+            moved.origin = origin
+            transform = moved.transformed()
+        }
         var m = SVGState.multiply(SVGState.multiply(matrix, transform), [1.0, 0.0, 0.0, 1.0, x, y])
         var cell = [0.0, 0.0, w, h]
         if let box = viewBox {
             if !(box[2] > 0.0 && box[3] > 0.0) {
                 return nil
             }
-            let fit = SVGImage.fit(box, w, h, aspect)
+            let fit = SVGReader.fit(box, w, h, aspect)
             let sx = fit[0]
             let sy = fit[1]
             m = SVGState.multiply(m, [sx, 0.0, 0.0, sy, fit[2] - box[0]*sx, fit[3] - box[1]*sy])
@@ -129,15 +138,16 @@ final class SVGPatternFill {
     }
 }
 
-extension SVGImage {
+extension SVGReader {
     /// Reads the patterns of the file, by the bytes of their ids: each with the
     /// attributes it does not have, and the children when it has none, of the
     /// patterns its href names, up to ten of them, which may go round in a
     /// circle. A pattern of no children is none, and is left out.
-    func readPatterns() -> [[UInt8]: SVGPattern] {
+    func readPatterns() throws -> [[UInt8]: SVGPattern] {
         var patterns = [[UInt8]: SVGPattern]()
-        var transforms = [ObjectIdentifier: [Double]]()
+        var transforms = [ObjectIdentifier: [Double]?]()
         var boxes = [ObjectIdentifier: [Double]?]()
+        var links = SVGLinks()
         for (id, node) in ids where node.getLocalName() == "pattern" {
             let p = SVGPattern()
             var given = [String: String]()
@@ -146,15 +156,17 @@ extension SVGImage {
             var chain: PDFjetXMLNode? = node
             var i = 0
             while i < 10, let element = chain, element.getLocalName() == "pattern" {
+                let link = links.of(element, ids)
                 for name in ["x", "y", "width", "height", "patternUnits", "patternContentUnits",
                         "preserveAspectRatio"] where given[name] == nil {
-                    given[name] = element.getAttribute(name).map(SVGImage.short)
+                    given[name] = link.values[name].map(SVGReader.short)
                 }
-                if !haveTransform, let value = element.getAttribute("patternTransform") {
-                    p.transform = SVGImage.transform(of: element, value, &transforms)
+                if !haveTransform, let value = link.values["patternTransform"],
+                        let transform = SVGReader.transform(of: element, value, &transforms) {
+                    p.transform = transform
                     haveTransform = true
                 }
-                if !haveBox, let value = element.getAttribute("viewBox") {
+                if !haveBox, let value = link.values["viewBox"] {
                     if boxes[ObjectIdentifier(element)] == nil {
                         let numbers = SVGState.parseNumbers(value)
                         boxes[ObjectIdentifier(element)] = .some((numbers?.count == 4) ? numbers : nil)
@@ -165,7 +177,7 @@ extension SVGImage {
                 if p.node == nil && !element.getChildren().isEmpty {
                     p.node = element
                 }
-                chain = target(of: element)
+                chain = link.next
                 i += 1
             }
             if p.node == nil {
@@ -178,32 +190,25 @@ extension SVGImage {
             p.userSpace = SVGState.trimSpace(given["patternUnits"] ?? "") == "userSpaceOnUse"
             p.contentInBox = SVGState.trimSpace(given["patternContentUnits"] ?? "") == "objectBoundingBox"
             p.aspect = given["preserveAspectRatio"] ?? ""
+            if p.transform != SVGState.identity {
+                p.origin = SVGReader.short(try properties(node, "transform-origin")["transform-origin"] ?? "")
+            }
             patterns[id] = p
         }
         return patterns
     }
 
-    /// Returns the element that the href of a gradient or a pattern names, found
-    /// once however many of them name that one: its href can be megabytes.
-    func target(of node: PDFjetXMLNode) -> PDFjetXMLNode? {
-        if let target = targetOf[ObjectIdentifier(node)] {
-            return target
-        }
-        let target = SVGImage.href(node).flatMap { ids[Array($0.utf8)] }
-        targetOf[ObjectIdentifier(node)] = .some(target)
-        return target
-    }
-
-    /// Returns the transform of a gradient or a pattern element, read once however
-    /// many of them take it by href: N of them that name one of N transforms were
-    /// N x N read, 20 s for 416 KB.
+    /// Returns the transform of a gradient or a pattern element, or nil for none or
+    /// for one that is an error, which leaves it to the one it names, read once
+    /// however many of them take it by href: N of them that name one of N transforms
+    /// were N x N read, 20 s for 416 KB.
     static func transform(of node: PDFjetXMLNode, _ value: String,
-            _ read: inout [ObjectIdentifier: [Double]]) -> [Double] {
+            _ read: inout [ObjectIdentifier: [Double]?]) -> [Double]? {
         if let matrix = read[ObjectIdentifier(node)] {
             return matrix
         }
-        let matrix = SVGState.parseTransform(value) ?? SVGState.identity
-        read[ObjectIdentifier(node)] = matrix
+        let matrix = SVGState.trimSpace(value).isEmpty ? nil : SVGState.parseTransform(value, nil)
+        read[ObjectIdentifier(node)] = .some(matrix)
         return matrix
     }
 
@@ -219,7 +224,14 @@ extension SVGImage {
     /// twice as large: its points are written in hundredths, and one tile is
     /// then that of shapes of about the same size.
     @inline(never)
-    func patternFill(_ p: SVGPattern, _ state: SVGState, _ operations: [PathOp]) throws -> SVGPatternFill? {
+    func patternFill(_ p: SVGPattern, _ state: SVGState, _ context: SVGContext?,
+            _ operations: [PathOp]) throws -> SVGPatternFill? {
+        var state = state
+        var operations = operations
+        if let context = context, let box = context.box {
+            state = context.state
+            operations = box
+        }
         let node = p.node!
         if reusing.contains(ObjectIdentifier(node)) || drawing.contains(ObjectIdentifier(node)) {
             return nil
@@ -234,8 +246,8 @@ extension SVGImage {
         }
         try enterTile(node, state, key)
         let tile = SVGTile(try drawApart(node), [key.scale, 0.0, 0.0, key.scale, 0.0, 0.0])
-        clipShapes += tile.paths
-        tiles.append(tile)
+        image.clipShapes += tile.paths
+        image.tiles.append(tile)
         tileOf[key] = tile
         f.tile = tile
         return f
@@ -246,7 +258,7 @@ extension SVGImage {
     // the size of its frame.
     @inline(never)
     private func enterTile(_ node: PDFjetXMLNode, _ state: SVGState, _ key: SVGTile.Key) throws {
-        var (base, _) = try stateOf(node, state)
+        let (base, _) = try stateOf(node, state)
         base.matrix = [key.scale, 0.0, 0.0, key.scale, 0.0, 0.0]
         base.viewport = key.viewport
         base.choices = nil
@@ -259,6 +271,8 @@ extension SVGImage {
     /// clipped nor masked, as a browser has it.
     @inline(never)
     func stateOf(_ node: PDFjetXMLNode, _ state: SVGState) throws -> (SVGState, [String: String]) {
+        let before = rules.setCopied(nil)
+        defer { _ = rules.setCopied(before) }
         var base = SVGState()
         base.paints = state.paints
         base.gradients = state.gradients
@@ -271,8 +285,8 @@ extension SVGImage {
         for element in elements {
             try countAttributes(element)
             var order = [String]()
-            attributes = SVGImage.attributes(element, &order)
-            base = try elementState(base, element, attributes, order)
+            attributes = SVGReader.attributes(element, &order)
+            base = try elementState(base, element, &attributes, order)
         }
         base.hidden = false
         base.opacity = 1.0
@@ -283,7 +297,9 @@ extension SVGImage {
     /// Returns what the children of the element draw in the state that is last on
     /// the stack, which it takes off. It is not added to the image.
     func drawApart(_ node: PDFjetXMLNode) throws -> [SVGPath] {
-        let before = paths.count
+        let copied = rules.setCopied(nil)
+        defer { _ = rules.setCopied(copied) }
+        let before = image.paths.count
         let outer = blended
         blended = false
         reusing.insert(ObjectIdentifier(node))
@@ -293,13 +309,16 @@ extension SVGImage {
         reusing.remove(ObjectIdentifier(node))
         stack.removeLast()
         if blended {    // With what is in it alone
-            isolate(before)
+            image.isolate(before)
         }
         blended = outer
-        let drawn = Array(paths[before...])
-        paths.removeSubrange(before...)
+        let drawn = Array(image.paths[before...])
+        image.paths.removeSubrange(before...)
         return drawn
     }
+}
+
+extension SVGImage {
 
     /// Draws a fill or a stroke in the pattern: what paint draws, in a form whose
     /// color is a tiling pattern. What a tile draws is a form too, drawn once
@@ -343,12 +362,19 @@ extension SVGImage {
             return content
         }
         let within = inTile
+        let outer = outerClips
         inTile = true
+        outerClips = 0
         let box = formBox(page)!
         page.beginForm()
+        if !page.pdf.isPDFA1() {
+            // The opacity of the shape is that of the tiling, not of the tile too
+            page.setGraphicsState(GraphicsState())
+        }
         drawPaths(switches.isEmpty ? tile.paths : SVGImage.chosen(tile.paths), page)
         let content = page.endForm(box, "")
         inTile = within
+        outerClips = outer
         drawnTiles[ObjectIdentifier(tile)] = content
         return content
     }
@@ -392,7 +418,7 @@ extension SVGImage {
             h = t[3]*f.cell[3]
             bbox = [Float(x), Float(y), Float(x + w), Float(y + h)]
             steps = [Float(w), Float(h)]
-            if !(matrix + bbox + steps).allSatisfy({ FastFloat.isWritable($0) }) {
+            if !(matrix + bbox + steps).allSatisfy({ page.canHold($0) }) {
                 return nil
             }
         }

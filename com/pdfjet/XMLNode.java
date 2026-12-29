@@ -57,6 +57,11 @@ public final class XMLNode {
         attributes = (namesAndValues.length == 0) ? null : namesAndValues;
     }
 
+    // How many attributes the element has.
+    int countOfAttributes() {
+        return (attributes == null) ? 0 : attributes.length / 2;
+    }
+
     void addChild(XMLNode child) {
         if (children == null) {
             children = new ArrayList<XMLNode>(4);

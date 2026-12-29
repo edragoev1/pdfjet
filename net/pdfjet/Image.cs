@@ -35,6 +35,9 @@ public class Image : IDrawable {
     private bool flipUpsideDown = false;
     // The Exif orientation of a JPEG, 2 to 8, or 0; w and h are its size as seen.
     private int orientation = 0;
+    // True when its pixels are mixed when it is drawn larger, which PDF/A does
+    // not allow.
+    private bool interpolated = false;
     // True for a CMYK JPEG that Adobe software wrote, with its inks inverted.
     private bool invertedInks = false;
     // The /Mask of the transparent color of a grayscale or truecolor PNG, or
@@ -121,6 +124,7 @@ public class Image : IDrawable {
         decodeColors = d.decodeColors;
         palette = d.palette;
         invertedInks = d.invertedInks;
+        interpolated = d.interpolated;
         recolor = d.recolor;
         if (d.colorSpace != null) {
             add(d.data, d.alpha, d.imageType, d.colorSpace, d.bitsPerComponent);
@@ -763,10 +767,19 @@ public class Image : IDrawable {
         pdf.Append("/BitsPerComponent ");
         pdf.Append(bitsPerComponent);
         pdf.Append('\n');
+        AppendInterpolate(pdf);
 
         byte[] buf = pdf.Encrypted(data);
         pdf.AppendStreamBody(buf);
         objNumber = pdf.GetObjNumber();
+    }
+
+    // Asks for a picture that is smooth when it is drawn larger. On a page of a
+    // PDF that was read, which may be a PDF/A, none is.
+    private void AppendInterpolate(PDF pdf) {
+        if (interpolated && !pdf.IsPDFA()) {
+            pdf.Append("/Interpolate true\n");
+        }
     }
 
     // Adds the function of the colors of a JPEG, and returns the number of its
@@ -843,6 +856,7 @@ public class Image : IDrawable {
         pdf.Append("/BitsPerComponent ");
         pdf.Append(bitsPerComponent);
         pdf.Append('\n');
+        AppendInterpolate(pdf);
         if (colorSpace.Equals("DeviceCMYK") && invertedInks) {
             // Adobe software, Photoshop among them, stores the inks inverted.
             pdf.Append("/Decode [1.0 0.0 1.0 0.0 1.0 0.0 1.0 0.0]\n");
@@ -951,6 +965,10 @@ public class Image : IDrawable {
         obj.dict.Add("/XObject");
         obj.dict.Add("/Subtype");
         obj.dict.Add("/Image");
+        if (interpolated) {
+            obj.dict.Add("/Interpolate");
+            obj.dict.Add("true");
+        }
         if (imageType == ImageType.JPG) {
             obj.dict.Add("/Filter");
             obj.dict.Add("/DCTDecode");

@@ -10,9 +10,11 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.DataFormatException;
 
 /**
@@ -1697,23 +1699,33 @@ public class PDFobj {
         return maximum;
     }
 
-    // Adds the name and its value to a dictionary of the resources of this
-    // page, like /ExtGState, unless it has the name.
-    void addResourceEntry(String category, String name, List<String> value, List<PDFobj> objects) {
+    // Adds the names and their values, a String and a List<String> each, to a
+    // dictionary of the resources of this page, like /ExtGState, but for the
+    // names that it has: the last one first, and all at once, as one after the
+    // other took a time that grows with the square of their number.
+    void addResourceEntries(String category, List<Object[]> entries, List<PDFobj> objects) {
         Object[] found = resourceEntries(category, objects);
         if (found == null) {
             return;
         }
         PDFobj resources = (PDFobj) found[0];
         int index = (Integer) found[1];
+        Set<String> names = new HashSet<String>();
         for (int i = index; i < resources.dict.size() && !resources.dict.get(i).equals(">>");
                 i = PDF.valueEnd(resources.dict, i + 1)) {
-            if (resources.dict.get(i).equals(name)) {
-                return;
+            names.add(resources.dict.get(i));
+        }
+        List<String> added = new ArrayList<String>();
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            String name = (String) entries.get(i)[0];
+            if (!names.contains(name)) {
+                added.add(name);
+                for (Object value : (List<?>) entries.get(i)[1]) {
+                    added.add((String) value);
+                }
             }
         }
-        resources.dict.addAll(index, value);
-        resources.dict.add(index, name);
+        resources.dict.addAll(index, added);
     }
 
     // Returns the object that holds a dictionary of the resources of this page,

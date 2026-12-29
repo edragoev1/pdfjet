@@ -29,10 +29,32 @@ class SVGImageTest {
     }
 
     static String draw(String svg) throws Exception {
-        return withoutMiterLimit(drawAsItIs(svg));
+        return withoutMiterLimit(drawUncut(svg));
     }
 
-    private static String drawAsItIs(String svg) throws Exception {
+    // Returns the content without the clip to the size of the image.
+    static String drawUncut(String svg) throws Exception {
+        return uncut(drawAsItIs(svg));
+    }
+
+    static String uncut(String content) {
+        int start = content.indexOf("q\n0 792 m\n");
+        if (start != 0 && start != "q\n4 M\n".length()) {
+            return content;
+        }
+        int end = content.indexOf("W\nn\n");
+        if (end < 0 || content.substring(start, end).split("\n", -1).length - 1 != 5) {
+            return content;     // With h it is a viewport in the image
+        }
+        int last = content.lastIndexOf("Q\n");
+        if (start != 0) {
+            last = content.lastIndexOf("Q\n", last - 1);
+        }
+        return content.substring(0, start) + content.substring(end + "W\nn\n".length(), last)
+                + content.substring(last + 2);
+    }
+
+    static String drawAsItIs(String svg) throws Exception {
         Page page = new Page(TestSupport.newPDF(), Letter.PORTRAIT);
         SVGImage image = new SVGImage(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
         image.setLocation(0f, 0f);
@@ -346,8 +368,8 @@ class SVGImageTest {
     void aGroupGivesItsPathsItsColorsAndWidthUnlessTheyHaveTheirOwn() throws Exception {
         String content = draw("<svg width=\"100\" height=\"100\"><g fill=\"red\" stroke=\"blue\" stroke-width=\"2\">"
                 + "<path d=\"M10 10 H90 V90 Z\"/><path d=\"M10 10 H50 V50 Z\" fill=\"green\" stroke-width=\"4\"/></g></svg>");
-        assertEquals("1 0 0 rg\n10 782 m\n90 782 l\n90 702 l\nf\n0 0 1 RG\n2 w\n10 782 m\n90 782 l\n90 702 l\nh\nS\n"
-                + "0 0.5 0 rg\n10 782 m\n50 782 l\n50 742 l\nf\n4 w\n10 782 m\n50 782 l\n50 742 l\nh\nS\n", content);
+        assertEquals("1 0 0 rg\n0 0 1 RG\n2 w\n10 782 m\n90 782 l\n90 702 l\nh\nB\n"
+                + "0 0.5 0 rg\n4 w\n10 782 m\n50 782 l\n50 742 l\nh\nB\n", content);
     }
 
     @Test
@@ -425,7 +447,8 @@ class SVGImageTest {
             {"<polygon points=\"10 10 20 20 10 20 5\" fill=\"none\" stroke=\"red\"/>", "1 0 0 RG\n1 w\n"
                     + "10 782 m\n20 772 l\n10 772 l\nh\nS\n"},
             // Shapes of no size draw nothing.
-            {"<rect width=\"0\" height=\"10\"/><circle r=\"0\"/><ellipse rx=\"5\"/><polygon points=\"1 2\"/><line/>",
+            {"<rect width=\"0\" height=\"10\"/><circle r=\"0\"/><ellipse rx=\"5\" ry=\"0\"/>"
+                + "<polygon points=\"1 2\"/><line/>",
                     ""},
         };
         for (String[] shape : shapes) {
@@ -449,8 +472,9 @@ class SVGImageTest {
             }
         }
         // The rules are applied in the order of the style sheet, whatever the
-        // order of the classes; .green is in no g, and a :hover is left out.
-        assertEquals("1 0 0 rg|0 0 1 rg|1 1 0 rg|1 0 0 RG|3 w|0 0 0 rg", fills.toString(), content);
+        // order of the classes, and one that is !important wins over the style;
+        // .green is in no g, and a :hover is left out.
+        assertEquals("1 0 0 rg|0 0 1 rg|1 0 0 RG|3 w|0 0 0 rg", fills.toString(), content);
     }
 
     @Test
@@ -465,6 +489,8 @@ class SVGImageTest {
             {"fill=\"currentColor\"", "0 0 0 rg"},
             {"fill=\"url(#gradient) red\"", "1 0 0 rg"},
             {"fill=\"unknown\"", "0 0 0 rg"},
+            {"fill=\"#zzzzzz\"", "0 0 0 rg"},
+            {"fill=\"var(--none, var(--none, red))\"", "1 0 0 rg"},
             {"fill=\"rgb(nan, 0, 0)\"", "0 0 0 rg"},
             {"fill=\"rgb(inf, 0, 0)\"", "0 0 0 rg"},
             {"style=\"fill: currentColor; color: #0000ff\"", "0 0 1 rg"},
@@ -478,7 +504,6 @@ class SVGImageTest {
         String content = draw("<svg width=\"100\" height=\"100\" fill=\"currentColor\"><g color=\"red\">"
                 + "<path d=\"M0 0 L10 0 L10 10 Z\"/></g></svg>");
         assertTrue(content.startsWith("1 0 0 rg\n"), content);
-        assertThrows(Exception.class, () -> image("<svg><path d=\"M0 0 L1 1\" fill=\"#zzzzzz\"/></svg>"));
     }
 
     @Test
@@ -545,7 +570,8 @@ class SVGImageTest {
             {"xMaxYMax meet", "100 792 m\n200 692 l\n"},
             {"defer xMidYMid", "50 792 m\n150 692 l\n"},
             {"xMidYMin slice", "20 w\n0 792 m\n200 592 l\n"},  // Covers it, from the top
-            {"none", "0 792 m\n200 692 l\n"},
+            // The pen of the stroke is as much wider than it is high as the image
+            {"none", "14.14 w\nq\n1.41421 0 0 0.70711 0 231.97 cm\n0 792 m\n141.42 650.58 l\nS\nQ\n"},
         };
         for (String[] aspect : aspects) {
             content = draw("<svg width=\"200\" height=\"100\" viewBox=\"0 0 10 10\" preserveAspectRatio=\""
@@ -593,7 +619,7 @@ class SVGImageTest {
     @Test
     void drawsTheSeedOfTheFuzzTestOfGroupsTransformsShapesAndStyles() throws Exception {
         // The seed of the Go port's fuzz test for what drawing programs write.
-        String content = draw(
+        String content = drawAsItIs(
                 "<svg width=\"100\" height=\"50\" viewBox=\"0 0 200 100\" preserveAspectRatio=\"xMinYMax slice\">"
                 + "<style>.a{fill:rgb(10%,20,30);stroke:currentColor;stroke-width:2px} .b{opacity:.5}</style>"
                 + "<g transform=\"translate(10,5) rotate(30 5 5) skewX(10)\" color=\"blue\" class=\"a\" fill-rule=\"evenodd\">"
@@ -603,11 +629,11 @@ class SVGImageTest {
                 + "<polyline points=\"0,50 10,60 20,50\"/><polygon points=\"30 50 40 60 50 50\"/></g>"
                 + "<defs><path d=\"M0 0 L5 5\"/></defs><g display=\"none\"><rect width=\"5\" height=\"5\"/></g></svg>");
         // Every shape but the line, which has no inside, is filled with the
-        // even-odd rule; the first in a graphics state of its opacity.
-        assertEquals(5, content.split("\nf\\*\n", -1).length - 1, content);
+        // even-odd rule; the first is in a group, for its opacity.
+        assertEquals(4, content.split("\n[fB]\\*\n", -1).length - 1, content);
         // The slice draws past the size of the image, which cuts it off.
-        assertTrue(content.startsWith("q\n0 792 m\n100 792 l\n100 742 l\n0 742 l\nW\nn\n"
-                + "q\n/GS1 gs\n0.1 0.08 0.12 rg\n8.4 788.21 m\n17.93 782.71 l\n"), content);
+        assertTrue(content.contains("q\n0 792 m\n100 792 l\n100 742 l\n0 742 l\nW\nn\n"
+                + "q\n/GS1 gs\n/Fm"), content);
     }
 
     @Test
@@ -673,17 +699,16 @@ class SVGImageTest {
     }
 
     @Test
-    void refusesPathDataWithANumberThatIsNotOne() throws Exception {
-        // The numbers the fuzzers made of path data: refused in words, in the
+    void drawsPathDataUpToANumberThatIsNotOne() throws Exception {
+        // The numbers the fuzzers made of path data: drawn up to them, in the
         // four ports, where Java failed with a NumberFormatException (found by
         // the fuzz replay, 8 October 2026).
-        // And the numbers one language reads and the others do not, refused by
+        // And the numbers one language reads and the others do not, left out by
         // SVG's grammar in the four (the review of 9 October 2026).
         for (String number : new String[] {"-.", ".", "2.@5", "1d775", "1e40", "-1e40", "0x1p3", "1_0", "1f", "1e"}) {
-            String svg = "<svg width=\"100\" height=\"100\"><path d=\"M 0 0 L " + number + " 5\"/></svg>";
-            Exception e = assertThrows(Exception.class,
-                    () -> new SVGImage(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8))));
-            assertTrue(e.getMessage().toLowerCase(Locale.ROOT).contains("invalid path data"), number + ": " + e);
+            String content = draw("<svg width=\"100\" height=\"100\"><path d=\"M 0 0 L 9 0 9 9 " + number
+                    + " 5\"/></svg>");
+            assertEquals("0 0 0 rg\n0 792 m\n9 792 l\n9 783 l\nf\n", content, number);
         }
     }
 
@@ -889,7 +914,7 @@ class SVGImageTest {
         // Turned 90 degrees down the path and twice the size, for the stroke
         // width: from 10, 48 to 8, 52.
         assertTrue(content.contains(
-                "S\nq\n10 744 m\n10 736 l\n2 736 l\n2 744 l\nh\nW\nn\n10 744 m\n10 740 l\n8 740 l\n8 744 l\nf\nQ\n"),
+                "B\nq\n10 744 m\n10 736 l\n2 736 l\n2 744 l\nh\nW\nn\n10 744 m\n10 740 l\n8 740 l\n8 744 l\nf\nQ\n"),
                 content);
     }
 
@@ -1093,9 +1118,18 @@ class SVGImageTest {
         content = draw(
                 "<svg width=\"100\" height=\"100\"><defs><text id=\"t\" y=\"20\">Hi</text></defs><clipPath id=\"c\"><use href=\"#t\" x=\"5\"/></clipPath><rect width=\"50\" height=\"50\" clip-path=\"url(#c)\"/></svg>");
         assertTrue(content.contains("1 0 0 1 5 772 Tm\n"), content);
-        // Shapes and texts: a PDF cannot have them in one path, and the shapes stay.
-        content = draw(
-                "<svg width=\"100\" height=\"100\"><clipPath id=\"c\"><text y=\"20\">Hi</text><rect width=\"5\" height=\"5\"/></clipPath><rect width=\"50\" height=\"50\" clip-path=\"url(#c)\"/></svg>");
+        // Shapes and texts: a PDF cannot have them in one path, and a mask draws them.
+        String both = "<clipPath id='c'><text y='20'>Hi</text><rect width='5' height='5'/></clipPath>"
+                + "<rect width='50' height='50' clip-path='url(#c)'/>";
+        String[] drawn = SVGMaskTest.maskPDF(both, Compliance.PDF_1_7);
+        List<String> forms = SVGMaskTest.forms(drawn[1]);
+        assertFalse(drawn[0].contains("W\n"), drawn[0]);
+        assertTrue(drawn[0].contains("/SM"), drawn[0]);
+        assertEquals(2, forms.size());
+        assertTrue(forms.get(0).contains("BT\n"), forms.get(0));
+        assertTrue(forms.get(0).contains("787 l\nf\n"), forms.get(0));
+        // PDF/A-1 has none, and there the shapes stay
+        content = SVGMaskTest.maskPDF(both, Compliance.PDF_A_1A)[0];
         assertFalse(content.contains(" Tr\n"), content);
         assertTrue(content.contains("h\nW\nn\n"), content);
         // With no glyph it clips all away; out of the range of a PDF nothing is drawn.
@@ -1326,6 +1360,16 @@ class SVGImageTest {
     }
 
     @Test
+    void aTextWithALanguageFades() throws Exception {
+        for (String svg : new String[] {
+                "<text y='20' opacity='0.5'>a<tspan systemLanguage='en'>b</tspan></text>",
+                "<g opacity='0.5'><text y='20'>a<tspan systemLanguage='en'>b</tspan></text></g>"}) {
+            String content = drawInLanguage("<svg width='100' height='50'>" + svg + "</svg>", "en");
+            assertTrue(content.contains(" gs\n"), svg + ": " + content);
+        }
+    }
+
+    @Test
     void aSwitchHonorsTheSystemLanguage() throws Exception {
         String svg =
                 "<svg width=\"100\" height=\"100\"><switch><rect width=\"5\" height=\"5\" systemLanguage=\"de, fr-CA\" fill=\"red\"/><rect width=\"5\" height=\"5\" systemLanguage=\"\" fill=\"lime\"/><g systemLanguage=\"EN-gb\"><rect width=\"5\" height=\"5\" fill=\"blue\"/></g><rect width=\"5\" height=\"5\" fill=\"black\"/></switch></svg>";
@@ -1498,78 +1542,78 @@ class SVGImageTest {
         {
             String content = draw(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"red\" stroke=\"blue\" /></svg>");
-            assertTrue(content.contains("f\n0 0 1 RG\n"), content);
+            assertTrue(content.endsWith("h\nB\n"), content);
         }
         {
             String content = draw(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"red\" stroke=\"blue\" paint-order=\"fill stroke\"/></svg>");
-            assertTrue(content.contains("f\n0 0 1 RG\n"), content);
+            assertTrue(content.endsWith("h\nB\n"), content);
         }
         {
             String content = draw(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"red\" stroke=\"blue\" paint-order=\"normal\"/></svg>");
-            assertTrue(content.contains("f\n0 0 1 RG\n"), content);
+            assertTrue(content.endsWith("h\nB\n"), content);
         }
     }
 
     @Test
     void theMiterLimitOfAStrokeIsWritten() throws Exception {
         {
-            String content = drawAsItIs(
+            String content = drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" /></svg>");
             assertTrue(content.startsWith("q\n4 M\n1 0 0 RG\n"), content);
         }
         {
-            String content = drawAsItIs(
+            String content = drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"2.5\"/></svg>");
             assertTrue(content.startsWith("q\n2.5 M\n"), content);
         }
         {
-            String content = drawAsItIs(
+            String content = drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" style=\"stroke-miterlimit:1\"/></svg>");
             assertTrue(content.startsWith("q\n1 M\n"), content);
         }
         {
-            String content = drawAsItIs(
+            String content = drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"10\"/></svg>");
             assertTrue(content.startsWith("q\n10 M\n"), content);
         }
         {
-            String content = drawAsItIs(
+            String content = drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"0.5\"/></svg>");
             assertTrue(content.startsWith("q\n4 M\n1 0 0 RG\n"), content);
         }
         {
-            String content = drawAsItIs(
+            String content = drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"1e30\"/></svg>");
             assertTrue(content.startsWith("q\n4 M\n1 0 0 RG\n"), content);
         }
         {
-            String content = drawAsItIs(
+            String content = drawUncut(
                     "<svg width=\"100\" height=\"100\"><g fill=\"none\" stroke=\"red\"><path d=\"M0 0 L10 0 L10 10 Z\"/><path d=\"M0 0 L9 0 L9 9 Z\"/></g></svg>");
             assertEquals(1, content.split(" M\n", -1).length - 1, content);
         }
         {
-            String content = drawAsItIs(
+            String content = drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-linejoin=\"round\"/></svg>");
             assertFalse(content.contains(" M\n"), content);
         }
         {
-            String content = drawAsItIs("<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\"/></svg>");
+            String content = drawUncut("<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\"/></svg>");
             assertFalse(content.contains(" M\n"), content);
         }
         {
-            String content = drawAsItIs(
+            String content = drawUncut(
                     "<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\" stroke=\"red\">a</text></svg>");
             assertTrue(content.startsWith("q\n4 M\n"), content);
         }
         {
-            String content = drawAsItIs(
+            String content = drawUncut(
                     "<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\" stroke=\"red\" stroke-miterlimit=\"3\">a</text></svg>");
             assertTrue(content.contains("3 M\n"), content);
         }
         {
-            String content = drawAsItIs("<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\">a</text></svg>");
+            String content = drawUncut("<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\">a</text></svg>");
             assertFalse(content.contains(" M\n"), content);
         }
     }

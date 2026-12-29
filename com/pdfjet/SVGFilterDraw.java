@@ -9,6 +9,7 @@ package com.pdfjet;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,16 @@ class SVGFilterDraw {
     // image, in points.
     private static final double MAX_REACH = 2000.0;
 
+    // A pixel of a filter that is drawn as pixels, in points.
+    private static final double FILTER_PIXEL = 0.25;
+
+    // The most pixels of channels that are kept at a time.
+    private static final int MAX_LIVE_PIXELS = 64000000;
+
+    // The work of a part of a filter that is drawn, for the forms and the masks
+    // that are written for it.
+    private static final int PART_COST = 8000;
+
     static final String TOO_MANY = "The shadows and the blurs of the SVG are too many to draw.";
 
     private final SVGImage image;
@@ -43,22 +54,27 @@ class SVGFilterDraw {
         final SVGFilter filter;
         double[] matrix;
         final double[] viewport;
+        double width = 0.0;                     // Of its bounding box, once it is drawn
+        double height = 0.0;
+        final List<SVGPath> unpainted;          // What it does not paint, but is in its bounding box
         final List<SVGRecolor.Step> recolor;    // What the filters it is in do to the colors it draws
 
-        ElementFilter(SVGFilter filter, double[] matrix, double[] viewport) {
-            this(filter, matrix, viewport, SVGRecolor.NONE);
+        ElementFilter(SVGFilter filter, double[] matrix, double[] viewport, List<SVGPath> unpainted) {
+            this(filter, matrix, viewport, unpainted, SVGRecolor.NONE);
         }
 
-        private ElementFilter(SVGFilter filter, double[] matrix, double[] viewport, List<SVGRecolor.Step> recolor) {
+        private ElementFilter(SVGFilter filter, double[] matrix, double[] viewport, List<SVGPath> unpainted,
+                List<SVGRecolor.Step> recolor) {
             this.filter = filter;
             this.matrix = matrix;
             this.viewport = viewport;
+            this.unpainted = unpainted;
             this.recolor = recolor;
         }
 
         // Returns the filter with the steps after those of the filters it is in.
         ElementFilter recolored(List<SVGRecolor.Step> steps) {
-            return new ElementFilter(filter, matrix, viewport, SVGRecolor.joined(recolor, steps));
+            return new ElementFilter(filter, matrix, viewport, unpainted, SVGRecolor.joined(recolor, steps));
         }
     }
 
@@ -74,6 +90,7 @@ class SVGFilterDraw {
         int cut = 0;                    // Plane.IN or Plane.OUT, by the shape of the element, or 0
         List<PathOp> region = null;     // The box of the filter, when it cuts the element, or null
         SVGPicture picture = null;
+        SVGRecolor flat = null;         // To the color, for PDF/A-1
         BlendMode blend = null;         // How it is mixed with the parts under it, or null
 
         Part(boolean graphic, int color) {
@@ -101,19 +118,28 @@ class SVGFilterDraw {
             part.cut = cut;
             part.region = region;
             part.picture = picture;
+            part.flat = flat;
             return part;
         }
     }
 
     // Returns the box of the paths taken by the matrix, with their strokes or
     // without.
-    private static SVGBox extent(List<SVGPath> paths, double[] m, boolean strokes) {
+    SVGBox extent(List<SVGPath> paths, double[] m, boolean strokes) {
         SVGBox box = SVGBox.NONE;
         for (SVGPath path : paths) {
-            if (path.group != null) {
-                box = box.with(extent(path.group, m, strokes));
+            if (path.outside && !strokes) {
                 continue;
             }
+            if (path.group != null) {
+                if (strokes && path.filter != null) {
+                    box = box.with(filteredExtent(path, m));
+                } else {
+                    box = box.with(extent(path.group, m, strokes));
+                }
+                continue;
+            }
+            image.filterWork += 1 + path.operations.size();
             double width = 0.0;
             if (path.stroke != Color.transparent) {
                 width = ((double) path.strokeWidth)/2.0;
@@ -126,7 +152,7 @@ class SVGFilterDraw {
                 operations = new ArrayList<PathOp>();
                 width = 0.0;
                 for (SVGText.Run run : path.text.runs) {
-                    if (SVGText.text(run).isEmpty() || !(run.fontSize > 0f)) {
+                    if (run.font == null || run.drawn().isEmpty() || !(run.fontSize > 0f)) {
                         continue;
                     }
                     float ascent = run.font.getAscent(run.fontSize);
@@ -134,7 +160,7 @@ class SVGFilterDraw {
                         operations.add(new PathOp('L', p[0], p[1]));
                     }
                     if (run.stroke != Color.transparent) {
-                        width = Math.max(width, ((double) run.strokeWidth)*4.0/2.0);    // The miter limit of SVG
+                        width = Math.max(width, ((double) run.strokeWidth)*SVGImage.MITER_LIMIT/2.0);
                     }
                 }
                 SVGImage.transform(path.text.matrix, operations);
@@ -150,6 +176,66 @@ class SVGFilterDraw {
             }
         }
         return box;
+    }
+
+    // Returns the box, taken by the matrix, of what the filter of the path draws.
+    private SVGBox filteredExtent(SVGPath path, double[] m) {
+        ElementFilter element = path.filter;
+        if (image.filterExtents == null) {
+            image.filterExtents = new IdentityHashMap<ElementFilter, SVGBox>();
+        }
+        SVGBox region = image.filterExtents.get(element);
+        if (region == null) {       // Once, as filters can be in filters
+            region = drawnRegion(path);
+            image.filterExtents.put(element, region);
+        }
+        return region.isEmpty() ? SVGBox.NONE : region.around(SVGState.multiply(m, element.matrix));
+    }
+
+    // Returns the box of what the filter of the path draws, in the user space of
+    // the element.
+    private SVGBox drawnRegion(SVGPath path) {
+        ElementFilter element = path.filter;
+        SVGFilter filter = element.filter;
+        double[] inverse = SVGRaster.finiteInverse(element.matrix);
+        if (inverse == null || filter.steps.isEmpty()) {
+            return SVGBox.NONE;
+        }
+        SVGBox bounds = extent(path.group, inverse, false).with(extent(element.unpainted, inverse, false));
+        if (bounds.x0 > bounds.x1) {
+            if (!filter.userSpace) {
+                return SVGBox.NONE;
+            }
+            bounds = new SVGBox(0.0, 0.0, 0.0, 0.0);
+        }
+        SVGBox region = filter.regionOf(element, bounds);
+        if (region == null) {
+            return SVGBox.NONE;
+        }
+        return filter.unbounded ? filter.listBox(element, bounds, extent(path.group, inverse, true)) : region;
+    }
+
+    // Returns true when there is a text in the paths.
+    private static boolean hasText(List<SVGPath> paths) {
+        for (SVGPath path : paths) {
+            if (path.text != null || path.group != null && hasText(path.group)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Returns how many groups are in one another in the paths, each of which has
+    // pixels of its own as it is drawn.
+    static int nesting(List<SVGPath> paths) {
+        int deepest = 0;
+        for (SVGPath path : paths) {
+            if (path.group != null) {
+                int mask = (path.mask == null) ? 0 : nesting(path.mask);
+                deepest = Math.max(deepest, 1 + Math.max(nesting(path.group), mask));
+            }
+        }
+        return deepest;
     }
 
     // Returns true when nothing of what the paths draw is see-through.
@@ -196,7 +282,7 @@ class SVGFilterDraw {
     private static boolean areOneColor(List<SVGPath> paths, int[] found) {
         for (SVGPath path : paths) {
             boolean ok = true;
-            if (path.filter != null && !path.filter.recolor.isEmpty()) {
+            if (path.filter != null) {
                 ok = false;
             } else if (path.group != null) {
                 ok = areOneColor(path.group, found);
@@ -305,57 +391,56 @@ class SVGFilterDraw {
     // it is.
     private List<Part> parts(SVGPath path) {
         ElementFilter element = path.filter;
-        double[] inverse = SVGRaster.inverse(element.matrix);
+        double[] inverse = SVGRaster.finiteInverse(element.matrix);
         if (inverse == null) {
             return null;
         }
-        SVGBox bounds = extent(path.group, inverse, false);
-        List<Part> parts = new ArrayList<Part>();
-        if (bounds.x0 > bounds.x1) {
-            return parts;   // Nothing is drawn
-        }
         SVGFilter filter = element.filter;
+        List<Part> parts = new ArrayList<Part>();
+        if (filter.steps.isEmpty()) {
+            return parts;   // A filter of nothing draws nothing
+        }
+        SVGBox bounds = extent(path.group, inverse, false).with(extent(element.unpainted, inverse, false));
+        if (bounds.x0 > bounds.x1) {
+            if (!filter.userSpace) {
+                return parts;   // Nothing is drawn
+            }
+            bounds = new SVGBox(0.0, 0.0, 0.0, 0.0);
+        }
         double width = bounds.x1 - bounds.x0;
         double height = bounds.y1 - bounds.y0;
+        element.width = width;
+        element.height = height;
         SVGBox source = extent(path.group, inverse, true);
         SVGBox visible = new SVGBox(-MAX_REACH, -MAX_REACH, 14400.0, 14400.0);
         if (!image.inTile && image.w > 0f && image.h > 0f) {
             visible = new SVGBox(0.0, 0.0, (double) image.w, (double) image.h).wider(MAX_REACH, MAX_REACH);
         }
-        SVGBox region = visible.around(inverse);
-        if (!filter.unbounded) {
-            double x;
-            double y;
-            double w;
-            double h;
-            if (filter.userSpace) {
-                double[] view = element.viewport;
-                x = SVGImage.viewportLength(filter.x, view[0], -0.1*view[0]);
-                y = SVGImage.viewportLength(filter.y, view[1], -0.1*view[1]);
-                w = SVGImage.viewportLength(filter.w, view[0], 1.2*view[0]);
-                h = SVGImage.viewportLength(filter.h, view[1], 1.2*view[1]);
-            } else {
-                if (!(width > 0.0 && height > 0.0)) {
-                    return null;
-                }
-                x = bounds.x0 + width*SVGGradient.fraction(filter.x, -0.1);
-                y = bounds.y0 + height*SVGGradient.fraction(filter.y, -0.1);
-                w = width*SVGGradient.fraction(filter.w, 1.2);
-                h = height*SVGGradient.fraction(filter.h, 1.2);
-            }
-            if (!(w > 0.0 && h > 0.0)) {
-                return null;
-            }
-            region = region.within(new SVGBox(x, y, x + w, y + h));
+        SVGBox whole = filter.regionOf(element, bounds);
+        if (whole == null) {
+            return parts;   // One of no size draws nothing
         }
-        List<SVGFilter.Layer> layers = filter.layers(width, height);
-        if (layers == null) {
+        SVGBox region = whole.within(visible.around(inverse));
+        boolean opaque = areOpaque(path.group);
+        SVGFilter.Drawn drawn = filter.layers(width, height, opaque);
+        // A text stays one, though its shadow is then mixed with it in sRGB
+        if ((!drawn.exact || drawn.mixes && !hasText(path.group)) && !image.noPixels) {
+            boolean[] unread = {false};
+            Part part = pixelLayer(path, source, bounds, region, whole, unread);
+            if (!unread[0]) {
+                if (part != null) {
+                    parts.add(part);
+                }
+                return parts;
+            }
+        }
+        if (!drawn.ok) {
             return null;
         }
+        List<SVGFilter.Layer> layers = drawn.layers;
         double[] m = element.matrix;
         double across = SVGCurve.distance(m[0], m[1]);      // Points in a unit
         double down = SVGCurve.distance(m[2], m[3]);
-        boolean opaque = areOpaque(path.group);
         boolean covered = false;    // By the element itself, drawn after the layer
         for (int i = layers.size() - 1; i >= 0; i--) {
             SVGFilter.Layer layer = layers.get(i);
@@ -379,9 +464,10 @@ class SVGFilterDraw {
             }
             double[] sharp = plane.sharp(opaque);
             if (sharp == null) {
-                boolean made = blurLayer(path, layer, plane, source, region, part);
-                if (image.filterWork > SVGRaster.MAX_WORK) {
-                    return parts;
+                boolean[] spent = {false};
+                boolean made = blurLayer(path, layer, plane, source, region, part, spent);
+                if (spent[0]) {
+                    return new ArrayList<Part>();
                 }
                 if (made) {
                     parts.add(part);
@@ -401,6 +487,14 @@ class SVGFilterDraw {
             if (moved.x0 < inside.x0 || moved.y0 < inside.y0 || moved.x1 > inside.x1 || moved.y1 > inside.y1) {
                 part.region = region.operations(m);
             }
+            if (image.noPixels && !part.graphic) {
+                double[] matrix = new double[20];
+                matrix[4] = ((double) (part.color >> 16 & 0xFF))/255.0;
+                matrix[9] = ((double) (part.color >> 8 & 0xFF))/255.0;
+                matrix[14] = ((double) (part.color & 0xFF))/255.0;
+                matrix[18] = 1.0;
+                part.flat = image.recoloring(Collections.singletonList(SVGRecolor.Step.of(matrix, null, false)));
+            }
             covered = covered || part.graphic && dx == 0.0 && dy == 0.0 && part.alpha == 1.0 && part.cut == 0
                     && part.blend == null;
             parts.add(part);
@@ -412,18 +506,112 @@ class SVGFilterDraw {
         return parts;
     }
 
+    // Draws all of the filter as a picture, for one whose layers are not what it is,
+    // and returns null for one that draws nothing. unread is set when it cannot, as
+    // with a JPEG, which is not decoded.
+    private Part pixelLayer(SVGPath path, SVGBox source, SVGBox bounds, SVGBox region, SVGBox whole,
+            boolean[] unread) {
+        ElementFilter element = path.filter;
+        SVGFilter filter = element.filter;
+        double[] m = element.matrix;
+        double across = SVGCurve.distance(m[0], m[1]);
+        double down = SVGCurve.distance(m[2], m[3]);
+        SVGBox box = region.within(filter.drawnBox(element, bounds, source, 1.0/across, 1.0/down));
+        // The part of the element outside the region that a step moves or blurs into it
+        double[] reach = filter.sourceReach(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+        if (reach[0] > 0.0 || reach[1] > 0.0) {
+            SVGBox around = box.wider(reach[0] + 1.0/across, reach[1] + 1.0/down).within(source);
+            if (!box.isEmpty() && !around.isEmpty()) {
+                box = box.with(around);
+            }
+        }
+        if (!image.inTile && image.w > 0f && image.h > 0f) {
+            // What is farther out of the image than it is large is not seen
+            SVGBox shown = new SVGBox(0.0, 0.0, (double) image.w, (double) image.h);
+            box = box.within(shown.wider(shown.x1, shown.y1).around(SVGRaster.inverseOf(m)));
+        }
+        if (box.isEmpty()) {
+            return null;
+        }
+        int planes = 4*(3 + filter.steps.size() + nesting(path.group));
+        SVGRaster raster = rasterOf(path, box, FILTER_PIXEL, 64L*planes + filter.cost(), planes);
+        if (raster == null) {
+            unread[0] = true;
+            return null;
+        }
+        char[][] plane = new SVGPixels(raster, element, path.group, bounds, filter.unbounded ? box : whole).draw();
+        if (raster.spent) {
+            return null;
+        }
+        if (raster.unread) {
+            unread[0] = true;
+            return null;
+        }
+        ImageData data = (plane == null) ? null : raster.picture(plane, Color.black);
+        if (data == null) {
+            return null;
+        }
+        Part part = new Part(false, 0);
+        part.picture = pictureOf(raster, data, m, box);
+        return part;
+    }
+
+    // Returns the pixels of the raster as a picture in the box.
+    private static SVGPicture pictureOf(SVGRaster raster, ImageData data, double[] m, SVGBox box) {
+        return new SVGPicture(data, SVGState.multiply(m, new double[] {
+                ((double) raster.width)/raster.unit[0], 0, 0, ((double) raster.height)/raster.unit[1],
+                box.x0, box.y0}));
+    }
+
+    // Returns a raster for the box, in the user space of the filter of the path, or
+    // null for one of no size. The pixel is in points, and larger once there is much
+    // to draw, of a cost for each pixel, or many channels are kept, so that an image
+    // of many is drawn still.
+    SVGRaster rasterOf(SVGPath path, SVGBox box, double pixel, long cost, int channels) {
+        double[] m = path.filter.matrix;
+        double across = SVGCurve.distance(m[0], m[1]);
+        double down = SVGCurve.distance(m[2], m[3]);
+        double w = (box.x1 - box.x0)*across;
+        double h = (box.y1 - box.y0)*down;
+        long left = SVGRaster.MAX_WORK/10*9 - image.filterWork;
+        double most = (double) Math.max(1024, Math.min(Math.min(MAX_PIXELS, left/cost),
+                (long) (MAX_LIVE_PIXELS/Math.max(1, channels))));
+        pixel = Math.max(pixel, Math.sqrt(w*h/most));
+        pixel = Math.max(pixel, Math.max(w, h)/most);
+        double[] inverse = SVGRaster.finiteInverse(m);
+        if (inverse == null || !(w > 0.0 && h > 0.0) || Double.isInfinite(pixel)) {
+            return null;
+        }
+        double[] unit = {across/pixel, down/pixel};
+        double[] toPixels = SVGState.multiply(
+                new double[] {unit[0], 0, 0, unit[1], -box.x0*unit[0], -box.y0*unit[1]}, inverse);
+        return new SVGRaster(image, (int) Math.ceil(w/pixel), (int) Math.ceil(h/pixel), toPixels,
+                1.0/pixel, unit, (path.clips == null) ? 0 : path.clips.size());
+    }
+
     // Draws a layer that needs a picture, as the part, and returns false for one
-    // that draws nothing.
+    // that draws nothing. spent is set for an image with more to draw than
+    // SVGRaster.MAX_WORK.
     private boolean blurLayer(SVGPath path, SVGFilter.Layer layer, SVGFilter.Plane plane, SVGBox source,
-            SVGBox region, Part part) {
+            SVGBox region, Part part, boolean[] spent) {
         double[] m = path.filter.matrix;
         double across = SVGCurve.distance(m[0], m[1]);
         double down = SVGCurve.distance(m[2], m[3]);
         Extents extents = new Extents(source, region, across, down);
-        if (extents.of(plane).within(region).isEmpty()) {
+        SVGBox seen = extents.of(plane).within(region);
+        image.filterWork += 64*extents.boxes.size();    // Though nothing may be drawn
+        if (seen.isEmpty()) {
             return false;
         }
         SVGBox box = extents.all.within(region);
+        if (!region.contains(source)) {
+            // What is outside the region and is blurred or moved into it is drawn too
+            double[] reach = path.filter.filter.sourceReach(path.filter.width, path.filter.height);
+            if (reach[0] > 0.0 || reach[1] > 0.0) {
+                box = extents.all.within(region.wider(reach[0] + 1.0/across, reach[1] + 1.0/down));
+                part.region = region.operations(m);
+            }
+        }
         if (box.isEmpty()) {
             return false;
         }
@@ -432,8 +620,6 @@ class SVGFilterDraw {
             pixel = 0.25;   // It is not blurred, but grown or put together
         }
         pixel = Math.max(MIN_PIXEL, Math.min(MAX_PIXEL, pixel));
-        double w = (box.x1 - box.x0)*across;
-        double h = (box.y1 - box.y0)*down;
         boolean colored = layer.graphic;
         List<SVGPath> paths = SVGRecolor.paths(part.recolor, path.group);
         if (colored) {
@@ -448,20 +634,17 @@ class SVGFilterDraw {
         if (colored) {
             cost *= 4;
         }
-        long left = SVGRaster.MAX_WORK/10*9 - image.filterWork;
-        double most = (double) Math.max(1024, Math.min(MAX_PIXELS, left/cost));
-        pixel = Math.max(pixel, Math.sqrt(w*h/most));
-        pixel = Math.max(pixel, Math.max(w, h)/most);
-        if (!(w > 0.0 && h > 0.0) || Double.isInfinite(pixel)) {
+        int channels = extents.boxes.size() + 2 + nesting(path.group);
+        if (colored) {
+            channels *= 4;
+        }
+        SVGRaster raster = rasterOf(path, box, pixel, cost, channels);
+        if (raster == null) {
             return false;
         }
-        double[] unit = {across/pixel, down/pixel};
-        double[] toPixels = SVGState.multiply(
-                new double[] {unit[0], 0, 0, unit[1], -box.x0*unit[0], -box.y0*unit[1]}, SVGRaster.inverse(m));
-        SVGRaster raster = new SVGRaster(image, (int) Math.ceil(w/pixel), (int) Math.ceil(h/pixel), toPixels,
-                1.0/pixel, unit, (path.clips == null) ? 0 : path.clips.size());
         char[][] drawn = raster.drawnPlane(plane, paths, colored);
         if (raster.spent) {
+            spent[0] = true;
             return false;
         }
         if (raster.unread) {
@@ -486,14 +669,54 @@ class SVGFilterDraw {
             }
         }
         part.graphic = false;
-        part.picture = new SVGPicture(data, SVGState.multiply(m, new double[] {
-                ((double) raster.width)/unit[0], 0, 0, ((double) raster.height)/unit[1], box.x0, box.y0}));
+        part.picture = pictureOf(raster, data, m, box);
         return true;
     }
 
+    // Fails the PDF for filters that are too much to draw. What was made since they
+    // were is not kept for another PDF.
+    private void fail(Page page) {
+        image.forgetFilters();
+        image.filtered = new IdentityHashMap<SVGPath, List<Part>>();
+        image.filterPictures = new HashMap<String, ImageData>();
+        page.pdf.fail(new IllegalStateException(TOO_MANY));
+    }
+
+    // Draws what a filter draws in PDF/A-1, which has no transparency: the element,
+    // or else what is as sharp and as opaque as it, or else the element without its
+    // filter.
+    private void drawOpaque(SVGPath path, List<Part> parts, Page page) {
+        for (Part part : parts) {
+            if (part.isInPlace()) {
+                image.drawPaths(SVGRecolor.paths(part.recolor, path.group), page);
+                return;
+            }
+        }
+        boolean drawn = parts.isEmpty();
+        for (Part part : parts) {
+            float[] matrix = {1f, 0f, 0f, 1f, (float) part.dx, (float) -part.dy};
+            if (part.picture != null || part.alpha < 0.999 || part.cut != 0 || !FastFloat.isWritable(matrix[4])
+                    || !FastFloat.isWritable(matrix[5]) || !image.clipsAreWritable(path.clips, page)) {
+                continue;
+            }
+            drawn = true;
+            page.saveGraphicsState();
+            image.clip(path.clips, page);
+            page.append(Page.matrixOf(matrix));
+            page.append(" cm\n");
+            int outer = image.outerClips;
+            image.outerClips = (path.clips == null) ? 0 : path.clips.size();
+            image.drawPaths(SVGRecolor.paths(part.graphic ? part.recolor : part.flat, path.group), page);
+            image.outerClips = outer;
+            page.restoreGraphicsState();
+        }
+        if (!drawn) {
+            image.drawPaths(SVGRecolor.paths(image.recoloring(path.filter.recolor), path.group), page);
+        }
+    }
+
     // Draws an element with a filter: its layers, from the bottom. What is blurred
-    // is drawn once however many pages have the image. PDF/A-1 has no
-    // transparency, so there only the element is drawn.
+    // is drawn once however many pages have the image.
     void draw(SVGPath path, Page page) {
         if (image.filterWork > SVGRaster.MAX_WORK) {
             return;     // It failed: what is left is not worked through
@@ -502,7 +725,7 @@ class SVGFilterDraw {
         if (parts == null) {
             parts = parts(path);
             if (image.filterWork > SVGRaster.MAX_WORK) {
-                page.pdf.fail(new IllegalStateException(TOO_MANY));
+                fail(page);
                 return;
             }
             if (parts == null) {
@@ -513,21 +736,19 @@ class SVGFilterDraw {
             for (Part part : parts) {
                 if (part.graphic) {
                     SVGRecolor.paths(part.recolor, path.group);     // Counted, and made once for all pages
+                } else if (part.flat != null) {
+                    SVGRecolor.paths(part.flat, path.group);
                 }
+                image.filterWork += PART_COST + 20*SVGReader.clipOperations(path.clips);
             }
             if (image.filterWork > SVGRaster.MAX_WORK) {
-                page.pdf.fail(new IllegalStateException(TOO_MANY));
+                fail(page);
                 return;
             }
             image.filtered.put(path, parts);
         }
         if (page.pdf.isPDFA1()) {
-            for (Part part : parts) {
-                if (part.isInPlace()) {
-                    image.drawPaths(SVGRecolor.paths(part.recolor, path.group), page);
-                    return;
-                }
-            }
+            drawOpaque(path, parts, page);
             return;
         }
         int uses = 0;
@@ -557,16 +778,17 @@ class SVGFilterDraw {
         // would double what is drawn otherwise, and once in each of its new colors
         Map<SVGRecolor, PageForm> forms = new IdentityHashMap<SVGRecolor, PageForm>();
         float[] box = image.formBox(page);
+        float[] wider = {(float) Math.ceil(dx), (float) Math.ceil(dy)};
         if (uses > 0) {
             // As far as what is moved into the image is outside it
-            if (!widen(box, (float) Math.ceil(dx), (float) Math.ceil(dy))) {
+            if (!widen(box, wider[0], wider[1])) {
                 if (plain != null) {    // A shadow too far away to be written
                     image.drawPaths(SVGRecolor.paths(plain.recolor, path.group), page);
                 }
                 return;
             }
             if (own) {
-                form(forms, path, null, box, page);
+                form(forms, path, null, box, wider, page);
             }
         }
         for (Part part : parts) {
@@ -574,11 +796,21 @@ class SVGFilterDraw {
                 PageForm shape = forms.get(null);
                 PageForm group = shape;
                 if (part.graphic && part.recolor != null) {
-                    group = form(forms, path, part.recolor, box, page);
+                    group = form(forms, path, part.recolor, box, wider, page);
                 }
                 draw(path, part, group, shape, box, page);
             } else if (uses > 0) {
-                page.drawForm(form(forms, path, part.recolor, box, page));
+                PageForm form = form(forms, path, part.recolor, box, wider, page);
+                boolean clipped = path.clips != null && path.clips.size() > image.outerClips
+                        && image.clipsAreWritable(path.clips, page);
+                if (clipped) {
+                    page.saveGraphicsState();
+                    image.clip(path.clips, page);
+                }
+                page.drawForm(form);
+                if (clipped) {
+                    page.restoreGraphicsState();
+                }
             } else {
                 image.drawPaths(SVGRecolor.paths(part.recolor, path.group), page);
             }
@@ -586,14 +818,22 @@ class SVGFilterDraw {
     }
 
     // Returns the form of the element in the colors, made once, or in its own for
-    // null.
-    private PageForm form(Map<SVGRecolor, PageForm> forms, SVGPath path, SVGRecolor recolor, float[] box, Page page) {
+    // null: without the clip paths of the element, which stay where they are when it
+    // is moved, and with what is moved into the image from that far outside it.
+    private PageForm form(Map<SVGRecolor, PageForm> forms, SVGPath path, SVGRecolor recolor, float[] box,
+            float[] moved, Page page) {
         PageForm form = forms.get(recolor);
         if (form == null) {
+            int clips = image.outerClips;
+            float[] reach = image.reach;
+            image.outerClips = (path.clips == null) ? 0 : path.clips.size();
+            image.reach = new float[] {reach[0] + moved[0], reach[1] + moved[1]};
             page.beginForm();
             image.drawPaths(SVGRecolor.paths(recolor, path.group), page);
             form = page.endForm(box, SVGBlend.groupSpace(path.isolated));
             forms.put(recolor, form);
+            image.outerClips = clips;
+            image.reach = reach;
         }
         return form;
     }
@@ -654,7 +894,14 @@ class SVGFilterDraw {
         if (part.picture != null) {
             SVGPath drawn = new SVGPath();
             drawn.operations = new SVGBox(0.0, 0.0, 1.0, 1.0).operations(part.picture.matrix);
+            drawn.fillAlpha = 1f;
             drawn.clips = path.clips;
+            if (part.region != null) {
+                SVGPath region = new SVGPath();
+                region.operations = part.region;
+                drawn.clips = (path.clips == null) ? new ArrayList<SVGPath>() : new ArrayList<SVGPath>(path.clips);
+                drawn.clips.add(region);
+            }
             drawn.picture = part.picture;
             image.drawPicture(drawn, page);
             return;
@@ -666,7 +913,7 @@ class SVGFilterDraw {
             }
         }
         page.saveGraphicsState();
-        image.clip(path, page);
+        image.clip(path.clips, page);
         if (part.region != null) {
             image.appendPath(page, part.region, true);
             page.clipPath();

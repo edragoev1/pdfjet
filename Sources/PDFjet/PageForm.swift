@@ -134,6 +134,7 @@ final class FormDrawing {
     var buf: [UInt8]
     let renderingModeSet: Bool
     var resources = [Page.ReadResource]()
+    var names = Set<String>()       // Those of the resources
 
     init(_ outer: FormDrawing?, _ buf: [UInt8], _ renderingModeSet: Bool) {
         self.outer = outer

@@ -14,7 +14,7 @@ import Testing
 
     // Returns the letters of the texts of the SVG image drawn, in Helvetica, by
     // their characters, "a", or "a2" for the second a.
-    private func letters(_ svg: String) throws -> [String: SVGLetter] {
+    func letters(_ svg: String) throws -> [String: SVGLetter] {
         let svg = "<svg width=\"300\" height=\"300\">" + svg + "</svg>"
         let svgImage = try SVGImage(stream: InputStream(data: Data(svg.utf8)))
         let memory = MemoryPDF()
@@ -26,7 +26,7 @@ import Testing
             if run.curve == nil && !run.text.isEmpty {
                 letters[run.text] = SVGLetter(x: Double(run.px), y: Double(run.py))
             }
-            for letter in run.letters {
+            for letter in run.letters ?? [] {
                 letters[letters[letter.text] == nil ? letter.text : letter.text + "2"] = letter
             }
         }

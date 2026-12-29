@@ -319,6 +319,7 @@ final class BundledFonts {
                 return null;
             }
             font = new Font(pdf, stream);
+            font.setKernPairs(true);    // As a browser draws a text
         } catch (Exception e) {
             throw new IllegalStateException("Reading the font " + name + ": " + e.getMessage(), e);
         }

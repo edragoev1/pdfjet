@@ -44,6 +44,8 @@ public sealed class ImageData {
     internal byte[] palette;
     // True for a CMYK JPEG that Adobe software wrote, with its inks inverted
     internal readonly bool invertedInks;
+    // True for the picture of an SVG, which is smooth however large it is drawn
+    internal bool interpolated = false;
     // The samples, compressed, of the function that gives an RGB JPEG of an SVG
     // other colors, SVGRecoloring.GRID of each of its three, or null
     internal byte[] recolor = null;

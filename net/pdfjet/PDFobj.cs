@@ -1561,22 +1561,30 @@ public class PDFobj {
         return maximum;
     }
 
-    // Adds the name and its value to a dictionary of the resources of this
-    // page, like /ExtGState, unless it has the name.
-    internal void AddResourceEntry(String category, String name, List<String> value, List<PDFobj> objects) {
+    // Adds the names and their values to a dictionary of the resources of this
+    // page, like /ExtGState, but for the names that it has: the last one first,
+    // and all at once, as one after the other took a time that grows with the
+    // square of their number.
+    internal void AddResourceEntries(
+            String category, List<KeyValuePair<String, List<String>>> entries, List<PDFobj> objects) {
         PDFobj resources;
         int index = ResourceEntries(category, objects, out resources);
         if (resources == null) {
             return;
         }
+        HashSet<String> names = new HashSet<String>(StringComparer.Ordinal);
         for (int i = index; i < resources.dict.Count && resources.dict[i] != ">>";
                 i = PDF.ValueEnd(resources.dict, i + 1)) {
-            if (resources.dict[i] == name) {
-                return;
+            names.Add(resources.dict[i]);
+        }
+        List<String> added = new List<String>();
+        for (int i = entries.Count - 1; i >= 0; i--) {
+            if (!names.Contains(entries[i].Key)) {
+                added.Add(entries[i].Key);
+                added.AddRange(entries[i].Value);
             }
         }
-        resources.dict.InsertRange(index, value);
-        resources.dict.Insert(index, name);
+        resources.dict.InsertRange(index, added);
     }
 
     // Returns the index of the first entry of a dictionary of the resources of

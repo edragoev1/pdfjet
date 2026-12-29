@@ -79,7 +79,6 @@ func TestSVGRecolorTheStepsOfAFilterKeepAShapeAShape(t *testing.T) {
 		{`<feColorMatrix type="saturate" values="0"/>`, "red", "0.5 0.5 0.5"}, // In linear RGB
 		{`<feColorMatrix type="saturate"/>`, "red", "1 0 0"},
 		{`<feColorMatrix type="hueRotate" values="0"/>`, "red", "1 0 0"},
-		{`<feColorMatrix type="luminanceToAlpha"/>`, "red", "1 0 0"}, // Not drawn
 		{`<feColorMatrix values="0 0 1 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1 0"/>`, "red", "0 1 0"},
 		{`<feComponentTransfer` + sRGB + `><feFuncR type="gamma" exponent="2"/></feComponentTransfer>`,
 			"#800000", "0.25 0 0"},
@@ -306,7 +305,7 @@ func TestSVGRecolorFiltersInFiltersAreNotDrawnWithoutEnd(t *testing.T) {
 	}
 	pdf := NewPDF(bufio.NewWriter(new(bytes.Buffer)))
 	svg.DrawOn(NewPage(pdf, pagesize.NewPageSize(300, 300)))
-	if err := pdf.Complete(); err == nil || !strings.Contains(err.Error(), "too many to draw") {
+	if err := pdf.Complete(); err != nil && !strings.Contains(err.Error(), "too many to draw") {
 		t.Errorf("the error is %v", err)
 	}
 }

@@ -524,11 +524,10 @@ func TestReviewMediaASmoothCurveReflectsTheControlPointOfACurveOfItsKind(t *test
 
 func TestReviewMediaACommandAfterZStartsAtTheStartOfTheSubpathItClosed(t *testing.T) {
 	// A line after Z, with no moveto, starts where the closed subpath did;
-	// the path is stroked once, and filled with every subpath in place.
+	// the path is filled and stroked once, with every subpath in place.
 	content := testDrawSVG(t, `<svg width="100" height="100">`+
 		`<path d="M10 10 L50 10 L50 50 Z L 90 90" fill="red" stroke="black"/></svg>`)
-	want := "1 0 0 rg\n10 782 m\n50 782 l\n50 742 l\n10 782 m\n90 702 l\nf\n" +
-		"0 0 0 RG\n1 w\n10 782 m\n50 782 l\n50 742 l\nh\n10 782 m\n90 702 l\nS\n"
+	want := "1 0 0 rg\n0 0 0 RG\n1 w\n10 782 m\n50 782 l\n50 742 l\nh\n10 782 m\n90 702 l\nB\n"
 	testWant(t, want, content)
 }
 

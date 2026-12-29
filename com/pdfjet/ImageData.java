@@ -47,6 +47,8 @@ public final class ImageData {
     // The samples, compressed, of the function that gives an RGB JPEG of an SVG
     // other colors, 17 of each of its three, or null
     final byte[] recolor;
+    // The picture of an SVG, which is smooth however large it is drawn
+    boolean interpolated = false;
 
     /**
      * Reads the image from the bytes of a PNG, JPEG or BMP file. The bytes are
@@ -124,6 +126,7 @@ public final class ImageData {
         this.decodeColors = decodeColors;
         this.palette = palette;
         this.invertedInks = from.invertedInks;
+        this.interpolated = from.interpolated;
         this.recolor = recolor;
     }
 

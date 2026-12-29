@@ -38,8 +38,9 @@ func fuzzRun(t *testing.T, size int, fn func()) {
 
 // fuzzRunWithin is fuzzRun with a limit of allocation of its own.
 func fuzzRunWithin(t *testing.T, size int, maxAlloc uint64, fn func()) {
-	timer := time.AfterFunc(fuzzMaxTime, func() {
-		panic("an input of " + strconv.Itoa(size) + " bytes took longer than " + fuzzMaxTime.String())
+	maxTime := fuzzRaceTime * fuzzMaxTime
+	timer := time.AfterFunc(maxTime, func() {
+		panic("an input of " + strconv.Itoa(size) + " bytes took longer than " + maxTime.String())
 	})
 	defer timer.Stop()
 	var before runtime.MemStats

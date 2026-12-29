@@ -176,17 +176,20 @@ import Testing
                     [.NORMAL, .NORMAL]),
         ]
         for (steps, want) in tests {
-            let modes = try parts(##"<filter id="f">"## + steps + "</filter>" + shape).map { $0.blend }
+            let modes = try parts(##"<filter id="f" color-interpolation-filters="sRGB">"## + steps
+                    + "</filter>" + shape).map { $0.blend }
             #expect(modes == want, "\(steps)")
         }
         // With what the filter draws, not with what is under the element
-        let (_, pdf) = try draw(try image(##"<filter id="f">"## + flood + multiply + "</filter>" + shape, 300))
+        let (_, pdf) = try draw(try image(##"<filter id="f" color-interpolation-filters="sRGB">"## + flood + multiply
+                + "</filter>" + shape, 300))
         #expect(count(pdf, "/CS /DeviceRGB /I true >>") == 1 && count(pdf, "/BM /Multiply ") == 1)
     }
 
     @Test func aShadowUnderABlendedElementIsNotCutByIt() throws {
         // The shadow shows through the element that is multiplied with it
-        let parts = try self.parts(##"<filter id="f"><feFlood flood-color="red" result="a"/><feComposite in="a" "##
+        let parts = try self.parts(##"<filter id="f" color-interpolation-filters="sRGB">"##
+                + ##"<feFlood flood-color="red" result="a"/><feComposite in="a" "##
                 + ##"in2="SourceAlpha" operator="out" result="b"/><feBlend in="SourceGraphic" in2="b" "##
                 + ##"mode="multiply"/></filter><rect x="20" y="20" width="60" height="60" filter="url(#f)"/>"##)
         try #require(parts.count == 2)

@@ -64,6 +64,7 @@ func FuzzGlyphOutlineCFF(f *testing.F) {
 	for _, r := range "日本語あ" {
 		f.Add(charString(bases[1], han.unicodeToGID.get(r)), true)
 	}
+	f.Add([]byte{0x8A, 0x0C, 0x1D, 0x0E}, false) // -1 index, with nothing on the stack
 	f.Fuzz(func(t *testing.T, cs []byte, cid bool) {
 		base := bases[0]
 		if cid {

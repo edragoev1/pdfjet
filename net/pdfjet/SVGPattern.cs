@@ -22,6 +22,7 @@ internal sealed class SVGPattern {
     internal String w = "";
     internal String h = "";
     internal double[] transform = SVGState.IDENTITY;
+    internal String origin = "";            // Its transform-origin, or ""
     internal List<double> viewBox = null;   // Or null
     internal String aspect = "";
 
@@ -55,10 +56,10 @@ internal sealed class SVGPattern {
         double tileW;
         double tileH;
         if (userSpace) {
-            tileX = SVGImage.ViewportLength(x, viewport[0], 0.0);
-            tileY = SVGImage.ViewportLength(y, viewport[1], 0.0);
-            tileW = SVGImage.ViewportLength(w, viewport[0], 0.0);
-            tileH = SVGImage.ViewportLength(h, viewport[1], 0.0);
+            tileX = SVGReader.ViewportLength(x, viewport[0], 0.0);
+            tileY = SVGReader.ViewportLength(y, viewport[1], 0.0);
+            tileW = SVGReader.ViewportLength(w, viewport[0], 0.0);
+            tileH = SVGReader.ViewportLength(h, viewport[1], 0.0);
         } else {
             tileX = bx + SVGGradient.Fraction(x, 0.0)*bw;
             tileY = by + SVGGradient.Fraction(y, 0.0)*bh;
@@ -69,14 +70,22 @@ internal sealed class SVGPattern {
             return null;
         }
         // The content starts at the corner of the tile, whatever its x and y
-        double[] m = SVGState.Multiply(SVGState.Multiply(matrix, transform),
+        double[] moved = transform;
+        if (origin.Length > 0) {
+            SVGState state = new SVGState();
+            state.viewport = viewport;
+            state.transform = transform;
+            state.origin = origin;
+            moved = state.Transformed();
+        }
+        double[] m = SVGState.Multiply(SVGState.Multiply(matrix, moved),
                 new double[] {1.0, 0.0, 0.0, 1.0, tileX, tileY});
         f.cell = new double[] {0.0, 0.0, tileW, tileH};
         if (viewBox != null) {
             if (!(viewBox[2] > 0.0 && viewBox[3] > 0.0)) {
                 return null;
             }
-            double[] fit = SVGImage.Fit(viewBox, tileW, tileH, aspect);
+            double[] fit = SVGReader.Fit(viewBox, tileW, tileH, aspect);
             double sx = fit[0];
             double sy = fit[1];
             double tx = fit[2];
@@ -159,10 +168,8 @@ internal sealed class SVGPatternFill {
     }
 }
 
-public partial class SVGImage {
-    // The least width and height of a tile that is drawn, in points: a page of
-    // smaller ones would have a viewer draw hundreds of millions.
-    private const double MIN_TILE = 0.1;
+internal sealed partial class SVGReader {
+    private readonly Dictionary<SVGTile.Key, SVGTile> tilesByKey = new Dictionary<SVGTile.Key, SVGTile>();
 
     private static readonly String[] PATTERN_ATTRIBUTES = {
         "x", "y", "width", "height", "patternUnits", "patternContentUnits", "preserveAspectRatio",
@@ -173,9 +180,10 @@ public partial class SVGImage {
     // names, up to ten of them, which may go round in a circle. A pattern of no
     // children is none, and is left out.
     private Dictionary<String, SVGPattern> ReadPatterns() {
-        Dictionary<String, SVGPattern> patterns = new Dictionary<String, SVGPattern>();
+        Dictionary<String, SVGPattern> patterns = new Dictionary<String, SVGPattern>(StringComparer.Ordinal);
         Dictionary<XMLNode, double[]> transforms = new Dictionary<XMLNode, double[]>();
         Dictionary<XMLNode, List<double>> boxes = new Dictionary<XMLNode, List<double>>();
+        Dictionary<XMLNode, Link> links = new Dictionary<XMLNode, Link>();
         foreach (KeyValuePair<String, XMLNode> entry in ids) {
             if (!entry.Value.GetLocalName().Equals("pattern")) {
                 continue;
@@ -186,24 +194,22 @@ public partial class SVGImage {
             bool haveBox = false;
             XMLNode chain = entry.Value;
             for (int i = 0; i < 10 && chain != null && chain.GetLocalName().Equals("pattern"); i++) {
+                Link link = LinkOf(links, chain);
+                String value;
                 foreach (String name in PATTERN_ATTRIBUTES) {
-                    if (!given.ContainsKey(name)) {
-                        String value = chain.GetAttribute(name);
-                        if (value != null) {
-                            given[name] = Short(value);
-                        }
+                    if (!given.ContainsKey(name) && link.values.TryGetValue(name, out value)) {
+                        given[name] = Short(value);
                     }
                 }
-                String attribute = chain.GetAttribute("patternTransform");
-                if (attribute != null && !haveTransform) {
-                    p.transform = TransformOf(transforms, chain, attribute);
-                    haveTransform = true;
+                if (!haveTransform && link.values.TryGetValue("patternTransform", out value)) {
+                    double[] transform = TransformOf(transforms, chain, value);
+                    haveTransform = transform != null;
+                    p.transform = haveTransform ? transform : SVGState.IDENTITY;
                 }
-                attribute = chain.GetAttribute("viewBox");
-                if (attribute != null && !haveBox) {
+                if (!haveBox && link.values.TryGetValue("viewBox", out value)) {
                     List<double> box;
                     if (!boxes.TryGetValue(chain, out box)) {
-                        box = SVGState.ParseNumbers(attribute);
+                        box = SVGState.ParseNumbers(value);
                         if (box != null && box.Count != 4) {
                             box = null;
                         }
@@ -215,7 +221,7 @@ public partial class SVGImage {
                 if (p.node == null && chain.GetChildren().Count > 0) {
                     p.node = chain;
                 }
-                chain = HrefElement(chain);
+                chain = link.next;
             }
             if (p.node == null) {
                 continue;
@@ -227,18 +233,22 @@ public partial class SVGImage {
             p.userSpace = SVGState.Trim(Attribute(given, "patternUnits")).Equals("userSpaceOnUse");
             p.contentInBox = SVGState.Trim(Attribute(given, "patternContentUnits")).Equals("objectBoundingBox");
             p.aspect = Attribute(given, "preserveAspectRatio");
+            if (!SVGState.IsIdentity(p.transform)) {
+                p.origin = Short(Attribute(Properties(entry.Value, "transform-origin"), "transform-origin"));
+            }
             patterns[entry.Key] = p;
         }
         return patterns;
     }
 
-    // Returns the transform of a gradient or a pattern element, read once however
-    // many of them take it by href: N of them that name one of N transforms were
-    // N x N read, 20 s for 416 KB.
+    // Returns the transform of a gradient or a pattern element, or null for none
+    // or for one that is an error, which leaves it to the one it names, read once
+    // however many of them take it by href: N of them that name one of N
+    // transforms were N x N read, 20 s for 416 KB.
     private static double[] TransformOf(Dictionary<XMLNode, double[]> read, XMLNode node, String value) {
         double[] m;
         if (!read.TryGetValue(node, out m)) {
-            m = SVGState.ParseTransform(value) ?? SVGState.IDENTITY;
+            m = (SVGState.Trim(value).Length > 0) ? SVGState.ParseTransform(value, null) : null;
             read[node] = m;
         }
         return m;
@@ -253,8 +263,12 @@ public partial class SVGImage {
 
     // Returns how a shape is filled with the pattern, or null when it is not
     // drawn with it, as one that is being drawn is not in itself.
-    private SVGPatternFill PatternFill(SVGPattern p, SVGState state, List<PathOp> operations,
-            List<SVGState> stack, SVGStyleSheet rules) {
+    private SVGPatternFill PatternFill(
+            SVGPattern p, SVGState state, SVGContext context, List<PathOp> operations) {
+        if (context != null && context.box != null) {
+            state = context.state;
+            operations = context.box;
+        }
         if (reusing.Contains(p.node) || drawing.Contains(p.node)) {
             return null;
         }
@@ -268,15 +282,14 @@ public partial class SVGImage {
         } else if (p.contentInBox) {
             viewport = new double[] {1.0, 1.0};
         }
-        f.tile = ReadTile(p, f.Scale(), viewport, state, stack, rules);
+        f.tile = ReadTile(p, f.Scale(), viewport, state);
         return f;
     }
 
     // Reads what the pattern draws in a tile, as large as it is in the image or
     // up to twice as large: its points are written in hundredths, and one tile
     // is then that of shapes of about the same size.
-    private SVGTile ReadTile(SVGPattern p, double size, double[] viewport, SVGState state,
-            List<SVGState> stack, SVGStyleSheet rules) {
+    private SVGTile ReadTile(SVGPattern p, double size, double[] viewport, SVGState state) {
         double scale = 1.0;
         // The last bits of a size differ by the machine, as those of a sine do
         while (scale*1.000001 < size) {
@@ -291,15 +304,15 @@ public partial class SVGImage {
             return tile;
         }
         Dictionary<String, String> attributes;
-        SVGState parent = StateOf(p.node, state, rules, out attributes);
+        SVGState parent = StateOf(p.node, state, out attributes);
         parent.matrix = new double[] {scale, 0.0, 0.0, scale, 0.0, 0.0};
         parent.viewport = viewport;
         parent.choices = null;
         tile = new SVGTile();
-        tile.paths = DrawApart(p.node, parent, stack, rules);
+        tile.paths = DrawApart(p.node, parent);
         tile.matrix = parent.matrix;
-        clipShapes.AddRange(tile.paths);
-        tiles.Add(tile);
+        image.clipShapes.AddRange(tile.paths);
+        image.tiles.Add(tile);
         tilesByKey[key] = tile;
         return tile;
     }
@@ -308,8 +321,16 @@ public partial class SVGImage {
     // elements it is in, not from the one it is used by, and its attributes.
     // Such an element is not displayed, and is itself neither moved, faded,
     // clipped nor masked, as a browser has it.
-    private SVGState StateOf(XMLNode node, SVGState state, SVGStyleSheet rules,
-            out Dictionary<String, String> attributes) {
+    private SVGState StateOf(XMLNode node, SVGState state, out Dictionary<String, String> attributes) {
+        XMLNode copied = rules.SetCopied(null);
+        try {
+            return StateIn(node, state, out attributes);
+        } finally {
+            rules.SetCopied(copied);
+        }
+    }
+
+    private SVGState StateIn(XMLNode node, SVGState state, out Dictionary<String, String> attributes) {
         SVGState parent = new SVGState();
         parent.paints = state.paints;
         parent.gradients = state.gradients;
@@ -323,7 +344,7 @@ public partial class SVGImage {
             CountAttributes(element);
             List<String> order = new List<String>();
             attributes = Attributes(element, order);
-            parent = ElementState(parent, rules, element, attributes, order);
+            parent = ElementState(parent, element, attributes, order);
         }
         parent.hidden = false;
         parent.opacity = 1f;
@@ -333,26 +354,38 @@ public partial class SVGImage {
 
     // Returns what the children of the element draw in the state, which is not
     // added to the image.
-    private List<SVGPath> DrawApart(XMLNode node, SVGState state, List<SVGState> stack, SVGStyleSheet rules) {
+    private List<SVGPath> DrawApart(XMLNode node, SVGState state) {
+        List<SVGPath> paths = image.paths;
         int before = paths.Count;
         bool outer = blended;
         blended = false;
-        bool root = false;      // The svg element of the file is being drawn already
         stack.Add(state);
         reusing.Add(node);
-        foreach (XMLNode child in node.GetChildren()) {
-            Draw(child, stack, rules, ref root, false);
+        XMLNode copied = rules.SetCopied(null);
+        try {
+            foreach (XMLNode child in node.GetChildren()) {
+                Draw(child, false);
+            }
+        } finally {
+            rules.SetCopied(copied);
         }
         reusing.Remove(node);
         stack.RemoveAt(stack.Count - 1);
         if (blended) {      // With what is in it alone
-            Isolate(before);
+            image.Isolate(before);
         }
         blended = outer;
         List<SVGPath> drawn = paths.GetRange(before, paths.Count - before);
         paths.RemoveRange(before, paths.Count - before);
         return drawn;
     }
+}
+
+public partial class SVGImage {
+    // The least width and height of a tile that is drawn, in points: a page of
+    // smaller ones would have a viewer draw hundreds of millions. Not 0.1, which
+    // the last bit of a sine would decide on.
+    private const double MIN_TILE = 0.0999999999;
 
     // Draws a fill or a stroke in the pattern: what paint draws, in a form whose
     // color is a tiling pattern. What a tile draws is a form too, drawn once
@@ -385,7 +418,7 @@ public partial class SVGImage {
         float[] steps = new float[] {(float) w, (float) h};
         foreach (float[] values in new float[][] {matrix, bbox, steps}) {
             foreach (float v in values) {
-                if (!FastFloat.IsWritable(v)) {
+                if (!page.CanHold(v)) {
                     return;
                 }
             }
@@ -401,14 +434,21 @@ public partial class SVGImage {
                 drawn = Chosen(drawn);
             }
             bool outer = inTile;
+            int clipped = outerClips;
             inTile = true;
+            outerClips = 0;
             try {
                 float[] tileBox = FormBox(page);
                 page.BeginForm();
+                if (!page.pdf.IsPDFA1()) {
+                    // The opacity of the shape is that of the tiling, not of the tile too
+                    page.SetGraphicsState(new GraphicsState());
+                }
                 DrawPaths(drawn, page);
                 content = page.EndForm(tileBox, null);
             } finally {
                 inTile = outer;     // The image can be drawn again after an error
+                outerClips = clipped;
             }
             drawnTiles[f.tile] = content;
         }

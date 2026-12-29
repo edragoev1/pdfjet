@@ -27,7 +27,7 @@ public class SVGStyleTest {
         SVGImage image = Parse(svg);
         image.SetLocation(0f, 0f);
         image.DrawOn(page);
-        return SVGImageTest.WithoutMiterLimit(TestSupport.Content(page));
+        return SVGImageTest.WithoutMiterLimit(SVGImageTest.WithoutTheCut(TestSupport.Content(page)));
     }
 
     private static int Count(string text, string part) {
@@ -55,13 +55,16 @@ public class SVGStyleTest {
     public void SelectorsOfNamesIdsAndClasses() {
         foreach (string selector in new string[] {"rect", "*", "#i", ".b", "rect.b", "rect#i.c.b", "*.c", "g rect",
                 ".a .b", ".a>g>.b", ".a > g > rect", "svg g>rect", "svg > .a rect", "g > g rect", "g g .b",
-                "\n svg\t#i ", "circle, .b", ":is(.x, .y), rect", "/* a */rect", ".a > * > .b"}) {
+                "\n svg\t#i ", "circle, .b", ":is(.x, .y), rect", "/* a */rect", ".a > * > .b",
+                ":root rect", "svg:root g > .b", "[id]", "rect[id=i][width='5'].b", "[class~=\"c\"]", "[class^=b]",
+                "[class$=c]", "[class*=c]", "[id|=i]"}) {
             string fill = StyledFill(selector + "{fill:red}");
             Assert.True(fill == "1 0 0", selector + " fills " + fill);
         }
         foreach (string selector in new string[] {"circle", ".a", "#b", ".a > .b", "svg > rect", "g > g > g > rect",
                 "rect g", ".b.a", "rect#x", "Rect", "", ">", "g >", "> rect", "g > > rect", "rect:hover",
-                "rect::before", "[id]", "g + rect", "g ~ rect", ".", "#", ":is(.a, .b, .c)", "rect.", "..b", "rect*",
+                "rect::before", "[x]", "rect:root", ":root", "[id=j]", "[id", "[]", "[=i]", "[class=b]", "[class~='']",
+                "[id='i]", "[id^='']", "g + rect", "g ~ rect", ".", "#", ":is(.a, .b, .c)", "rect.", "..b", "rect*",
                 "svg > svg g rect"}) {
             string fill = StyledFill(selector + "{fill:red}");
             Assert.True(fill == "0 0 1", selector + " fills " + fill);
@@ -111,12 +114,13 @@ public class SVGStyleTest {
                 + "<linearGradient id=\"g\"><stop class=\"x\"/><stop offset=\"1\" class=\"y\" stop-color=\"blue\"/>"
                 + "</linearGradient><rect width=\"5\" height=\"5\" fill=\"url(#g)\"/></svg>", Compliance.PDF_1_7)[1];
         Assert.Contains("/C0 [ 1 0 0 ] /C1 [ 0 1 0 ]", pdf);
-        // An element drawn again is in the elements of the file, not in the use
+        // An element drawn again is in no element of the file: neither in those
+        // around it nor in those around the use, as in a browser
         string content = Draw("<svg width=\"10\" height=\"10\"><style>.u rect{fill:red} .d rect{stroke:blue}</style>"
                 + "<g class=\"d\"><rect id=\"r\" width=\"5\" height=\"5\"/></g>"
                 + "<g class=\"u\"><use href=\"#r\"/></g></svg>");
         Assert.DoesNotContain("1 0 0 rg", content);
-        Assert.Equal(2, Count(content, "h\nS\n"));
+        Assert.Equal(1, Count(content, "h\nB\n"));
     }
 
     [Fact]
@@ -254,6 +258,71 @@ public class SVGStyleTest {
         Stopwatch watch = Stopwatch.StartNew();
         Parse(svg);
         Assert.True(watch.ElapsedMilliseconds < 2000, "it took " + watch.ElapsedMilliseconds + " ms");
+    }
+
+    [Fact]
+    public void TheVariablesOfCSSAreRead() {
+        foreach (string[] pair in new string[][] {
+            new[] {":root{--a:red}.b{fill:var(--a)}", "1 0 0"},
+            // The class wins, and is inherited
+            new[] {"svg{--a:lime}.a{--a:red}g{--a:blue}g>g{--b:0}.a>g{--a:red}.b{fill:var( --a )}", "1 0 0"},
+            new[] {".b{fill:var(--A, red);--a:lime}", "1 0 0"},     // In the case they are written
+            new[] {".b{fill:rgb(var(--a),0,0);--a:var(--b);--b:255}", "1 0 0"},
+            new[] {".b{fill:var(--x, rgb(255, 0, 0))}", "1 0 0"},
+            new[] {".b{fill:red}.c{fill:var(--x)}", "0 0 0"},       // Of none: as if not given
+            new[] {".b{fill:var(--a)}.a{--a:var(--b);--b:red}.b{--b:lime}", "1 0 0"},  // Where it is declared
+            new[] {".b{fill:red}#i{fill:var(--a);--a:var(--b);--b:var(--a)}", "0 0 0"},    // Of each other
+            new[] {".b{fill:red!important}#i{fill:lime}", "1 0 0"},
+            new[] {".b{FILL:Red ! IMPORTANT}", "1 0 0"},
+        }) {
+            string fill = StyledFill(pair[0]);
+            Assert.True(fill == pair[1], pair[0] + " fills " + fill);
+        }
+        // Variables that name each other many times do not take long
+        StringBuilder style = new StringBuilder(".b{--a0:x");
+        for (int i = 1; i < 12; i++) {
+            style.Append(";--a" + i + ":" + Repeat("var(--a" + (i - 1) + ",)", 300));
+        }
+        Stopwatch watch = Stopwatch.StartNew();
+        Assert.ThrowsAny<Exception>(() => Parse("<svg><style>" + style + ";fill:var(--a11)}</style>"
+                + "<rect class='b'/></svg>"));
+        Assert.True(watch.Elapsed.TotalSeconds < 2, "it took " + watch.Elapsed);
+    }
+
+    [Fact]
+    public void ColorsOfStopsAndFloodsMayBeTheCurrentColorOrAVariable() {
+        foreach (string stop in new string[] {"stop-color='currentColor'", "style='stop-color:var(--a)'",
+                "style='color:red;stop-color:currentcolor'"}) {
+            string content = Draw("<svg width='10' height='10' color='red' style='--a:red'><g><linearGradient id='g'>"
+                    + "<stop " + stop + "/></linearGradient></g><rect width='5' height='5' fill='url(#g)'/></svg>");
+            Assert.True(content.StartsWith("1 0 0 rg\n"), stop + " draws " + content);
+        }
+    }
+
+    [Fact]
+    public void LengthsHaveUnitsAndPercentages() {
+        foreach (string[] pair in new string[][] {
+            new[] {"<rect x='10%' y='10%' width='50%' height='1in'/>",
+                "<rect x='20' y='10' width='100' height='96'/>"},
+            new[] {"<g font-size='10'><rect x='1em' width='2ex' height='1rem'/></g>",
+                "<rect x='10' width='10' height='16'/>"},
+            new[] {"<circle cx='3pc' cy='9pt' r='25.4mm'/>", "<circle cx='48' cy='12' r='96'/>"},
+            new[] {"<ellipse cx='9' cy='9' rx='5'/>", "<circle cx='9' cy='9' r='5'/>"},
+            new[] {"<ellipse cx='9' cy='9' rx='-1' ry='5'/>", "<circle cx='9' cy='9' r='5'/>"},
+            new[] {"<path d='M0 0H9' stroke='red' style='stroke-width:3pt'/>",
+                "<path d='M0 0H9' stroke='red' stroke-width='4'/>"},
+            new[] {"<rect width='9' height='9' style='transform:translate(5px,10%)'/>",
+                "<rect x='5' y='10' width='9' height='9'/>"},
+            new[] {"<rect width='9' height='9' transform='rotate(90)' transform-origin='4.5 4.5'/>",
+                "<rect width='9' height='9' transform='rotate(90 4.5 4.5)'/>"},
+            new[] {"<rect width='9' height='9' style='transform:rotate(.25turn);transform-origin:right 50%'/>",
+                "<rect width='9' height='9' transform='rotate(90 200 50)'/>"},
+            new[] {"<rect width='9' height='9'><rect width='99' height='9'/></rect>", "<rect width='9' height='9'/>"},
+        }) {
+            string content = Draw("<svg width='200' height='100'>" + pair[0] + "</svg>");
+            Assert.NotEqual("", content);
+            Assert.Equal(Draw("<svg width='200' height='100'>" + pair[1] + "</svg>"), content);
+        }
     }
 }
 }

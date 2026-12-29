@@ -7,6 +7,7 @@
 package com.pdfjet;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -19,9 +20,8 @@ import java.util.function.UnaryOperator;
  */
 class SVGFilter {
     // The inputs of a step that are not a step before it.
-    private static final int SOURCE_GRAPHIC = -1;
-    private static final int SOURCE_ALPHA = -2;
-    private static final int NO_SOURCE = -3;    // Nothing, as of a step that is not drawn
+    static final int SOURCE_GRAPHIC = -1;
+    static final int SOURCE_ALPHA = -2;
 
     // The most steps of a filter, and the most layers, that are drawn: of a
     // filter with more, the element is drawn as it is.
@@ -29,13 +29,22 @@ class SVGFilter {
     private static final int MAX_LAYERS = 16;
 
     private static final String SPACE = "color-interpolation-filters";
+    private static final String FLOOD_COLOR = "flood-color";
+    private static final String FLOOD_OPACITY = "flood-opacity";
+
+    // The operators of feComposite that mix no colors, or need the pixels
+    private static final List<String> COMPOSITES = Arrays.asList("in", "out", "xor", "lighter", "arithmetic");
 
     // The channels of sRGB, 0 to 255, in linear RGB, 0 to 65535.
     static final int[] LINEARIZED = linearized();
 
+    private static final SVGBox ENDLESS = new SVGBox(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY,
+            Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY);
+
     final List<Step> steps = new ArrayList<Step>();
     boolean userSpace = false;      // filterUnits="userSpaceOnUse"
     boolean inBox = false;          // primitiveUnits="objectBoundingBox"
+    boolean exact = false;          // It is drawn as pixels whatever its layers are
     boolean blends = false;         // A feBlend of it has a mode that is not normal
     boolean unbounded = false;      // Functions, which have no x, y, width and height
     String x = "";
@@ -44,7 +53,7 @@ class SVGFilter {
     String h = "";
 
     // A primitive of a filter.
-    static final class Step {
+    static final class Step implements Cloneable {
         String name = "";
         int[] inputs;           // Each a step before it or one of the sources
         double x = 0.0;
@@ -57,9 +66,20 @@ class SVGFilter {
         double[] k = {0.0, 0.0, 0.0, 0.0};
         double[] matrix = null; // Of feColorMatrix and feComponentTransfer, or null for one that is not drawn
         SVGRecolor.Step recolor = null;     // What it does to the colors, or null for nothing
+        SVGPixels.Step pixels = new SVGPixels.Step();   // What it needs to be drawn as pixels
 
         Step(int... inputs) {
             this.inputs = inputs;
+        }
+
+        // Returns a copy, of the same parts.
+        @Override
+        protected Step clone() {
+            try {
+                return (Step) super.clone();
+            } catch (CloneNotSupportedException e) {
+                throw new IllegalStateException(e);
+            }
         }
     }
 
@@ -99,7 +119,7 @@ class SVGFilter {
     }
 
     // Returns the attribute of the element, one that is a number or a word or two.
-    private static String attribute(XMLNode node, String name) {
+    static String attribute(XMLNode node, String name) {
         return SVGState.trim(SVGPattern.shortValue(raw(node, name)));
     }
 
@@ -118,9 +138,122 @@ class SVGFilter {
         }
     }
 
-    // Reads a filter element, and returns null for one with no steps or with too
-    // many.
-    static SVGFilter read(XMLNode node, ColorMap colorMap, SVGStyleSheet rules) {
+    // Returns the filter of the element whose state it is, read once, or null for
+    // none, or for one that is not there or is not drawn.
+    static SVGFilter of(SVGReader r, SVGState state) throws Exception {
+        if (state.filter == null || state.filter.isEmpty()) {
+            return null;
+        }
+        String id = SVGState.urlId(state.filter);
+        if (id != null && !SVGState.trim(state.filter.substring(state.filter.indexOf(')') + 1)).isEmpty()) {
+            id = null;      // It is not the only one
+        }
+        if (id != null) {
+            return named(r, id);
+        }
+        List<Object> key = Arrays.<Object>asList(state.filter, state.color, state.colorAlpha, state.fontSize);
+        if (!r.functions.containsKey(key)) {
+            boolean names = SVGState.toLower(state.filter).contains("url(");
+            r.functions.put(key, names ? list(r, state) : functions(r.colorMap, state));
+        }
+        return r.functions.get(key);
+    }
+
+    // Returns the filter element of the id, read once, or null for one that is not
+    // there or is not drawn.
+    private static SVGFilter named(SVGReader r, String id) throws Exception {
+        if (!r.filters.containsKey(id)) {
+            r.filters.put(id, null);    // It may name an element that has it
+            XMLNode node = r.ids.get(id);
+            if (node != null && node.getLocalName().equals("filter")) {
+                r.filters.put(id, read(r, node));
+            }
+        }
+        return r.filters.get(id);
+    }
+
+    // Returns the filter of a filter property that names filters by their urls
+    // among its functions, or several of them: the steps of all, one after the
+    // other, or null when one of them is none.
+    private static SVGFilter list(SVGReader r, SVGState state) throws Exception {
+        SVGFilter all = new SVGFilter();
+        all.unbounded = true;
+        all.exact = true;
+        String text = state.filter;
+        while (!SVGState.trim(text).isEmpty()) {
+            int depth = 0;
+            int end = 0;
+            while (end < text.length()) {
+                char ch = text.charAt(end++);
+                if (ch == '(') {
+                    depth++;
+                } else if (ch == ')') {
+                    depth--;
+                    if (depth <= 0) {
+                        break;
+                    }
+                }
+            }
+            SVGState one = state.copy();
+            one.filter = SVGState.trim(text.substring(0, end));
+            text = text.substring(end);
+            if (depth != 0) {
+                return null;    // A parenthesis is not closed, or not opened
+            }
+            SVGFilter filter = null;
+            String id = SVGState.urlId(one.filter);
+            if (id != null) {
+                filter = named(r, id);
+                if (filter == null) {
+                    continue;   // One that is not there does nothing
+                }
+            } else if (!SVGState.toLower(one.filter).contains("url(")) {    // Not in a function
+                filter = of(r, one);
+            }
+            if (filter == null) {
+                return null;
+            }
+            int before = all.steps.size();
+            if (before + filter.steps.size() + 1 > MAX_STEPS) {
+                return null;
+            }
+            int shape = SOURCE_ALPHA;
+            if (before > 0 && !filter.unbounded) {  // The alpha of what the one before draws
+                shape = before;
+                Step alpha = new Step(before - 1);
+                alpha.name = "feColorMatrix";
+                alpha.matrix = new double[20];
+                alpha.matrix[18] = 1.0;
+                alpha.pixels.matrix = alpha.matrix;
+                all.steps.add(alpha);
+            }
+            int first = all.steps.size();
+            for (Step from : filter.steps) {
+                Step step = from.clone();
+                step.inputs = from.inputs.clone();
+                for (int i = 0; i < step.inputs.length; i++) {
+                    int input = step.inputs[i];
+                    if (input >= 0) {
+                        step.inputs[i] = first + input;
+                    } else if (input == SOURCE_ALPHA) {
+                        step.inputs[i] = shape;
+                    } else if (input == SOURCE_GRAPHIC && before > 0) {
+                        step.inputs[i] = before - 1;
+                    }
+                }
+                if (!filter.unbounded) {
+                    step.pixels = step.pixels.clone();
+                    step.pixels.region = filter;
+                }
+                all.steps.add(step);
+            }
+        }
+        return all.steps.isEmpty() ? null : all;    // An empty filter in a list does nothing
+    }
+
+    // Reads a filter element, and returns null for one with too many steps. One
+    // of none draws nothing.
+    private static SVGFilter read(SVGReader r, XMLNode node) throws Exception {
         SVGFilter filter = new SVGFilter();
         filter.userSpace = attribute(node, "filterUnits").equals("userSpaceOnUse");
         filter.inBox = attribute(node, "primitiveUnits").equals("objectBoundingBox");
@@ -128,7 +261,7 @@ class SVGFilter {
         filter.y = attribute(node, "y");
         filter.w = attribute(node, "width");
         filter.h = attribute(node, "height");
-        String given = properties(node, rules, SPACE).get(SPACE);
+        Map<String, String> given = r.properties(node, SPACE, FLOOD_COLOR, FLOOD_OPACITY);
         Map<String, Integer> named = new HashMap<String, Integer>();
         for (XMLNode child : node.getChildren()) {
             String name = child.getLocalName();
@@ -138,19 +271,29 @@ class SVGFilter {
             if (filter.steps.size() == MAX_STEPS) {
                 return null;
             }
-            Map<String, String> properties = properties(child, rules, SPACE, "flood-color", "flood-opacity");
+            Map<String, String> properties = r.properties(child, SPACE, FLOOD_COLOR, FLOOD_OPACITY);
+            for (String flood : new String[] {FLOOD_COLOR, FLOOD_OPACITY}) {
+                if ("inherit".equals(properties.get(flood))) {
+                    properties.put(flood, given.get(flood));
+                }
+            }
             int last = filter.steps.size() - 1;     // The step before, or the element itself
             Step step = new Step(input(child, "in", named, last));
+            if (name.equals("feFlood") || name.equals("feTurbulence") || name.equals("feImage")) {
+                step.inputs = new int[0];
+            }
             step.name = name;
             String linear = properties.get(SPACE);
-            if (linear.isEmpty() || linear.equals("inherit")) {
-                linear = given;
+            if (linear == null || linear.isEmpty() || linear.equals("inherit")) {
+                linear = given.get(SPACE);
             }
-            step.linear = !linear.equals("sRGB");
+            step.linear = !"sRGB".equals(linear);
             switch (name) {
-            case "feDropShadow":
             case "feFlood":
-                setFlood(step, colorMap, properties.get("flood-color"), properties.get("flood-opacity"));
+                setFlood(step, r.colorMap, properties);
+                break;
+            case "feDropShadow":
+                setFlood(step, r.colorMap, properties);
                 step.x = number(child, "dx", 2.0);
                 step.y = number(child, "dy", 2.0);
                 double[] blur = pairOf(attribute(child, "stdDeviation"), 2.0);
@@ -173,6 +316,9 @@ class SVGFilter {
                 step.blend = SVGBlend.MODES.get(attribute(child, "mode"));
                 filter.blends = filter.blends || step.blend != null;
                 break;
+            case "feDisplacementMap":
+                step.inputs = new int[] {step.inputs[0], input(child, "in2", named, last)};
+                break;
             case "feComposite":
                 step.inputs = new int[] {step.inputs[0], input(child, "in2", named, last)};
                 step.operator = attribute(child, "operator");
@@ -182,7 +328,7 @@ class SVGFilter {
             case "feMerge":
                 List<Integer> merged = new ArrayList<Integer>();
                 for (XMLNode part : child.getChildren()) {
-                    if (part.getLocalName().equals("feMergeNode") && merged.size() < MAX_LAYERS) {
+                    if (part.getLocalName().equals("feMergeNode")) {
                         merged.add(input(part, "in", named, last));
                     }
                 }
@@ -205,13 +351,14 @@ class SVGFilter {
             default:
                 break;
             }
+            step.pixels = SVGPixels.Step.read(r, child, step);
             filter.steps.add(step);
             String result = attribute(child, "result");
             if (!result.isEmpty()) {
                 named.put(result, filter.steps.size() - 1);
             }
         }
-        return filter.steps.isEmpty() ? null : filter;
+        return filter;
     }
 
     // Returns the input of the attribute: a source, the step of the name, or else
@@ -223,42 +370,23 @@ class SVGFilter {
             return SOURCE_GRAPHIC;
         case "SourceAlpha":
             return SOURCE_ALPHA;
-        case "BackgroundImage":
-        case "BackgroundAlpha":
-        case "FillPaint":
-        case "StrokePaint":
-            return NO_SOURCE;
         default:
             Integer step = named.get(value);
             return (step == null) ? last : step;
         }
     }
 
-    // Returns the properties of the names, each by the attributes of the element,
-    // the rules for it, and its style, or "" for one that it does not have.
-    private static Map<String, String> properties(XMLNode node, SVGStyleSheet rules, String... names) {
-        List<String[]> declarations = SVGImage.stopDeclarations(node, rules);
-        Map<String, String> properties = new HashMap<String, String>();
-        for (String name : names) {
-            properties.put(name, SVGState.trim(raw(node, name)));
-            for (String[] declaration : declarations) {
-                if (declaration[0].equals(name)) {
-                    properties.put(name, SVGState.trim(declaration[1]));
-                }
-            }
-        }
-        return properties;
-    }
-
     // Sets the color and the alpha of the step to the flood-color, black unless
     // given, and its opacity.
-    private static void setFlood(Step step, ColorMap colorMap, String color, String floodOpacity) {
+    private static void setFlood(Step step, ColorMap colorMap, Map<String, String> properties) {
+        String color = properties.get(FLOOD_COLOR);
+        String floodOpacity = properties.get(FLOOD_OPACITY);
         SVGState state = new SVGState();
-        if (!color.isEmpty()) {
+        if (color != null && !color.isEmpty()) {
             state.setProperty(colorMap, "fill", color);
         }
         double alpha = (double) state.fillAlpha;
-        Float opacity = SVGState.parseOpacity(floodOpacity);
+        Float opacity = SVGState.parseOpacity((floodOpacity == null) ? "" : floodOpacity);
         if (opacity != null) {
             alpha = alpha*((double) opacity);
         }
@@ -273,9 +401,9 @@ class SVGFilter {
 
     // Returns the one or two numbers of a stdDeviation or a radius, those given
     // for none, and 0 for one below it.
-    private static double[] pairOf(String value, double given) {
+    static double[] pairOf(String value, double given) {
         double[] numbers = SVGState.parseNumbers(value);
-        if (numbers == null || numbers.length == 0) {
+        if (numbers == null || numbers.length == 0 || numbers.length > 2) {
             return new double[] {given, given};
         }
         double x = numbers[0];
@@ -292,6 +420,9 @@ class SVGFilter {
         if (Util.utf8(values).length > 2000) {
             return null;
         }
+        if (kind.equals("luminanceToAlpha")) {
+            return null;
+        }
         double[] matrix = SVGState.parseNumbers(values);
         if (kind.equals("saturate") || kind.equals("hueRotate")) {
             boolean hue = kind.equals("hueRotate");
@@ -304,9 +435,7 @@ class SVGFilter {
             }
             return hue ? SVGRecolor.hueRotation(value) : SVGRecolor.saturation(value, 0.213, 0.072);
         }
-        if (!kind.isEmpty() && !kind.equals("matrix")) {
-            return null;
-        }
+        // One of no kind that it knows is a matrix
         if (matrix == null || matrix.length != 20) {
             return null;
         }
@@ -369,9 +498,9 @@ class SVGFilter {
         }
     }
 
-    // Returns the filter of the functions of a filter property: one that it
-    // cannot read left out, or null for none.
-    static SVGFilter functions(ColorMap colorMap, SVGState state) {
+    // Returns the filter of the functions of a filter property, or null for none,
+    // or when it cannot read one of them.
+    private static SVGFilter functions(ColorMap colorMap, SVGState state) {
         SVGFilter filter = new SVGFilter();
         filter.unbounded = true;
         String text = SVGState.toLower(state.filter);
@@ -399,33 +528,40 @@ class SVGFilter {
             Step step = new Step(filter.steps.size() - 1);
             if (name.equals("blur")) {
                 step.name = "feGaussianBlur";
-                double length = SVGImage.textLength(value, state.fontSize);
+                double length = lengthOf(value, state);
                 if (length > 0.0) {
                     step.x = length;
                     step.y = length;
                 }
             } else if (name.equals("drop-shadow")) {
                 if (!setShadow(step, colorMap, state, value)) {
-                    continue;
+                    return null;
                 }
             } else if (name.equals("opacity")) {
                 Float opacity = SVGState.parseOpacity(value);
                 if (opacity == null) {
-                    continue;
+                    return null;
                 }
                 step.name = "feColorMatrix";
                 step.matrix = fadeMatrix((double) opacity);
             } else {
                 step.matrix = SVGRecolor.function(name, value);
                 if (step.matrix == null) {
-                    continue;
+                    return null;
                 }
                 step.name = "feColorMatrix";
                 step.recolor = SVGRecolor.Step.of(step.matrix, null, false);
             }
+            step.pixels.matrix = step.matrix;
             filter.steps.add(step);
         }
         return filter.steps.isEmpty() ? null : filter;
+    }
+
+    // Returns the length, or NaN for one that it cannot read.
+    private static double lengthOf(String value, SVGState state) {
+        Double length = state.length(value, Double.NaN);
+        return (length == null) ? Double.NaN : length;
     }
 
     // Makes the step that of a drop-shadow, or returns false for one that it
@@ -434,7 +570,7 @@ class SVGFilter {
         List<Double> lengths = new ArrayList<Double>();
         List<String> paint = new ArrayList<String>();
         for (String part : shadowParts(value)) {
-            double length = SVGImage.textLength(part, state.fontSize);
+            double length = lengthOf(part, state);
             if (!Double.isNaN(length)) {
                 lengths.add(length);
             } else {
@@ -454,7 +590,7 @@ class SVGFilter {
         step.color = state.color;
         step.alpha = (double) state.colorAlpha;
         if (paint.size() == 1 && !paint.get(0).equals("currentcolor")) {
-            setFlood(step, colorMap, paint.get(0), "");
+            setFlood(step, colorMap, Collections.singletonMap(FLOOD_COLOR, paint.get(0)));
         }
         return true;
     }
@@ -484,6 +620,143 @@ class SVGFilter {
             }
         }
         return parts;
+    }
+
+    // Returns the region of the filter for an element of the bounding box, in its
+    // user space, or null for one of no size.
+    SVGBox regionOf(SVGFilterDraw.ElementFilter element, SVGBox bounds) {
+        if (unbounded) {
+            return ENDLESS;
+        }
+        double width = bounds.x1 - bounds.x0;
+        double height = bounds.y1 - bounds.y0;
+        double left;
+        double top;
+        double across;
+        double down;
+        if (userSpace) {
+            double[] view = element.viewport;
+            left = SVGReader.viewportLength(x, view[0], -0.1*view[0]);
+            top = SVGReader.viewportLength(y, view[1], -0.1*view[1]);
+            across = SVGReader.viewportLength(w, view[0], 1.2*view[0]);
+            down = SVGReader.viewportLength(h, view[1], 1.2*view[1]);
+        } else {
+            if (!(width > 0.0 && height > 0.0)) {
+                return null;
+            }
+            left = bounds.x0 + width*SVGGradient.fraction(x, -0.1);
+            top = bounds.y0 + height*SVGGradient.fraction(y, -0.1);
+            across = width*SVGGradient.fraction(w, 1.2);
+            down = height*SVGGradient.fraction(h, 1.2);
+        }
+        return (across > 0.0 && down > 0.0) ? new SVGBox(left, top, left + across, top + down) : null;
+    }
+
+    // Returns how much wider than the element what the filter draws can be, on each
+    // side, in the user space, or infinity for one that fills its region.
+    private double[] reach(double width, double height) {
+        double[] sum = {0.0, 0.0};
+        for (Step step : steps) {
+            double[] own = reach(step, inBox ? width : 1.0, inBox ? height : 1.0);
+            if (Double.isInfinite(own[0])) {
+                return own;
+            }
+            sum[0] += own[0];
+            sum[1] += own[1];
+        }
+        return sum;
+    }
+
+    private static double[] reach(Step step, double scaleX, double scaleY) {
+        double dx = Math.abs(step.x*scaleX);
+        double dy = Math.abs(step.y*scaleY);
+        switch (step.name) {
+        case "feOffset":
+        case "feMorphology":
+            return new double[] {dx, dy};
+        case "feGaussianBlur":
+            return new double[] {3.0*dx, 3.0*dy};
+        case "feDropShadow":
+            return new double[] {dx + 3.0*step.k[0]*scaleX, dy + 3.0*step.k[1]*scaleY};
+        case "feMerge":
+        case "feBlend":
+            return new double[] {0.0, 0.0};
+        case "feComposite":
+            if (!step.operator.equals("arithmetic") || step.k[3] == 0.0) {
+                return new double[] {0.0, 0.0};
+            }
+            break;
+        case "feColorMatrix":
+            if (step.matrix != null && step.matrix[19] == 0.0) {
+                return new double[] {0.0, 0.0};
+            }
+            break;
+        default:
+            break;
+        }
+        return new double[] {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
+    }
+
+    // Returns how far the steps bring the element itself.
+    double[] sourceReach(double width, double height) {
+        double[] most = {0.0, 0.0};
+        for (Step step : steps) {
+            if (SVGPixels.MOVES_SOURCE.contains(step.name) && step.inputs[0] < 0) {
+                double[] own = reach(step, inBox ? width : 1.0, inBox ? height : 1.0);
+                most[0] = Math.max(most[0], own[0]);
+                most[1] = Math.max(most[1], own[1]);
+            }
+        }
+        return most;
+    }
+
+    // Returns the work of the steps for each pixel that is more than that of others.
+    long cost() {
+        long cost = 0;
+        for (Step step : steps) {
+            SVGPixels.Step p = step.pixels;
+            if (p.convolve != null) {
+                cost += 4*p.convolve.kernel.length;
+            } else if (p.noise != null) {
+                cost += p.noise.cost();
+            } else if (p.light != null) {
+                cost += 60;
+            }
+        }
+        return cost;
+    }
+
+    // Returns the box that what the filter draws is in, or an endless one.
+    SVGBox drawnBox(SVGFilterDraw.ElementFilter element, SVGBox bounds, SVGBox source, double pixelX,
+            double pixelY) {
+        if (unbounded || exact) {
+            return listBox(element, bounds, source);
+        }
+        double[] reach = reach(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+        if (Double.isInfinite(reach[0]) || source.isEmpty()) {
+            return ENDLESS;
+        }
+        return source.wider(reach[0] + pixelX, reach[1] + pixelY);
+    }
+
+    // Returns the box of all that the steps of a list of filters draw: each filter in
+    // its region, and each function around what it is of.
+    SVGBox listBox(SVGFilterDraw.ElementFilter element, SVGBox bounds, SVGBox source) {
+        SVGBox all = source;
+        SVGBox last = source;
+        for (Step step : steps) {
+            if (step.pixels.region != null) {
+                SVGBox region = step.pixels.region.regionOf(element, bounds);
+                last = (region == null) ? SVGBox.NONE : region;
+            } else {
+                double[] reach = reach(step, 1.0, 1.0);
+                if (!Double.isInfinite(reach[0]) && !last.isEmpty()) {
+                    last = last.wider(reach[0] + 1.0, reach[1] + 1.0);
+                }
+            }
+            all = all.with(last);
+        }
+        return all;
     }
 
     // How the alpha of a layer is made from that of the element, or, of a layer in
@@ -589,6 +862,24 @@ class SVGFilter {
                 return (at == null) ? null : new double[] {at[0], at[1], Math.min(1.0, at[2]*k[0])};
             }
             return null;
+        }
+
+        // Returns true when it is of the region of the filter, whose edges are seen
+        // once it is moved or blurred.
+        private boolean isFlooded() {
+            for (Plane plane = this; plane != null; plane = plane.a) {
+                if (plane.kind == SCALE && plane.k[0] == 0.0) {
+                    return plane.k[1] > 0.0;
+                }
+                if (plane.kind == FLOOD || plane.kind == SCALE && plane.k[1] > 0.0
+                        || plane.kind == ARITHMETIC && plane.k[3] > 0.0) {
+                    return true;
+                }
+                if (plane.kind == IN) {
+                    return false;
+                }
+            }
+            return false;
         }
     }
 
@@ -697,14 +988,51 @@ class SVGFilter {
         return shape;
     }
 
+    // Returns true when one of the layers is of the region of the filter.
+    private static boolean hasFlood(List<Layer> layers) {
+        for (Layer layer : layers) {
+            if (layer.plane.isFlooded()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Returns true when the layers are the element as it is, or one made like it,
+    // whose edges alone are mixed with what is under them.
+    private static boolean isSolid(List<Layer> layers) {
+        for (Layer layer : layers) {
+            if (!layer.graphic || layer.plane.kind != Plane.SOURCE && layer.plane.kind != Plane.OFFSET) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // What a filter draws of an element.
+    static final class Drawn {
+        final List<Layer> layers;   // Or null for none that is known
+        final boolean exact;    // The layers are what the filter is
+        final boolean mixes;    // It mixes their colors in linear RGB, which a PDF does not
+        final boolean ok;       // Or else the filter is not drawn, and the element is drawn as it is
+
+        Drawn(List<Layer> layers, boolean exact, boolean mixes, boolean ok) {
+            this.layers = layers;
+            this.exact = exact;
+            this.mixes = mixes;
+            this.ok = ok;
+        }
+    }
+
     // Returns what the filter draws of an element whose bounding box is of the
-    // width and height, or null for a filter that is not drawn, whose element is
-    // drawn as it is.
-    List<Layer> layers(double width, double height) {
+    // width and height. opaque is for an element that nothing shows through.
+    Drawn layers(double width, double height, boolean opaque) {
         Plane source = new Plane(Plane.SOURCE);
         Plane flood = new Plane(Plane.FLOOD);
         List<List<Layer>> results = new ArrayList<List<Layer>>(steps.size());
         boolean partly = false;     // Something of it is not drawn
+        boolean exact = !this.exact;
+        boolean mixes = false;
         double scaleX = inBox ? width : 1.0;
         double scaleY = inBox ? height : 1.0;
         for (Step step : steps) {
@@ -715,31 +1043,38 @@ class SVGFilter {
                     layers.add(new Layer(source, true, 0, false));
                 } else if (input == SOURCE_ALPHA) {
                     layers.add(new Layer(source, false, Color.black, false));
-                } else if (input != NO_SOURCE) {
+                } else {
                     layers = results.get(input);
                 }
                 inputs.add(layers);
             }
             List<Layer> in = (inputs.size() > 0) ? inputs.get(0) : new ArrayList<Layer>();
             List<Layer> in2 = (inputs.size() > 1) ? inputs.get(1) : new ArrayList<Layer>();
+            exact = exact && !step.pixels.given;
             double x = step.x*scaleX;
             double y = step.y*scaleY;
             List<Layer> result = in;
             switch (step.name) {
             case "feOffset":
+                exact = exact && !hasFlood(in);
                 result = each(in, a -> a.moved(x, y));
                 break;
             case "feGaussianBlur":
+                exact = exact && !hasFlood(in) && in.size() < 2;
                 result = each(in, a -> a.blurred(x, y, step.linear));
                 break;
             case "feMorphology":
                 if (x != 0.0 || y != 0.0) {     // Or else it does nothing
+                    exact = exact && !hasFlood(in);
                     result = each(in, a -> a.spread(x, y, !step.operator.equals("dilate")));
                 }
                 break;
             case "feFlood":
+                exact = exact && steps.size() > 1;
                 result = new ArrayList<Layer>();
-                result.add(new Layer(flood.scaled(step.alpha, 0.0), false, step.color, false));
+                if (step.alpha > 0.0) {
+                    result.add(new Layer(flood.scaled(step.alpha, 0.0), false, step.color, false));
+                }
                 break;
             case "feDropShadow":
                 result = new ArrayList<Layer>();
@@ -747,16 +1082,26 @@ class SVGFilter {
                 if (shadow != null) {
                     shadow = shadow.blurred(step.k[0]*scaleX, step.k[1]*scaleY, false).moved(x, y);
                     result.add(new Layer(shadow.scaled(step.alpha, 0.0), false, step.color, false));
+                    mixes = mixes || step.linear && !opaque;
                 }
                 result.addAll(in);
                 break;
             case "feMerge":
                 result = new ArrayList<Layer>();
-                for (List<Layer> layers : inputs) {
-                    result.addAll(layers);
+                for (List<Layer> over : inputs) {
+                    mixes = mixes || !result.isEmpty() && step.linear && !(opaque && isSolid(over));
+                    result.addAll(over);
+                    if (result.size() > MAX_LAYERS) {
+                        break;      // Drawn as pixels
+                    }
                 }
                 break;
             case "feBlend":
+                mixes = mixes || !in2.isEmpty() && step.linear && !(step.blend == null && opaque && isSolid(in));
+                if (step.blend != null) {
+                    // The input is blended as one, not each of its layers
+                    exact = exact && in.size() < 2 && (in.isEmpty() || in.get(0).blend == null);
+                }
                 result = new ArrayList<Layer>(in2);
                 for (Layer layer : in) {
                     result.add((step.blend != null) ? layer.blended(step.blend) : layer);
@@ -771,6 +1116,12 @@ class SVGFilter {
                 result = new ArrayList<Layer>(in.size());
                 for (int k = 0; k < in.size(); k++) {
                     Layer layer = in.get(k);
+                    SVGPixels.Transfer alpha = (step.pixels.transfer == null) ? null : step.pixels.transfer[0];
+                    if (layer.graphic
+                            && (step.matrix[15] != 0.0 || step.matrix[16] != 0.0 || step.matrix[17] != 0.0)
+                            || alpha != null && alpha.kind != 'l') {
+                        exact = false;
+                    }
                     double fade = step.matrix[18];
                     if (fade > 0.0 && fade < 1.0) {
                         // What is under another layer does not show through it once it fades
@@ -783,6 +1134,11 @@ class SVGFilter {
                 }
                 break;
             case "feComposite":
+                exact = exact && in.size() < 2 && (!step.operator.equals("xor") || in2.size() < 2)
+                        && !step.operator.equals("lighter");
+                if (!COMPOSITES.contains(step.operator)) {      // Of the two, one over the other
+                    mixes = mixes || !in2.isEmpty() && step.linear && !(opaque && isSolid(in));
+                }
                 result = composite(step, in, in2, flood);
                 break;
             case "feDisplacementMap":
@@ -795,7 +1151,7 @@ class SVGFilter {
                 break;
             }
             if (result.size() > MAX_LAYERS) {
-                return null;
+                return new Drawn(null, false, false, this.exact);
             }
             results.add(result);
         }
@@ -809,7 +1165,7 @@ class SVGFilter {
             graphic = graphic || layer.graphic;
             drawn.add(layer.of(layer.plane.ordered()));
         }
-        return (graphic || !partly) ? drawn : null;
+        return new Drawn(drawn, exact && !partly, mixes, graphic || !partly);
     }
 
     private static List<Layer> composite(Step step, List<Layer> in, List<Layer> in2, Plane flood) {
@@ -824,6 +1180,8 @@ class SVGFilter {
             return joined(in2, cut(Plane.IN, in, shape2));
         case "xor":
             return joined(cut(Plane.OUT, in2, shape), cut(Plane.OUT, in, shape2));
+        case "lighter":
+            return in;      // Drawn as pixels
         case "arithmetic":
             Plane empty = flood.scaled(0.0, 0.0);
             shape = (shape == null) ? empty : shape;

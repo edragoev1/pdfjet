@@ -251,7 +251,7 @@ import Testing
         #expect(messageSkipping(#"<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>"#)
                 .hasPrefix("The entity &x; is not one of XML"))
         #expect(messageSkipping(#"<!DOCTYPE a [<!ENTITY a "xx"><!ENTITY b "&a;&a;">]><a>&b;</a>"#)
-                .hasPrefix("The entity &b; is not one of XML"))
+                .hasPrefix("The entity &b; has an & in it that is not read"))
         #expect(messageSkipping(#"<!DOCTYPE a [<!ENTITY x "y">"#).contains("does not end"))
     }
 
@@ -447,5 +447,34 @@ import Testing
             _ = message(xml)
         }
         _ = try parse("<a><!----><?pi?><?pi data?></a>")
+    }
+
+    @Test func readsTheEntitiesOfTextOfASkippedDoctype() throws {
+        let svg = try parseSkipping("""
+                <!DOCTYPE svg [
+                <!ENTITY ns_svg "http://www.w3.org/2000/svg"><!-- <!ENTITY red "blue"> -->
+                <!ENTITY % red "blue"><!ENTITY red 'fill:&quot;#f&#48;0"'><!ENTITY red "second">
+                ]><svg xmlns="&ns_svg;" style="&red;">a &red; b</svg>
+                """)
+        #expect(svg.getNamespace() == "http://www.w3.org/2000/svg")
+        #expect(svg.getAttribute("style") == "fill:\"#f00\"")
+        #expect(svg.getText() == "a fill:\"#f00\" b")
+        #expect(messageSkipping(#"<!DOCTYPE a [<!ENTITY x "<b/>">]><a>&x;</a>"#)
+                .hasPrefix("The entity &x; has markup in it"))
+        // The characters they add have a limit
+        let long = "<!DOCTYPE a [<!ENTITY x \"" + String(repeating: "x", count: 100000) + "\">]><a>"
+                + String(repeating: "&x;", count: 11) + "</a>"
+        #expect(messageSkipping(long).hasPrefix("The entities of the document type declaration add too much"))
+    }
+
+    @Test func latinIsReadWhereTheDoctypeIsSkipped() throws {
+        let document = Array("<?xml version='1.0' encoding='ISO-8859-1'?><!DOCTYPE svg><a b=\"caf".utf8)
+                + [0xE9, 0x20, 0x93, 0x81] + Array("\"/>".utf8)
+        let node = try PDFjetXMLParser.parseSkippingDoctype(document)
+        #expect(node.getAttribute("b") == "caf\u{e9} \u{201c}\u{81}")
+        let marked = try parseSkipping("\u{FEFF}<?xml version='1.0' encoding='ISO-8859-1'?><a b=\"caf\u{e9}\"/>")
+        #expect(marked.getAttribute("b") == "caf\u{e9}", "with a byte order mark")
+        _ = message("<?xml version='1.0' encoding='ISO-8859-1'?><a/>")
+        _ = messageSkipping("<?xml version='1.0' encoding='KOI8-R'?><a/>")
     }
 }

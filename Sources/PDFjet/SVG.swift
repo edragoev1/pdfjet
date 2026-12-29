@@ -13,7 +13,7 @@ class SVG {
     // relative ones: moveto, lineto, horizontal and vertical lineto, quadratic
     // curveto and the smooth one, cubic curveto and the smooth one, elliptical
     // arc and close path.
-    private static func isCommand(_ ch: UInt8) -> Bool {
+    fileprivate static func isCommand(_ ch: UInt8) -> Bool {
         switch ch | 0x20 {      // In lower case; no other character becomes one of these letters
         case UInt8(ascii: "m"), UInt8(ascii: "l"), UInt8(ascii: "h"), UInt8(ascii: "v"),
                 UInt8(ascii: "q"), UInt8(ascii: "t"), UInt8(ascii: "c"), UInt8(ascii: "s"),
@@ -27,75 +27,153 @@ class SVG {
     // Returns true when the character separates the numbers of path data: the
     // white space of SVG 1.1 section 8.3.9, which is the white space of XML.
     // Path data is often written over several lines.
-    private static func isSpace(_ ch: UInt8) -> Bool {
+    fileprivate static func isSpace(_ ch: UInt8) -> Bool {
         return ch == 0x20 || ch == 0x09 || ch == 0x0A || ch == 0x0D
     }
 
-    // Returns true when the next argument of the operation is one of the two
-    // flags of an elliptical arc. SVG 1.1 section 8.3.9 writes a flag as a
-    // single character, which needs no separator from what follows, so that
-    // the seven arguments of an arc are often written as "10 10 0 0120 20".
-    private static func isArcFlag(_ op: PathOp) -> Bool {
-        if op.cmd != "A" && op.cmd != "a" {
-            return false
+    // Returns how many numbers a command of path data takes, once or more often.
+    fileprivate static func argumentCount(_ command: UInt8) -> Int {
+        switch command | 0x20 {
+        case UInt8(ascii: "m"), UInt8(ascii: "l"), UInt8(ascii: "t"):
+            return 2
+        case UInt8(ascii: "h"), UInt8(ascii: "v"):
+            return 1
+        case UInt8(ascii: "q"), UInt8(ascii: "s"):
+            return 4
+        case UInt8(ascii: "c"):
+            return 6
+        case UInt8(ascii: "a"):
+            return 7
+        default:
+            return 0
         }
-        let argument = op.args.count % 7
-        return argument == 3 || argument == 4
     }
 
-    /// Parses SVG path data into a list of path operations.
-    // The path is read by its bytes, as every character of path data is ASCII:
-    // read by Characters, it took a sixth of the time of a letter with an SVG
-    // logo. A number is the bytes from where it starts to what ends it.
-    static func getOperations(_ path: String) -> [PathOp] {
-        let bytes = Array(path.utf8)
-        var operations = [PathOp]()
-        // Path data starts with a command; the numbers before the first one
-        // belong to this operation, which is not added to the list.
-        var op = PathOp(" ")
-        var start = -1              // Where the number being read starts, or -1
-        var point = false           // Whether it has its decimal point
-        func endNumber(_ end: Int) {
-            if start >= 0 {
-                op.args.append(String(decoding: bytes[start..<end], as: UTF8.self))
-                start = -1
-            }
-            point = false
+    // Returns where the text goes on after white space.
+    static func skipSpaces(_ text: [UInt8], _ start: Int) -> Int {
+        var i = start
+        while i < text.count && isSpace(text[i]) {
+            i += 1
         }
-        for (i, ch) in bytes.enumerated() {
-            if isCommand(ch) {          // open path
-                endNumber(i)
-                op = PathOp(Character(Unicode.Scalar(ch)))
-                operations.append(op)
-            } else if isSpace(ch) || ch == UInt8(ascii: ",") {
-                endNumber(i)
-            } else if ch == UInt8(ascii: "-") || ch == UInt8(ascii: "+") {
-                // The sign starts a number, unless it is the sign of an
-                // exponent, after its e: 1e-3 is one number, and 10-3 is two.
-                if start >= 0 && bytes[i - 1] | 0x20 != UInt8(ascii: "e") {
-                    endNumber(i)
-                }
-                if start < 0 {
-                    start = i
-                }
-            } else if ch == UInt8(ascii: ".") {
-                if point {
-                    endNumber(i)
-                }
-                if start < 0 {
-                    start = i
-                }
-                point = true
-            } else if start < 0 {
-                if (ch == UInt8(ascii: "0") || ch == UInt8(ascii: "1")) && isArcFlag(op) {
-                    op.args.append(ch == UInt8(ascii: "0") ? "0" : "1")
-                } else {
-                    start = i
-                }
+        return i
+    }
+
+    // Returns the end of the number that starts there, as SVG 1.1 section 8.3.9
+    // writes it: sign, digits, point and exponent, or the start when none does.
+    // What follows may start another number, as in 10-3 and 1.5.5, or be an
+    // error, as in 5px.
+    static func numberEnd(_ text: [UInt8], _ start: Int) -> Int {
+        func digits(_ start: Int) -> Int {
+            var i = start
+            while i < text.count && text[i] >= 0x30 && text[i] <= 0x39 {        // 0 to 9
+                i += 1
+            }
+            return i
+        }
+        func isSign(_ i: Int) -> Bool {
+            return i < text.count && (text[i] == UInt8(ascii: "-") || text[i] == UInt8(ascii: "+"))
+        }
+        var first = isSign(start) ? start + 1 : start
+        var end = digits(first)
+        var count = end - first
+        if end < text.count && text[end] == UInt8(ascii: ".") {
+            let point = end
+            end = digits(point + 1)
+            count += end - point - 1
+        }
+        if count == 0 {
+            return start
+        }
+        if end < text.count && text[end] | 0x20 == UInt8(ascii: "e") {
+            first = isSign(end + 1) ? end + 2 : end + 1
+            let last = digits(first)
+            if last > first {
+                end = last
             }
         }
-        endNumber(bytes.count)  // The last number of a path that does not end with Z
-        return operations
+        return end
+    }
+
+    /// The path operations of SVG path data, one by one, each when its arguments
+    /// are read, so that toPDF converts each before the next is read: a list of
+    /// all, with a string for each number, took a gigabyte for a path of 19 MB.
+    /// It ends at the first error, after what is before it, as browsers do.
+    // The path is read by its bytes, as every character of path data is ASCII.
+    struct Operations: Sequence, IteratorProtocol {
+        private let path: [UInt8]
+        private var i: Int
+        private var failed = false
+
+        init(_ path: String) {
+            self.path = Array(path.utf8)
+            self.i = SVG.skipSpaces(self.path, 0)
+        }
+
+        mutating func next() -> PathOp? {
+            if failed || i >= path.count || !SVG.isCommand(path[i]) {
+                return nil
+            }
+            let op = PathOp(Character(Unicode.Scalar(path[i])))
+            let count = SVG.argumentCount(path[i])
+            i = SVG.skipSpaces(path, i + 1)
+            while count > 0 {
+                let argument = op.args.count % count
+                if !op.args.isEmpty && argument == 0 && (i == path.count || SVG.isCommand(path[i])) {
+                    break
+                }
+                var end = SVG.numberEnd(path, i)
+                if count == 7 && (argument == 3 || argument == 4) {
+                    // A flag of an arc is one character, which needs no
+                    // separator from what follows: 10 10 0 0120 20
+                    end = i
+                    if i < path.count && (path[i] == 0x30 || path[i] == 0x31) {     // 0 or 1
+                        end += 1
+                    }
+                }
+                if end == i {
+                    failed = true
+                    op.args.removeLast(argument)
+                    if op.args.isEmpty {
+                        return nil
+                    }
+                    break
+                }
+                op.args.append(String(decoding: path[i..<end], as: UTF8.self))
+                i = SVG.skipSpaces(path, end)
+                if i < path.count && path[i] == UInt8(ascii: ",") {
+                    i = SVG.skipSpaces(path, i + 1)
+                }
+            }
+            return op
+        }
+    }
+
+    /// Parses SVG path data into path operations.
+    static func getOperations(_ path: String) -> Operations {
+        return Operations(path)
+    }
+
+    /// Returns the numbers of a list, up to the first error, and whether there is
+    /// none.
+    static func points(_ list: String) -> (numbers: [Double], valid: Bool) {
+        let text = Array(list.utf8)
+        var numbers = [Double]()
+        var i = skipSpaces(text, 0)
+        var comma = false
+        while i < text.count {
+            let end = numberEnd(text, i)
+            guard end > i, let number = Double(String(decoding: text[i..<end], as: UTF8.self)),
+                    number.isFinite else {
+                return (numbers, false)
+            }
+            numbers.append(number)
+            i = skipSpaces(text, end)
+            comma = i < text.count && text[i] == UInt8(ascii: ",")
+            if comma {
+                i = skipSpaces(text, i + 1)
+            }
+        }
+        return (numbers, !comma)
     }
 
     /// Returns the argument as a number, and throws when it is not one, as the
@@ -163,9 +241,30 @@ class SVG {
         return i == bytes.count
     }
 
-    /// Converts SVG path operations to PDF path operations.
-    static func toPDF(_ list: [PathOp]) throws -> [PathOp] {
+    /// Converts SVG path operations to PDF path operations, and throws if an
+    /// argument of an operation is not a number.
+    static func toPDF<S: Sequence>(_ list: S) throws -> [PathOp] where S.Element == PathOp {
+        let (operations, error) = toPDFUpToError(list)
+        if let error = error {
+            throw error
+        }
+        return operations
+    }
+
+    /// Converts SVG path operations to PDF path operations, and returns those up
+    /// to an argument of an operation that is not a number, with its error.
+    static func toPDFUpToError<S: Sequence>(_ list: S) -> ([PathOp], Error?) where S.Element == PathOp {
         var operations = [PathOp]()
+        do {
+            try convert(list, &operations)
+        } catch {
+            return (operations, error)
+        }
+        return (operations, nil)
+    }
+
+    private static func convert<S: Sequence>(_ list: S, _ operations: inout [PathOp]) throws
+            where S.Element == PathOp {
         // The current point starts at the origin: path data that begins with a
         // command that needs one is drawn from there rather than stopping.
         var lastOp = PathOp(" ")
@@ -362,8 +461,11 @@ class SVG {
                     let rx = try number(op.args, i)
                     let ry = try number(op.args, i + 1)
                     let rotation = try number(op.args, i + 2)
-                    let largeArc = op.args[i + 3] != "0"
-                    let sweep = op.args[i + 4] != "0"
+                    let largeArc = op.args[i + 3] == "1"
+                    let sweep = op.args[i + 4] == "1"
+                    if !largeArc && op.args[i + 3] != "0" || !sweep && op.args[i + 4] != "0" {
+                        throw PDFjetError(message: "Invalid arc flags: " + op.args[i + 3] + " " + op.args[i + 4])
+                    }
                     var x = try number(op.args, i + 5)
                     var y = try number(op.args, i + 6)
                     if op.cmd == "a" {
@@ -385,7 +487,6 @@ class SVG {
                 pathOp.from = from
             }
         }
-        return operations
     }
 
     /// Appends the cubic curves that draw the elliptical arc from the current

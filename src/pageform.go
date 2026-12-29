@@ -34,6 +34,7 @@ type formDrawing struct {
 	buf              []byte
 	renderingModeSet bool
 	resources        []readResource
+	names            map[string]bool // Those of the resources
 }
 
 // beginForm draws what follows in a form, until endForm. The form sets all it

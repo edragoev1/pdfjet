@@ -9,6 +9,46 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **SVG: much more of SVG 1.1 and SVG 2 is drawn, as browsers draw it, in every
+  port.** What is new:
+  - Filters: every step of SVG, with feTurbulence, feDiffuseLighting,
+    feSpecularLighting, feConvolveMatrix, feDisplacementMap, feTile and feImage,
+    the operators of feComposite, lists of filters, filters inside filters, and
+    colors mixed in linear RGB. A filter that shapes and shadows cannot show
+    becomes a picture of what the element draws.
+  - Text: lists of x, y, dx, dy and rotate, textLength, letter-spacing,
+    word-spacing, text-decoration, baseline-shift, xml:space, and kerning in the
+    fonts PDFjet carries.
+  - Styles: `!important`, `var()`, attribute selectors, `:root`, the units of
+    CSS, `transform` and `transform-origin`, `inherit`, `initial` and `unset`,
+    and the sizes and places of shapes as properties.
+  - Painting: `paint-order` with markers, `context-fill` and `context-stroke`,
+    `vector-effect`, `pathLength`, strokes of a pen that a transform makes
+    uneven, gradients in linear RGB, `fr`, `mask-mode`, masks in linear RGB, clip
+    paths of shapes and texts together and of different rules, the background
+    color and the transform of the `<svg>` element, and SVG pictures in an
+    `<image>`.
+  - Files: the entities a DOCTYPE declares, and files in ISO-8859-1 and
+    Windows-1252, which only an SVG may be in.
+  Behavior change: an `<svg>` may look different where it was not drawn as a
+  browser draws it. A length in in, mm, cm, pt or pc inside an image is at 96
+  units to the inch. A color or a path with an error is drawn as SVG says, a path
+  up to its error, and is not an error of the file. An element that SVG does not
+  have is not drawn, nor what is in it. An empty filter hides its element. A
+  dominant-baseline of middle is half of the x-height. A shape with a fill and a
+  stroke is painted once, by the operator B, and faded as one. A picture is drawn
+  smooth, with /Interpolate, but in PDF/A, unless its image-rendering is
+  pixelated. A gradient whose numbers a PDF cannot hold is left out, and does not
+  stop the PDF. In PDF/A-1 points past 32,000 are moved to it, what has another
+  number past 32,767 is left out, and more than 16 clip paths of elements in each
+  other do not clip. The stroke of a shape at the edge of the image is cut off
+  there, where half of it was drawn outside. A transform attribute with units, or
+  a list of points with an error, is read as SVG says, and a `<use>` of a marker
+  draws nothing. A rule with a `var()` of no value leaves the property as it is
+  inherited, and a selector is for the copy that a `<use>` draws only by what is
+  in the copy.
+  Behavior change: an element with more than 1,000 attributes is an error.
+
 - **SVG: patterns on the outlines of text, in every port.** The stroke of a
   text is drawn in its `<pattern>`, on a path or not, in a soft mask of the
   shape of the stroke, as one of a gradient is. PDF/A-1 has no soft masks, so

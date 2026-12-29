@@ -13,13 +13,14 @@
 //   - A document type declaration, a DOCTYPE, is refused by Parse and
 //     ParseReader, as an invoice has none, and skipped by
 //     ParseSkippingDoctype and ParseReaderSkippingDoctype, as the SVG files
-//     of the drawing programs have one. Its entities are not read either
-//     way: an entity that names a file or a URL reads what it should not,
-//     and the ones that stand for each other grow a short document into
-//     gigabytes.
+//     of the drawing programs have one. The latter read the entities it
+//     declares as text, as the namespaces of Illustrator are, and no others: an
+//     entity that names a file or a URL reads what it should not, and the ones
+//     that stand for each other grow a short document into gigabytes.
 //   - The entities are the five of XML, &lt;, &gt;, &amp;, &quot; and &apos;,
 //     and the numeric ones, such as &#160; and &#xA0;. Any other is an error,
-//     the ones a DOCTYPE declares among them.
+//     but for those of text that a skipped DOCTYPE declares, which add
+//     maxExpanded characters to the document at most.
 //   - The elements nest MaxDepth levels at most, and the reading does not
 //     recurse, so no document overflows the stack.
 //   - The document is 20 MB at most, and has MaxElements elements at most.
@@ -37,7 +38,8 @@
 // attribute are spaces, as XML normalizes them.
 //
 // The document is UTF-8, or UTF-16 when it starts with a byte order mark;
-// another encoding in the declaration is an error.
+// another encoding in the declaration is an error, but for ISO-8859-1 and
+// Windows-1252 in a document whose DOCTYPE is skipped.
 //
 // The document is read as characters, as the Java port reads it. The bytes
 // that are not valid UTF-8 are the character U+FFFD, one for each part of a
@@ -88,12 +90,18 @@ type parser struct {
 	// True to skip a DOCTYPE, which is refused otherwise, and to read a
 	// prefix that no element declares as no namespace, as SVG files copied
 	// from web pages have xlink:href without xmlns:xlink.
+	latin       bool // It says that it is in ISO-8859-1 or in Windows-1252, and may
 	skipDoctype bool
 	// The names read, each kept once, as a document repeats a few names
 	// millions of times.
 	names map[string]string
 	// The elements read, MaxElements at most
 	elements int
+	// The texts of the entities the DOCTYPE declares, those read already, and
+	// the characters their references have added, maxExpanded at most
+	declared map[string][]rune
+	expanded map[string]string
+	added    int
 }
 
 // Parse reads the document and returns its root element. It returns an error
@@ -122,13 +130,66 @@ func parse(bytes []byte, skipDoctype bool) (*XMLNode, error) {
 	if len(bytes) > MaxSize {
 		return nil, ErrTooLarge
 	}
-	xml, bad := normalize(decode(bytes))
-	p := &parser{xml: xml, line: 1, column: 1, skipDoctype: skipDoctype}
+	latin := skipDoctype && isLatin(bytes)
+	characters := []rune(nil)
+	if latin {
+		characters = decodeLatin(bytes)
+	} else {
+		characters = decode(bytes)
+	}
+	if skipDoctype && len(bytes) >= 3 && string(bytes[:3]) == "\xEF\xBB\xBF" {
+		latin = isLatin(bytes[3:]) // It is in UTF-8 whatever it says, as browsers have it
+	}
+	xml, bad := normalize(characters)
+	p := &parser{xml: xml, line: 1, column: 1, skipDoctype: skipDoctype, latin: latin}
 	if bad != -1 {
 		p.skip(bad)
 		return nil, p.error(fmt.Sprintf("The character U+%04X is not a character of XML", xml[bad]))
 	}
 	return p.document()
+}
+
+// isLatin reports whether the declaration of the document says that it is in
+// ISO-8859-1 or in Windows-1252, as those of older drawing programs are.
+func isLatin(bytes []byte) bool {
+	declaration := string(bytes[:min(len(bytes), 200)])
+	end := strings.Index(declaration, "?>")
+	if !strings.HasPrefix(declaration, "<?xml") || end == -1 {
+		return false
+	}
+	_, name, found := strings.Cut(declaration[:end], "encoding")
+	if !found {
+		return false
+	}
+	name = strings.TrimLeft(name, " \t\r\n=")
+	if name == "" || name[0] != '"' && name[0] != '\'' {
+		return false
+	}
+	name, _, _ = strings.Cut(name[1:], name[:1])
+	switch strings.ToLower(name) {
+	case "iso-8859-1", "latin1", "windows-1252", "us-ascii":
+		return true
+	}
+	return false
+}
+
+// The characters of Windows-1252 from 0x80 to 0x9F, which browsers read in
+// ISO-8859-1 too; 0 is one it does not have.
+var latinCharacters = [32]rune{
+	0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+	0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
+}
+
+// decodeLatin returns the characters of the bytes, one of each.
+func decodeLatin(bytes []byte) []rune {
+	runes := make([]rune, len(bytes))
+	for i, b := range bytes {
+		runes[i] = rune(b)
+		if b >= 0x80 && b < 0xA0 && latinCharacters[b-0x80] != 0 {
+			runes[i] = latinCharacters[b-0x80]
+		}
+	}
+	return runes
 }
 
 // ErrTooLarge is the error of a document of more than MaxSize bytes.
@@ -358,6 +419,8 @@ func (p *parser) doctype() error {
 	depth := 0
 	for p.index < len(p.xml) {
 		switch {
+		case p.startsWith("<!ENTITY"):
+			p.declareEntity()
 		case p.startsWith("<!--"):
 			end := indexOf(p.xml, "-->", p.index+4)
 			if end == -1 {
@@ -421,7 +484,7 @@ func (p *parser) declaration() error {
 		if closing != -1 {
 			name = string(declaration[quote+1 : closing])
 		}
-		if !strings.EqualFold(name, "UTF-8") && !strings.EqualFold(name, "UTF-16") &&
+		if !p.latin && !strings.EqualFold(name, "UTF-8") && !strings.EqualFold(name, "UTF-16") &&
 			!strings.EqualFold(name, "UTF-16BE") && !strings.EqualFold(name, "UTF-16LE") {
 			return p.error("The encoding " + name + " is not read, only UTF-8 and UTF-16")
 		}
@@ -768,13 +831,91 @@ func (p *parser) text() error {
 	return nil
 }
 
+// maxExpanded is the most characters the references to the entities of a DOCTYPE
+// add to a document, so that a short one does not grow into gigabytes.
+const maxExpanded = 1 << 20
+
+// declareEntity keeps the text of the entity whose declaration is next, as
+// <!ENTITY ns_svg "http://www.w3.org/2000/svg">, the first of its name, as XML
+// has it. An entity of a file or an address, and one of the DOCTYPE itself, with
+// a %, are left out. The declaration is not skipped.
+func (p *parser) declareEntity() {
+	i := p.index + len("<!ENTITY")
+	isSpace := func() bool { return i < len(p.xml) && strings.ContainsRune(" \t\n", p.xml[i]) }
+	if !isSpace() {
+		return
+	}
+	for isSpace() {
+		i++
+	}
+	start := i
+	for i < len(p.xml) && (isNameStart(p.xml[i]) || isNameRest(p.xml[i])) {
+		i++
+	}
+	name := string(p.xml[start:i])
+	if name == "" || !isSpace() {
+		return
+	}
+	for isSpace() {
+		i++
+	}
+	if i >= len(p.xml) || p.xml[i] != '"' && p.xml[i] != '\'' {
+		return
+	}
+	quote := p.xml[i]
+	start = i + 1
+	for i = start; i < len(p.xml) && p.xml[i] != quote; i++ {
+	}
+	if _, found := p.declared[name]; !found && i < len(p.xml) {
+		if p.declared == nil {
+			p.declared = make(map[string][]rune)
+			p.expanded = make(map[string]string)
+		}
+		p.declared[name] = p.xml[start:i]
+	}
+}
+
+// declaredEntity returns the text of an entity of the DOCTYPE, in which the
+// characters of XML and the numeric ones are read; markup and another entity of
+// the DOCTYPE are not.
+func (p *parser) declaredEntity(name string) (string, error) {
+	text, found := p.expanded[name]
+	if !found {
+		value := &parser{xml: p.declared[name], line: 1, column: 1}
+		var buf strings.Builder
+		for value.index < len(value.xml) {
+			switch ch := value.next(); ch {
+			case '<':
+				return "", p.error("The entity &" + name + "; has markup in it, which is not read")
+			case '&':
+				characters, err := value.entity()
+				if err != nil {
+					return "", p.error("The entity &" + name + "; has an & in it that is not read")
+				}
+				buf.WriteString(characters)
+			case '\t', '\n':
+				buf.WriteByte(' ')
+			default:
+				buf.WriteRune(ch)
+			}
+		}
+		text = buf.String()
+		p.expanded[name] = text
+	}
+	p.added += utf8.RuneCountInString(text)
+	if p.added > maxExpanded {
+		return "", p.error("The entities of the document type declaration add too much to the document")
+	}
+	return text, nil
+}
+
 // The &lt;, &gt;, &amp;, &quot; and &apos; of XML, and the numeric ones, such
 // as &#160; and &#xA0;. The & is read. The digits are the ones of ASCII, as
 // XML writes them; the Java port takes the digits of any script as well,
 // because its Integer.parseInt does.
 func (p *parser) entity() (string, error) {
 	end := indexOf(p.xml, ";", p.index)
-	if end == -1 || utf16Len(p.xml[p.index:end]) > 16 {
+	if end == -1 || utf16Len(p.xml[p.index:end]) > 64 {
 		return "", p.error("An & that is not an entity, such as &amp;")
 	}
 	name := string(p.xml[p.index:end])
@@ -807,6 +948,9 @@ func (p *parser) entity() (string, error) {
 			return "", p.error("The character &" + name + "; is not a character of XML")
 		}
 		return string(rune(code)), nil
+	}
+	if _, found := p.declared[name]; found {
+		return p.declaredEntity(name)
 	}
 	return "", p.error("The entity &" + name + "; is not one of XML, and this reads no others")
 }

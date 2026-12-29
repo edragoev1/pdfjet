@@ -17,6 +17,9 @@ internal sealed class SVGElementFilter {
     internal readonly SVGFilter filter;
     internal double[] matrix;
     internal readonly double[] viewport;
+    internal double width = 0.0;            // Of its bounding box, once it is drawn
+    internal double height = 0.0;
+    internal List<SVGPath> unpainted = new List<SVGPath>();     // What it does not paint, but is in its bounding box
     internal SVGColorStep[] recolor = null; // What the filters it is in do to the colors it draws, or null
 
     internal SVGElementFilter(SVGFilter filter, double[] matrix, double[] viewport) {
@@ -27,7 +30,7 @@ internal sealed class SVGElementFilter {
 
     // Returns the filter with the steps done to all it draws, after those of it.
     internal SVGElementFilter Recolored(SVGColorStep[] steps) {
-        SVGElementFilter element = new SVGElementFilter(filter, matrix, viewport);
+        SVGElementFilter element = (SVGElementFilter) MemberwiseClone();
         element.recolor = SVGColorStep.Join(recolor, steps);
         return element;
     }
@@ -47,6 +50,7 @@ internal sealed class SVGFilterPart {
     internal int cut = 0;       // SVGPlane.IN or SVGPlane.OUT, by the shape of the element, or 0
     internal List<PathOp> region = null;    // The box of the filter, when it cuts the element, or null
     internal SVGPicture picture = null;
+    internal SVGRecoloring flat = null;     // To the color, for PDF/A-1
     internal BlendMode? blend = null;       // How it is mixed with the parts under it, or null
 
     // Returns true for the element as it is.
@@ -94,16 +98,30 @@ internal struct SVGBox {
         return !(x0 < x1 && y0 < y1);
     }
 
+    // Returns the smaller of the two. Of an endless one and one that is not a
+    // number, which numbers past the largest make, it is the endless one, as in
+    // the other ports, where Math.Min returns the other.
+    internal static double Least(double a, double b) {
+        return (a == double.NegativeInfinity || b == double.NegativeInfinity)
+                ? double.NegativeInfinity : Math.Min(a, b);
+    }
+
+    // Returns the larger of the two, as Least does the smaller.
+    internal static double Most(double a, double b) {
+        return (a == double.PositiveInfinity || b == double.PositiveInfinity)
+                ? double.PositiveInfinity : Math.Max(a, b);
+    }
+
     // Returns the box around both.
     internal SVGBox With(SVGBox other) {
-        return new SVGBox(Math.Min(x0, other.x0), Math.Min(y0, other.y0),
-                Math.Max(x1, other.x1), Math.Max(y1, other.y1));
+        return new SVGBox(SVGBox.Least(x0, other.x0), SVGBox.Least(y0, other.y0),
+                SVGBox.Most(x1, other.x1), SVGBox.Most(y1, other.y1));
     }
 
     // Returns what is in both.
     internal SVGBox Within(SVGBox other) {
-        return new SVGBox(Math.Max(x0, other.x0), Math.Max(y0, other.y0),
-                Math.Min(x1, other.x1), Math.Min(y1, other.y1));
+        return new SVGBox(SVGBox.Most(x0, other.x0), SVGBox.Most(y0, other.y0),
+                SVGBox.Least(x1, other.x1), SVGBox.Least(y1, other.y1));
     }
 
     // Returns the box that much wider on each side.
@@ -113,6 +131,11 @@ internal struct SVGBox {
 
     internal SVGBox Moved(double x, double y) {
         return new SVGBox(x0 + x, y0 + y, x1 + x, y1 + y);
+    }
+
+    // Returns true when the other is in the box.
+    internal bool Contains(SVGBox other) {
+        return other.IsEmpty() || (other.x0 >= x0 && other.y0 >= y0 && other.x1 <= x1 && other.y1 <= y1);
     }
 
     // Returns the box around the box taken by the matrix.
@@ -130,7 +153,7 @@ internal struct SVGBox {
 
     // Returns the box as a path, taken by the matrix.
     internal List<PathOp> Operations(double[] m) {
-        SVGImage.Builder b = new SVGImage.Builder();
+        SVGReader.Builder b = new SVGReader.Builder();
         for (int i = 0; i < 4; i++) {
             double cx = (i == 0 || i == 3) ? x0 : x1;
             double cy = (i < 2) ? y0 : y1;
@@ -164,8 +187,8 @@ internal struct SVGBox {
         }
         double a = (from - p)/change;
         double b = (to - p)/change;
-        t0 = Math.Max(t0, Math.Min(a, b));
-        t1 = Math.Min(t1, Math.Max(a, b));
+        t0 = SVGBox.Most(t0, SVGBox.Least(a, b));
+        t1 = SVGBox.Least(t1, SVGBox.Most(a, b));
         return true;
     }
 }
@@ -248,12 +271,167 @@ internal sealed class SVGExtents {
 
     private void Least(double deviation) {
         if (deviation > 0.0) {
-            least = Math.Min(least, deviation);
+            least = SVGBox.Least(least, deviation);
         }
     }
 }
 
+internal sealed partial class SVGFilter {
+    // Returns the region of the filter for an element of the bounding box, in its
+    // user space, or false for one of no size.
+    internal bool RegionOf(SVGElementFilter element, SVGBox bounds, out SVGBox region) {
+        region = new SVGBox(double.NegativeInfinity, double.NegativeInfinity,
+                double.PositiveInfinity, double.PositiveInfinity);
+        if (unbounded) {
+            return true;
+        }
+        double width = bounds.x1 - bounds.x0;
+        double height = bounds.y1 - bounds.y0;
+        double left;
+        double top;
+        double across;
+        double down;
+        if (userSpace) {
+            double[] view = element.viewport;
+            left = SVGReader.ViewportLength(x, view[0], -0.1*view[0]);
+            top = SVGReader.ViewportLength(y, view[1], -0.1*view[1]);
+            across = SVGReader.ViewportLength(w, view[0], 1.2*view[0]);
+            down = SVGReader.ViewportLength(h, view[1], 1.2*view[1]);
+        } else {
+            if (!(width > 0.0 && height > 0.0)) {
+                return false;
+            }
+            left = bounds.x0 + width*SVGGradient.Fraction(x, -0.1);
+            top = bounds.y0 + height*SVGGradient.Fraction(y, -0.1);
+            across = width*SVGGradient.Fraction(w, 1.2);
+            down = height*SVGGradient.Fraction(h, 1.2);
+        }
+        region = new SVGBox(left, top, left + across, top + down);
+        return across > 0.0 && down > 0.0;
+    }
+
+    // Returns the work of the steps for each pixel that is more than that of
+    // others.
+    internal long Cost() {
+        long cost = 0;
+        foreach (SVGFilterStep step in steps) {
+            SVGPixelStep p = step.pixels;
+            if (p.convolve != null) {
+                cost += 4L*p.convolve.kernel.Length;
+            } else if (p.noise != null) {
+                cost += 80L*p.noise.octaves;
+            } else if (p.light != null) {
+                cost += 60;
+            }
+        }
+        return cost;
+    }
+
+    // Returns the box that what the filter draws is in, or an endless one.
+    internal SVGBox DrawnBox(SVGElementFilter element, SVGBox bounds, SVGBox source, double pixelX, double pixelY) {
+        if (unbounded || exact) {
+            return ListBox(element, bounds, source);
+        }
+        double x;
+        double y;
+        Reach(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0, out x, out y);
+        if (!double.IsPositiveInfinity(x) && !source.IsEmpty()) {
+            return source.Wider(x + pixelX, y + pixelY);
+        }
+        return new SVGBox(double.NegativeInfinity, double.NegativeInfinity,
+                double.PositiveInfinity, double.PositiveInfinity);
+    }
+
+    // The steps that bring what is outside the region into it, as in a browser,
+    // when their input is the element.
+    internal static bool MovesSource(String name) {
+        return name.Equals("feOffset") || name.Equals("feGaussianBlur") || name.Equals("feMorphology")
+                || name.Equals("feDropShadow");
+    }
+
+    // Sets how far the steps bring the element itself.
+    internal void SourceReach(double width, double height, out double x, out double y) {
+        x = 0.0;
+        y = 0.0;
+        foreach (SVGFilterStep step in steps) {
+            if (MovesSource(step.name) && step.inputs[0] < 0) {
+                SVGFilter one = new SVGFilter();
+                one.inBox = inBox;
+                one.steps.Add(step);
+                double dx;
+                double dy;
+                one.Reach(width, height, out dx, out dy);
+                x = SVGBox.Most(x, dx);
+                y = SVGBox.Most(y, dy);
+            }
+        }
+    }
+
+    // Returns the box of all that the steps of a list of filters draw: each
+    // filter in its region, and each function around what it is of.
+    internal SVGBox ListBox(SVGElementFilter element, SVGBox bounds, SVGBox source) {
+        SVGBox all = source;
+        SVGBox last = source;
+        foreach (SVGFilterStep step in steps) {
+            if (step.pixels.region != null) {
+                SVGBox region;
+                if (!step.pixels.region.RegionOf(element, bounds, out region)) {
+                    region = SVGBox.NONE;
+                }
+                last = region;
+            } else {
+                SVGFilter one = new SVGFilter();
+                one.steps.Add(step);
+                double x;
+                double y;
+                one.Reach(0.0, 0.0, out x, out y);
+                if (!double.IsPositiveInfinity(x) && !last.IsEmpty()) {
+                    last = last.Wider(x + 1.0, y + 1.0);
+                }
+            }
+            all = all.With(last);
+        }
+        return all;
+    }
+}
+
+internal sealed partial class SVGReader {
+    // Returns true when the element is a group of nothing whose filter draws in
+    // a region that is not its own.
+    private bool FillsRegion(XMLNode node, SVGState state) {
+        if (!node.GetLocalName().Equals("g") || node.GetChildren().Count > 0) {
+            return false;
+        }
+        SVGFilter filter = FilterOf(state);
+        return filter != null && filter.userSpace;
+    }
+
+    // Makes what an element drew, the paths since before, a group that its
+    // filter draws.
+    private void AddFilter(SVGState state, int before, List<SVGPath> unpainted) {
+        SVGFilter filter = FilterOf(state);
+        if (filter == null) {
+            return;
+        }
+        List<SVGPath> paths = image.paths;
+        List<SVGPath> group = paths.GetRange(before, paths.Count - before);
+        image.clipShapes.AddRange(group);
+        SVGPath path = SVGImage.NewGroup(group);
+        path.choices = state.choices;
+        path.clips = state.clips;
+        path.isolated = blended;
+        path.filter = new SVGElementFilter(filter, state.matrix, state.viewport);
+        path.filter.unpainted = unpainted;
+        CountOperations(filter.steps.Count + ClipOperations(state.clips));
+        paths.RemoveRange(before, paths.Count - before);
+        paths.Add(path);
+    }
+}
+
 public partial class SVGImage {
+    // Of what the filters of the elements draw, each found once
+    private Dictionary<SVGElementFilter, SVGBox> filterExtents = null;
+
     // The most pixels of what one filter blurs: a larger one has larger pixels.
     private const int MAX_FILTER_PIXELS = 2000000;
     // A pixel is an eighth of the blur, in points, but not less than the first
@@ -264,39 +442,25 @@ public partial class SVGImage {
     // image, in points
     private const double MAX_FILTER_REACH = 2000.0;
 
-    // Makes what an element drew, the paths since before, a group that its
-    // filter draws.
-    private void AddFilter(SVGState state, SVGStyleSheet rules, int before) {
-        SVGFilter filter = FilterOf(state, rules);
-        if (filter == null) {
-            return;
-        }
-        List<SVGPath> group = paths.GetRange(before, paths.Count - before);
-        clipShapes.AddRange(group);
-        SVGPath path = NewGroup(group);
-        path.choices = state.choices;
-        path.clips = state.clips;
-        path.isolated = blended;
-        path.filter = new SVGElementFilter(filter, state.matrix, state.viewport);
-        CountOperations(filter.steps.Count + ClipOperations(state.clips));
-        paths.RemoveRange(before, paths.Count - before);
-        paths.Add(path);
-    }
-
     // Returns the box of the paths taken by the matrix, with their strokes or
     // without.
-    private static SVGBox Extent(List<SVGPath> paths, double[] m, bool strokes) {
+    internal SVGBox Extent(List<SVGPath> paths, double[] m, bool strokes) {
         SVGBox box = SVGBox.NONE;
         foreach (SVGPath path in paths) {
-            if (path.group != null) {
-                box = box.With(Extent(path.group, m, strokes));
+            if (path.outside && !strokes) {
                 continue;
             }
+            if (path.group != null) {
+                box = box.With((strokes && path.filter != null)
+                        ? FilteredExtent(path, m) : Extent(path.group, m, strokes));
+                continue;
+            }
+            filterWork += 1 + path.operations.Count;
             double width = 0.0;
             if (path.stroke != Color.transparent) {
                 width = (double) path.strokeWidth/2.0;
                 if (path.lineJoin == JoinStyle.MITER) {
-                    width = width*Math.Max(1.0, (double) path.miterLimit);
+                    width = width*SVGBox.Most(1.0, (double) path.miterLimit);
                 }
             }
             List<PathOp> operations = path.operations;
@@ -304,15 +468,16 @@ public partial class SVGImage {
                 List<PathOp> corners = new List<PathOp>();
                 width = 0.0;
                 foreach (SVGText.Run run in path.text.runs) {
-                    if (SVGText.Text(run).Length == 0 || !(run.fontSize > 0f)) {
-                        continue;
+                    if (run.font == null || SVGText.Text(run).Length == 0 || !(run.fontSize > 0f)) {
+                        continue;   // The fonts are not known while the SVG is read
                     }
                     foreach (float[] p in run.Corners(run.font.GetAscent(run.fontSize),
                             run.font.GetDescent(run.fontSize))) {
                         corners.Add(new PathOp('L', p[0], p[1]));
                     }
                     if (run.stroke != Color.transparent) {
-                        width = Math.Max(width, (double) run.strokeWidth*4.0/2.0);     // The miter limit unless given
+                        // The miter limit unless given
+                        width = SVGBox.Most(width, (double) run.strokeWidth*4.0/2.0);
                     }
                 }
                 Transform(path.text.matrix, corners);
@@ -321,12 +486,7 @@ public partial class SVGImage {
             }
             List<PathOp> moved = new List<PathOp>(operations.Count);
             foreach (PathOp op in operations) {
-                PathOp copy = new PathOp(op.cmd, op.x, op.y);
-                copy.x1 = op.x1;
-                copy.y1 = op.y1;
-                copy.x2 = op.x2;
-                copy.y2 = op.y2;
-                moved.Add(copy);
+                moved.Add(op.Copy());
             }
             Transform(m, moved);
             double x0;
@@ -342,6 +502,18 @@ public partial class SVGImage {
             }
         }
         return box;
+    }
+
+    // Returns true when there is a text in the paths.
+    private static bool HasText(List<SVGPath> paths) {
+        if (paths != null) {
+            foreach (SVGPath path in paths) {
+                if (path.text != null || HasText(path.group)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     // Returns true when nothing of what the paths draw is see-through.
@@ -406,7 +578,7 @@ public partial class SVGImage {
     private static bool AreOneColor(List<SVGPath> paths, ref int found) {
         foreach (SVGPath path in paths) {
             bool ok = true;
-            if (path.filter != null && path.filter.recolor != null) {
+            if (path.filter != null) {
                 ok = false;
             } else if (path.group != null) {
                 ok = AreOneColor(path.group, ref found);
@@ -438,51 +610,52 @@ public partial class SVGImage {
             return null;
         }
         List<SVGFilterPart> parts = new List<SVGFilterPart>();
-        SVGBox bounds = Extent(path.group, inverse, false);
-        if (bounds.x0 > bounds.x1) {
-            return parts;   // Nothing is drawn
-        }
         SVGFilter filter = element.filter;
+        if (filter.steps.Count == 0) {
+            return parts;   // A filter of nothing draws nothing
+        }
+        SVGBox bounds = Extent(path.group, inverse, false).With(Extent(element.unpainted, inverse, false));
+        if (bounds.x0 > bounds.x1) {
+            if (!filter.userSpace) {
+                return parts;   // Nothing is drawn
+            }
+            bounds = new SVGBox(0.0, 0.0, 0.0, 0.0);
+        }
         double width = bounds.x1 - bounds.x0;
         double height = bounds.y1 - bounds.y0;
+        element.width = width;
+        element.height = height;
         SVGBox source = Extent(path.group, inverse, true);
         SVGBox visible = new SVGBox(-MAX_FILTER_REACH, -MAX_FILTER_REACH, 14400.0, 14400.0);
         if (!inTile && this.w > 0f && this.h > 0f) {
             visible = new SVGBox(0.0, 0.0, (double) this.w, (double) this.h).Wider(MAX_FILTER_REACH, MAX_FILTER_REACH);
         }
-        SVGBox region = visible.Around(inverse);
-        if (!filter.unbounded) {
-            double x;
-            double y;
-            double w;
-            double h;
-            if (filter.userSpace) {
-                double[] view = element.viewport;
-                x = ViewportLength(filter.x, view[0], -0.1*view[0]);
-                y = ViewportLength(filter.y, view[1], -0.1*view[1]);
-                w = ViewportLength(filter.w, view[0], 1.2*view[0]);
-                h = ViewportLength(filter.h, view[1], 1.2*view[1]);
-            } else {
-                if (!(width > 0.0 && height > 0.0)) {
-                    return null;
-                }
-                x = bounds.x0 + width*SVGGradient.Fraction(filter.x, -0.1);
-                y = bounds.y0 + height*SVGGradient.Fraction(filter.y, -0.1);
-                w = width*SVGGradient.Fraction(filter.w, 1.2);
-                h = height*SVGGradient.Fraction(filter.h, 1.2);
-            }
-            if (!(w > 0.0 && h > 0.0)) {
-                return null;
-            }
-            region = region.Within(new SVGBox(x, y, x + w, y + h));
+        SVGBox whole;
+        if (!filter.RegionOf(element, bounds, out whole)) {
+            return parts;   // One of no size draws nothing
         }
-        List<SVGLayer> layers = filter.Layers(width, height);
+        SVGBox region = whole.Within(visible.Around(inverse));
+        bool opaque = AreOpaque(path.group);
+        bool exact;
+        bool mixes;
+        List<SVGLayer> layers = filter.Layers(width, height, opaque, out exact, out mixes);
+        // A text stays one, though its shadow is then mixed with it in sRGB
+        if ((!exact || (mixes && !HasText(path.group))) && !noPixels) {
+            bool drawn;
+            bool spent;
+            SVGFilterPart part = PixelLayer(path, source, bounds, region, whole, out drawn, out spent);
+            if (spent || drawn) {
+                if (part != null) {
+                    parts.Add(part);
+                }
+                return parts;
+            }
+        }
         if (layers == null) {
             return null;
         }
         double across = SVGCurve.Distance(m[0], m[1]);  // Points in a unit
         double down = SVGCurve.Distance(m[2], m[3]);
-        bool opaque = AreOpaque(path.group);
         bool covered = false;   // By the element itself, drawn after the layer
         for (int i = layers.Count - 1; i >= 0; i--) {
             SVGLayer layer = layers[i];
@@ -530,6 +703,14 @@ public partial class SVGImage {
             if (moved.x0 < inside.x0 || moved.y0 < inside.y0 || moved.x1 > inside.x1 || moved.y1 > inside.y1) {
                 part.region = region.Operations(m);
             }
+            if (noPixels && !part.graphic) {
+                double[] one = new double[20];
+                one[4] = (double) ((part.color >> 16) & 0xFF)/255.0;
+                one[9] = (double) ((part.color >> 8) & 0xFF)/255.0;
+                one[14] = (double) (part.color & 0xFF)/255.0;
+                one[18] = 1.0;
+                part.flat = Recoloring(new SVGColorStep[] {new SVGColorStep(one, null, false)});
+            }
             covered = covered || (part.graphic && dx == 0.0 && dy == 0.0 && alpha == 1.0 && part.cut == 0
                     && part.blend == null);
             parts.Add(part);
@@ -539,6 +720,157 @@ public partial class SVGImage {
             parts[0].blend = null;      // There is nothing under it
         }
         return parts;
+    }
+
+    // Draws all of the filter as a picture, for one whose layers are not what it
+    // is. Sets drawn to false when it cannot, as with a JPEG, which is not
+    // decoded, and returns no part for a filter that draws nothing.
+    private SVGFilterPart PixelLayer(SVGPath path, SVGBox source, SVGBox bounds, SVGBox region, SVGBox whole,
+            out bool drawn, out bool spent) {
+        drawn = false;
+        spent = false;
+        SVGElementFilter element = path.filter;
+        double[] m = element.matrix;
+        double across = SVGCurve.Distance(m[0], m[1]);
+        double down = SVGCurve.Distance(m[2], m[3]);
+        SVGBox box = region.Within(element.filter.DrawnBox(element, bounds, source, 1.0/across, 1.0/down));
+        // The part of the element outside the region that a step moves or blurs into it
+        double x;
+        double y;
+        element.filter.SourceReach(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0, out x, out y);
+        if (x > 0.0 || y > 0.0) {
+            SVGBox around = box.Wider(x + 1.0/across, y + 1.0/down).Within(source);
+            if (!box.IsEmpty() && !around.IsEmpty()) {
+                box = box.With(around);
+            }
+        }
+        if (!inTile && this.w > 0f && this.h > 0f) {
+            // What is farther out of the image than it is large is not seen
+            SVGBox shown = new SVGBox(0.0, 0.0, (double) this.w, (double) this.h);
+            box = box.Within(shown.Wider(shown.x1, shown.y1).Around(SVGRaster.FiniteInverse(m)));
+        }
+        if (box.IsEmpty()) {
+            drawn = true;
+            return null;
+        }
+        int planes = 4*(3 + element.filter.steps.Count + Nesting(path.group));
+        SVGRaster raster = RasterOf(path, box, FILTER_PIXEL, 64L*planes + element.filter.Cost(), planes);
+        if (raster == null) {
+            return null;
+        }
+        if (element.filter.unbounded) {
+            whole = box;
+        }
+        ushort[][] plane = raster.Filtered(element, path.group, bounds, whole);
+        if (raster.spent) {
+            spent = true;
+            return null;
+        }
+        if (raster.unread) {
+            return null;
+        }
+        drawn = true;
+        ImageData data = (plane != null) ? raster.Picture(plane, Color.black) : null;
+        if (data == null) {
+            return null;
+        }
+        SVGFilterPart part = new SVGFilterPart();
+        part.picture = PictureOf(data, raster, box, m);
+        return part;
+    }
+
+    // Returns the picture where the box is that the raster is of.
+    private static SVGPicture PictureOf(ImageData data, SVGRaster raster, SVGBox box, double[] m) {
+        return new SVGPicture(data, SVGState.Multiply(m, new double[] {
+            (double) raster.width/raster.unit[0], 0.0, 0.0, (double) raster.height/raster.unit[1], box.x0, box.y0}));
+    }
+
+    // Returns the box, taken by the matrix, of what the filter of the path draws.
+    private SVGBox FilteredExtent(SVGPath path, double[] m) {
+        SVGElementFilter element = path.filter;
+        SVGBox region;
+        if (filterExtents == null) {
+            filterExtents = new Dictionary<SVGElementFilter, SVGBox>();
+        }
+        if (!filterExtents.TryGetValue(element, out region)) {  // Once, as filters can be in filters
+            region = DrawnRegion(path);
+            filterExtents[element] = region;
+        }
+        return region.IsEmpty() ? SVGBox.NONE : region.Around(SVGState.Multiply(m, element.matrix));
+    }
+
+    // Returns the box of what the filter of the path draws, in the user space of
+    // the element.
+    private SVGBox DrawnRegion(SVGPath path) {
+        SVGElementFilter element = path.filter;
+        SVGFilter filter = element.filter;
+        double[] inverse = SVGRaster.FiniteInverse(element.matrix);
+        if (inverse == null || filter.steps.Count == 0) {
+            return SVGBox.NONE;
+        }
+        SVGBox bounds = Extent(path.group, inverse, false).With(Extent(element.unpainted, inverse, false));
+        if (bounds.x0 > bounds.x1) {
+            if (!filter.userSpace) {
+                return SVGBox.NONE;
+            }
+            bounds = new SVGBox(0.0, 0.0, 0.0, 0.0);
+        }
+        SVGBox region;
+        if (!filter.RegionOf(element, bounds, out region)) {
+            return SVGBox.NONE;
+        }
+        if (filter.unbounded) {
+            region = filter.ListBox(element, bounds, Extent(path.group, inverse, true));
+        }
+        return region;
+    }
+
+    // A pixel of a filter that is drawn as pixels, in points.
+    private const double FILTER_PIXEL = 0.25;
+
+    // Returns how many groups are in one another in the paths, each of which has
+    // pixels of its own as it is drawn.
+    internal static int Nesting(List<SVGPath> paths) {
+        int deepest = 0;
+        if (paths != null) {
+            foreach (SVGPath path in paths) {
+                if (path.group != null) {
+                    deepest = Math.Max(deepest, 1 + Math.Max(Nesting(path.group), Nesting(path.mask)));
+                }
+            }
+        }
+        return deepest;
+    }
+
+    // The most pixels of channels that are kept at a time.
+    private const int MAX_LIVE_PIXELS = 64000000;
+
+    // Returns a raster for the box, in the user space of the filter of the path,
+    // or null for one of no size. The pixel is in points, and larger once there
+    // is much to draw, of a cost for each pixel, or many channels are kept, so
+    // that an image of many is drawn still.
+    internal SVGRaster RasterOf(SVGPath path, SVGBox box, double pixel, long cost, int channels) {
+        double[] m = path.filter.matrix;
+        double across = SVGCurve.Distance(m[0], m[1]);
+        double down = SVGCurve.Distance(m[2], m[3]);
+        double w = (box.x1 - box.x0)*across;
+        double h = (box.y1 - box.y0)*down;
+        long left = SVGRaster.MAX_WORK/10*9 - filterWork;
+        double most = (double) Math.Max(1024L, Math.Min(Math.Min((long) MAX_FILTER_PIXELS, left/cost),
+                (long) (MAX_LIVE_PIXELS/Math.Max(1, channels))));
+        pixel = SVGBox.Most(pixel, Math.Sqrt(w*h/most));
+        pixel = SVGBox.Most(pixel, SVGBox.Most(w, h)/most);
+        double[] inverse = SVGRaster.FiniteInverse(m);
+        if (inverse == null || !(w > 0.0 && h > 0.0) || double.IsInfinity(pixel)) {
+            return null;
+        }
+        double[] unit = {across/pixel, down/pixel};
+        SVGRaster raster = new SVGRaster(this, (int) Math.Ceiling(w/pixel), (int) Math.Ceiling(h/pixel),
+                SVGState.Multiply(new double[] {unit[0], 0.0, 0.0, unit[1], -box.x0*unit[0], -box.y0*unit[1]},
+                        inverse), 1.0/pixel);
+        raster.unit = unit;
+        raster.outerClips = SVGRaster.CountOf(path.clips);
+        return raster;
     }
 
     // Draws a layer that needs a picture, as the part. Returns false for one
@@ -551,10 +883,22 @@ public partial class SVGImage {
         double across = SVGCurve.Distance(m[0], m[1]);
         double down = SVGCurve.Distance(m[2], m[3]);
         SVGExtents extents = new SVGExtents(source, region, across, down);
-        if (extents.Of(plane).Within(region).IsEmpty()) {
+        SVGBox within = extents.Of(plane).Within(region);
+        filterWork += 64L*extents.boxes.Count;  // Though nothing may be drawn
+        if (within.IsEmpty()) {
             return false;
         }
         SVGBox box = extents.all.Within(region);
+        if (!region.Contains(source)) {
+            // What is outside the region and is blurred or moved into it is drawn too
+            double x;
+            double y;
+            path.filter.filter.SourceReach(path.filter.width, path.filter.height, out x, out y);
+            if (x > 0.0 || y > 0.0) {
+                box = extents.all.Within(region.Wider(x + 1.0/across, y + 1.0/down));
+                part.region = region.Operations(m);
+            }
+        }
         if (box.IsEmpty()) {
             return false;
         }
@@ -562,9 +906,7 @@ public partial class SVGImage {
         if (double.IsPositiveInfinity(pixel)) {
             pixel = 0.25;   // It is not blurred, but grown or put together
         }
-        pixel = Math.Max(MIN_FILTER_PIXEL, Math.Min(MAX_FILTER_PIXEL, pixel));
-        double w = (box.x1 - box.x0)*across;
-        double h = (box.y1 - box.y0)*down;
+        pixel = SVGBox.Most(MIN_FILTER_PIXEL, SVGBox.Least(MAX_FILTER_PIXEL, pixel));
         bool colored = layer.graphic;
         List<SVGPath> group = SVGRecoloring.Paths(part.recolor, path.group);
         if (colored) {
@@ -579,19 +921,14 @@ public partial class SVGImage {
         if (colored) {
             cost *= 4;
         }
-        long left = SVGRaster.MAX_WORK/10*9 - filterWork;
-        double most = (double) Math.Max(1024L, Math.Min((long) MAX_FILTER_PIXELS, left/cost));
-        pixel = Math.Max(pixel, Math.Sqrt(w*h/most));
-        pixel = Math.Max(pixel, Math.Max(w, h)/most);
-        if (!(w > 0.0 && h > 0.0) || double.IsInfinity(pixel)) {
+        int channels = extents.boxes.Count + 2 + Nesting(path.group);
+        if (colored) {
+            channels *= 4;
+        }
+        SVGRaster raster = RasterOf(path, box, pixel, cost, channels);
+        if (raster == null) {
             return false;
         }
-        double[] unit = {across/pixel, down/pixel};
-        SVGRaster raster = new SVGRaster(this, (int) Math.Ceiling(w/pixel), (int) Math.Ceiling(h/pixel),
-                SVGState.Multiply(new double[] {unit[0], 0.0, 0.0, unit[1], -box.x0*unit[0], -box.y0*unit[1]},
-                        SVGGradient.Inverse(m)), 1.0/pixel);
-        raster.unit = unit;
-        raster.outerClips = (path.clips == null) ? 0 : path.clips.Count;
         ushort[][] drawn = raster.DrawnPlane(plane, group, colored);
         if (raster.spent) {
             spent = true;
@@ -619,16 +956,60 @@ public partial class SVGImage {
             }
         }
         part.graphic = false;
-        part.picture = new SVGPicture(data, SVGState.Multiply(m, new double[] {
-            (double) raster.width/unit[0], 0.0, 0.0, (double) raster.height/unit[1], box.x0, box.y0}));
+        part.picture = PictureOf(data, raster, box, m);
         return true;
     }
 
     private const String TOO_MANY_FILTERS = "The shadows and the blurs of the SVG are too many to draw.";
 
+    // The work of a part of a filter that is drawn, for the forms and the masks
+    // that are written for it.
+    private const int FILTER_PART_COST = 8000;
+
+    // Draws what a filter draws in PDF/A-1, which has no transparency: the
+    // element, or else what is as sharp and as opaque as it, or else the element
+    // without its filter.
+    private void DrawOpaque(SVGPath path, List<SVGFilterPart> parts, Page page) {
+        foreach (SVGFilterPart part in parts) {
+            if (part.graphic && part.dx == 0.0 && part.dy == 0.0) {
+                DrawPaths(SVGRecoloring.Paths(part.recolor, path.group), page);
+                return;
+            }
+        }
+        bool drawn = parts.Count == 0;
+        foreach (SVGFilterPart part in parts) {
+            float[] matrix = {1f, 0f, 0f, 1f, (float) part.dx, (float) -part.dy};
+            if (part.picture != null || part.alpha < 0.999 || part.cut != 0 || !FastFloat.IsWritable(matrix[4])
+                    || !FastFloat.IsWritable(matrix[5]) || !ClipsAreWritable(path.clips, page)) {
+                continue;
+            }
+            drawn = true;
+            page.SaveGraphicsState();
+            Clip(path.clips, page);
+            page.Append(Page.MatrixOf(matrix));
+            page.Append(" cm\n");
+            int outer = outerClips;
+            outerClips = SVGRaster.CountOf(path.clips);
+            DrawPaths(SVGRecoloring.Paths(part.graphic ? part.recolor : part.flat, path.group), page);
+            outerClips = outer;
+            page.RestoreGraphicsState();
+        }
+        if (!drawn) {
+            DrawPaths(SVGRecoloring.Paths(Recoloring(path.filter.recolor), path.group), page);
+        }
+    }
+
+    // Fails the PDF for filters that are too much to draw. What was made since
+    // they were is not kept for another PDF.
+    private void FailFilters(Page page) {
+        page.pdf.Fail(new ArgumentException(TOO_MANY_FILTERS));
+        ForgetFilters();
+        filtered = new Dictionary<SVGPath, List<SVGFilterPart>>();
+        filterPictures = new Dictionary<String, ImageData>();
+    }
+
     // Draws an element with a filter: its layers, from the bottom. What is
-    // blurred is drawn once however many pages have the image. PDF/A-1 has no
-    // transparency, so there only the element is drawn.
+    // blurred is drawn once however many pages have the image.
     private void DrawFilter(SVGPath path, Page page) {
         if (filterWork > SVGRaster.MAX_WORK) {
             return;     // It failed: what is left is not worked through
@@ -637,7 +1018,7 @@ public partial class SVGImage {
         if (!filtered.TryGetValue(path, out parts)) {
             parts = FilterParts(path);
             if (filterWork > SVGRaster.MAX_WORK) {
-                page.pdf.Fail(new ArgumentException(TOO_MANY_FILTERS));
+                FailFilters(page);
                 return;
             }
             if (parts == null) {
@@ -649,21 +1030,19 @@ public partial class SVGImage {
             foreach (SVGFilterPart part in parts) {
                 if (part.graphic) {
                     SVGRecoloring.Paths(part.recolor, path.group);  // Counted, and made once for all pages
+                } else if (part.flat != null) {
+                    SVGRecoloring.Paths(part.flat, path.group);
                 }
+                filterWork += FILTER_PART_COST + 20*SVGReader.ClipOperations(path.clips);
             }
             if (filterWork > SVGRaster.MAX_WORK) {
-                page.pdf.Fail(new ArgumentException(TOO_MANY_FILTERS));
+                FailFilters(page);
                 return;
             }
             filtered[path] = parts;
         }
         if (page.pdf.IsPDFA1()) {
-            foreach (SVGFilterPart part in parts) {
-                if (part.graphic && part.dx == 0.0 && part.dy == 0.0) {
-                    DrawPaths(SVGRecoloring.Paths(part.recolor, path.group), page);
-                    return;
-                }
-            }
+            DrawOpaque(path, parts, page);
             return;
         }
         int uses = 0;
@@ -680,8 +1059,8 @@ public partial class SVGImage {
                 uses++;
                 own = true;
             }
-            dx = Math.Max(dx, Math.Abs(part.dx));
-            dy = Math.Max(dy, Math.Abs(part.dy));
+            dx = SVGBox.Most(dx, Math.Abs(part.dx));
+            dy = SVGBox.Most(dy, Math.Abs(part.dy));
             if (plain == null && part.IsPlain()) {
                 plain = part;
             }
@@ -712,7 +1091,7 @@ public partial class SVGImage {
         // The element is drawn once, in a form for all parts, as each filter in
         // it would double what is drawn otherwise, and once in each of its new
         // colors
-        PageForm shape = (uses > 0 && own) ? FormOf(path, null, box, page) : null;
+        PageForm shape = (uses > 0 && own) ? FormOf(path, null, box, dx, dy, page) : null;
         Dictionary<SVGRecoloring, PageForm> forms = new Dictionary<SVGRecoloring, PageForm>();
         foreach (SVGFilterPart part in parts) {
             if (uses == 0 && part.IsPlain()) {
@@ -721,22 +1100,42 @@ public partial class SVGImage {
             }
             PageForm form = shape;
             if (part.graphic && part.recolor != null && !forms.TryGetValue(part.recolor, out form)) {
-                form = FormOf(path, part.recolor, box, page);
+                form = FormOf(path, part.recolor, box, dx, dy, page);
                 forms[part.recolor] = form;
             }
             if (part.IsPlain()) {
+                bool clipped = SVGRaster.CountOf(path.clips) > outerClips && ClipsAreWritable(path.clips, page);
+                if (clipped) {
+                    page.SaveGraphicsState();
+                    Clip(path.clips, page);
+                }
                 page.DrawForm(form);
+                if (clipped) {
+                    page.RestoreGraphicsState();
+                }
             } else {
                 DrawFilterPart(path, part, form, shape, box, page);
             }
         }
     }
 
-    // Returns the form of the element in the colors.
-    private PageForm FormOf(SVGPath path, SVGRecoloring recolor, float[] box, Page page) {
+    // Returns the form of the element in the colors, without the clip paths of
+    // the element, which stay where they are when it is moved, and with what is
+    // moved into the image, by dx and dy at most, from outside it.
+    private PageForm FormOf(SVGPath path, SVGRecoloring recolor, float[] box, double dx, double dy, Page page) {
+        int clips = outerClips;
+        float across = reachX;
+        float down = reachY;
+        outerClips = SVGRaster.CountOf(path.clips);
+        reachX += (float) Math.Ceiling(dx);
+        reachY += (float) Math.Ceiling(dy);
         page.BeginForm();
         DrawPaths(SVGRecoloring.Paths(recolor, path.group), page);
-        return page.EndForm(box, SVGBlend.GroupSpace(path.isolated));
+        PageForm form = page.EndForm(box, SVGBlend.GroupSpace(path.isolated));
+        outerClips = clips;
+        reachX = across;
+        reachY = down;
+        return form;
     }
 
     // Draws a part of a filter that is not the element as it is. The group is
@@ -779,6 +1178,12 @@ public partial class SVGImage {
             SVGPath drawn = new SVGPath();
             drawn.operations = new SVGBox(0.0, 0.0, 1.0, 1.0).Operations(part.picture.matrix);
             drawn.clips = path.clips;
+            if (part.region != null) {
+                SVGPath cut = new SVGPath();
+                cut.operations = part.region;
+                drawn.clips = (path.clips == null) ? new List<SVGPath>() : new List<SVGPath>(path.clips);
+                drawn.clips.Add(cut);
+            }
             drawn.picture = part.picture;
             DrawPicture(drawn, page);
             return;
@@ -790,9 +1195,9 @@ public partial class SVGImage {
             }
         }
         page.SaveGraphicsState();
-        Clip(path, page);
+        Clip(path.clips, page);
         if (part.region != null) {
-            AppendClosed(part.region, page);
+            AppendPath(page, part.region, true);
             page.ClipPath();
         }
         if (part.dx != 0.0 || part.dy != 0.0) {

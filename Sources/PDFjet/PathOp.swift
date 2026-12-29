@@ -7,19 +7,27 @@
 import Foundation
 
 /// A single path operation: a command and its points.
-class PathOp {
-    var cmd: Character
+///
+/// Its fields are read millions of times to find the boxes of what filters draw, each
+/// alone, and so without the checks that no other access to them is under way.
+final class PathOp {
+    @exclusivity(unchecked) var cmd: Character {
+        didSet {
+            code = cmd.asciiValue ?? 0
+        }
+    }
+    @exclusivity(unchecked) private(set) var code: UInt8   // The command, which compares faster
     // The SVG command it was made from, in upper case, as a smooth curve needs it
     var from: Character = " "
     var x1q: Float = 0.0    // Original quadratic control
     var y1q: Float = 0.0    // point coordinates
 
-    var x1: Float = 0.0     // Control point x1
-    var y1: Float = 0.0     // Control point y1
-    var x2: Float = 0.0     // Control point x2
-    var y2: Float = 0.0     // Control point y2
-    var x: Float = 0.0      // Initial point x
-    var y: Float = 0.0      // Initial point y
+    @exclusivity(unchecked) var x1: Float = 0.0     // Control point x1
+    @exclusivity(unchecked) var y1: Float = 0.0     // Control point y1
+    @exclusivity(unchecked) var x2: Float = 0.0     // Control point x2
+    @exclusivity(unchecked) var y2: Float = 0.0     // Control point y2
+    @exclusivity(unchecked) var x: Float = 0.0      // Initial point x
+    @exclusivity(unchecked) var y: Float = 0.0      // Initial point y
     // Not a vertex of the path data, where a marker goes: a point inside an
     // elliptical arc, which is drawn in pieces, or the moveto that a command
     // after Z starts with, at the vertex the Z ends at.
@@ -28,11 +36,13 @@ class PathOp {
 
     init(_ cmd: Character) {
         self.cmd = cmd
+        self.code = cmd.asciiValue ?? 0
         self.args = [String]()
     }
 
     init(_ cmd: Character, _ x: Float, _ y: Float) {
         self.cmd = cmd
+        self.code = cmd.asciiValue ?? 0
         self.x = x
         self.y = y
         self.args = [String]()

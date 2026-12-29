@@ -16,7 +16,33 @@ import Testing
     // What the image draws, without the miter limit that is set around an
     // image that strokes, which theMiterLimitOfAStrokeIsWritten checks.
     static func withoutMiterLimit(_ content: String) -> String {
+        let content = uncut(content)
         return content.hasPrefix("q\n4 M\n") ? String(content.dropFirst(6).dropLast(2)) : content
+    }
+
+    // Returns the content without the clip to the size of the image.
+    static func uncut(_ content: String) -> String {
+        let miter = "q\n4 M\n"
+        let inMiter = content.hasPrefix(miter)
+        let before = inMiter ? miter : ""
+        let rest = content.dropFirst(before.count)
+        guard rest.hasPrefix("q\n0 792 m\n"), let end = rest.range(of: "W\nn\n"),
+                // With h it is a viewport in the image
+                rest[..<end.lowerBound].filter({ $0 == "\n" }).count == 5 else {
+            return content
+        }
+        let drawn = rest[end.upperBound...]
+        guard var last = drawn.range(of: "Q\n", options: .backwards) else {
+            return content
+        }
+        if inMiter {
+            last = drawn.range(of: "Q\n", options: .backwards, range: drawn.startIndex..<last.lowerBound)!
+        }
+        return before + drawn[..<last.lowerBound] + drawn[last.upperBound...]
+    }
+
+    private func drawUncut(_ svg: String, sourceLocation: SourceLocation = #_sourceLocation) throws -> String {
+        return SVGImageTests.uncut(try drawAsItIs(svg, sourceLocation: sourceLocation))
     }
 
     private func draw(_ svg: String, sourceLocation: SourceLocation = #_sourceLocation) throws -> String {
@@ -331,8 +357,8 @@ import Testing
     @Test func aGroupGivesItsPathsItsColorsAndWidthUnlessTheyHaveTheirOwn() throws {
         let content = try draw("<svg width=\"100\" height=\"100\"><g fill=\"red\" stroke=\"blue\" stroke-width=\"2\">"
                 + "<path d=\"M10 10 H90 V90 Z\"/><path d=\"M10 10 H50 V50 Z\" fill=\"green\" stroke-width=\"4\"/></g></svg>")
-        let want = "1 0 0 rg\n10 782 m\n90 782 l\n90 702 l\nf\n0 0 1 RG\n2 w\n10 782 m\n90 782 l\n90 702 l\nh\nS\n"
-                + "0 0.5 0 rg\n10 782 m\n50 782 l\n50 742 l\nf\n4 w\n10 782 m\n50 782 l\n50 742 l\nh\nS\n"
+        let want = "1 0 0 rg\n0 0 1 RG\n2 w\n10 782 m\n90 782 l\n90 702 l\nh\nB\n"
+                + "0 0.5 0 rg\n4 w\n10 782 m\n50 782 l\n50 742 l\nh\nB\n"
         #expect(content == want, "\(content)")
     }
 
@@ -413,7 +439,8 @@ import Testing
             ("<polygon points=\"10 10 20 20 10 20 5\" fill=\"none\" stroke=\"red\"/>",
                 "1 0 0 RG\n1 w\n10 782 m\n20 772 l\n10 772 l\nh\nS\n"),
             // Shapes of no size draw nothing.
-            ("<rect width=\"0\" height=\"10\"/><circle r=\"0\"/><ellipse rx=\"5\"/><polygon points=\"1 2\"/><line/>",
+            ("<rect width=\"0\" height=\"10\"/><circle r=\"0\"/><ellipse rx=\"5\" ry=\"0\"/>"
+                    + "<polygon points=\"1 2\"/><line/>",
                     ""),
         ]
         for (shape, want) in shapes {
@@ -435,8 +462,9 @@ import Testing
             $0.hasSuffix(" rg") || $0.hasSuffix(" RG") || $0.hasSuffix(" w")
         }
         // The rules are applied in the order of the style sheet, whatever the
-        // order of the classes; .green is in no g, and a :hover is left out.
-        let want = "1 0 0 rg|0 0 1 rg|1 1 0 rg|1 0 0 RG|3 w|0 0 0 rg"
+        // order of the classes, and one that is !important wins over the style;
+        // .green is in no g, and a :hover is left out.
+        let want = "1 0 0 rg|0 0 1 rg|1 0 0 RG|3 w|0 0 0 rg"
         #expect(fills.joined(separator: "|") == want, "\(content)")
     }
 
@@ -451,6 +479,8 @@ import Testing
             ("fill=\"currentColor\"", "0 0 0 rg"),
             ("fill=\"url(#gradient) red\"", "1 0 0 rg"),
             ("fill=\"unknown\"", "0 0 0 rg"),
+            ("fill=\"#zzzzzz\"", "0 0 0 rg"),
+            ("fill=\"var(--none, var(--none, red))\"", "1 0 0 rg"),
             ("fill=\"rgb(nan, 0, 0)\"", "0 0 0 rg"),   // Not a number: as if not given
             ("fill=\"rgb(inf, 0, 0)\"", "0 0 0 rg"),
             ("style=\"fill: currentColor; color: #0000ff\"", "0 0 1 rg"),
@@ -464,9 +494,6 @@ import Testing
         let content = try draw("<svg width=\"100\" height=\"100\" fill=\"currentColor\"><g color=\"red\">"
                 + "<path d=\"M0 0 L10 0 L10 10 Z\"/></g></svg>")
         #expect(content.hasPrefix("1 0 0 rg\n"), "\(content)")
-        #expect(throws: (any Error).self) {
-            _ = try image("<svg><path d=\"M0 0 L1 1\" fill=\"#zzzzzz\"/></svg>")
-        }
     }
 
     @Test func theEvenOddRuleFillsWithFStar() throws {
@@ -526,7 +553,8 @@ import Testing
             ("xMaxYMax meet", "100 792 m\n200 692 l\n"),
             ("defer xMidYMid", "50 792 m\n150 692 l\n"),
             ("xMidYMin slice", "20 w\n0 792 m\n200 592 l\n"),    // Covers it, from the top
-            ("none", "0 792 m\n200 692 l\n"),
+            // The pen of the stroke is as much wider than it is high as the image
+            ("none", "14.14 w\nq\n1.41421 0 0 0.70711 0 231.97 cm\n0 792 m\n141.42 650.58 l\nS\nQ\n"),
         ]
         for (aspect, want) in aspects {
             let content = try draw("<svg width=\"200\" height=\"100\" viewBox=\"0 0 10 10\" preserveAspectRatio=\""
@@ -604,10 +632,10 @@ import Testing
         svgImage.drawOn(page)
         #expect(svgImage.paths.count == 6)
         // Drawn at 0, 0: every shape but the line, which has no inside, is
-        // filled with the even-odd rule; the first in a graphics state of its
+        // filled with the even-odd rule; the first is in a group, for its
         // opacity. The slice draws past the size of the image, which cuts it
         // off.
-        let content = try draw(
+        let content = try drawAsItIs(
                 "<svg width=\"100\" height=\"50\" viewBox=\"0 0 200 100\" preserveAspectRatio=\"xMinYMax slice\">"
                 + "<style>.a{fill:rgb(10%,20,30);stroke:currentColor;stroke-width:2px} .b{opacity:.5}</style>"
                 + "<g transform=\"translate(10,5) rotate(30 5 5) skewX(10)\" color=\"blue\" class=\"a\" fill-rule=\"evenodd\">"
@@ -616,9 +644,10 @@ import Testing
                 + "<line x1=\"0\" y1=\"40\" x2=\"90\" y2=\"45\" stroke-linejoin=\"bevel\"/>"
                 + "<polyline points=\"0,50 10,60 20,50\"/><polygon points=\"30 50 40 60 50 50\"/></g>"
                 + "<defs><path d=\"M0 0 L5 5\"/></defs><g display=\"none\"><rect width=\"5\" height=\"5\"/></g></svg>")
-        #expect(content.components(separatedBy: "\nf*\n").count - 1 == 5, "\(content)")
-        #expect(content.hasPrefix("q\n0 792 m\n100 792 l\n100 742 l\n0 742 l\nW\nn\n"
-                + "q\n/GS1 gs\n0.1 0.08 0.12 rg\n8.4 788.21 m\n17.93 782.71 l\n"), "\(content)")
+        #expect(content.components(separatedBy: "\nf*\n").count
+                + content.components(separatedBy: "\nB*\n").count - 2 == 4, "\(content)")
+        #expect(content.contains("q\n0 792 m\n100 792 l\n100 742 l\n0 742 l\nW\nn\n"
+                + "q\n/GS1 gs\n/Fm"), "\(content)")
     }
 
     private func curves(_ content: String) -> Int {
@@ -636,20 +665,16 @@ import Testing
         }
     }
 
-    @Test func refusesPathDataWithANumberThatIsNotOne() {
-        // The numbers the fuzzers made of path data: refused in words, in the
-        // four ports, as Swift already did (found by the fuzz replay, 8
-        // October 2026). And the numbers one language reads and the others do
-        // not, refused by SVG's grammar in the four (the review of 9 October
-        // 2026): Float(_:) reads 0x1p3.
+    @Test func drawsPathDataUpToANumberThatIsNotOne() throws {
+        // The numbers the fuzzers made of path data: drawn up to them, in the
+        // four ports, where Java and C# failed with an error (found by the
+        // fuzz replay, 8 October 2026). And the numbers one language reads and
+        // the others do not, left out by SVG's grammar in the four (the review
+        // of 9 October 2026): Float(_:) reads 0x1p3.
         for number in ["-.", ".", "2.@5", "1d775", "1e40", "-1e40", "0x1p3", "1_0", "1f", "1e"] {
-            let svg = "<svg width=\"100\" height=\"100\"><path d=\"M 0 0 L \(number) 5\"/></svg>"
-            do {
-                _ = try image(svg)
-                Issue.record("\(number): no error")
-            } catch {
-                #expect("\(error)".lowercased().contains("invalid path data"), "\(number): \(error)")
-            }
+            let content = try draw(
+                    "<svg width=\"100\" height=\"100\"><path d=\"M 0 0 L 9 0 9 9 \(number) 5\"/></svg>")
+            #expect(content == "0 0 0 rg\n0 792 m\n9 792 l\n9 783 l\nf\n", "\(number) draws \(content)")
         }
     }
 
@@ -811,7 +836,7 @@ import Testing
         // Turned 90 degrees down the path and twice the size, for the stroke
         // width: from 10, 48 to 8, 52.
         #expect(content.contains(
-                "S\nq\n10 744 m\n10 736 l\n2 736 l\n2 744 l\nh\nW\nn\n10 744 m\n10 740 l\n8 740 l\n8 744 l\nf\nQ\n"),
+                "B\nq\n10 744 m\n10 736 l\n2 736 l\n2 744 l\nh\nW\nn\n10 744 m\n10 740 l\n8 740 l\n8 744 l\nf\nQ\n"),
                 "\(content)")
     }
 
@@ -1039,11 +1064,17 @@ import Testing
         content = try draw(
                 "<svg width=\"100\" height=\"100\"><defs><text id=\"t\" y=\"20\">Hi</text></defs><clipPath id=\"c\"><use href=\"#t\" x=\"5\"/></clipPath><rect width=\"50\" height=\"50\" clip-path=\"url(#c)\"/></svg>")
         #expect(content.contains("1 0 0 1 5 772 Tm\n"), "\(content)")
-        // Shapes and texts: a PDF cannot have them in one path, and the shapes stay.
-        content = try draw(
-                "<svg width=\"100\" height=\"100\"><clipPath id=\"c\"><text y=\"20\">Hi</text><rect width=\"5\" height=\"5\"/></clipPath><rect width=\"50\" height=\"50\" clip-path=\"url(#c)\"/></svg>")
-        #expect(!content.contains(" Tr\n"), "\(content)")
-        #expect(content.contains("h\nW\nn\n"), "\(content)")
+        // Shapes and texts: a PDF cannot have them in one path, and a mask draws them.
+        let both = "<clipPath id=\"c\"><text y=\"20\">Hi</text><rect width=\"5\" height=\"5\"/></clipPath>"
+                + "<rect width=\"50\" height=\"50\" clip-path=\"url(#c)\"/>"
+        var pdf: String
+        (content, pdf) = try SVGMaskTests().maskPDF(both)
+        let forms = SVGMaskTests().forms(pdf)
+        #expect(!content.contains("W\n") && content.contains("/SM"), "\(content)")
+        #expect(forms.count == 2 && forms[0].contains("BT\n") && forms[0].contains("787 l\nf\n"), "\(forms)")
+        // PDF/A-1 has none, and there the shapes stay
+        (content, pdf) = try SVGMaskTests().maskPDF(both, Compliance.PDF_A_1A)
+        #expect(!content.contains(" Tr\n") && content.contains("h\nW\nn\n"), "\(content)")
         // With no glyph it clips all away; out of the range of a PDF nothing is drawn.
         for text in ["<text y=\"20\"> </text>", "<text y=\"20\" font-size=\"0\">Hi</text>",
                 "<text y=\"20\" display=\"none\">Hi</text>", "<text y=\"20\" visibility=\"hidden\">Hi</text>",
@@ -1263,6 +1294,16 @@ import Testing
         return TestSupport.content(page)
     }
 
+    @Test func aTextWithALanguageFades() throws {
+        for svg in [
+            ##"<text y="20" opacity="0.5">a<tspan systemLanguage="en">b</tspan></text>"##,
+            ##"<g opacity="0.5"><text y="20">a<tspan systemLanguage="en">b</tspan></text></g>"##,
+        ] {
+            let content = try drawInLanguage(##"<svg width="100" height="50">"## + svg + "</svg>", "en")
+            #expect(content.contains(" gs\n"), "\(svg): \(content)")
+        }
+    }
+
     @Test func aSwitchHonorsTheSystemLanguage() throws {
         let svg =
                 "<svg width=\"100\" height=\"100\"><switch><rect width=\"5\" height=\"5\" systemLanguage=\"de, fr-CA\" fill=\"red\"/><rect width=\"5\" height=\"5\" systemLanguage=\"\" fill=\"lime\"/><g systemLanguage=\"EN-gb\"><rect width=\"5\" height=\"5\" fill=\"blue\"/></g><rect width=\"5\" height=\"5\" fill=\"black\"/></switch></svg>"
@@ -1430,77 +1471,77 @@ import Testing
         do {
             let content = try draw(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"red\" stroke=\"blue\" /></svg>")
-            #expect(content.contains("f\n0 0 1 RG\n"), "\(content)")
+            #expect(content.hasSuffix("h\nB\n"), "\(content)")
         }
         do {
             let content = try draw(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"red\" stroke=\"blue\" paint-order=\"fill stroke\"/></svg>")
-            #expect(content.contains("f\n0 0 1 RG\n"), "\(content)")
+            #expect(content.hasSuffix("h\nB\n"), "\(content)")
         }
         do {
             let content = try draw(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"red\" stroke=\"blue\" paint-order=\"normal\"/></svg>")
-            #expect(content.contains("f\n0 0 1 RG\n"), "\(content)")
+            #expect(content.hasSuffix("h\nB\n"), "\(content)")
         }
     }
 
     @Test func theMiterLimitOfAStrokeIsWritten() throws {
         do {
-            let content = try drawAsItIs(
+            let content = try drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" /></svg>")
             #expect(content.hasPrefix("q\n4 M\n1 0 0 RG\n"), "\(content)")
         }
         do {
-            let content = try drawAsItIs(
+            let content = try drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"2.5\"/></svg>")
             #expect(content.hasPrefix("q\n2.5 M\n"), "\(content)")
         }
         do {
-            let content = try drawAsItIs(
+            let content = try drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" style=\"stroke-miterlimit:1\"/></svg>")
             #expect(content.hasPrefix("q\n1 M\n"), "\(content)")
         }
         do {
-            let content = try drawAsItIs(
+            let content = try drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"10\"/></svg>")
             #expect(content.hasPrefix("q\n10 M\n"), "\(content)")
         }
         do {
-            let content = try drawAsItIs(
+            let content = try drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"0.5\"/></svg>")
             #expect(content.hasPrefix("q\n4 M\n1 0 0 RG\n"), "\(content)")
         }
         do {
-            let content = try drawAsItIs(
+            let content = try drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-miterlimit=\"1e30\"/></svg>")
             #expect(content.hasPrefix("q\n4 M\n1 0 0 RG\n"), "\(content)")
         }
         do {
-            let content = try drawAsItIs(
+            let content = try drawUncut(
                     "<svg width=\"100\" height=\"100\"><g fill=\"none\" stroke=\"red\"><path d=\"M0 0 L10 0 L10 10 Z\"/><path d=\"M0 0 L9 0 L9 9 Z\"/></g></svg>")
             #expect(content.components(separatedBy: " M\n").count - 1 == 1, "\(content)")
         }
         do {
-            let content = try drawAsItIs(
+            let content = try drawUncut(
                     "<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\" fill=\"none\" stroke=\"red\" stroke-linejoin=\"round\"/></svg>")
             #expect(!content.contains(" M\n"), "\(content)")
         }
         do {
-            let content = try drawAsItIs("<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\"/></svg>")
+            let content = try drawUncut("<svg width=\"100\" height=\"100\"><path d=\"M0 0 L10 0 L10 10 Z\"/></svg>")
             #expect(!content.contains(" M\n"), "\(content)")
         }
         do {
-            let content = try drawAsItIs(
+            let content = try drawUncut(
                     "<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\" stroke=\"red\">a</text></svg>")
             #expect(content.hasPrefix("q\n4 M\n"), "\(content)")
         }
         do {
-            let content = try drawAsItIs(
+            let content = try drawUncut(
                     "<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\" stroke=\"red\" stroke-miterlimit=\"3\">a</text></svg>")
             #expect(content.contains("3 M\n"), "\(content)")
         }
         do {
-            let content = try drawAsItIs("<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\">a</text></svg>")
+            let content = try drawUncut("<svg width=\"100\" height=\"100\"><text x=\"1\" y=\"50\">a</text></svg>")
             #expect(!content.contains(" M\n"), "\(content)")
         }
     }
@@ -1892,13 +1933,13 @@ import Testing
     // it: 40, a weight of 700. The order of elementState: the presentation
     // attributes, then the style attribute.
     @Test func inheritIsOfTheParent() throws {
-        var state = SVGState()
+        let state = SVGState()
         state.parentFontSize = 16.0
         state.parentFontWeight = 400
-        try state.setProperty("font-size", "40")
-        try state.setProperty("font-weight", "bold")
-        try state.setProperty("font-size", "inherit")
-        try state.setProperty("font-weight", "inherit")
+        state.setProperty("font-size", "40")
+        state.setProperty("font-weight", "bold")
+        state.setProperty("font-size", "inherit")
+        state.setProperty("font-weight", "inherit")
         #expect(state.fontSize == 16.0 && state.fontWeight == 400, "\(state.fontSize) \(state.fontWeight)")
         #expect(try content(
                 "<svg viewBox=\"0 0 100 100\" width=\"100\" height=\"100\"><g font-size=\"16\"><text font-size=\"40\" style=\"font-size:inherit\" x=\"1\" y=\"50\">a</text></g></svg>").contains(" 16 Tf"))

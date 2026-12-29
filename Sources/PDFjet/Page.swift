@@ -100,6 +100,7 @@ public class Page {
     // raised by, past the names it holds, and the resources drawn with
     final var resourceBase = 0
     private var readResources = [ReadResource]()
+    private var readNames = Set<String>()       // Those of the readResources
     final var form: FormDrawing?    // The form being drawn, or nil
     internal var objNumber = 0
     internal var renderingMode = 0
@@ -289,9 +290,16 @@ public class Page {
         // once for the pages of the same objects.
         restoreGraphicsState()
         checkBalanced()
+        var categories = [String]()     // In their order, each of them added to the page once
+        var entries = [String: [(name: String, value: [String])]]()
         for resource in readResources {
-            let value = addReadResource(resource, &objects)
-            pageObj!.addResourceEntry(resource.category, resource.name, value, &objects)
+            if entries[resource.category] == nil {
+                categories.append(resource.category)
+            }
+            entries[resource.category, default: []].append((resource.name, addReadResource(resource, &objects)))
+        }
+        for category in categories {
+            pageObj!.addResourceEntries(category, entries[category]!, &objects)
         }
         if !pageObj!.wrapContents(Array("q\n".utf8), Array("Q\n".utf8) + self.buf, &objects) {
             pdf.fail("The /Contents of the page is not a stream or an array of streams: nothing can be drawn on it.")
@@ -402,11 +410,11 @@ public class Page {
     // else for the page that was read.
     private func keepResource(_ resource: ReadResource) {
         if let form = form {
-            if !form.resources.contains(where: { $0.name == resource.name }) {
+            if form.names.insert(resource.name).inserted {
                 form.resources.append(resource)
             }
         } else if pageObj != nil {
-            if !readResources.contains(where: { $0.name == resource.name }) {
+            if readNames.insert(resource.name).inserted {
                 readResources.append(resource)
             }
         }
@@ -928,7 +936,7 @@ public class Page {
             }
             var offsets: [Int]? = nil
             if hasMarks && font.gpos != nil {
-                offsets = markOffsets(font, codePoints, gids)
+                offsets = Page.markOffsets(font, codePoints, gids)
             } else if mirrored == nil && joiners == nil && runEdge == nil && !hasNotdef {
                 for gid in gids {
                     appendGlyph(font, gid)
@@ -1281,7 +1289,7 @@ public class Page {
     // like a Thai tone mark above an upper vowel, goes on that mark instead.
     // The marks of a letter are taken in logical order, sorted as HarfBuzz
     // sorts them, so a fatha goes above a shadda whichever was typed first.
-    private func markOffsets(_ font: Font, _ codePoints: [Int], _ gids: [Int]) -> [Int] {
+    static func markOffsets(_ font: Font, _ codePoints: [Int], _ gids: [Int]) -> [Int] {
         let n = gids.count
         // Where each glyph is drawn before it is moved, in font units.
         var x = [Int](repeating: 0, count: n)
@@ -1345,7 +1353,7 @@ public class Page {
     // order as they were typed. A mark of order 0 is never moved, and no mark
     // moves past it: each run of the marks between them is sorted by itself,
     // by its order and then its place in the run.
-    private func sortMarks(_ codePoints: [Int], _ order: inout [Int], _ count: Int) {
+    private static func sortMarks(_ codePoints: [Int], _ order: inout [Int], _ count: Int) {
         var a = 0
         while a < count {
             if markOrder(codePoints[order[a]]) == 0 {
@@ -1375,7 +1383,7 @@ public class Page {
     // Returns the offset of the mark from the letter or ligature it goes on, in
     // font units, or nil. A font can have the anchors of an isolated Arabic
     // letter form only for its letter, which looks the same.
-    private func markToBaseOffset(
+    private static func markToBaseOffset(
             _ font: Font, _ baseCodePoint: Int, _ baseGID: Int, _ markGID: Int) -> [Int]? {
         if let offset = anchorOffset(font, baseGID, markGID) {
             return offset
@@ -1388,7 +1396,7 @@ public class Page {
 
     // Returns the offset of the mark from the glyph it goes on, from the first
     // MarkToBase or MarkToLigature subtable that has an anchor for both, or nil.
-    private func anchorOffset(_ font: Font, _ baseGID: Int, _ markGID: Int) -> [Int]? {
+    private static func anchorOffset(_ font: Font, _ baseGID: Int, _ markGID: Int) -> [Int]? {
         let gpos = font.gpos!.readTable()
         for (i, marks) in gpos.markAnchors.enumerated() {
             guard let mark = marks[markGID] else {
@@ -1403,7 +1411,7 @@ public class Page {
     }
 
     // Moves the mark onto the other mark, if the font has an offset for the two.
-    private func placeOnMark(
+    private static func placeOnMark(
             _ font: Font, _ gids: [Int], _ x: [Int], _ offsets: inout [Int], _ mark: Int, _ other: Int) {
         if let offset = font.gpos?.readTable().markToMarkOffsets[(gids[other] << 16) | gids[mark]] {
             offsets[2*mark] = offsets[2*other] + x[other] + offset[0] - x[mark]
@@ -1493,7 +1501,7 @@ public class Page {
     // mark that stays where it is: the canonical combining class of the mark,
     // changed as in HarfBuzz to put the Hebrew points in the order of the SBL
     // Hebrew manual, and the Arabic shadda before the other Arabic vowel marks.
-    private func markOrder(_ codePoint: Int) -> Int {
+    private static func markOrder(_ codePoint: Int) -> Int {
         if codePoint >= 0x05B0 && codePoint <= 0x05C7 {     // Hebrew points
             return Page.hebrewMarkOrder[codePoint - 0x05B0]
         }

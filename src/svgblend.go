@@ -40,6 +40,8 @@ type svgCompositing struct {
 	opacity  float32
 	blend    blendmode.BlendMode
 	isolates bool // What is blended in it is mixed with what is in it alone
+	clips    bool // Its clip path waits until it is drawn, and is that of a mask or nil
+	clip     *svgClip
 }
 
 // svgGroupSpace returns the color space of a transparency group, and whether

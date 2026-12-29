@@ -70,6 +70,7 @@ type svgGradient struct {
 	userSpace bool              // gradientUnits="userSpaceOnUse"
 	geometry  map[string]string // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
 	transform [6]float64
+	origin    string // Its transform-origin, or ""
 	spread    int
 	stops     []svgStop
 }
@@ -103,7 +104,8 @@ type svgGradientFill struct {
 func (r *svgReader) readGradients() (map[string]*svgGradient, error) {
 	gradients := make(map[string]*svgGradient)
 	stopsOf := make(map[*xmlparser.XMLNode][]svgStop)
-	transforms := make(map[*xmlparser.XMLNode][6]float64)
+	links := make(svgLinks)
+	transforms := make(map[*xmlparser.XMLNode]*[6]float64)
 	for id, node := range r.ids {
 		if !isSVGGradient(node) {
 			continue
@@ -118,21 +120,24 @@ func (r *svgReader) readGradients() (map[string]*svgGradient, error) {
 		haveUnits, haveTransform, haveSpread, haveStops := false, false, false, false
 		chain := node
 		for i := 0; i < 10 && chain != nil && isSVGGradient(chain); i++ {
+			link := links.of(chain, r.ids)
 			for _, name := range names {
+				if chain.LocalName() != node.LocalName() {
+					break // Those of the other kind of gradient are none of this one's
+				}
 				if _, found := g.geometry[name]; !found {
-					if value, ok := chain.Attribute(name); ok {
+					if value, ok := link.values[name]; ok {
 						g.geometry[name] = svgShort(value)
 					}
 				}
 			}
-			if value, ok := chain.Attribute("gradientUnits"); ok && !haveUnits {
+			if value, ok := link.values["gradientUnits"]; ok && !haveUnits {
 				units, haveUnits = svgShort(value), true
 			}
-			if value, ok := chain.Attribute("gradientTransform"); ok && !haveTransform {
-				g.transform = svgTransformOf(transforms, chain, value)
-				haveTransform = true
+			if value, ok := link.values["gradientTransform"]; ok && !haveTransform {
+				g.transform, haveTransform = svgTransformOf(transforms, chain, value)
 			}
-			if value, ok := chain.Attribute("spreadMethod"); ok && !haveSpread {
+			if value, ok := link.values["spreadMethod"]; ok && !haveSpread {
 				spread, haveSpread = svgShort(value), true
 			}
 			if !haveStops {
@@ -150,7 +155,7 @@ func (r *svgReader) readGradients() (map[string]*svgGradient, error) {
 					haveStops = true
 				}
 			}
-			chain = r.ids[svgHref(chain)]
+			chain = link.next
 		}
 		if !haveStops {
 			continue
@@ -162,9 +167,57 @@ func (r *svgReader) readGradients() (map[string]*svgGradient, error) {
 		case "repeat":
 			g.spread = svgSpreadRepeat
 		}
+		if g.transform != svgIdentity {
+			properties, err := r.properties(node, "transform-origin")
+			if err != nil {
+				return nil, err
+			}
+			g.origin = svgShort(properties["transform-origin"])
+		}
+		state, err := r.inherited(node)
+		if err != nil {
+			return nil, err
+		}
+		if state.linear {
+			g.stops = svgLinearStops(g.stops)
+		}
 		gradients[id] = g
 	}
 	return gradients, nil
+}
+
+// svgLink is a gradient or a pattern element in a chain of those that take what
+// they do not have from the next by href: its own values, and the next element.
+type svgLink struct {
+	values map[string]string
+	next   *xmlparser.XMLNode
+}
+
+// svgLinks are the elements of the chains, each read once however many chains it
+// is in.
+type svgLinks map[*xmlparser.XMLNode]*svgLink
+
+// svgLinkValues are the attributes that such an element has or takes.
+var svgLinkValues = map[string]bool{
+	"x1": true, "y1": true, "x2": true, "y2": true, "cx": true, "cy": true, "r": true, "fx": true, "fy": true,
+	"fr": true, "gradientUnits": true, "gradientTransform": true, "spreadMethod": true,
+	"x": true, "y": true, "width": true, "height": true, "patternUnits": true, "patternContentUnits": true,
+	"preserveAspectRatio": true, "patternTransform": true, "viewBox": true,
+}
+
+// of returns the link of the element.
+func (links svgLinks) of(node *xmlparser.XMLNode, ids map[string]*xmlparser.XMLNode) *svgLink {
+	link := links[node]
+	if link == nil {
+		link = &svgLink{make(map[string]string), ids[svgHref(node)]}
+		for _, attr := range node.Attributes() {
+			if svgLinkValues[attr.Name] {
+				link.values[attr.Name] = attr.Value
+			}
+		}
+		links[node] = link
+	}
+	return link
 }
 
 // readStops reads the stops of a gradient element itself, at most svgMaxStops:
@@ -186,21 +239,28 @@ func (r *svgReader) readStops(gradient *xmlparser.XMLNode) ([]svgStop, error) {
 			return nil, err
 		}
 		for _, declaration := range declarations {
-			switch declaration[0] {
+			switch declaration.name {
 			case "stop-color":
-				stopColor = declaration[1]
+				stopColor = declaration.value
 			case "stop-opacity":
-				stopOpacity = declaration[1]
+				stopOpacity = declaration.value
 			}
 		}
 		stop := svgStop{color: color.Black, opacity: 1.0}
 		stop.offset = math.Max(previous, math.Min(1.0, math.Max(0.0, svgFraction(offset, 0.0))))
 		previous = stop.offset
-		if stopColor != "" {
-			c, alpha, ok, err := parseSVGColor(r.colorMap, strings.TrimSpace(stopColor))
+		if strings.TrimSpace(stopColor) == "inherit" { // From the gradient, which has it for nothing else
+			properties, err := r.properties(gradient, "stop-color")
 			if err != nil {
 				return nil, err
 			}
+			stopColor = properties["stop-color"]
+		}
+		if stopColor != "" {
+			if stopColor, err = r.colorOf(node, stopColor); err != nil {
+				return nil, err
+			}
+			c, alpha, ok := parseSVGColor(r.colorMap, strings.TrimSpace(stopColor))
 			if ok && c != color.Transparent {
 				stop.color = c
 				stop.opacity = float64(alpha)
@@ -214,6 +274,34 @@ func (r *svgReader) readStops(gradient *xmlparser.XMLNode) ([]svgStop, error) {
 		stops = append(stops, stop)
 	}
 	return stops, nil
+}
+
+// svgLinearSteps is how many pieces each part of a gradient in linear RGB is drawn
+// in, as a PDF mixes its colors in sRGB.
+const svgLinearSteps = 16
+
+// svgLinearStops returns the stops with those between them that mix their colors in
+// linear RGB.
+func svgLinearStops(stops []svgStop) []svgStop {
+	steps := min(svgLinearSteps, max(1, svgMaxStops/len(stops)))
+	all := make([]svgStop, 0, len(stops)*steps)
+	for i, stop := range stops {
+		if i > 0 && stop.offset > stops[i-1].offset && stop.color != stops[i-1].color {
+			from := stops[i-1]
+			for k := 1; k < steps; k++ {
+				part := float64(k) / float64(steps)
+				mixed := svgStop{offset: from.offset + float64(part*(stop.offset-from.offset)),
+					opacity: from.opacity + float64(part*(stop.opacity-from.opacity))}
+				for shift := 16; shift >= 0; shift -= 8 {
+					a, b := svgChannel(int(from.color>>shift&0xFF), true), svgChannel(int(stop.color>>shift&0xFF), true)
+					mixed.color = mixed.color<<8 | int32(svgChannelOf(a+float64(part*(b-a)), true))
+				}
+				all = append(all, mixed)
+			}
+		}
+		all = append(all, stop)
+	}
+	return all
 }
 
 // svgFraction reads a number or a percentage, 50% as 0.5; empty or not a
@@ -243,9 +331,12 @@ func svgFraction(value string, given float64) float64 {
 // spent is the number of pieces of the shadings of the image so far, which
 // the fill adds its own to.
 //
+// The context is what the gradient is of when it is not the shape itself, whose
+// bounding box and user space it is then in, or nil.
+//
 // reach is how far from the shape is drawn, in its user space, for a stroke: a
 // reflected or repeated gradient goes as far.
-func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, reach float64, spent *int) (
+func (g *svgGradient) fill(state *svgState, context *svgContext, operations []*svgPathOp, reach float64, spent *int) (
 	*svgGradientFill, bool) {
 	f := &svgGradientFill{alpha: g.stops[0].opacity}
 	sum := 0.0
@@ -274,15 +365,27 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, reach float
 	// or the user space, and the gradientTransform in it
 	m := state.matrix
 	w, h := state.viewport[0], state.viewport[1]
+	around := operations
+	if context != nil && context.box != nil {
+		m, around = context.state.matrix, context.box
+		w, h = context.state.viewport[0], context.state.viewport[1]
+	}
 	if !g.userSpace {
-		x0, y0, x1, y1, ok := svgBounds(operations)
+		x0, y0, x1, y1, ok := svgBounds(around)
 		if !ok || x1-x0 <= 0.0 || y1-y0 <= 0.0 {
-			return nil, false
+			f.solid, f.color, f.alpha = true, last.color, 0.0 // Nothing is drawn with it
+			return f, true
 		}
 		m = svgMultiply(m, [6]float64{x1 - x0, 0, 0, y1 - y0, x0, y0})
 		w, h = 1.0, 1.0
 	}
-	m = svgMultiply(m, g.transform)
+	if g.origin == "" {
+		m = svgMultiply(m, g.transform)
+	} else {
+		moved := *state
+		moved.viewport, moved.transform, moved.origin = [2]float64{w, h}, g.transform, g.origin
+		m = svgMultiply(m, moved.transformed())
+	}
 	if float64(m[0]*m[3])-float64(m[1]*m[2]) == 0.0 {
 		return nil, false
 	}
@@ -327,10 +430,13 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, reach float
 		}
 		fr := value("fr", "0%", diagonal)
 		if r <= 0.0 {
-			f.solid, f.color = true, last.color
+			f.solid, f.color, f.alpha = true, last.color, last.opacity
 			return f, true
 		}
-		fr = math.Max(0.0, math.Min(fr, r))
+		fr = math.Max(0.0, fr)
+		if fr == r && fx == cx && fy == cy {
+			r = float64(r * 1.0001) // An edge between the first color and the last
+		}
 		// A repeat to the farthest point, when the focal circle is inside the
 		// last one, so that the circles grow faster than they move
 		if moved, grows := math.Hypot(cx-fx, cy-fy), r-fr; points != nil && grows > moved {
@@ -353,8 +459,17 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, reach float
 		dx, dy := x2-x1, y2-y1
 		length := float64(dx*dx) + float64(dy*dy)
 		if length == 0.0 {
-			f.solid, f.color = true, last.color
+			f.solid, f.color, f.alpha = true, last.color, last.opacity
 			return f, true
+		}
+		if points == nil {
+			// A stop with another at the same end is what is before it, or past it
+			if len(g.stops) > 1 && g.stops[0].offset == 0.0 && g.stops[1].offset == 0.0 {
+				t0 = -1.0
+			}
+			if n := len(g.stops); n > 1 && g.stops[n-1].offset == 1.0 && g.stops[n-2].offset == 1.0 {
+				t1 = 2.0
+			}
 		}
 		if points != nil {
 			lo, hi := math.Inf(1), math.Inf(-1)
@@ -367,15 +482,48 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, reach float
 		f.coords = []float64{x1, y1, x2, y2}
 		coords = []float64{x1 + float64(t0*dx), y1 + float64(t0*dy), x1 + float64(t1*dx), y1 + float64(t1*dy)}
 	}
+	// A matrix that moves far, as that of a drawing program does, moves less from the
+	// point that it takes to the corner of the image: PDF/A-1 has numbers up to 32767
+	if inverse, ok := svgInverse(m); ok && math.Max(math.Abs(m[4]), math.Abs(m[5])) > 1000.0 &&
+		math.Max(math.Abs(inverse[4]), math.Abs(inverse[5])) < 1e9 {
+		x, y := inverse[4], inverse[5]
+		m[4], m[5] = 0.0, 0.0
+		for _, points := range [][]float64{coords, f.coords} {
+			points[0] -= x
+			points[1] -= y
+			if len(points) == 4 {
+				points[2] -= x
+				points[3] -= y
+			} else {
+				points[3] -= x
+				points[4] -= y
+			}
+		}
+	}
+	// Coordinates a PDF cannot hold are smaller ones, and the matrix larger
+	largest := 0.0
+	for _, value := range coords {
+		largest = math.Max(largest, math.Abs(value))
+	}
+	if largest > 32000.0 { // In PDF/A-1 too
+		factor := largest / 1000.0
+		for i := range coords {
+			coords[i] /= factor
+		}
+		for i := range f.coords {
+			f.coords[i] /= factor
+		}
+		m = svgMultiply(m, [6]float64{factor, 0, 0, factor, 0, 0})
+	}
 	pieces := float64((t1 - t0) * float64(len(g.stops)+1))
 	if t1-t0 > svgMaxGradientCopies || !(pieces <= svgMaxShadingPieces) {
-		return g.paddedFill(state, operations, spent)
+		return g.paddedFill(state, context, operations, spent)
 	}
 	if !same {
 		pieces = float64(pieces * 2.0) // The mask, as many pieces again
 	}
 	if g.spread != svgSpreadPad && float64(*spent)+pieces > svgMaxImageCopying {
-		return g.paddedFill(state, operations, spent)
+		return g.paddedFill(state, context, operations, spent)
 	}
 	if float64(*spent)+pieces > svgMaxImagePieces {
 		return nil, false
@@ -394,11 +542,11 @@ func (g *svgGradient) fill(state *svgState, operations []*svgPathOp, reach float
 
 // paddedFill is fill for a gradient whose reflections or repeats would be too
 // many to draw: it is drawn padded instead.
-func (g *svgGradient) paddedFill(state *svgState, operations []*svgPathOp, spent *int) (
+func (g *svgGradient) paddedFill(state *svgState, context *svgContext, operations []*svgPathOp, spent *int) (
 	*svgGradientFill, bool) {
 	padded := *g
 	padded.spread = svgSpreadPad
-	return padded.fill(state, operations, 0.0, spent)
+	return padded.fill(state, context, operations, 0.0, spent)
 }
 
 // shadingDictionary writes the entries of the shading of the gradient, of the
@@ -414,6 +562,14 @@ func (g *svgGradient) shadingDictionary(coords []float64, t0, t1 float64, opacit
 	}
 	pieces := make([]piece, 0)
 	for k := t0; k < t1; k++ {
+		if g.spread == svgSpreadPad && k != 0.0 {
+			stop := g.stops[0]
+			if k > 0.0 {
+				stop = g.stops[len(g.stops)-1]
+			}
+			pieces = append(pieces, piece{k, k + 1.0, stop, stop})
+			continue
+		}
 		reflected := g.spread == svgSpreadReflect && int64(math.Abs(k))%2 == 1
 		// The stops, from 0 to 1, the first color before the first stop and the
 		// last one after the last

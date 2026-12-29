@@ -7,6 +7,7 @@
 package com.pdfjet;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -28,8 +29,25 @@ class SVGText implements Cloneable {
     // chosen, placed and collapsed when it is drawn.
     boolean languages = false;
     List<Run> all = null;
-    List<Move> moves = new ArrayList<Move>();   // Of the elements read since the last run
+    List<PathOp> box = null;        // Two corners of its bounding box, once it is placed
     SVGCurve.Text curve = null;     // The textPath being read, or null
+    List<Places> places = new ArrayList<Places>();      // Of the elements being read; never changed in place
+    Fit fit = null;                 // The textLength being read, or null
+
+    // The baselines of a text, by the font but for the middle ones and the
+    // hanging one, which are about where they are in the fonts of a browser.
+    static final int BASELINE_ALPHABETIC = 0;
+    static final int BASELINE_CENTRAL = 1;
+    static final int BASELINE_HANGING = 2;
+    static final int BASELINE_MIDDLE = 3;           // Half of the height of an x
+    static final int BASELINE_MATHEMATICAL = 4;
+    static final int BASELINE_BOTTOM = 5;
+    static final int BASELINE_TOP = 6;
+
+    // The lines of a text-decoration.
+    static final int UNDERLINE = 1;
+    static final int OVERLINE = 2;
+    static final int LINE_THROUGH = 4;
 
     // Returns a copy, of the same parts.
     @Override
@@ -41,34 +59,64 @@ class SVGText implements Cloneable {
         }
     }
 
-    // The x, y, dx and dy of an element of a text, NaN where it has none, in the
-    // choices of the element: one that is not chosen does not move the first
-    // character after it, whose place stays with the elements around it.
-    static final class Move {
-        private final List<SVGImage.Choice> choices;
-        private final double[] at;
+    /**
+     * Where a text or a tspan element puts its characters, those in the elements
+     * in it among them: its x, y, dx, dy and rotate, one value for each character
+     * (SVG 1.1 section 10.5). The last rotate is that of the rest.
+     */
+    static final class Places {
+        final double[][] at;
+        final double[] rotate;
+        int count = 0;      // The characters placed so far
 
-        Move(List<SVGImage.Choice> choices, double[] at) {
-            this.choices = choices;
+        Places(double[][] at, double[] rotate) {
             this.at = at;
-        }
-
-        // Sets the x, y, dx and dy the move has on those kept for the first
-        // character. A character takes each of them from the element closest
-        // to it that has it (SVG 1.1 section 10.5): the move of an element
-        // inside replaces what it has, and keeps the others.
-        void applyTo(double[] pending) {
-            for (int i = 0; i < 4; i++) {
-                if (!Double.isNaN(at[i])) {
-                    pending[i] = at[i];
-                }
-            }
+            this.rotate = rotate;
         }
     }
 
-    // Returns the x, y, dx and dy of no element, kept until the first character.
-    static double[] noMove() {
-        return new double[] {Double.NaN, Double.NaN, 0.0, 0.0};
+    /**
+     * The textLength of an element, which its characters are spread or stretched
+     * to.
+     */
+    static final class Fit {
+        final double length;
+        final boolean glyphs;   // The lengthAdjust: the glyphs are stretched too
+
+        Fit(double length, boolean glyphs) {
+            this.length = length;
+            this.glyphs = glyphs;
+        }
+    }
+
+    /**
+     * A text-decoration of a run: its lines, in the paint of the run, or in the
+     * color of the element around it that has them.
+     */
+    static final class Line {
+        int kinds;              // UNDERLINE and the like
+        boolean own = false;
+        int fill;
+        float alpha;
+
+        Line(int kinds, int fill, float alpha) {
+            this.kinds = kinds;
+            this.fill = fill;
+            this.alpha = alpha;
+        }
+
+        // Returns copies of the lines, or an empty list for none.
+        static List<Line> copyOf(List<Line> lines) {
+            List<Line> copies = new ArrayList<Line>();
+            if (lines != null) {
+                for (Line line : lines) {
+                    Line copy = new Line(line.kinds, line.fill, line.alpha);
+                    copy.own = line.own;
+                    copies.add(copy);
+                }
+            }
+            return copies;
+        }
     }
 
     // The characters of a text or a tspan element between the elements in it.
@@ -83,7 +131,16 @@ class SVGText implements Cloneable {
         boolean italic;
         int family;                 // BundledFonts.SANS, SERIF or MONO
         int anchor;                 // 0 start, 1 middle, 2 end
-        int baseline;               // 0 alphabetic, 1 middle, 2 hanging
+        int baseline;               // BASELINE_MIDDLE and the like
+        double shift = 0.0;         // The baseline-shift, upwards
+        double letterSpacing = 0.0;
+        double wordSpacing = 0.0;
+        double turn = 0.0;          // The rotate of its characters, in degrees
+        boolean keepsSpaces = false;    // Its white space is not collapsed
+        // Of its element and those around it, the closest last
+        List<Places> places = Collections.emptyList();
+        Fit fit = null;             // The textLength of the closest of them that has one, or null
+        List<Line> lines = new ArrayList<Line>(0);      // Its text-decoration
         int fill;
         int stroke;
         float fillAlpha;
@@ -97,8 +154,7 @@ class SVGText implements Cloneable {
         JoinStyle lineJoin;
         float miterLimit;
         boolean invisible;          // It keeps its place in the text, and a clip path leaves it out
-        List<SVGImage.Choice> choices;  // Those of its element, and of the text
-        List<Move> moves;           // Of the elements that start at the run
+        List<SVGReader.Choice> choices;  // Those of its element, and of the text
         String read;                // The text as read, of a text with languages
 
         // Where the run is placed: its start, on its baseline, and its width.
@@ -107,10 +163,17 @@ class SVGText implements Cloneable {
         float width;
         Font font;
 
+        // How far apart its characters are, besides their widths, and how much
+        // wider than they are, as its spacing and its textLength ask
+        double spacing = 0.0;
+        double stretch = 1.0;
+
         // Of the characters in a textPath: its path, where px and py are along it
-        // and off it, and the letters on it, once they are placed.
+        // and off it
         SVGCurve.Text curve = null;
-        List<SVGCurve.Letter> letters;
+        // The characters placed one by one, on a path, turned or spaced, once they
+        // are placed, or null
+        List<SVGCurve.Letter> letters = null;
 
         // Returns a copy, of the same parts.
         @Override
@@ -122,30 +185,167 @@ class SVGText implements Cloneable {
             }
         }
 
-        // Places the letters of the run on its path, once the run is placed as if
-        // the path were a line: each has the middle of its width on the path, and
-        // is turned the way the path goes there. One whose middle is before the
-        // start of the path or past its end is not drawn.
-        private void placeOnCurve() {
+        // Places the letters of the run, once the run is placed: on its path, as if
+        // that were a line, each with the middle of its width on the path and
+        // turned the way the path goes there, or in a line. One whose middle is
+        // before the start of the path or past its end is not drawn.
+        private void placeLetters() {
             letters = new ArrayList<SVGCurve.Letter>();
-            List<String> clusters = SVGCurve.clusters(text(this));
+            List<String> clusters = SVGCurve.clusters(drawn());
             double along = (double) px;
-            for (int i = 0; i < clusters.size(); i++) {
-                String cluster = clusters.get(i);
-                float width = font.stringWidth(fontSize, cluster);
-                float advance = advance(clusters, i);
-                double half = ((double) width)/2.0;
-                double[] at = curve.curve.at(along + half);
-                along += (double) advance;
-                if (at == null || cluster.equals(" ")) {
-                    continue;
-                }
-                double cos = at[2];
-                double sin = at[3];
-                double down = (double) py;
-                letters.add(new SVGCurve.Letter(cluster,
-                        at[0] - cos*half - sin*down, at[1] - sin*half + cos*down, cos, sin, width));
+            double turnCos = 1.0;
+            double turnSin = 0.0;
+            if (turn != 0.0) {
+                double radians = turn*Math.PI/180.0;
+                turnSin = Math.sin(radians);
+                turnCos = Math.cos(radians);
             }
+            for (int i = 0; i < clusters.size(); i++) {
+                SVGCurve.Letter letter = new SVGCurve.Letter();
+                letter.text = clusters.get(i);
+                letter.width = font.stringWidth(fontSize, letter.text);
+                letter.x = along;
+                letter.y = (double) py;
+                letter.stretch = stretch;
+                double half = ((double) letter.width)*stretch/2.0;
+                double middle = along + half;
+                along += spaced(clusters, i);
+                if (curve != null) {
+                    double[] at = curve.curve.at(middle);
+                    if (at == null || letter.text.equals(" ")) {
+                        continue;
+                    }
+                    double cos = at[2];
+                    double sin = at[3];
+                    double down = (double) py;
+                    letter.cos = cos;
+                    letter.sin = sin;
+                    letter.x = at[0] - cos*half - sin*down;
+                    letter.y = at[1] - sin*half + cos*down;
+                }
+                if (turn != 0.0) {
+                    double cos = letter.cos;
+                    double sin = letter.sin;
+                    letter.cos = cos*turnCos - sin*turnSin;
+                    letter.sin = sin*turnCos + cos*turnSin;
+                }
+                letters.add(letter);
+            }
+        }
+
+        // Returns true when the characters are not as far apart as in the font.
+        private boolean isSpaced() {
+            return spacing != 0.0 || wordSpacing != 0.0 || stretch != 1.0;
+        }
+
+        // Returns the width of the run, with the spacing of its characters.
+        private float measured() {
+            if (!isSpaced()) {
+                return font.stringWidth(fontSize, drawn());
+            }
+            double width = 0.0;
+            List<String> clusters = SVGCurve.clusters(drawn());
+            for (int i = 0; i < clusters.size(); i++) {
+                width += spaced(clusters, i);
+            }
+            return (float) width;
+        }
+
+        // Returns how far the next of the characters is from one of them, with the
+        // spacing.
+        private double spaced(List<String> clusters, int i) {
+            double advance = (double) advance(clusters, i) + spacing;
+            if (clusters.get(i).equals(" ") || clusters.get(i).equals("\u00A0")) {
+                advance += wordSpacing;
+            }
+            return advance*stretch;
+        }
+
+        // Returns how far below its baseline the run is drawn.
+        private float baselineOffset() {
+            switch (baseline) {
+            case BASELINE_CENTRAL:
+                return 0.35f*fontSize;
+            case BASELINE_HANGING:
+                return 0.8f*fontSize;
+            case BASELINE_MIDDLE:
+                return 0.26f*fontSize;
+            case BASELINE_MATHEMATICAL:
+                return 0.5f*fontSize;
+            case BASELINE_BOTTOM:
+                return -font.getDescent(fontSize);
+            case BASELINE_TOP:
+                return font.getAscent(fontSize);
+            default:
+                return 0f;
+            }
+        }
+
+        // Returns the characters of the run as its font draws them: a core font,
+        // which has no minus sign, draws the hyphen-minus for it, as the numbers of
+        // a chart are written with it.
+        String drawn() {
+            return font.isCoreFont ? text.replace('\u2212', '-') : text;
+        }
+
+        // Returns a line of the text-decoration of the run, one of the kinds, as a
+        // path in the space of the text, along the run or under each of its letters
+        // on a path. It is where a browser has it, and as thick.
+        private List<PathOp> decoration(int kind) {
+            float thickness = fontSize/10f;
+            float middle = thickness;       // Below the baseline by half of the line
+            if (kind == OVERLINE) {
+                middle = thickness/-2f - font.getAscent(fontSize);
+            } else if (kind == LINE_THROUGH) {
+                middle = font.getAscent(fontSize)/-3f;
+            }
+            float above = thickness/2f - middle;
+            float below = thickness/2f + middle;
+            SVGImage.ShapeBuilder b = new SVGImage.ShapeBuilder();
+            if (curve == null) {
+                addLine(b, new double[] {1, 0, 0, 1, (double) px, (double) py}, width, above, below);
+                return b.operations;
+            }
+            for (SVGCurve.Letter letter : letters) {
+                addLine(b, letter.matrix(), letter.width, above, below);
+            }
+            return b.operations;
+        }
+
+        private static void addLine(SVGImage.ShapeBuilder b, double[] m, float width, float above, float below) {
+            float[][] corners = {{0f, -above}, {width, -above}, {width, below}, {0f, below}};
+            for (int i = 0; i < corners.length; i++) {
+                float[] point = SVGImage.transform(m, corners[i][0], corners[i][1]);
+                if (i == 0) {
+                    b.moveTo((double) point[0], (double) point[1]);
+                } else {
+                    b.lineTo((double) point[0], (double) point[1]);
+                }
+            }
+            b.closePath();
+        }
+
+        // Returns the lines of the text-decoration that are of the kinds, in the
+        // space of the text.
+        List<PathOp> linesOf(Line line, int kinds) {
+            List<PathOp> operations = new ArrayList<PathOp>();
+            for (int kind : new int[] {UNDERLINE, OVERLINE, LINE_THROUGH}) {
+                if ((line.kinds & kinds & kind) != 0) {
+                    operations.addAll(decoration(kind));
+                }
+            }
+            return operations;
+        }
+
+        // Returns the lines that are in the paint of the run.
+        List<PathOp> ownLines() {
+            List<PathOp> operations = new ArrayList<PathOp>();
+            for (Line line : lines) {
+                if (line.own) {
+                    operations.addAll(linesOf(line, line.kinds));
+                }
+            }
+            return operations;
         }
 
         // Returns how far the next of the characters is from one of them, the
@@ -160,10 +360,10 @@ class SVGText implements Cloneable {
         }
 
         // Returns the corners of the run, from above its baseline to below it, or
-        // those of each of its letters on a path, in the user space of the text.
+        // those of each of its letters placed one by one, in the user space of the text.
         List<float[]> corners(float above, float below) {
             List<float[]> corners = new ArrayList<float[]>();
-            if (curve == null) {
+            if (letters == null) {
                 corners.add(new float[] {px, py - above});
                 corners.add(new float[] {px + width, py - above});
                 corners.add(new float[] {px, py + below});
@@ -171,7 +371,7 @@ class SVGText implements Cloneable {
                 return corners;
             }
             for (SVGCurve.Letter letter : letters) {
-                double[] m = {letter.cos, letter.sin, -letter.sin, letter.cos, letter.x, letter.y};
+                double[] m = letter.matrix();
                 corners.add(SVGImage.transform(m, 0f, -above));
                 corners.add(SVGImage.transform(m, letter.width, -above));
                 corners.add(SVGImage.transform(m, 0f, below));
@@ -211,7 +411,7 @@ class SVGText implements Cloneable {
     int operations() {
         int count = 0;
         for (Run run : runs) {
-            count += 1 + run.text.length();
+            count += 1 + run.text.codePointCount(0, run.text.length());
         }
         return count;
     }
@@ -224,32 +424,122 @@ class SVGText implements Cloneable {
         }
     }
 
-    // Makes the runs those of the language chosen, each where the moves of the
-    // elements chosen put it, and white space collapsed among them alone.
+    // Makes the runs those of the language chosen, each where the elements chosen
+    // put it, and white space collapsed among them alone.
     void choose() {
         if (all == null) {
             return;
         }
         runs = new ArrayList<Run>(all.size());
-        double[] pending = noMove();
         for (Run run : all) {
-            for (Move move : run.moves) {
-                if (SVGPath.areChosen(move.choices)) {
-                    move.applyTo(pending);
-                }
+            if (SVGPath.areChosen(run.choices)) {
+                run.text = run.read;
+                runs.add(run);
             }
-            if (!SVGPath.areChosen(run.choices)) {
-                continue;
-            }
-            run.text = run.read;
-            run.x = pending[0];
-            run.y = pending[1];
-            run.dx = pending[2];
-            run.dy = pending[3];
-            pending = noMove();
-            runs.add(run);
         }
         collapseSpaces();
+        spread();
+    }
+
+    // What a run counts for as operations, as it is as large as some.
+    private static final int RUN_COST = 8;
+    // What a gradient or a pattern of a run counts for: each run has its own.
+    private static final int PAINT_COST = 50;
+
+    // Gives the characters the places of the elements they are in: a run is
+    // divided where a character has one, or a rotate, of its own. A character
+    // takes each of x, y, dx and dy from the element closest to it that has it,
+    // and a mark stays with its letter. It returns about how much it made, as
+    // operations.
+    long spread() {
+        for (Run run : runs) {
+            for (Places places : run.places) {
+                places.count = 0;
+            }
+        }
+        long made = 0;
+        List<Run> spread = new ArrayList<Run>(runs.size());
+        for (Run run : runs) {
+            Run part = run.clone();
+            part.x = Double.NaN;
+            part.y = Double.NaN;
+            part.dx = 0.0;
+            part.dy = 0.0;
+            part.turn = 0.0;
+            int start = 0;
+            spread.add(part);
+            long cost = RUN_COST*(1 + run.lines.size());
+            if (run.fillGradient != null || run.fillPattern != null) {
+                cost += PAINT_COST;
+            }
+            if (run.strokeGradient != null || run.strokePattern != null) {
+                cost += PAINT_COST;
+            }
+            if (run.curve != null) {    // Whose letters have their lines each
+                made += ((long) RUN_COST)*run.lines.size()*run.text.codePointCount(0, run.text.length());
+            }
+            int length = 0;
+            for (int i = 0; i < run.text.length(); i += length) {
+                int c = run.text.codePointAt(i);
+                length = Character.charCount(c);
+                double[] at = {Double.NaN, Double.NaN, 0.0, 0.0};
+                double turn = 0.0;
+                boolean more = false;
+                for (Places places : run.places) {
+                    for (int k = 0; k < 4; k++) {
+                        double[] values = places.at[k];
+                        if (places.count < values.length) {
+                            more = true;
+                            if (!Double.isNaN(values[places.count])) {
+                                at[k] = values[places.count];
+                            }
+                        }
+                    }
+                    if (places.rotate.length > 0) {
+                        more = true;
+                        turn = places.rotate[Math.min(places.count, places.rotate.length - 1)];
+                    }
+                    places.count++;
+                }
+                if (!more && part.turn == 0.0) {
+                    break;      // None of the characters after it has either
+                }
+                if (i > start && (Page.isMark(c) || Font.isJoinerOrRLM(c) || Font.isIgnorable(c))) {
+                    continue;
+                }
+                if (i > 0) {
+                    if (Double.isNaN(at[0]) && Double.isNaN(at[1]) && at[2] == 0.0 && at[3] == 0.0
+                            && turn == 0.0 && part.turn == 0.0) {
+                        continue;
+                    }
+                    part.text = run.text.substring(start, i);
+                    part = run.clone();
+                    start = i;
+                    spread.add(part);
+                    made += cost;
+                }
+                part.x = at[0];
+                part.y = at[1];
+                part.dx = at[2];
+                part.dy = at[3];
+                part.turn = turn;
+            }
+            part.text = run.text.substring(start);
+        }
+        runs = spread;
+        return made;
+    }
+
+    // Returns true when parts of the text are over each other: a fill and a
+    // stroke, or a line and the letters.
+    boolean overlaps() {
+        for (Run run : runs) {
+            if (!run.lines.isEmpty() || run.letterSpacing < 0.0
+                    || run.fill != Color.transparent && run.stroke != Color.transparent) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Collapses the white space of the runs as a browser does: a newline or a
@@ -258,6 +548,13 @@ class SVGText implements Cloneable {
     void collapseSpaces() {
         boolean space = true;   // A space before the text: one at its start is left out
         for (Run run : runs) {
+            if (run.keepsSpaces) {      // As xml:space="preserve" asks
+                run.text = run.text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ').replace('\t', ' ');
+                if (!run.text.isEmpty()) {
+                    space = run.text.endsWith(" ");
+                }
+                continue;
+            }
             StringBuilder buf = new StringBuilder(run.text.length());
             for (int i = 0; i < run.text.length(); i++) {
                 char ch = run.text.charAt(i);
@@ -275,7 +572,7 @@ class SVGText implements Cloneable {
         }
         for (int i = runs.size() - 1; i >= 0; i--) {
             Run run = runs.get(i);
-            if (run.text.endsWith(" ")) {
+            if (run.text.endsWith(" ") && !run.keepsSpaces) {
                 run.text = run.text.substring(0, run.text.length() - 1);
                 break;
             }
@@ -292,6 +589,7 @@ class SVGText implements Cloneable {
     // along its path, whose dy is off it, and whose y is none; the text after it
     // goes on from the end of the path.
     void place() {
+        measure();
         double x = 0.0;
         double y = 0.0;
         int chunk = 0;              // The first run of the chunk
@@ -331,20 +629,71 @@ class SVGText implements Cloneable {
             drawn = drawn || !run.text.isEmpty();
             x += run.dx;
             y += run.dy;
-            run.width = run.font.stringWidth(run.fontSize, text(run));
             run.px = (float) x;
-            run.py = (float) y;
-            if (run.baseline == 1) {
-                run.py += 0.35f*run.fontSize;
-            } else if (run.baseline == 2) {
-                run.py += 0.8f*run.fontSize;
-            }
-            x += run.width;
+            run.py = (float) y + run.baselineOffset() - (float) run.shift;
+            x += (double) run.width;
         }
         anchor(chunk, runs.size());
         for (Run run : runs) {
-            if (run.curve != null) {
-                run.placeOnCurve();
+            if (run.curve != null || run.turn != 0.0 || run.isSpaced()) {
+                run.placeLetters();
+            }
+        }
+        box = bounds();
+    }
+
+    // Measures the runs in their fonts, with the spacing of their characters, and
+    // spreads or stretches those of an element with a textLength to it: n
+    // characters have n - 1 spaces between them. One whose characters start again
+    // at an x of their own is left as it is.
+    private void measure() {
+        for (Run run : runs) {
+            run.letters = null;
+            run.spacing = run.letterSpacing;
+            run.stretch = 1.0;
+            run.width = run.measured();
+        }
+        for (int i = 0; i < runs.size(); i++) {
+            Fit fit = runs.get(i).fit;
+            if (fit == null || i > 0 && runs.get(i - 1).fit == fit) {
+                continue;
+            }
+            double length = 0.0;
+            int count = 0;
+            int last = -1;
+            for (int end = i; end < runs.size() && runs.get(end).fit == fit; end++) {
+                Run run = runs.get(end);
+                if (run.text.isEmpty()) {
+                    continue;
+                }
+                if (count > 0) {
+                    if (!Double.isNaN(run.x) || !Double.isNaN(run.y)) {
+                        count = 0;
+                        break;
+                    }
+                    length += run.dx;
+                }
+                length += (double) run.width;
+                count += SVGCurve.clusters(run.drawn()).size();
+                last = end;
+            }
+            if (count == 0 || !(length > 0.0) || !fit.glyphs && count == 1) {
+                continue;
+            }
+            double stretch = fit.length/length;
+            double extra = (fit.length - length)/((double) (count - 1));
+            for (int k = i; k <= last; k++) {
+                Run run = runs.get(k);
+                if (fit.glyphs) {
+                    run.stretch = stretch;
+                    run.width = (float) (((double) run.width)*stretch);
+                    continue;
+                }
+                run.spacing += extra;
+                run.width = run.measured();
+                if (k == last) {
+                    run.width -= (float) extra;
+                }
             }
         }
     }
@@ -358,11 +707,44 @@ class SVGText implements Cloneable {
         // Of its first run with text: the spaces before a tspan collapse to nothing.
         int anchor = runs.get(from).anchor;
         for (int i = from; i < to; i++) {
-            String text = runs.get(i).text;
-            if (text != null && !text.isEmpty()) {    // Of a width or not, as of a font-size of 0
+            if (!runs.get(i).text.isEmpty()) {      // Of a width or not, as of a font-size of 0
                 anchor = runs.get(i).anchor;
                 break;
             }
+        }
+        boolean moved = false;      // With a dx after the first characters
+        boolean first = true;
+        double start = 0.0;
+        double left = 0.0;
+        double right = 0.0;
+        for (int i = from; i < to; i++) {
+            Run run = runs.get(i);
+            if (run.text.isEmpty()) {
+                continue;
+            }
+            double x = (double) run.px;
+            if (first) {
+                start = x;
+                left = x;
+                right = x;
+            } else if (run.dx != 0.0) {
+                moved = true;
+            }
+            first = false;
+            left = Math.min(left, x);
+            right = Math.max(right, x + (double) run.width);
+        }
+        if (moved) {
+            double shift = start - left;
+            if (anchor == 1) {
+                shift = start - (left + right)/2.0;
+            } else if (anchor == 2) {
+                shift = start - right;
+            }
+            for (int i = from; i < to; i++) {
+                runs.get(i).px += (float) shift;
+            }
+            return;
         }
         if (anchor == 0) {
             return;
@@ -375,13 +757,6 @@ class SVGText implements Cloneable {
         for (int i = from; i < to; i++) {
             runs.get(i).px += shift;
         }
-    }
-
-    // The characters of the run as its font draws them: a core font, which
-    // has no minus sign, draws the hyphen-minus for it, as the numbers of a
-    // chart are written with it.
-    static String text(Run run) {
-        return run.font.isCoreFont ? run.text.replace('−', '-') : run.text;
     }
 
     // How a run is drawn in a gradient: the color and the alpha, and the
@@ -408,7 +783,7 @@ class SVGText implements Cloneable {
         SVGState state = new SVGState();
         state.matrix = matrix;
         state.viewport = viewport;
-        SVGGradient.Fill f = g.fill(state, bounds(), reach, spent);
+        SVGGradient.Fill f = g.fill(state, null, box, reach, spent);
         if (f == null) {
             return new Paint(color, alpha, null);
         }
@@ -422,7 +797,7 @@ class SVGText implements Cloneable {
     // Returns how a run of the text is drawn in the pattern of it, or null when it
     // cannot be. The bounding box is as for a gradient.
     SVGPattern.Fill pattern(SVGPattern.Fill f) {
-        SVGPattern.Fill fill = f.pattern.fill(matrix, viewport, bounds());
+        SVGPattern.Fill fill = f.pattern.fill(matrix, viewport, box);
         if (fill != null) {
             fill.tile = f.tile;
         }
@@ -438,7 +813,7 @@ class SVGText implements Cloneable {
         float x1 = 0f;
         float y1 = 0f;
         for (Run run : runs) {
-            if (text(run).isEmpty() || !(run.fontSize > 0f)) {
+            if (run.drawn().isEmpty() || !(run.fontSize > 0f)) {
                 continue;
             }
             for (float[] corner : run.corners(run.font.getAscent(run.fontSize), run.font.getDescent(run.fontSize))) {

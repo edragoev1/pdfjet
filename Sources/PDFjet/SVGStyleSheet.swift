@@ -27,24 +27,43 @@ final class SVGStyleSheet {
     // The name of a part of a selector that is for any element.
     private static let anyName = -2
 
+    // How deep variables of CSS that are of each other go.
+    private static let maxVariableDepth = 10
+
     // A part of a selector, its names as their numbers, and what a comparison
-    // of it with an element counts.
+    // of it with an element counts. It is simple when it has a name alone, or none.
     private struct Part {
         let name: Int
         let ids: [Int]
         let classes: [Int]
+        let attributes: [SVGRule.AttributeTest]
+        let root: Bool
         let child: Bool
         let cost: Int
+        let simple: Bool
+
+        init(_ part: SVGRule.Compound, _ number: ([UInt8]) -> Int) {
+            name = part.name.map(number) ?? SVGStyleSheet.anyName
+            ids = part.ids.map(number)
+            classes = part.classes.map(number)
+            attributes = part.attributes
+            root = part.root
+            child = part.child
+            cost = 1 + ids.count + classes.count
+            simple = cost == 1 && attributes.isEmpty && !root
+        }
     }
 
     // What the selectors ask of an element: the numbers of its name, its id and
     // its classes, those of its classes that are in a selector.
     private final class Element {
+        let node: PDFjetXMLNode
         let name: Int
         let id: Int
         let classes: Set<Int>
 
-        init(_ name: Int, _ id: Int, _ classes: Set<Int>) {
+        init(_ node: PDFjetXMLNode, _ name: Int, _ id: Int, _ classes: Set<Int>) {
+            self.node = node
             self.name = name
             self.id = id
             self.classes = classes
@@ -63,6 +82,7 @@ final class SVGStyleSheet {
     private let document: PDFjetXMLNode?
     private var parents: [ObjectIdentifier: PDFjetXMLNode]?     // The element each is in, once it is asked for
     private var read = [ObjectIdentifier: Element]()            // The elements others are in, read once
+    private var copied: PDFjetXMLNode?                          // The element a use names, while it is drawn for it
 
     init(_ document: PDFjetXMLNode?) {
         self.document = document
@@ -74,10 +94,7 @@ final class SVGStyleSheet {
     func add(_ rules: [SVGRule]) {
         for rule in rules {
             let index = self.rules.count
-            let parts = rule.parts.map {
-                Part(name: $0.name.map(number) ?? SVGStyleSheet.anyName, ids: $0.ids.map(number),
-                        classes: $0.classes.map(number), child: $0.child, cost: 1 + $0.ids.count + $0.classes.count)
-            }
+            let parts = rule.parts.map { Part($0, number) }
             let last = parts[parts.count - 1]
             if let id = last.ids.first {
                 byId[id, default: []].append(index)
@@ -149,7 +166,7 @@ final class SVGStyleSheet {
                 }
             }
         }
-        return Element(known(node.getLocalName()), known(node.getAttribute("id")), classes)
+        return Element(node, known(node.getLocalName()), known(node.getAttribute("id")), classes)
     }
 
     // Returns true when the rule of the parts is for the element: when its last
@@ -165,7 +182,7 @@ final class SVGStyleSheet {
             return true
         }
         if elements == nil {
-            elements = withAncestors(node).dropLast().map { outer in
+            elements = matched(node).dropLast().map { outer in
                 let id = ObjectIdentifier(outer)
                 if let element = read[id] {
                     return element
@@ -176,6 +193,9 @@ final class SVGStyleSheet {
             } + [element]
         }
         let within = elements!
+        if parts.count > within.count {
+            return false    // Each part is for an element of its own
+        }
         // Whether the parts so far are for the elements up to each, the last of
         // them for that one
         let count = within.count
@@ -184,6 +204,7 @@ final class SVGStyleSheet {
         while i <= last {
             let part = parts[i]
             let child = part.child
+            compared += 1 + count / 8
             // Whether the part may be for the first element: the first part may
             // be for any, and another for those after one that is reached
             var any = i == 0
@@ -219,14 +240,24 @@ final class SVGStyleSheet {
         if part.name != element.name && part.name != SVGStyleSheet.anyName {
             return false
         }
-        if part.cost == 1 {
-            return true     // It has neither ids nor classes
+        if part.simple {
+            return true
+        }
+        if part.root && element.node !== document {
+            return false
         }
         for id in part.ids where id != element.id {
             return false
         }
         for name in part.classes where !element.classes.contains(name) {
             return false
+        }
+        for test in part.attributes {
+            let value = element.node.getAttribute(test.name)
+            compared += 2 + element.node.getAttributes().count / 8 + (value?.utf8.count ?? 0) / 64
+            if !test.isFor(value) {
+                return false
+            }
         }
         return true
     }
@@ -253,6 +284,187 @@ final class SVGStyleSheet {
         elements.reverse()
         return elements
     }
+
+    // Returns the element after those it is in that a selector can name: the copy
+    // that a use draws is in none of those the element it names is in.
+    private func matched(_ node: PDFjetXMLNode) -> [PDFjetXMLNode] {
+        let elements = withAncestors(node)
+        if let copied = copied, let i = elements.firstIndex(where: { $0 === copied }) {
+            return Array(elements[i...])
+        }
+        return elements
+    }
+
+    /// Sets the element a use names, or nil while one is read where it is in the
+    /// file, as a gradient, a clip path or a marker is, and returns the one before.
+    func setCopied(_ node: PDFjetXMLNode?) -> PDFjetXMLNode? {
+        let before = copied
+        copied = node
+        return before
+    }
+
+    /// Returns the declarations for an element in the order they apply: those of
+    /// the rules for it, the least specific first, and of its style attribute, and
+    /// then those of both that are !important. The variables they use are read.
+    func declarationsFor(_ node: PDFjetXMLNode, _ style: String,
+            _ variables: inout SVGVariables?) throws -> [SVGState.Declaration] {
+        let rules = try forElement(node)
+        let ofStyle = style.isEmpty ? [] : SVGState.parseDeclarations(style)
+        if rules.isEmpty && ofStyle.isEmpty {
+            return []
+        }
+        var declarations = [SVGState.Declaration]()
+        for important in [false, true] {
+            for rule in rules {
+                declarations += rule.declarations.lazy.filter { $0.important == important }
+            }
+            declarations += ofStyle.lazy.filter { $0.important == important }
+        }
+        var own: SVGVariables?
+        for declaration in declarations where SVGState.hasPrefix(declaration.name, "--") {
+            if own == nil {
+                own = SVGVariables(variables)
+                variables = own
+            }
+            own!.values[Array(declaration.name.utf8)] = .some(declaration.value)
+        }
+        guard let variables = own else {
+            return declarations
+        }
+        // A variable of others has their values here, not where it is used
+        var read = [[UInt8]: String?]()
+        for declaration in declarations where SVGState.hasPrefix(declaration.name, "--") {
+            let name = Array(declaration.name.utf8)
+            if read[name] == nil {
+                read[name] = .some(try value(variables.values[name]!!, variables))
+            }
+        }
+        variables.values = read
+        return declarations
+    }
+
+    /// Returns the value of a property with its var() read: the variable they name,
+    /// or the value after the comma where there is none. It is nil for one with
+    /// neither, or that is longer than a value may be, or that goes too deep, as
+    /// variables of each other do.
+    func value(_ text: String, _ variables: SVGVariables?) throws -> String? {
+        if text.utf8.count > SVGState.maxProperty {
+            return nil      // It is no value of a property
+        }
+        if !SVGStyleSheet.hasVariable(text) {
+            return text
+        }
+        let bytes = Array(text.utf8)
+        let value = substitute(bytes[...], variables, 0)
+        if applied > SVGStyleSheet.maxApplied {
+            throw PDFjetError(message:
+                "The style sheet of the SVG applies more than \(SVGStyleSheet.maxApplied) declarations.")
+        }
+        return value.map { SVGState.string($0) }
+    }
+
+    /// Returns true when there is a var( in the text.
+    static func hasVariable(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { (bytes: UnsafeBufferPointer<UInt8>) -> Bool in
+            guard let first = bytes.baseAddress else {
+                return false
+            }
+            let start = UnsafeRawPointer(first)
+            // The text may be a picture of millions of bytes, so memchr looks for its v's
+            var i = 0
+            while i + 4 <= bytes.count, let found = memchr(start + i, 0x76, bytes.count - i - 3) {
+                i = UnsafeRawPointer(found) - start
+                if bytes[i + 1] == UInt8(ascii: "a") && bytes[i + 2] == UInt8(ascii: "r")
+                        && bytes[i + 3] == UInt8(ascii: "(") {
+                    return true
+                }
+                i += 1
+            }
+            return false
+        }
+    }
+
+    // Returns where the next var( of the text is, or nil.
+    private static func variable(_ text: ArraySlice<UInt8>) -> Int? {
+        var i = text.startIndex
+        while i + 4 <= text.endIndex {
+            if text[i] == UInt8(ascii: "v") && text[i + 1] == UInt8(ascii: "a") && text[i + 2] == UInt8(ascii: "r")
+                    && text[i + 3] == UInt8(ascii: "(") {
+                return i
+            }
+            i += 1
+        }
+        return nil
+    }
+
+    private func substitute(_ text: ArraySlice<UInt8>, _ variables: SVGVariables?, _ depth: Int) -> [UInt8]? {
+        var text = text
+        var result = [UInt8]()
+        while true {
+            guard let start = SVGStyleSheet.variable(text) else {
+                result += text
+                return (result.count <= SVGState.maxProperty) ? result : nil
+            }
+            result += text[..<start]
+            text = text[(start + 4)...]
+            var end = text.startIndex
+            var open = 1
+            while end < text.endIndex {
+                if text[end] == UInt8(ascii: "(") {
+                    open += 1
+                } else if text[end] == UInt8(ascii: ")") {
+                    open -= 1
+                    if open == 0 {
+                        break
+                    }
+                }
+                end += 1
+            }
+            applied += 1 + text.count / 64
+            if end == text.endIndex || depth == SVGStyleSheet.maxVariableDepth
+                    || result.count > SVGState.maxProperty || applied > SVGStyleSheet.maxApplied {
+                return nil
+            }
+            let argument = text[..<end]
+            let comma = argument.firstIndex(of: UInt8(ascii: ","))
+            let name = Array(SVGState.trimSpace(SVGState.string(argument[..<(comma ?? end)])).utf8)
+            var value: [UInt8]?
+            var next = variables
+            while let variables = next {
+                applied += 1
+                if let variable = variables.values[name] {
+                    value = variable.map { Array($0.utf8) }
+                    break
+                }
+                next = variables.parent
+            }
+            if let found = value {
+                value = substitute(found[...], variables, depth + 1)
+            }
+            if value == nil, let comma = comma {
+                let fallback = Array(SVGState.trimSpace(SVGState.string(argument[(comma + 1)...])).utf8)
+                value = substitute(fallback[...], variables, depth + 1)
+            }
+            guard let found = value else {
+                return nil
+            }
+            result += found
+            text = text[(end + 1)...]
+        }
+    }
+}
+
+/// The variables of CSS an element declares, by the bytes of their names, which
+/// start with --, and those it inherits. The value is nil for one of variables that
+/// are not there, which hides that of an element around it.
+final class SVGVariables {
+    var values = [[UInt8]: String?]()
+    let parent: SVGVariables?
+
+    init(_ parent: SVGVariables?) {
+        self.parent = parent
+    }
 }
 
 /// A rule of the style sheet of an SVG file for one selector, with its
@@ -268,29 +480,75 @@ struct SVGRule {
         var name: [UInt8]?
         var ids = [[UInt8]]()
         var classes = [[UInt8]]()
+        var attributes = [AttributeTest]()  // The tests of its attributes
+        var root = false                    // Whether it is :root, the svg element
         var child = false
+    }
+
+    /// A test of an attribute in a selector: that there is one, for an operator of
+    /// 0, or that it is the value, for =, has it among its words, for ~, is it or
+    /// starts with it and a -, for |, starts with it, for ^, ends with it, for $,
+    /// or has it somewhere, for *.
+    struct AttributeTest {
+        let name: String
+        let value: [UInt8]
+        let operation: UInt8
+
+        // Returns true when an element with the value, or with none, passes the test.
+        func isFor(_ text: String?) -> Bool {
+            guard let text = text else {
+                return false
+            }
+            if operation == 0 {
+                return true
+            }
+            let bytes = Array(text.utf8)
+            switch operation {
+            case UInt8(ascii: "="):
+                return bytes == value
+            case UInt8(ascii: "|"):
+                return bytes == value || bytes.starts(with: value + [UInt8(ascii: "-")])
+            case _ where value.isEmpty:
+                return false
+            case UInt8(ascii: "~"):
+                return SVGState.fields(text).contains { $0.utf8.elementsEqual(value) }
+            case UInt8(ascii: "^"):
+                return bytes.starts(with: value)
+            case UInt8(ascii: "$"):
+                return bytes.count >= value.count && bytes[(bytes.count - value.count)...].elementsEqual(value)
+            default:
+                var i = 0
+                while i + value.count <= bytes.count {
+                    if bytes[i] == value[0] && bytes[i..<(i + value.count)].elementsEqual(value) {
+                        return true
+                    }
+                    i += 1
+                }
+                return false
+            }
+        }
     }
 
     var parts = [Compound]()
     var specificity = 0
-    var declarations = [(String, String)]()
+    var declarations = [SVGState.Declaration]()
     var work = 0    // Its declarations, a long one as several
 
-    private static let star = UInt8(ascii: "*")
-    private static let slash = UInt8(ascii: "/")
     private static let dot = UInt8(ascii: ".")
     private static let hash = UInt8(ascii: "#")
+    private static let bracket = UInt8(ascii: "[")
     private static let greater = UInt8(ascii: ">")
     private static let open = UInt8(ascii: "{")
     private static let close = UInt8(ascii: "}")
 
     /// Returns the rules of the text of a <style> element whose selectors
-    /// PDFjet reads, in the order of the text: names of elements, ids, classes
-    /// and *, one or several together, in other elements or directly in them
-    /// with >. Selectors of other kinds are left out, and so are the rules in an
-    /// @media and the like, which are for a dark screen as often as not.
+    /// PDFjet reads, in the order of the text: names of elements, ids, classes,
+    /// tests of attributes, :root and *, one or several together, in other elements
+    /// or directly in them with >. Selectors of other kinds are left out, and so are
+    /// the rules in an @media and the like, which are for a dark screen as often as
+    /// not.
     static func parseStyleSheet(_ text: String) -> [SVGRule] {
-        let text = withoutComments(Array(text.utf8))
+        let text = SVGState.withoutComments(Array(text.utf8))     // Which may hold braces
         var rules = [SVGRule]()
         var i = 0
         while true {
@@ -307,8 +565,9 @@ struct SVGRule {
             let end = text[start...].firstIndex(of: close) ?? text.count
             let declarations = SVGState.parseDeclarations(String(decoding: text[(start + 1)..<end], as: UTF8.self))
             var work = 0
-            for (_, value) in declarations {
-                work += (value.utf8.count > 64) ? value.utf8.count / 8 : 1
+            for declaration in declarations {
+                let size = declaration.value.utf8.count
+                work += (size > 64) ? size / 8 : 1
             }
             for selector in splitSelectors(text[i..<start]) {
                 if var rule = parseSelector(selector) {
@@ -321,42 +580,34 @@ struct SVGRule {
         }
     }
 
-    // Returns the text without its comments, which may hold braces, a space for
-    // each. A comment that is not closed runs to the end of the text.
-    private static func withoutComments(_ text: [UInt8]) -> [UInt8] {
-        var uncommented = [UInt8]()
-        uncommented.reserveCapacity(text.count)
-        var i = 0
-        while i < text.count {
-            if text[i] != slash || i + 1 == text.count || text[i + 1] != star {
-                uncommented.append(text[i])
-                i += 1
-                continue
-            }
-            i += 2
-            while i + 1 < text.count && !(text[i] == star && text[i + 1] == slash) {
-                i += 1
-            }
-            if i + 1 >= text.count {
-                break
-            }
-            uncommented.append(UInt8(ascii: " "))
-            i += 2
-        }
-        return uncommented
-    }
-
     // Returns true for a space of CSS.
     private static func isSpace(_ ch: UInt8) -> Bool {
         return ch == 0x20 || ch == 0x09 || ch == 0x0A || ch == 0x0D || ch == 0x0C
     }
 
     // Returns where the text goes on after the rule that starts with @ at i:
-    // after its ; or after the } of its {, whatever is in them.
+    // after its ; or after the } of its {, whatever is in them, in quotes and in
+    // parentheses among them, as the url of an @import has a ;.
     private static func afterAtRule(_ text: [UInt8], _ i: Int) -> Int {
         var depth = 0
+        var parentheses = false
+        var quote: UInt8 = 0
         for j in i..<text.count {
+            if quote != 0 {
+                if text[j] == quote {
+                    quote = 0
+                }
+                continue
+            }
+            if parentheses {
+                parentheses = text[j] != UInt8(ascii: ")")
+                continue
+            }
             switch text[j] {
+            case UInt8(ascii: "\""), UInt8(ascii: "'"):
+                quote = text[j]
+            case UInt8(ascii: "("):
+                parentheses = true
             case UInt8(ascii: ";"):
                 if depth == 0 {
                     return j + 1
@@ -423,14 +674,31 @@ struct SVGRule {
             }
             var part = Compound(child: child)
             child = false
-            while i < text.endIndex && !isSpace(text[i]) && text[i] != greater {
+            let last = text[i...].firstIndex(where: { isSpace($0) || $0 == greater }) ?? text.endIndex
+            while i < last {
                 var end = i + 1
-                while end < text.endIndex && !isSpace(text[end]) && text[end] != greater
-                        && text[end] != dot && text[end] != hash {
-                    end += 1
+                if text[i] == bracket {
+                    while end < last && text[end - 1] != UInt8(ascii: "]") {
+                        end += 1
+                    }
+                } else {
+                    while end < last && text[end] != dot && text[end] != hash && text[end] != bracket
+                            && text[end] != UInt8(ascii: ":") {
+                        end += 1
+                    }
                 }
                 let name = text[i..<end]
-                if name.first == dot || name.first == hash {
+                i = end
+                if name.first == bracket {
+                    guard let test = parseAttributeTest(name) else {
+                        return nil
+                    }
+                    part.attributes.append(test)
+                    classes += 1
+                } else if name.elementsEqual(":root".utf8) {
+                    part.root = true
+                    classes += 1
+                } else if name.first == dot || name.first == hash {
                     if name.count == 1 || !isName(name.dropFirst()) {
                         return nil
                     }
@@ -441,19 +709,49 @@ struct SVGRule {
                         part.ids.append(Array(name.dropFirst()))
                         ids += 1
                     }
-                } else if !(name.count == 1 && name.first == star) {
+                } else if !(name.count == 1 && name.first == UInt8(ascii: "*")) {
                     if !isName(name) {
                         return nil
                     }
                     part.name = Array(name)
                     names += 1
                 }
-                i = end
             }
             rule.parts.append(part)
         }
         rule.specificity = min(ids, 1000) << 20 | min(classes, 1000) << 10 | min(names, 1000)
         return (child || rule.parts.isEmpty) ? nil : rule
+    }
+
+    // Reads a test of an attribute, such as [id] and [class="a"], or returns nil for
+    // one it cannot read.
+    private static func parseAttributeTest(_ text: ArraySlice<UInt8>) -> AttributeTest? {
+        if text.count < 3 || text.last != UInt8(ascii: "]") {
+            return nil
+        }
+        let inner = text.dropFirst().dropLast()
+        var name = inner
+        var value = inner[inner.endIndex...]
+        var operation: UInt8 = 0
+        if let equals = inner.firstIndex(of: UInt8(ascii: "=")) {
+            name = inner[..<equals]
+            value = inner[(equals + 1)...]
+            operation = UInt8(ascii: "=")
+            if let last = name.last, "~|^$*".utf8.contains(last) {
+                operation = last
+                name = name.dropLast()
+            }
+            if value.count >= 2 && (value.first == UInt8(ascii: "\"") || value.first == UInt8(ascii: "'"))
+                    && value.last == value.first {
+                value = value.dropFirst().dropLast()
+            } else if value.isEmpty || !isName(value) {
+                return nil
+            }
+        }
+        if name.isEmpty || !isName(name) {
+            return nil
+        }
+        return AttributeTest(name: SVGState.string(name), value: Array(value), operation: operation)
     }
 
     // Returns true when the text is a name of a class, an id or an element

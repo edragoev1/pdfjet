@@ -46,11 +46,12 @@ type svgTextCurve struct {
 // svgLetter is a character of a text on a path, with the marks on it: where it
 // starts, on its baseline, which way it goes, and its width.
 type svgLetter struct {
-	text  string
-	x, y  float64
-	cos   float64
-	sin   float64
-	width float32
+	text    string
+	x, y    float64
+	cos     float64
+	sin     float64
+	width   float32
+	stretch float64 // How much wider than it is it is drawn
 }
 
 // svgTextPiece is a string of a text and the text matrix it is drawn with.
@@ -180,7 +181,7 @@ func (curve *svgCurve) at(distance float64) (x, y, cos, sin float64, ok bool) {
 // textCurve returns the path of a textPath element and where its text starts on
 // it, or nil for one with no path, whose text is not drawn: its path attribute,
 // or the shape its href names, with the transform of the shape.
-func (r *svgReader) textCurve(node *xmlparser.XMLNode, fontSize float32) (*svgTextCurve, error) {
+func (r *svgReader) textCurve(node *xmlparser.XMLNode, state *svgState) (*svgTextCurve, error) {
 	reversed := strings.TrimSpace(svgAttribute(node, "side")) == "right"
 	data, ok := node.Attribute("path")
 	source := node
@@ -199,11 +200,10 @@ func (r *svgReader) textCurve(node *xmlparser.XMLNode, fontSize float32) (*svgTe
 		} else {
 			attributes, _ = svgAttributes(source)
 		}
-		operations, err := shapeOperations(name, attributes)
-		if err != nil {
-			return nil, err
-		}
-		if matrix, ok := parseSVGTransform(attributes["transform"]); ok {
+		path := newSVGState()
+		path.viewport = state.viewport
+		operations := shapeOperations(name, attributes, &path)
+		if matrix, ok := parseSVGTransform(attributes["transform"], nil); ok {
 			svgTransformAll(matrix, operations)
 		}
 		if reversed {
@@ -225,7 +225,7 @@ func (r *svgReader) textCurve(node *xmlparser.XMLNode, fontSize float32) (*svgTe
 		if value, err := parseSVGFloat(percent, 64); err == nil {
 			start = float64(value/100.0) * curve.length
 		}
-	} else if value := svgTextLength(offset, fontSize); !math.IsNaN(value) {
+	} else if value := svgTextLength(offset, state); !math.IsNaN(value) {
 		start = value
 		if curve.given > 0.0 {
 			start = float64(value*curve.length) / curve.given
@@ -243,28 +243,48 @@ type svgCurveKey struct {
 	reversed bool
 }
 
-// placeOnCurve places the letters of the run on its path, once the run is
-// placed as if the path were a line: each has the middle of its width on the
-// path, and is turned the way the path goes there. One whose middle is before
+// placeLetters places the letters of the run, once the run is placed: on its
+// path, as if that were a line, each with the middle of its width on the path and
+// turned the way the path goes there, or in a line. One whose middle is before
 // the start of the path or past its end is not drawn.
-func (run *svgTextRun) placeOnCurve() {
+func (run *svgTextRun) placeLetters() {
 	run.letters = make([]svgLetter, 0)
 	clusters := svgClusters(run.drawn())
 	along := float64(run.px)
+	turnCos, turnSin := 1.0, 0.0
+	if run.turn != 0.0 {
+		turnSin, turnCos = math.Sincos(float64(run.turn * math.Pi / 180.0))
+	}
 	for i, cluster := range clusters {
 		width := run.font.StringWidth(run.fontSize, cluster)
-		advance := run.advance(clusters, i)
-		half := float64(float64(width) / 2.0)
-		x, y, cos, sin, ok := run.curve.curve.at(along + half)
-		along += float64(advance)
-		if !ok || cluster == " " {
-			continue
+		letter := svgLetter{text: cluster, x: along, y: float64(run.py), cos: 1.0, width: width, stretch: run.stretch}
+		half := float64(float64(float64(width)*run.stretch) / 2.0)
+		middle := along + half
+		along += run.spaced(clusters, i)
+		if run.curve != nil {
+			x, y, cos, sin, ok := run.curve.curve.at(middle)
+			if !ok || cluster == " " {
+				continue
+			}
+			down := float64(run.py)
+			letter.cos, letter.sin = cos, sin
+			letter.x = x - float64(cos*half) - float64(sin*down)
+			letter.y = y - float64(sin*half) + float64(cos*down)
 		}
-		down := float64(run.py)
-		run.letters = append(run.letters, svgLetter{text: cluster, cos: cos, sin: sin, width: width,
-			x: x - float64(cos*half) - float64(sin*down),
-			y: y - float64(sin*half) + float64(cos*down)})
+		if run.turn != 0.0 {
+			cos, sin := letter.cos, letter.sin
+			letter.cos = float64(cos*turnCos) - float64(sin*turnSin)
+			letter.sin = float64(sin*turnCos) + float64(cos*turnSin)
+		}
+		run.letters = append(run.letters, letter)
 	}
+}
+
+// matrix returns the matrix from the space of the letter, where it starts at
+// 0,0, to that of the text.
+func (letter *svgLetter) matrix() [6]float64 {
+	return [6]float64{float64(letter.cos * letter.stretch), float64(letter.sin * letter.stretch),
+		-letter.sin, letter.cos, letter.x, letter.y}
 }
 
 // advance returns how far the next of the characters is from one of them, the
@@ -295,9 +315,9 @@ func svgClusters(text string) []string {
 }
 
 // corners returns the corners of the run, from above its baseline to below it,
-// or those of each of its letters on a path, in the user space of the text.
+// or those of each of its letters placed one by one, in the user space of the text.
 func (run *svgTextRun) corners(above, below float32) [][2]float32 {
-	if run.curve == nil {
+	if run.letters == nil {
 		return [][2]float32{
 			{run.px, run.py - above}, {run.px + run.width, run.py - above},
 			{run.px, run.py + below}, {run.px + run.width, run.py + below}}
@@ -305,7 +325,7 @@ func (run *svgTextRun) corners(above, below float32) [][2]float32 {
 	corners := make([][2]float32, 0, 4*len(run.letters))
 	for i := range run.letters {
 		letter := &run.letters[i]
-		m := [6]float64{letter.cos, letter.sin, -letter.sin, letter.cos, letter.x, letter.y}
+		m := letter.matrix()
 		for _, corner := range [4][2]float32{{0, -above}, {letter.width, -above}, {0, below}, {letter.width, below}} {
 			x, y := svgTransform(m, corner[0], corner[1])
 			corners = append(corners, [2]float32{x, y})
@@ -315,15 +335,15 @@ func (run *svgTextRun) corners(above, below float32) [][2]float32 {
 }
 
 // textPieces returns what is drawn of the run on the page: its characters, or
-// each of its letters on a path.
+// each of its letters placed one by one.
 func (image *SVGImage) textPieces(text *svgText, run *svgTextRun, page *Page) []svgTextPiece {
-	if run.curve == nil {
+	if run.letters == nil {
 		return []svgTextPiece{{run.drawn(), image.textMatrix(text.matrix, float64(run.px), float64(run.py), page)}}
 	}
 	pieces := make([]svgTextPiece, len(run.letters))
 	for i := range run.letters {
 		letter := &run.letters[i]
-		m := svgMultiply(text.matrix, [6]float64{letter.cos, letter.sin, -letter.sin, letter.cos, 0, 0})
+		m := svgMultiply(text.matrix, letter.matrix())
 		m[4], m[5] = 0.0, 0.0
 		pieces[i] = svgTextPiece{letter.text, image.textMatrix(m, 0.0, 0.0, page)}
 		// Where it starts, as a run that is not on a path

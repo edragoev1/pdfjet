@@ -25,10 +25,12 @@ import Foundation
 ///   go the entities that name a file or a URL, which read what they should
 ///   not, and the ones that stand for each other, which grow a short document
 ///   into gigabytes. parseSkippingDoctype skips it, as the files of the
-///   drawing programs have one, and does not read its entities either.
+///   drawing programs have one, and reads the entities it declares as text, as
+///   the namespaces of Illustrator are, and no others.
 /// - The entities are the five of XML, &lt;, &gt;, &amp;, &quot; and &apos;,
 ///   and the numeric ones, such as &#160; and &#xA0;. Any other is an error,
-///   the ones a DOCTYPE declares among them.
+///   but for those of text that a skipped DOCTYPE declares, which add about a
+///   million characters to the document at most.
 /// - The elements nest MAX_DEPTH levels at most, and the reading does not
 ///   recurse, so no document overflows the stack.
 /// - The document is 20 MB at most, and has MAX_ELEMENTS elements at most.
@@ -46,7 +48,8 @@ import Foundation
 /// value of an attribute are spaces, as XML normalizes them.
 ///
 /// The document is UTF-8, or UTF-16 when it starts with a byte order mark;
-/// another encoding in the declaration is an error. The bytes that are not
+/// another encoding in the declaration is an error, but for ISO-8859-1 and
+/// Windows-1252 in a document whose DOCTYPE is skipped. The bytes that are not
 /// valid UTF-8 are the character U+FFFD, one for each part of a sequence that
 /// is as much of a character as it is valid for, which is what the Unicode
 /// Standard recommends and the decoders of the other ports do. A code unit of
@@ -88,8 +91,8 @@ public final class PDFjetXMLParser {
 
     ///
     /// Reads the document as parse does, but skips a DOCTYPE, which the files
-    /// of the drawing programs have, rather than refusing it; its entities are
-    /// not read. A prefix that no element declares is read as no namespace, as
+    /// of the drawing programs have, rather than refusing it; of its entities,
+    /// those that are text are read. A prefix that no element declares is read as no namespace, as
     /// SVG files copied from web pages have xlink:href without xmlns:xlink,
     /// rather than an error. SVGImage reads with it.
     ///
@@ -106,8 +109,14 @@ public final class PDFjetXMLParser {
         if bytes.count > MAX_SIZE {
             throw TOO_LARGE
         }
-        var reader = Reader(decode(bytes))
+        let latin = skippingDoctype && isLatin(bytes)
+        var reader = Reader(latin ? decodeLatin(bytes) : decode(bytes))
         reader.skipDoctype = skippingDoctype
+        reader.latin = latin
+        if skippingDoctype && bytes.starts(with: [0xEF, 0xBB, 0xBF]) {
+            // It is in UTF-8 whatever it says, as browsers have it
+            reader.latin = isLatin(Array(bytes.dropFirst(3).prefix(200)))
+        }
         return try reader.document()
     }
 
@@ -152,6 +161,55 @@ public final class PDFjetXMLParser {
             bytes.append(contentsOf: buffer[0..<count])
         }
         return try parse(bytes)
+    }
+
+    // Whether the declaration of the document says that it is in ISO-8859-1 or
+    // in Windows-1252, as those of older drawing programs are.
+    private static func isLatin(_ bytes: [UInt8]) -> Bool {
+        let declaration = Array(bytes.prefix(200))
+        func find(_ text: String, _ end: Int) -> Int? {
+            let needle = Array(text.utf8)
+            var i = 0
+            while i + needle.count <= end {
+                if declaration[i..<(i + needle.count)].elementsEqual(needle) {
+                    return i
+                }
+                i += 1
+            }
+            return nil
+        }
+        guard declaration.starts(with: "<?xml".utf8), let end = find("?>", declaration.count),
+                let encoding = find("encoding", end) else {
+            return false
+        }
+        var i = encoding + 8
+        while i < end && [0x20, 0x09, 0x0D, 0x0A, 0x3D].contains(declaration[i]) {   // White space and =
+            i += 1
+        }
+        if i == end || declaration[i] != 0x22 && declaration[i] != 0x27 {            // " and '
+            return false
+        }
+        let name = declaration[(i + 1)..<end].prefix { $0 != declaration[i] }
+        let latin = ["iso-8859-1", "latin1", "windows-1252", "us-ascii"]
+        return latin.contains(String(decoding: name, as: UTF8.self).lowercased())
+    }
+
+    // The characters of Windows-1252 from 0x80 to 0x9F, which browsers read in
+    // ISO-8859-1 too; 0 is one it does not have.
+    private static let latinCharacters: [UInt16] = [
+        0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+        0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E,
+        0x0178
+    ]
+
+    // The characters of the bytes, one of each.
+    private static func decodeLatin(_ bytes: [UInt8]) -> [UInt16] {
+        return bytes.map { byte in
+            if byte >= 0x80 && byte < 0xA0 && latinCharacters[Int(byte) - 0x80] != 0 {
+                return latinCharacters[Int(byte) - 0x80]
+            }
+            return UInt16(byte)
+        }
     }
 
     // The characters of the document: UTF-8, or the UTF-16 of a byte order
@@ -253,6 +311,7 @@ private struct Reader {
     private static let closingBracket: UInt16 = 0x5D   // ]
     private static let declarationStart = Array("<?xml".utf16)
     private static let doctypeStart = Array("<!DOCTYPE".utf16)
+    private static let entityStart = Array("<!ENTITY".utf16)
     private static let encodingWord = Array("encoding".utf16)
     // The namespace of the prefix xml, which every document has without
     // declaring it.
@@ -262,11 +321,19 @@ private struct Reader {
     // prefix that no element declares as no namespace, as SVG files copied
     // from web pages have xlink:href without xmlns:xlink.
     var skipDoctype = false
+    var latin = false       // It says that it is in ISO-8859-1 or in Windows-1252, and may
     // The names read, each kept once, as a document repeats a few names
     // millions of times.
     private var names = [String: String]()
     // The elements read, MAX_ELEMENTS at most
     private var elements = 0
+    // The texts of the entities the DOCTYPE declares, those read already, and
+    // the characters their references have added, maxExpanded at most, so that a
+    // short document does not grow into gigabytes
+    private var declared = [String: [UInt16]]()
+    private var expanded = [String: [UInt16]]()
+    private var added = 0
+    private static let maxExpanded = 1 << 20
 
     // Makes each line break of the document a line feed, as XML reads a
     // carriage return and the line feed after it, and a carriage return on
@@ -356,11 +423,14 @@ private struct Reader {
 
     // <!DOCTYPE svg PUBLIC "..." "..." [ ... ]>: skipped to its end, its
     // internal subset too, past the > of its declarations, of its comments and
-    // of its quoted strings. Its entities are not read.
+    // of its quoted strings. The entities it declares as text are kept.
     private mutating func doctype() throws {
         skip(Reader.doctypeStart.count)
         var depth = 0
         while index < xml.count {
+            if startsWith(Reader.entityStart) {
+                declareEntity()
+            }
             if startsWith(Reader.commentStart) {
                 let end = Reader.indexOf(xml, Reader.commentEnd, index + 4)
                 if end == -1 {
@@ -422,7 +492,7 @@ private struct Reader {
             let close = (quote == -1) ? -1 : Reader.indexOf(declaration, declaration[quote], quote + 1)
             let name = (close == -1) ? "" : String(decoding: declaration[(quote + 1)..<close], as: UTF16.self)
             let lowercased = name.lowercased()
-            if lowercased != "utf-8" && lowercased != "utf-16"
+            if !latin && lowercased != "utf-8" && lowercased != "utf-16"
                     && lowercased != "utf-16be" && lowercased != "utf-16le" {
                 throw error("The encoding \(name) is not read, only UTF-8 and UTF-16")
             }
@@ -756,11 +826,85 @@ private struct Reader {
         open[open.count - 1].addText(buf)
     }
 
+    // Keeps the text of the entity whose declaration is next, as
+    // <!ENTITY ns_svg "http://www.w3.org/2000/svg">, the first of its name, as
+    // XML has it. An entity of a file or an address, and one of the DOCTYPE
+    // itself, with a %, are left out. The declaration is not skipped.
+    private mutating func declareEntity() {
+        var i = index + Reader.entityStart.count
+        func isSpace(_ i: Int) -> Bool {
+            return i < xml.count && Reader.isWhitespace(xml[i])
+        }
+        if !isSpace(i) {
+            return
+        }
+        while isSpace(i) {
+            i += 1
+        }
+        var start = i
+        // The halves of a character past U+FFFF that may be in a name are in it.
+        while i < xml.count && (Reader.isNameStart(UInt32(xml[i])) || Reader.isNameRest(UInt32(xml[i]))
+                || (0xD800...0xDB7F).contains(xml[i]) || (0xDC00...0xDFFF).contains(xml[i])) {
+            i += 1
+        }
+        let name = String(decoding: xml[start..<i], as: UTF16.self)
+        if name.isEmpty || !isSpace(i) {
+            return
+        }
+        while isSpace(i) {
+            i += 1
+        }
+        if i >= xml.count || xml[i] != Reader.quotation && xml[i] != Reader.apostrophe {
+            return
+        }
+        let quote = xml[i]
+        start = i + 1
+        i = start
+        while i < xml.count && xml[i] != quote {
+            i += 1
+        }
+        if i < xml.count && declared[name] == nil {
+            declared[name] = Array(xml[start..<i])
+        }
+    }
+
+    // The text of an entity of the DOCTYPE, in which the characters of XML and
+    // the numeric ones are read; markup and another entity of the DOCTYPE are not.
+    private mutating func declaredEntity(_ name: String, _ characters: [UInt16]) throws -> [UInt16] {
+        var text = [UInt16]()
+        if let read = expanded[name] {
+            text = read
+        } else {
+            var value = Reader(characters)
+            while value.index < value.xml.count {
+                let ch = value.next()
+                if ch == Reader.less {
+                    throw error("The entity &\(name); has markup in it, which is not read")
+                } else if ch == Reader.ampersand {
+                    guard let characters = try? value.entity() else {
+                        throw error("The entity &\(name); has an & in it that is not read")
+                    }
+                    text.append(contentsOf: characters)
+                } else {
+                    text.append(ch == Reader.tab || ch == Reader.newline ? Reader.space : ch)
+                }
+            }
+            expanded[name] = text
+        }
+        for ch in text where !(0xDC00...0xDFFF).contains(ch) {      // Each character once
+            added += 1
+        }
+        if added > Reader.maxExpanded {
+            throw error("The entities of the document type declaration add too much to the document")
+        }
+        return text
+    }
+
     // The &lt;, &gt;, &amp;, &quot; and &apos; of XML, and the numeric ones,
     // such as &#160; and &#xA0;. The & is read.
     private mutating func entity() throws -> [UInt16] {
         let end = indexOf(Reader.semicolon)
-        if end == -1 || end - index > 16 {
+        if end == -1 || end - index > 64 {
             throw error("An & that is not an entity, such as &amp;")
         }
         let chars = Array(xml[index..<end])
@@ -795,6 +939,9 @@ private struct Reader {
                 throw error("The character &\(name); is not a character of XML")
             }
             return Array(String(scalar).utf16)
+        }
+        if let characters = declared[name] {
+            return try declaredEntity(name, characters)
         }
         throw error("The entity &\(name); is not one of XML, and this reads no others")
     }

@@ -12,12 +12,12 @@ package pdfjet
 // check-no-fma.sh fails if one is removed.
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"strings"
 
 	"github.com/edragoev1/pdfjet/v9/src/color"
-	"github.com/edragoev1/pdfjet/v9/src/internal/fastfloat"
 	"github.com/edragoev1/pdfjet/v9/src/internal/imagetype"
 	"github.com/edragoev1/pdfjet/v9/src/xmlparser"
 )
@@ -35,12 +35,20 @@ type svgPicture struct {
 // A JPEG is not decoded.
 const maxSVGPixels = 50000000
 
+// svgPictureKey is the href of a picture, and whether it is smooth when it is
+// larger than its pixels, as it is unless its image-rendering says otherwise.
+type svgPictureKey struct {
+	href   string
+	smooth bool
+}
+
 // readPicture returns the picture of the href of an image element, read once
 // however many elements have it, or nil for one that is not drawn: a file or an
 // address outside the SVG, which PDFjet does not open, or data that is not a
 // PNG, JPEG or BMP file it can read.
-func (r *svgReader) readPicture(href string) (*ImageData, error) {
-	if data, ok := r.pictures[href]; ok {
+func (r *svgReader) readPicture(href string, smooth bool) (*ImageData, error) {
+	key := svgPictureKey{href, smooth}
+	if data, ok := r.pictures[key]; ok {
 		return data, nil
 	}
 	var data *ImageData
@@ -55,7 +63,10 @@ func (r *svgReader) readPicture(href string) (*ImageData, error) {
 			data, _ = NewImageDataFromBytes(buf) // One that cannot be read is left out
 		}
 	}
-	r.pictures[href] = data
+	if data != nil {
+		data.interpolated = smooth
+	}
+	r.pictures[key] = data
 	return data, nil
 }
 
@@ -98,7 +109,7 @@ func svgDataOf(href string) []byte {
 		return nil
 	}
 	kind := href[:comma]
-	if !strings.EqualFold(strings.TrimSpace(kind[strings.LastIndexByte(kind, ';')+1:]), "base64") {
+	if strings.ToLower(strings.TrimSpace(kind[strings.LastIndexByte(kind, ';')+1:])) != "base64" {
 		return nil
 	}
 	buf := make([]byte, 0, (len(href)-comma)/4*3+3)
@@ -164,10 +175,20 @@ func (r *svgReader) addPicture(state *svgState, attributes map[string]string, no
 	if state.hidden || state.invisible || float64(m[0]*m[3])-float64(m[1]*m[2]) == 0.0 {
 		return nil
 	}
-	data, read := r.pictureOf[node] // By the element too: an href can be megabytes
+	file, known := r.files[node] // By the element: an href can be megabytes
+	if !known {
+		if href := svgHrefValue(node); svgIsSVG(href) {
+			file = r.fileOf(node, href)
+		}
+		r.files[node] = file
+	}
+	if file != nil {
+		return r.addEmbedded(state, attributes, file)
+	}
+	data, read := r.pictureOf[node]
 	if !read {
 		var err error
-		if data, err = r.readPicture(svgHrefValue(node)); err != nil {
+		if data, err = r.readPicture(svgHrefValue(node), !state.pixelated); err != nil {
 			return err
 		}
 		r.pictureOf[node] = data
@@ -179,20 +200,10 @@ func (r *svgReader) addPicture(state *svgState, attributes map[string]string, no
 	if data.orientation >= 5 {
 		across, down = down, across
 	}
-	x := svgViewportLength(attributes["x"], state.viewport[0], 0.0)
-	y := svgViewportLength(attributes["y"], state.viewport[1], 0.0)
-	w := svgViewportLength(svgGivenLength(attributes["width"]), state.viewport[0], -1.0)
-	h := svgViewportLength(svgGivenLength(attributes["height"]), state.viewport[1], -1.0)
-	if svgGivenLength(attributes["width"]) == "" {
-		w = across
-		if svgGivenLength(attributes["height"]) != "" {
-			w = float64(h*across) / down
-		}
-	}
-	if svgGivenLength(attributes["height"]) == "" {
-		h = float64(w*down) / across
-	}
-	if !(w > 0.0 && h > 0.0) {
+	x := state.viewportLength(attributes["x"], state.viewport[0], 0.0)
+	y := state.viewportLength(attributes["y"], state.viewport[1], 0.0)
+	w, h, ok := svgPictureSize(state, attributes, &[2]float64{across, down})
+	if !ok {
 		return nil
 	}
 	sx, sy, tx, ty := svgFit([]float64{0, 0, across, down}, w, h, attributes["preserveAspectRatio"])
@@ -227,6 +238,171 @@ func (r *svgReader) addPicture(state *svgState, attributes map[string]string, no
 	return nil
 }
 
+// svgIsSVG reports whether the href is an SVG file in a data URL.
+func svgIsSVG(href string) bool {
+	const kind = "data:image/svg+xml"
+	return len(href) > len(kind) && strings.ToLower(href[:len(kind)]) == kind
+}
+
+// embeddedOf returns the reader of the SVG file in the href, read once, or nil for
+// one that cannot be.
+func (r *svgReader) embeddedOf(href string) *svgReader {
+	if reader, read := r.embedded[href]; read {
+		return reader
+	}
+	r.embedded[href] = nil
+	buf := svgDataOf(href)
+	if comma := strings.IndexByte(href, ','); buf == nil && comma >= 0 {
+		buf = svgUnescaped(href[comma+1:])
+	}
+	document, err := xmlparser.ParseReaderSkippingDoctype(bytes.NewReader(buf))
+	if err != nil || document.LocalName() != "svg" {
+		return nil
+	}
+	reader, err := newSVGReader(document, r.image)
+	if err != nil {
+		return nil
+	}
+	reader.root = false
+	r.embedded[href] = reader
+	return reader
+}
+
+// svgFile is an SVG file in an image element.
+type svgFile struct {
+	reader  *svgReader // Or nil for one that cannot be read
+	natural [2]float64 // Its size, or that of its viewBox
+	sized   bool       // It has a size of its own
+}
+
+// fileOf returns the SVG file of an element, by its href, read once.
+func (r *svgReader) fileOf(node *xmlparser.XMLNode, href string) *svgFile {
+	file := r.files[node]
+	if file == nil {
+		file = &svgFile{reader: r.embeddedOf(href)}
+		file.measure()
+		r.files[node] = file
+	}
+	return file
+}
+
+// measure reads the size of the file, once however often it is drawn.
+func (file *svgFile) measure() {
+	if file.reader == nil {
+		return
+	}
+	given, _ := svgAttributes(file.reader.document)
+	file.sized = svgGivenLength(given["width"]) != "" || svgGivenLength(given["height"]) != ""
+	natural := [2]float64{svgViewportLength(given["width"], 0.0, 0.0), svgViewportLength(given["height"], 0.0, 0.0)}
+	if box, err := parseSVGNumbers(given["viewBox"]); err == nil && len(box) == 4 && box[2] > 0.0 && box[3] > 0.0 {
+		switch {
+		case !(natural[0] > 0.0) && !(natural[1] > 0.0):
+			natural = [2]float64{box[2], box[3]}
+		case !(natural[0] > 0.0):
+			natural[0] = float64(natural[1]*box[2]) / box[3]
+		case !(natural[1] > 0.0):
+			natural[1] = float64(natural[0]*box[3]) / box[2]
+		}
+	}
+	file.natural = natural
+}
+
+// svgUnescaped returns the text with its %XX read.
+func svgUnescaped(text string) []byte {
+	buf := make([]byte, 0, len(text))
+	for i := 0; i < len(text); i++ {
+		if text[i] == '%' && i+2 < len(text) {
+			if high, low := svgHexDigit(text[i+1]), svgHexDigit(text[i+2]); high >= 0 && low >= 0 {
+				buf = append(buf, byte(high<<4|low))
+				i += 2
+				continue
+			}
+		}
+		buf = append(buf, text[i])
+	}
+	return buf
+}
+
+// addEmbedded draws the SVG file of an image element, as large as it is, or its
+// viewBox, fitted as a picture is. It inherits nothing, as a file of its own.
+func (r *svgReader) addEmbedded(state *svgState, attributes map[string]string, file *svgFile) error {
+	inner := file.reader
+	if inner == nil || r.drawing[inner.document] {
+		return nil
+	}
+	if err := r.countReused(); err != nil {
+		return err
+	}
+	natural := file.natural
+	x := state.viewportLength(attributes["x"], state.viewport[0], 0.0)
+	y := state.viewportLength(attributes["y"], state.viewport[1], 0.0)
+	w, h, ok := svgPictureSize(state, attributes, &natural)
+	if !ok {
+		return nil
+	}
+	if !file.sized && !strings.HasPrefix(strings.TrimSpace(attributes["preserveAspectRatio"]), "none") {
+		natural = [2]float64{w, h} // It fits its viewBox to that itself
+	}
+	sx, sy, tx, ty := svgFit([]float64{0, 0, natural[0], natural[1]}, w, h, attributes["preserveAspectRatio"])
+	drawn := *state
+	if err := r.clipToViewport(&drawn, x, y, w, h); err != nil {
+		return err
+	}
+	if err := r.addUnpainted(svgBox{x, y, x + w, y + h}.operations(svgIdentity), state.matrix); err != nil {
+		return err
+	}
+	first := inner.stack[0]
+	first.matrix = svgMultiply(state.matrix, [6]float64{sx, 0, 0, sy, x + tx, y + ty})
+	first.viewport = natural
+	first.clips, first.choices = drawn.clips, state.choices
+	image := r.image
+	before := len(image.paths)
+	// What it draws counts for the limits of the file it is in
+	inner.stack = []svgState{first}
+	inner.tspans = len(r.stack) + r.tspans
+	inner.counted, inner.attrText, inner.reused, inner.pixels = r.counted, r.attrText, r.reused, r.pixels
+	inner.reusing[nil] = true
+	inner.blended = false
+	err := inner.draw(inner.document, false)
+	inner.tspans = 0
+	r.counted, r.attrText, r.reused, r.pixels = inner.counted, inner.attrText, inner.reused, inner.pixels
+	if err != nil {
+		return err
+	}
+	if inner.blended {
+		image.isolate(before)
+	}
+	for _, path := range image.paths[before:] {
+		path.outside = true // The bounding box of the element is that of its width and height
+	}
+	return nil
+}
+
+// svgPictureSize returns the width and the height of an image element: as given,
+// one of them in proportion to the other when it is not, or those of the picture,
+// or false for none. A picture of no size has that of the element.
+func svgPictureSize(state *svgState, attributes map[string]string, natural *[2]float64) (w, h float64, ok bool) {
+	width, height := svgGivenLength(attributes["width"]), svgGivenLength(attributes["height"])
+	w = state.viewportLength(width, state.viewport[0], -1.0)
+	h = state.viewportLength(height, state.viewport[1], -1.0)
+	if !(natural[0] > 0.0 && natural[1] > 0.0) {
+		*natural = [2]float64{300.0, 150.0}
+		if w > 0.0 && h > 0.0 {
+			*natural = [2]float64{w, h}
+		}
+	}
+	if width == "" {
+		w = natural[0]
+		if height != "" {
+			w = float64(h*natural[0]) / natural[1]
+		}
+	}
+	if height == "" {
+		h = float64(w*natural[1]) / natural[0]
+	}
+	return w, h, w > 0.0 && h > 0.0
+}
+
 // svgGivenLength returns the length, or "" for auto, as for none.
 func svgGivenLength(value string) string {
 	value = strings.TrimSpace(value)
@@ -246,7 +422,7 @@ func (image *SVGImage) drawPicture(path *svgPath, page *Page) {
 		float32(float64(page.height) - float64(image.y) - m[3] - m[5]),
 	}
 	for _, v := range matrix {
-		if !fastfloat.IsWritable(v) {
+		if !page.canHold(v) {
 			return
 		}
 	}

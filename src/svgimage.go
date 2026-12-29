@@ -47,19 +47,29 @@ type SVGImage struct {
 	italicFont     *Font
 	boldItalicFont *Font
 	monoFont       *Font
-	clipShapes     []*svgPath // The clip paths of the image
-	inUnits        bool       // A size in a unit such as mm, and no viewBox
+	scaled         float64                            // How much larger ScaleBy made it
+	textPatterns   map[svgTextPattern]*svgPatternFill // The patterns of the texts that are drawn as pixels
+	filterExtents  map[*svgElementFilter]svgBox       // Of what the filters of the elements draw
+	flats          int                                // The clip paths in each other that are being drawn in PDF/A-1
+	clipShapes     []*svgPath                         // The clip paths of the image
+	inUnits        bool                               // A size in a unit such as mm, and no viewBox
+	hasUnits       bool                               // Its width or its height is in a unit
 	switches       []*svgSwitch
-	shadingPieces  int                          // The pieces of the shadings of its gradients, svgMaxImagePieces at most
-	drawnPieces    int                          // The same, with those of its texts, as it is drawn
-	tiles          []*svgTile                   // What its patterns draw, whose paths are among the clip paths
-	drawnTiles     map[*svgTile]*pageForm       // Those drawn since DrawOn
-	filtered       map[*svgPath][]svgFilterPart // What the filters draw, once it is drawn
-	filterPictures map[string]*ImageData        // The pictures of them
-	recolorings    *svgRecoloring               // The new colors that filters give what is drawn
-	recoloredTexts []*svgPath                   // The texts in them, placed as the others are
-	filterWork     int64                        // What svgMaxFilterWork limits
-	inTile         bool                         // A tile is being drawn, which can be outside the image
+	shadingPieces  int                                  // Of the shadings of its gradients, svgMaxImagePieces at most
+	drawnPieces    int                                  // The same, with those of its texts, as it is drawn
+	tiles          []*svgTile                           // What its patterns draw, whose paths are among the clip paths
+	drawnTiles     map[*svgTile]*pageForm               // Those drawn since DrawOn
+	filtered       map[*svgPath][]svgFilterPart         // What the filters draw, once it is drawn
+	filterPictures map[string]*ImageData                // The pictures of them
+	recolorings    *svgRecoloring                       // The new colors that filters give what is drawn
+	recoloredTexts []*svgPath                           // The texts in them, placed as the others are
+	gradientTables map[svgGradientKey]*svgGradientTable // The colors of the gradients that filters draw
+	samples        map[*ImageData]*svgPictureSamples    // The pixels of the pictures that filters draw
+	noPixels       bool                                 // It is drawn in PDF/A-1, which has no transparency
+	outerClips     int                                  // The clip paths of what a filter draws, not of each thing in it
+	reach          [2]float32                           // How far outside the image what filters move into it is
+	filterWork     int64                                // What svgMaxFilterWork limits
+	inTile         bool                                 // A tile is being drawn, which can be outside the image
 }
 
 // maxSVGReused is the most elements drawn again, by use elements and as
@@ -101,11 +111,21 @@ const maxSVGAttributeText = 20000000
 // build of Swift (review of 30 October 2026).
 const maxSVGDepth = 48
 
+// maxSVGAttributes is how many attributes an element has at most: they are gone
+// through for each of the elements that name it.
+const maxSVGAttributes = 1000
+
 // svgReader holds what is needed while an SVG file is read: the elements by
 // their ids, the states of the elements being drawn, and the elements drawn
 // again by a use element or as a marker, which are not drawn inside
 // themselves.
 type svgReader struct {
+	measuring int        // How many of the elements being drawn are in need of their bounding box
+	unpainted []*svgPath // What is in those and is not painted, but is in their bounding boxes
+	// The states of the elements that are not drawn, and of those they are in,
+	// once a color of theirs is read from them
+	states    map[*xmlparser.XMLNode]*svgState
+	markers   map[*xmlparser.XMLNode]*svgMarker // The markers drawn
 	image     *SVGImage
 	colorMap  map[string]int32
 	rules     *svgStyleSheet
@@ -123,7 +143,10 @@ type svgReader struct {
 	switches  map[*xmlparser.XMLNode]*svgSwitch
 	tests     map[*xmlparser.XMLNode]*svgSwitch // Those of the systemLanguage of an element
 	tiles     map[svgTileKey]*svgTile           // What the patterns draw
-	pictures  map[string]*ImageData             // By their href, nil for one that is not drawn
+	pictures  map[svgPictureKey]*ImageData      // By their href, nil for one that is not drawn
+	embedded  map[string]*svgReader             // The SVG files in it, by their href, nil for one that cannot be read
+	files     map[*xmlparser.XMLNode]*svgFile   // The same by their elements, nil for another picture
+	document  *xmlparser.XMLNode
 	pixels    int64                             // Those maxSVGPixels limits
 	pictureOf map[*xmlparser.XMLNode]*ImageData // The same by their elements
 	filters   map[string]*svgFilter             // By their ids, nil for one that is not drawn
@@ -189,45 +212,34 @@ var svgTemplates = map[string]bool{
 // browser draws a px as three quarters of a point: a 24 px icon is 24
 // points wide, as in earlier releases. A size in in, mm, cm, pt or pc is
 // exact, so use one of those when the printed size matters.
-// A <clipPath> clips with its shapes or, when it has none, with
-// its <text> elements, in those fonts, by the text rendering mode 7 of a PDF.
-// A text cannot be in one path with other shapes, as a text object holds no
-// path and clip paths do not add up, so the texts of a <clipPath> that has
-// shapes too are left out, and the glyphs of a text clip by the nonzero rule,
-// whatever its clip-rule. The shapes of a <clipPath> of several are one path,
-// their union, by the nonzero rule, so a clip-rule of evenodd is drawn only in a
-// <clipPath> of one shape: clip paths in a PDF only intersect and a path has one
-// rule, so even-odd shapes in one union would have to be cut where they cross,
-// and a soft mask, which PDF/A-1 forbids, is not used for it. A <mask> fades
-// what its element draws, as one group, by the luminosity or, with a mask-type
-// of alpha, the alpha of what is in it, in its maskUnits and maskContentUnits;
+// A <clipPath> clips with its shapes and its <text> elements, in its units and
+// inside its own clip-path. One that a single path of a PDF cannot hold, as of
+// shapes of different rules, is drawn as a soft mask, and in PDF/A-1, which has
+// none, by the nonzero rule. A <mask> fades what its element draws, as one
+// group, by the luminosity or, with a mask-type or mask-mode of alpha, the alpha
+// of what is in it, in its maskUnits, maskContentUnits and color-interpolation;
 // PDF/A-1 has no transparency, so there the element is drawn whole. A
 // <pattern> fills or strokes as a tiling pattern of the PDF, with its units,
 // transform, viewBox and what it takes by href; the stroke of a text is drawn
 // in the mean color of the pattern in PDF/A-1, and tiles of less than a tenth of
-// a point are not drawn. An <image> draws the PNG, JPEG or BMP picture that is
-// in the file itself, a data URL in base64: PDFjet does not open the files and
+// a point are not drawn. An <image> draws the PNG, JPEG, BMP or SVG picture that
+// is in the file itself, a data URL: PDFjet does not open the files and
 // addresses an SVG names. A picture with transparency is refused in PDF/A-1, as
-// an Image is. An opacity
-// fades what an element draws as one group too, but for the fill and the stroke
-// of one shape, each faded by itself. A
+// an Image is. An opacity fades what an element draws as one group too, the fill
+// and the stroke of a shape together. A
 // <textPath> places the letters of its text along the path its href names, or
 // that of its path attribute, by its startOffset and its side, and those past
-// the ends of the path are not drawn. A <filter> draws shadows, blurs and
-// changes of color: its feGaussianBlur, feDropShadow, feOffset, feFlood,
-// feComposite, feMerge, feMorphology, feBlend, feColorMatrix and
-// feComponentTransfer; and so do all the functions of a filter property, such
-// as drop-shadow, blur, grayscale and sepia. A change of color changes the
-// colors of the shapes, the texts and the pictures, and none becomes a picture
-// for it: a JPEG stays in the PDF as it is, drawn through a function, but for a
-// CMYK one, whose colors do not change. An alpha made of the colors, as by
-// luminanceToAlpha, is not drawn. What is blurred is a picture
-// under the element or over it, of 72 to 360 pixels to the inch, and the
-// element itself is drawn as it is without one. The steps of other kinds are
-// left out, an element that would not be drawn without them is drawn as it is,
-// and so is a picture blurred in its own colors. PDF/A-1 has no transparency, so
-// there only the element is drawn. An image with more shadows and blurs than can
-// be drawn in some seconds has coarser ones, and then the PDF is not completed.
+// the ends of the path are not drawn. A <filter> draws with all the steps of
+// SVG, and so do the functions of a filter property, such as drop-shadow, blur,
+// grayscale and sepia. Shadows, blurs, blends and changes of color leave the
+// shapes shapes, the texts texts and a JPEG as it is in the file, with a picture
+// under or over them for what is blurred. The other steps, such as feTurbulence,
+// feDiffuseLighting, feConvolveMatrix and feDisplacementMap, make a picture of
+// what the element draws, of 72 to 360 pixels to the inch, in which a JPEG is
+// not drawn: an element that needs one there is drawn without its filter.
+// PDF/A-1 has no transparency, so there a filter that needs it is left out, and
+// the element drawn. An image with more filters than can be drawn in some
+// seconds has coarser ones, and then the PDF is not completed.
 // The mix-blend-mode of an element mixes it with what is under it in the image,
 // not with what is on the page under the image, and up to the element it is in
 // that has an opacity, a clip-path, a mask, a filter, a blend mode or the
@@ -240,60 +252,17 @@ var svgTemplates = map[string]bool{
 // or whose PNG and BMP pictures have more than 50,000,000 pixels.
 func NewSVGImage(reader io.Reader) (*SVGImage, error) {
 	image := new(SVGImage)
+	image.scaled = 1.0
 	image.paths = make([]*svgPath, 0)
 
 	document, err := xmlparser.ParseReaderSkippingDoctype(reader)
 	if err != nil {
 		return nil, fmt.Errorf("parsing SVG: %w", err)
 	}
-	r := &svgReader{
-		image:     image,
-		colorMap:  svgColorMap,
-		rules:     newSVGStyleSheet(document),
-		root:      true,
-		ids:       make(map[string]*xmlparser.XMLNode),
-		reusing:   make(map[*xmlparser.XMLNode]bool),
-		drawing:   make(map[*xmlparser.XMLNode]bool),
-		switches:  make(map[*xmlparser.XMLNode]*svgSwitch),
-		tests:     make(map[*xmlparser.XMLNode]*svgSwitch),
-		tiles:     make(map[svgTileKey]*svgTile),
-		pictures:  make(map[string]*ImageData),
-		pictureOf: make(map[*xmlparser.XMLNode]*ImageData),
-		filters:   make(map[string]*svgFilter),
-		functions: make(map[svgFunctionsKey]*svgFilter),
-		curves:    make(map[svgCurveKey]*svgCurve),
-	}
-	// The first element of an id, in the order of the document, is the one
-	// it names, as getElementById finds it: an element in a group before
-	// another of its id, not the one less deep. A stack, not recursion.
-	elements := []*xmlparser.XMLNode{document}
-	for len(elements) > 0 {
-		element := elements[len(elements)-1]
-		elements = elements[:len(elements)-1]
-		if id, ok := element.Attribute("id"); ok && id != "" {
-			if _, found := r.ids[id]; !found {
-				r.ids[id] = element
-			}
-		}
-		if element.LocalName() == "style" {
-			r.rules.add(parseSVGStyleSheet(element.Text()))
-		}
-		children := element.Children()
-		for i := len(children) - 1; i >= 0; i-- {
-			elements = append(elements, children[i])
-		}
-	}
-	svg := newSVGState()
-	svg.paints, err = r.gradientColors()
+	r, err := newSVGReader(document, image)
 	if err != nil {
 		return nil, err
 	}
-	svg.gradients, err = r.readGradients()
-	if err != nil {
-		return nil, err
-	}
-	svg.patterns = r.readPatterns()
-	r.stack = []svgState{svg}
 	if err := r.draw(document, false); err != nil {
 		return nil, err
 	}
@@ -305,6 +274,72 @@ func NewSVGImage(reader io.Reader) (*SVGImage, error) {
 		return nil, err
 	}
 	return image, nil
+}
+
+// newSVGReader returns the reader of the document, which adds what it draws to the
+// image, in its first state.
+func newSVGReader(document *xmlparser.XMLNode, image *SVGImage) (*svgReader, error) {
+	r := &svgReader{
+		image:     image,
+		document:  document,
+		colorMap:  svgColorMap,
+		rules:     newSVGStyleSheet(document),
+		root:      true,
+		ids:       make(map[string]*xmlparser.XMLNode),
+		reusing:   make(map[*xmlparser.XMLNode]bool),
+		drawing:   make(map[*xmlparser.XMLNode]bool),
+		switches:  make(map[*xmlparser.XMLNode]*svgSwitch),
+		tests:     make(map[*xmlparser.XMLNode]*svgSwitch),
+		tiles:     make(map[svgTileKey]*svgTile),
+		pictures:  make(map[svgPictureKey]*ImageData),
+		embedded:  make(map[string]*svgReader),
+		pictureOf: make(map[*xmlparser.XMLNode]*ImageData),
+		files:     make(map[*xmlparser.XMLNode]*svgFile),
+		filters:   make(map[string]*svgFilter),
+		functions: make(map[svgFunctionsKey]*svgFilter),
+		curves:    make(map[svgCurveKey]*svgCurve),
+		states:    make(map[*xmlparser.XMLNode]*svgState),
+		markers:   make(map[*xmlparser.XMLNode]*svgMarker),
+	}
+	// The first element of an id, in the order of the document, is the one
+	// it names, as getElementById finds it: an element in a group before
+	// another of its id, not the one less deep. A stack, not recursion.
+	elements := []*xmlparser.XMLNode{document}
+	for len(elements) > 0 {
+		element := elements[len(elements)-1]
+		elements = elements[:len(elements)-1]
+		if len(element.Attributes()) > maxSVGAttributes {
+			return nil, fmt.Errorf("An element of the SVG has more than %d attributes.", maxSVGAttributes)
+		}
+		if id, ok := element.Attribute("id"); ok && id != "" {
+			if _, found := r.ids[id]; !found {
+				r.ids[id] = element
+			}
+		}
+		kind := strings.TrimSpace(svgAttribute(element, "type"))
+		if element.LocalName() == "style" && (kind == "" || strings.EqualFold(kind, "text/css")) {
+			r.rules.add(parseSVGStyleSheet(element.Text()))
+		}
+		children := element.Children()
+		for i := len(children) - 1; i >= 0; i-- {
+			elements = append(elements, children[i])
+		}
+	}
+	svg := newSVGState()
+	var err error
+	svg.paints, err = r.gradientColors()
+	if err != nil {
+		return nil, err
+	}
+	svg.gradients, err = r.readGradients()
+	if err != nil {
+		return nil, err
+	}
+	if svg.patterns, err = r.readPatterns(); err != nil {
+		return nil, err
+	}
+	r.stack = []svgState{svg}
+	return r, nil
 }
 
 // gradientColors returns the colors the gradients are drawn in, by their ids:
@@ -355,23 +390,23 @@ func (r *svgReader) gradientStops(gradient *xmlparser.XMLNode) (*svgStops, error
 			continue
 		}
 		state := newSVGState()
-		state.fill = color.Black // stop-color is black unless given
+		given := "black" // stop-color is black unless given
 		if c, ok := stop.Attribute("stop-color"); ok {
-			if err := state.setProperty(r.colorMap, "fill", c); err != nil {
-				return nil, err
-			}
+			given = c
 		}
 		declarations, err := r.stopDeclarations(stop)
 		if err != nil {
 			return nil, err
 		}
 		for _, declaration := range declarations {
-			if declaration[0] == "stop-color" {
-				if err := state.setProperty(r.colorMap, "fill", declaration[1]); err != nil {
-					return nil, err
-				}
+			if declaration.name == "stop-color" {
+				given = declaration.value
 			}
 		}
+		if given, err = r.colorOf(stop, given); err != nil {
+			return nil, err
+		}
+		state.setProperty(r.colorMap, "fill", given)
 		c := int64(state.fill)
 		if state.fill == color.Transparent {
 			c = int64(color.Black)
@@ -392,17 +427,57 @@ func (r *svgReader) gradientStops(gradient *xmlparser.XMLNode) (*svgStops, error
 
 // stopDeclarations returns the declarations for a stop: those of the rules for
 // it, and then those of its style.
-func (r *svgReader) stopDeclarations(stop *xmlparser.XMLNode) ([][2]string, error) {
-	rules, err := r.rules.forElement(stop)
+func (r *svgReader) stopDeclarations(stop *xmlparser.XMLNode) ([]svgDeclaration, error) {
+	var variables *svgVariables // Read by colorOf, as those it inherits are
+	return r.rules.declarationsFor(stop, svgAttribute(stop, "style"), &variables)
+}
+
+// colorOf returns a stop-color or a flood-color of the element with its
+// variables read, and the color property of the element for currentColor, both of
+// which the element may inherit.
+func (r *svgReader) colorOf(node *xmlparser.XMLNode, value string) (string, error) {
+	current := strings.EqualFold(strings.TrimSpace(value), "currentColor")
+	if !current && !strings.Contains(value, "var(") {
+		return value, nil
+	}
+	state, err := r.inherited(node)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	declarations := make([][2]string, 0)
-	for _, rule := range rules {
-		declarations = append(declarations, rule.declarations...)
+	if !current {
+		read, ok, err := r.rules.value(value, state.variables)
+		if !ok || !strings.EqualFold(strings.TrimSpace(read), "currentColor") {
+			return read, err
+		}
 	}
-	style, _ := stop.Attribute("style")
-	return append(declarations, parseSVGDeclarations(style)...), nil
+	return fmt.Sprintf("#%06x%02x", state.color, int(math.Round(float64(state.colorAlpha)*255.0))), nil
+}
+
+// inherited returns the state of an element that is not drawn, of what those it
+// is in give it, each read once.
+func (r *svgReader) inherited(node *xmlparser.XMLNode) (*svgState, error) {
+	defer r.rules.setCopied(r.rules.setCopied(nil))
+	elements := r.rules.withAncestors(node)
+	var state *svgState
+	for i, element := range elements {
+		if state = r.states[element]; state != nil && i < len(elements)-1 {
+			continue
+		}
+		if state == nil {
+			parent := newSVGState()
+			if i > 0 {
+				parent = *r.states[elements[i-1]]
+			}
+			attributes, order := svgAttributes(element)
+			own, err := elementState(parent, r.colorMap, r.rules, element, attributes, order)
+			if err != nil {
+				return nil, err
+			}
+			state = &own
+			r.states[element] = state
+		}
+	}
+	return state, nil
 }
 
 // isSVGGradient reports whether the element is a gradient.
@@ -442,7 +517,7 @@ func svgAttributes(node *xmlparser.XMLNode) (map[string]string, []string) {
 	attributes := make(map[string]string)
 	order := make([]string, 0)
 	for _, attr := range node.Attributes() {
-		if !strings.Contains(attr.Name, ":") {
+		if !strings.Contains(attr.Name, ":") || attr.Name == "xml:space" {
 			attributes[attr.Name] = attr.Value
 			order = append(order, attr.Name)
 		}
@@ -517,7 +592,15 @@ func errSVGDepth() error {
 // An element that is used, by a use element or as a marker, is drawn even where it is a template, as a
 // symbol or a marker is.
 func (r *svgReader) draw(node *xmlparser.XMLNode, used bool) error {
-	before := len(r.image.paths)
+	if isForeign(node) && !r.root {
+		return nil
+	}
+	before, unpainted := len(r.image.paths), len(r.unpainted)
+	defer func() {
+		if r.measuring == 0 {
+			r.unpainted = nil
+		}
+	}()
 	outer := r.blended
 	r.blended = false
 	masked := new(svgState)
@@ -525,13 +608,19 @@ func (r *svgReader) draw(node *xmlparser.XMLNode, used bool) error {
 	if err := r.drawElement(node, used, masked, &own); err != nil {
 		return err
 	}
-	if masked.filter != "" && len(r.image.paths) > before {
-		if err := r.addFilter(masked, before); err != nil {
+	if masked.filter != "" && (len(r.image.paths) > before ||
+		!masked.hidden && (len(r.unpainted) > unpainted || r.fillsRegion(node, masked))) {
+		if err := r.addFilter(masked, before, r.unpainted[unpainted:]); err != nil {
+			return err
+		}
+	}
+	if own.clips && len(r.image.paths) > before {
+		if err := r.clipDrawn(masked, before, r.unpainted[unpainted:], own.clip); err != nil {
 			return err
 		}
 	}
 	if masked.mask != "" && len(r.image.paths) > before {
-		if err := r.mask(masked, before); err != nil {
+		if err := r.mask(masked, before, r.unpainted[unpainted:]); err != nil {
 			return err
 		}
 	}
@@ -555,7 +644,7 @@ func (r *svgReader) draw(node *xmlparser.XMLNode, used bool) error {
 // of the fill under it: a group for each would make a chart of thousands of
 // circles several times larger.
 func (image *SVGImage) fade(opacity float32, before int) {
-	if painted, _ := image.paintedSince(before); painted > 1 {
+	if painted, _ := image.paintedSince(before); painted > 1 || painted == 1 && image.overlapsSince(before) {
 		image.groupSince(before)
 	}
 	for _, path := range image.paths[before:] {
@@ -569,12 +658,64 @@ func (image *SVGImage) fade(opacity float32, before int) {
 			path.stroke = color.Transparent
 		}
 		if path.text != nil {
-			for _, run := range path.text.runs {
-				run.fillAlpha = float32(run.fillAlpha * opacity)
-				run.strokeAlpha = float32(run.strokeAlpha * opacity)
+			svgFadeRuns(path.text.runs, opacity)
+			svgFadeRuns(path.text.all, opacity) // Which the runs are made of again for a language
+		}
+	}
+}
+
+// svgFadeRuns makes the runs as opaque as the opacity.
+func svgFadeRuns(runs []*svgTextRun, opacity float32) {
+	for _, run := range runs {
+		run.fillAlpha = float32(run.fillAlpha * opacity)
+		run.strokeAlpha = float32(run.strokeAlpha * opacity)
+		if len(run.lines) > 0 {
+			run.lines = slices.Clone(run.lines) // Which the runs of a text share
+			for i := range run.lines {
+				run.lines[i].alpha = float32(run.lines[i].alpha * opacity)
 			}
 		}
 	}
+}
+
+// overlapsSince reports whether what was drawn since is a shape whose stroke would
+// show its fill under it once both are faded. One whose fill and stroke are
+// opaque does not: a PDF fades what it fills and strokes at once as one.
+func (image *SVGImage) overlapsSince(before int) bool {
+	for _, path := range image.paths[before:] {
+		if path.group != nil {
+			continue
+		}
+		if path.text != nil {
+			if path.text.overlaps() {
+				return true
+			}
+			continue
+		}
+		if path.fill == color.Transparent || path.stroke == color.Transparent {
+			continue
+		}
+		if path.knocks {
+			continue
+		}
+		if !path.paintsAtOnce() || image.isUneven() || path.fillAlpha < 1.0 || path.strokeAlpha < 1.0 {
+			return true
+		}
+		path.knocks = true
+	}
+	return false
+}
+
+// isUneven reports whether the viewBox of the file may be stretched more in one
+// direction than in the other, which makes every pen uneven.
+func (image *SVGImage) isUneven() bool {
+	return image.viewBox != "" && strings.HasPrefix(strings.TrimSpace(image.preserveAspectRatio), "none")
+}
+
+// paintsAtOnce reports whether one operator can fill and stroke the path.
+func (path *svgPath) paintsAtOnce() bool {
+	return !path.strokeFirst && path.pen == nil && path.gradient == nil && path.strokeGradient == nil &&
+		path.pattern == nil && path.strokePattern == nil && !path.nonScaling
 }
 
 // newSVGGroup returns the path of an element that is drawn as one group.
@@ -610,8 +751,27 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 	if err != nil {
 		return err
 	}
+	if state.originInBox && state.transform != svgIdentity {
+		// The transform-origin is in the bounding box of the shape, not in the viewport
+		if x0, y0, x1, y1, ok := svgBounds(shapeOperations(name, attributes, &state)); ok {
+			if state.origin == "" {
+				state.origin = "0 0"
+			}
+			moved := state
+			moved.viewport = [2]float64{x1 - x0, y1 - y0}
+			state.matrix = svgMultiply(svgMultiply(svgMultiply(r.stack[len(r.stack)-1].matrix,
+				[6]float64{1, 0, 0, 1, x0, y0}), moved.transformed()), [6]float64{1, 0, 0, 1, -x0, -y0})
+		}
+	}
 	if svgTemplates[name] && !used {
 		state.hidden = true
+	}
+	if name == "use" {
+		// The element it names is drawn as its child, moved by its x and y, and
+		// so are its clip path, its mask and its filter
+		state.matrix = svgMultiply(state.matrix, [6]float64{
+			1, 0, 0, 1, state.viewportLength(attributes["x"], state.viewport[0], 0.0),
+			state.viewportLength(attributes["y"], state.viewport[1], 0.0)})
 	}
 	state.choices = r.withLanguage(node, state.choices)
 	own.opacity = state.opacity
@@ -622,13 +782,18 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 		own.isolates = own.isolates || own.blend != ""
 	}
 	state.opacity = 1.0
+	if count := len(state.lines); count > len(r.stack[len(r.stack)-1].lines) {
+		state.lines[count-1].alpha = state.drawnFillAlpha() // Faded with the element
+	}
 	if state.clipPath != "" && !state.hidden {
-		if err := r.clip(&state); err != nil {
+		if own.clip, own.clips, err = r.clip(&state, nil); err != nil {
 			return err
 		}
 	}
-	if state.mask != "" || state.filter != "" {
+	if state.mask != "" || state.filter != "" || own.clips {
 		*masked = state
+		r.measuring++
+		defer func() { r.measuring-- }()
 	}
 	size := r.useSize
 	r.useSize = [2]string{}
@@ -646,14 +811,17 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 			image.viewBox = attributes["viewbox"]
 		}
 		image.preserveAspectRatio = attributes["preserveAspectRatio"]
-		image.inUnits = image.viewBox == "" && image.w > 0.0 && image.h > 0.0 &&
-			(svgHasUnit(attributes["width"]) || svgHasUnit(attributes["height"]))
+		image.hasUnits = svgHasUnit(attributes["width"]) || svgHasUnit(attributes["height"])
+		image.inUnits = image.viewBox == "" && image.w > 0.0 && image.h > 0.0 && image.hasUnits
 		state.viewport = [2]float64{float64(image.w), float64(image.h)}
 		if image.inUnits {
 			state.viewport = [2]float64{float64(image.w / svgPixel), float64(image.h / svgPixel)}
 		}
 		if box, err := parseSVGNumbers(image.viewBox); err == nil && len(box) == 4 {
 			state.viewport = [2]float64{box[2], box[3]}
+		}
+		if err := r.enterRoot(&state); err != nil {
+			return err
 		}
 	} else if name == "svg" || name == "symbol" && used {
 		if err := r.enterViewport(&state, attributes, size); err != nil {
@@ -683,16 +851,17 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 		// A use of an element being drawn, one the use is in, is a circular
 		// reference, which SVG 1.1 section 5.6 makes an error, and is not
 		// drawn.
-		if target != nil && !state.hidden && !r.reusing[target] && !r.drawing[target] {
-			// The element is drawn as a child of the use element, moved by
-			// its x and y.
+		// A marker is drawn on paths alone.
+		if target != nil && target.LocalName() != "marker" && !state.hidden &&
+			!r.reusing[target] && !r.drawing[target] {
 			parent := state
-			parent.matrix = svgMultiply(state.matrix, [6]float64{
-				1, 0, 0, 1, parseSVGCoordinate(attributes["x"]), parseSVGCoordinate(attributes["y"])})
+			parent.context = &svgContext{state: &state, uses: target} // A context-fill in it is that of the use
 			r.stack = append(r.stack, parent)
 			r.reusing[target] = true
 			r.useSize = [2]string{attributes["width"], attributes["height"]}
+			copied := r.rules.setCopied(target)
 			err := r.draw(target, true)
+			r.rules.setCopied(copied)
 			delete(r.reusing, target)
 			r.stack = r.stack[:len(r.stack)-1]
 			if err != nil {
@@ -701,10 +870,7 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 		}
 		return nil
 	}
-	operations, err := shapeOperations(name, attributes)
-	if err != nil {
-		return err
-	}
+	operations := shapeOperations(name, attributes, &state)
 	count := 0
 	if len(r.reusing) > 0 {
 		count = len(operations)
@@ -731,17 +897,25 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 			return err
 		}
 	}
-	if err := r.addPath(&state, operations); err != nil {
-		return err
+	if state.dashArray != nil && len(operations) > 0 && attributes["pathLength"] != "" {
+		state.fitDashes(operations, attributes["pathLength"])
 	}
-	if vertices != nil {
-		if err := r.drawMarkers(&state, vertices); err != nil {
+	if vertices == nil {
+		if err := r.addPath(&state, operations); err != nil {
 			return err
 		}
+	} else if err := r.addMarkedPath(&state, operations, vertices); err != nil {
+		return err
 	}
 
 	if name == "switch" {
 		return r.drawSwitch(node)
+	}
+	if len(operations) > 0 || name == "image" {
+		return nil // What is in a shape or a picture is not drawn
+	}
+	if !svgContainers[name] {
+		return nil // Nor what is in an element that is none of SVG's
 	}
 	for _, child := range node.Children() {
 		if err := r.draw(child, false); err != nil {
@@ -749,6 +923,18 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 		}
 	}
 	return nil
+}
+
+// svgContainers are the elements that draw their children.
+var svgContainers = map[string]bool{"svg": true, "g": true, "a": true, "symbol": true, "marker": true}
+
+// svgNamespace is the namespace of SVG. An element of none is read as one of it,
+// as those of an svg element in a page are.
+const svgNamespace = "http://www.w3.org/2000/svg"
+
+// isForeign reports whether the element is in another namespace than SVG.
+func isForeign(node *xmlparser.XMLNode) bool {
+	return node.Namespace() != "" && node.Namespace() != svgNamespace
 }
 
 // svgDrawn are the elements PDFjet draws, and a switch can choose.
@@ -921,12 +1107,21 @@ func svgChosen(paths []*svgPath) []*svgPath {
 // one: its presentation attributes, in their order, then the rules of the
 // style sheet for it, the least specific first, then its style attribute, and
 // its transform.
+// svgGeometry are the attributes that CSS has as properties.
+var svgGeometry = map[string]bool{"x": true, "y": true, "width": true, "height": true, "cx": true, "cy": true,
+	"r": true, "rx": true, "ry": true, "d": true}
+
 func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleSheet, node *xmlparser.XMLNode,
 	attributes map[string]string, order []string) (svgState, error) {
 	state := parent
+	state.maskMode = ""
+	state.background, state.backgroundAlpha = 0, 0.0
 	state.parentFontSize = parent.fontSize
 	state.parentFontWeight = parent.fontWeight
 	state.ownOpacity = 1.0
+	state.ownShift = 0.0
+	state.undisplayed = false
+	state.nonScaling = false
 	state.clipPath = ""
 	state.mask = ""
 	state.filter = ""
@@ -934,30 +1129,91 @@ func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleShe
 	state.overflow = ""
 	state.blend = ""
 	state.isolation = ""
-	for _, name := range order {
-		if name == "mix-blend-mode" || name == "isolation" {
-			continue // Properties of CSS, which are no attributes
-		}
-		if err := state.setProperty(colorMap, name, attributes[name]); err != nil {
-			return state, err
-		}
-	}
-	ofElement, err := rules.forElement(node)
+	state.transform = svgIdentity
+	state.origin = ""
+	state.originInBox = false
+	declarations, err := rules.declarationsFor(node, attributes["style"], &state.variables)
 	if err != nil {
 		return state, err
 	}
-	for _, rule := range ofElement {
-		for _, declaration := range rule.declarations {
-			if err := state.setProperty(colorMap, declaration[0], declaration[1]); err != nil {
+	set := func(name, value string) error {
+		text := value
+		value, ok, err := rules.value(value, state.variables)
+		if !ok {
+			if err == nil && strings.Contains(text, "var(") {
+				state.copyProperty(&parent, name) // As if it were not given at all
+			}
+			return err
+		}
+		switch strings.TrimSpace(value) {
+		case "inherit", "unset":
+			if state.copyProperty(&parent, name) {
+				return nil
+			}
+		case "initial":
+			first := newSVGState()
+			if state.copyProperty(&first, name) {
+				return nil
+			}
+		}
+		state.setProperty(colorMap, name, value)
+		return nil
+	}
+	// The font size first, which the em of the other properties are of
+	if size, ok := attributes["font-size"]; ok {
+		if err := set("font-size", size); err != nil {
+			return state, err
+		}
+	}
+	for _, declaration := range declarations {
+		if declaration.name == "font-size" || declaration.name == "font" {
+			if err := set(declaration.name, declaration.value); err != nil {
 				return state, err
 			}
 		}
 	}
-	for _, declaration := range parseSVGDeclarations(attributes["style"]) {
-		if err := state.setProperty(colorMap, declaration[0], declaration[1]); err != nil {
+	for _, name := range order {
+		if name == "font-size" {
+			continue
+		}
+		if svgOnlyCSS[name] {
+			continue // Properties of CSS, which are no attributes
+		}
+		if name == "transform" {
+			if matrix, ok := parseSVGTransform(attributes[name], nil); ok {
+				state.transform = matrix
+			}
+			continue
+		}
+		if err := set(name, attributes[name]); err != nil {
 			return state, err
 		}
 	}
+	geometry := node != nil && node.LocalName() != "text" && node.LocalName() != "tspan"
+	for _, declaration := range declarations {
+		if geometry && svgGeometry[declaration.name] {
+			// Its size and place, which are properties too, win over the attributes
+			value, ok, err := rules.value(declaration.value, state.variables)
+			if err != nil {
+				return state, err
+			}
+			if path, found := strings.CutPrefix(value, "path("); ok && declaration.name == "d" {
+				value = strings.Trim(strings.TrimSuffix(strings.TrimSpace(path), ")"), "\"' \t\r\n")
+				ok = found
+			}
+			if ok {
+				attributes[declaration.name] = value
+			}
+			continue
+		}
+		if declaration.name == "font-size" {
+			continue
+		}
+		if err := set(declaration.name, declaration.value); err != nil {
+			return state, err
+		}
+	}
+	state.hidden = state.hidden || state.undisplayed
 	if state.overflow == "inherit" {
 		state.overflow = parent.overflow
 		if state.overflow == "" {
@@ -971,12 +1227,31 @@ func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleShe
 		state.isolation = parent.isolation
 	}
 	state.opacity = float32(state.opacity * state.ownOpacity)
-	if transform, ok := attributes["transform"]; ok {
-		if matrix, ok := parseSVGTransform(transform); ok {
-			state.matrix = svgMultiply(parent.matrix, matrix)
+	if state.decoration != 0 {
+		line := svgTextLine{kinds: state.decoration, fill: state.fill, alpha: state.drawnFillAlpha()}
+		if state.fillCurrent {
+			line.fill = state.color
 		}
+		if state.invisible {
+			line.fill = color.Transparent
+		}
+		state.decoration = 0
+		state.lines = append(slices.Clip(state.lines), line)
+	}
+	if state.transform != svgIdentity {
+		state.matrix = svgMultiply(parent.matrix, state.transformed())
 	}
 	return state, nil
+}
+
+// transformed returns the transform of the element about its transform-origin.
+func (state *svgState) transformed() [6]float64 {
+	if state.origin == "" || state.transform == svgIdentity {
+		return state.transform
+	}
+	x, y := svgOrigin(state.origin, state)
+	return svgMultiply([6]float64{1, 0, 0, 1, x, y},
+		svgMultiply(state.transform, [6]float64{1, 0, 0, 1, -x, -y}))
 }
 
 // svgKappa is how far the control points of the cubic curve that draws a
@@ -1023,40 +1298,38 @@ func (b *svgBuilder) ellipse(cx, cy, rx, ry float64) {
 
 // shapeOperations returns the PDF path operations of an element that draws a
 // path or a basic shape, in its user space, and none for another element or
-// a shape of no size. It returns an error for path data that is not numbers.
-func shapeOperations(name string, attributes map[string]string) ([]*svgPathOp, error) {
+// a shape of no size.
+func shapeOperations(name string, attributes map[string]string, state *svgState) []*svgPathOp {
 	number := func(name string) float64 {
-		return parseSVGCoordinate(attributes[name])
+		whole := state.diagonal()
+		switch name {
+		case "x", "cx", "x1", "x2", "width":
+			whole = state.viewport[0]
+		case "y", "cy", "y1", "y2", "height":
+			whole = state.viewport[1]
+		}
+		length, _ := state.length(attributes[name], whole)
+		return length
 	}
 	b := new(svgBuilder)
 	switch name {
 	case "path":
 		data := attributes["d"]
-		operations, err := toPDF(newSVGParser().getOperations(data))
-		if err != nil {
-			return nil, fmt.Errorf("invalid path data %q: %w", data, err)
-		}
-		// Path data starts with a moveto; data that does not is in error
-		// from its start, and SVG 1.1 section 8.3.2 draws it up to there.
+		// Path data that is in error is drawn up to there, as SVG 1.1
+		// section 8.3.2 says, and so is data that does not start with a moveto
+		operations, _ := toPDF(newSVGParser().getOperations(data))
 		if len(operations) > 0 && operations[0].cmd != 'M' {
-			return nil, nil
+			return nil
 		}
-		return operations, nil
+		return operations
 	case "rect":
 		x, y, w, h := number("x"), number("y"), number("width"), number("height")
 		if w <= 0.0 || h <= 0.0 {
-			return nil, nil
+			return nil
 		}
 		// A radius that is not given is the other one, and neither is more
 		// than half the side.
-		rx, rxSet := radius(attributes["rx"])
-		ry, rySet := radius(attributes["ry"])
-		if !rxSet {
-			rx = ry
-		}
-		if !rySet {
-			ry = rx
-		}
+		rx, ry := state.radii(attributes)
 		rx = math.Min(rx, float64(w/2.0))
 		ry = math.Min(ry, float64(h/2.0))
 		if rx <= 0.0 || ry <= 0.0 {
@@ -1065,7 +1338,7 @@ func shapeOperations(name string, attributes map[string]string) ([]*svgPathOp, e
 			b.lineTo(x+w, y+h)
 			b.lineTo(x, y+h)
 			b.closePath()
-			return b.operations, nil
+			return b.operations
 		}
 		kx := float64(svgKappa * rx)
 		ky := float64(svgKappa * ry)
@@ -1082,22 +1355,22 @@ func shapeOperations(name string, attributes map[string]string) ([]*svgPathOp, e
 	case "circle":
 		r := number("r")
 		if r <= 0.0 {
-			return nil, nil
+			return nil
 		}
 		b.ellipse(number("cx"), number("cy"), r, r)
 	case "ellipse":
-		rx, ry := number("rx"), number("ry")
+		rx, ry := state.radii(attributes) // One that is not given is the other
 		if rx <= 0.0 || ry <= 0.0 {
-			return nil, nil
+			return nil
 		}
 		b.ellipse(number("cx"), number("cy"), rx, ry)
 	case "line":
 		b.moveTo(number("x1"), number("y1"))
 		b.lineTo(number("x2"), number("y2"))
 	case "polyline", "polygon":
-		points, err := parseSVGNumbers(attributes["points"])
-		if err != nil || len(points) < 4 {
-			return nil, nil // Drawn as far as it can be read, which is not a line
+		points, _ := svgPoints(attributes["points"])
+		if len(points) < 4 {
+			return nil // Drawn as far as it can be read, which is not a line
 		}
 		b.moveTo(points[0], points[1])
 		for i := 2; i+1 < len(points); i += 2 {
@@ -1107,22 +1380,218 @@ func shapeOperations(name string, attributes map[string]string) ([]*svgPathOp, e
 			b.closePath()
 		}
 	}
-	return b.operations, nil
+	return b.operations
 }
 
-// radius reads the rx or the ry of a rectangle; ok is false when it is not
-// given, is auto or is not a length of zero or more.
-func radius(value string) (float64, bool) {
-	value = strings.TrimSpace(value)
-	if value == "" || value == "auto" {
-		return 0.0, false
+// radii returns the rx and the ry of a rectangle or an ellipse: one that is not
+// given, is auto or is not a length of zero or more is the other one.
+func (state *svgState) radii(attributes map[string]string) (rx, ry float64) {
+	rx, ok := state.length(attributes["rx"], state.viewport[0])
+	ry, ok2 := state.length(attributes["ry"], state.viewport[1])
+	ok, ok2 = ok && rx >= 0.0, ok2 && ry >= 0.0
+	switch {
+	case ok && !ok2:
+		return rx, rx
+	case ok2 && !ok:
+		return ry, ry
+	case !ok:
+		return 0.0, 0.0
 	}
-	length, err := parseSVGLength(value)
-	if err != nil || length < 0.0 || strings.HasSuffix(value, "%") {
-		return 0.0, false
-	}
-	return float64(length), true
+	return rx, ry
 }
+
+// addUnpainted keeps the operations of what is not painted, for the bounding box
+// of the element it is in, when that is needed.
+func (r *svgReader) addUnpainted(operations []*svgPathOp, m [6]float64) error {
+	if r.measuring == 0 {
+		return nil
+	}
+	path := newSVGGroup(nil)
+	path.operations = operations
+	svgTransformAll(m, path.operations)
+	r.unpainted = append(r.unpainted, path)
+	r.image.clipShapes = append(r.image.clipShapes, path) // Scaled and moved with the image
+	return r.countOperations(len(operations))
+}
+
+// svgOnlyCSS are the properties read here that are no attributes.
+var svgOnlyCSS = map[string]bool{"mix-blend-mode": true, "isolation": true, "marker": true, "mask-mode": true,
+	"background": true, "background-color": true, "transform-box": true}
+
+// enterRoot gives the svg element of the file its background, and its transform,
+// which moves the image as it is drawn, after its viewBox is fitted to its size,
+// and around the middle of it unless its transform-origin says where.
+func (r *svgReader) enterRoot(state *svgState) error {
+	image := r.image
+	if state.transform == svgIdentity && state.backgroundAlpha == 0.0 {
+		return nil
+	}
+	pixel := 1.0
+	if image.hasUnits {
+		pixel = svgPixel
+	}
+	w, h := float64(image.w)/pixel, float64(image.h)/pixel
+	fit := svgIdentity
+	if box, err := parseSVGNumbers(image.viewBox); err == nil && len(box) == 4 && box[2] > 0.0 && box[3] > 0.0 {
+		switch {
+		case w == 0.0 && h == 0.0:
+			w, h = box[2], box[3]
+		case w == 0.0:
+			w = float64(h*box[2]) / box[3]
+		case h == 0.0:
+			h = float64(w*box[3]) / box[2]
+		}
+		sx, sy, tx, ty := svgFit(box, w, h, image.preserveAspectRatio)
+		fit = [6]float64{sx, 0, 0, sy, tx - float64(box[0]*sx), ty - float64(box[1]*sy)}
+	}
+	inverse, ok := svgFiniteInverse(fit)
+	if !ok || !(w > 0.0 && h > 0.0) {
+		return nil
+	}
+	if state.transform != svgIdentity {
+		moved := *state
+		moved.viewport = [2]float64{w, h}
+		if moved.origin == "" {
+			moved.origin = "50% 50%"
+		}
+		state.matrix = svgMultiply(inverse, svgMultiply(moved.transformed(), fit))
+	}
+	if state.backgroundAlpha > 0.0 && !state.hidden {
+		behind := newSVGState()
+		behind.matrix = inverse
+		behind.fill, behind.fillAlpha = state.background, state.backgroundAlpha
+		behind.choices = state.choices
+		return r.addPath(&behind, svgBox{0.0, 0.0, w, h}.operations(svgIdentity))
+	}
+	return nil
+}
+
+// addMarkedPath adds a path with markers, in the order of its paint-order: its
+// fill, its stroke and the markers.
+func (r *svgReader) addMarkedPath(state *svgState, operations []*svgPathOp, vertices [][3]float64) error {
+	context := &svgContext{state: state}
+	if x0, y0, x1, y1, ok := svgBounds(operations); ok {
+		context.box = []*svgPathOp{
+			newSVGPathOpXY('M', float32(x0), float32(y0)), newSVGPathOpXY('L', float32(x1), float32(y1))}
+	}
+	first, last := *state, *state
+	switch {
+	case state.markersAt == 0:
+		last.fill, last.fillGradient, last.fillPattern, last.fillCurrent = color.Transparent, nil, nil, false
+		last.stroke, last.strokeGradient, last.strokePattern, last.strokeCurrent = color.Transparent, nil, nil, false
+	case state.markersAt == 1 && state.strokeFirst:
+		first.fill, first.fillGradient, first.fillPattern, first.fillCurrent = color.Transparent, nil, nil, false
+		last.stroke, last.strokeGradient, last.strokePattern, last.strokeCurrent = color.Transparent, nil, nil, false
+	case state.markersAt == 1:
+		first.stroke, first.strokeGradient, first.strokePattern, first.strokeCurrent = color.Transparent, nil, nil, false
+		last.fill, last.fillGradient, last.fillPattern, last.fillCurrent = color.Transparent, nil, nil, false
+	}
+	if state.markersAt < 2 {
+		copied, _ := svgOperations([]*svgPath{{operations: operations}}, nil)
+		if err := r.addPath(&first, copied); err != nil {
+			return err
+		}
+	}
+	if err := r.drawMarkers(state, context, vertices); err != nil {
+		return err
+	}
+	if state.markersAt > 0 {
+		return r.addPath(&last, operations)
+	}
+	return nil
+}
+
+// measureContexts finds the bounding box of the use whose gradient or pattern
+// the state paints with, by drawing once more what it names.
+func (r *svgReader) measureContexts(state *svgState) error {
+	for i, context := range [2]*svgContext{state.fillContext, state.strokeContext} {
+		if context == nil || context.uses == nil ||
+			i == 0 && state.fillGradient == nil && state.fillPattern == nil ||
+			i == 1 && state.strokeGradient == nil && state.strokePattern == nil {
+			continue
+		}
+		target := context.uses
+		context.uses = nil
+		inverse, ok := svgFiniteInverse(context.state.matrix)
+		if !ok {
+			continue
+		}
+		image := r.image
+		before, blended, unpainted, reusing := len(image.paths), r.blended, len(r.unpainted), r.reusing[target]
+		around := *context.state
+		around.context = nil
+		r.stack = append(r.stack, around)
+		r.reusing[target] = true
+		r.measuring++
+		size, marker := r.useSize, r.marker
+		copied := r.rules.setCopied(target)
+		err := r.draw(target, true)
+		r.rules.setCopied(copied)
+		r.useSize, r.marker = size, marker
+		r.measuring--
+		if !reusing {
+			delete(r.reusing, target)
+		}
+		r.stack = r.stack[:len(r.stack)-1]
+		r.blended = blended
+		if err != nil {
+			return err
+		}
+		box := image.extent(image.paths[before:], inverse, false)
+		box = box.with(image.extent(r.unpainted[min(unpainted, len(r.unpainted)):], inverse, false))
+		image.paths = image.paths[:before]
+		r.unpainted = r.unpainted[:min(unpainted, len(r.unpainted))]
+		if !box.isEmpty() {
+			context.box = box.operations(svgIdentity)
+		}
+	}
+	return nil
+}
+
+// svgStretchDots makes a subpath of no length, which a PDF does not draw the
+// square caps of, one of the least length, along the x of the user space.
+func svgStretchDots(operations []*svgPathOp, m [6]float64) {
+	length := svgDistance(m[0], m[1])
+	if !(length > 0.0) {
+		return
+	}
+	for i := 0; i < len(operations); {
+		start, end := operations[i], i+1
+		same := start.cmd == 'M'
+		for ; end < len(operations) && operations[end].cmd != 'M'; end++ {
+			op := operations[end]
+			same = same && op.x == start.x && op.y == start.y &&
+				(op.cmd != 'C' || op.x1 == op.x && op.y1 == op.y && op.x2 == op.x && op.y2 == op.y)
+		}
+		if same && end > i+1 && operations[i+1].cmd != 'Z' {
+			for _, op := range operations[i+1 : end] {
+				op.cmd = 'L'
+				op.x += float32(float64(m[0]/length) * 0.02)
+				op.y += float32(float64(m[1]/length) * 0.02)
+			}
+		}
+		i = end
+	}
+}
+
+// maskOf returns what the mask of the path draws, in linear RGB, whose luminance
+// is the mask then, when it says so.
+func (image *SVGImage) maskOf(path *svgPath) []*svgPath {
+	if !path.maskLinear {
+		return path.mask
+	}
+	return image.recoloring(svgToLinear).paths(path.mask)
+}
+
+// svgToLinear is the step that takes the colors of sRGB to linear RGB.
+var svgToLinear = func() []*svgColorStep {
+	tables := new([3][256]byte)
+	for i := range 256 {
+		value := byte((svgLinearized[i] + 128) / 257)
+		tables[0][i], tables[1][i], tables[2][i] = value, value, value
+	}
+	return []*svgColorStep{{tables: tables}}
+}()
 
 // addPath adds the operations of a path or a shape to the image, in the space
 // of the svg element, with what the state draws them with, unless they draw
@@ -1131,8 +1600,11 @@ func (r *svgReader) addPath(state *svgState, operations []*svgPathOp) error {
 	image := r.image
 	m := state.matrix
 	det := float64(m[0]*m[3]) - float64(m[1]*m[2])
-	if state.hidden || state.invisible || len(operations) == 0 || det == 0.0 {
+	if state.hidden || len(operations) == 0 || det == 0.0 {
 		return nil
+	}
+	if state.invisible {
+		return r.addUnpainted(operations, m)
 	}
 	path := new(svgPath)
 	path.operations = operations
@@ -1148,8 +1620,11 @@ func (r *svgReader) addPath(state *svgState, operations []*svgPathOp) error {
 	path.strokeAlpha = state.drawnStrokeAlpha()
 	// A fill of a gradient: its shading, or its one color, at the opacity of
 	// its stops, in the space of the shape as it is before it is moved
+	if err := r.measureContexts(state); err != nil {
+		return err
+	}
 	if state.fillGradient != nil && !state.fillCurrent && path.fill != color.Transparent {
-		if f, ok := state.fillGradient.fill(state, operations, 0.0, &image.shadingPieces); ok {
+		if f, ok := state.fillGradient.fill(state, state.fillContext, operations, 0.0, &image.shadingPieces); ok {
 			if f.solid {
 				path.fill = f.color
 			} else {
@@ -1161,7 +1636,7 @@ func (r *svgReader) addPath(state *svgState, operations []*svgPathOp) error {
 	if state.strokeGradient != nil && !state.strokeCurrent && path.stroke != color.Transparent &&
 		state.strokeWidth > 0.0 {
 		reach := svgStrokeReach(state.strokeWidth, state.miterLimit)
-		if f, ok := state.strokeGradient.fill(state, operations, reach, &image.shadingPieces); ok {
+		if f, ok := state.strokeGradient.fill(state, state.strokeContext, operations, reach, &image.shadingPieces); ok {
 			if f.solid {
 				path.stroke = f.color
 			} else {
@@ -1171,7 +1646,7 @@ func (r *svgReader) addPath(state *svgState, operations []*svgPathOp) error {
 		}
 	}
 	if state.fillPattern != nil {
-		f, err := r.patternFill(state.fillPattern, state, operations)
+		f, err := r.patternFill(state.fillPattern, state, state.fillContext, operations)
 		if err != nil {
 			return err
 		}
@@ -1182,7 +1657,7 @@ func (r *svgReader) addPath(state *svgState, operations []*svgPathOp) error {
 		}
 	}
 	if state.strokePattern != nil && state.strokeWidth > 0.0 {
-		f, err := r.patternFill(state.strokePattern, state, operations)
+		f, err := r.patternFill(state.strokePattern, state, state.strokeContext, operations)
 		if err != nil {
 			return err
 		}
@@ -1199,9 +1674,15 @@ func (r *svgReader) addPath(state *svgState, operations []*svgPathOp) error {
 		path.stroke = color.Transparent
 	}
 	if path.fill == color.Transparent && path.stroke == color.Transparent {
-		return nil
+		return r.addUnpainted(operations, m)
 	}
 	scale := math.Sqrt(math.Abs(det))
+	if state.nonScaling { // As wide in the image as it says, whatever the transform
+		scale = 1.0
+		path.nonScaling = true
+	} else if path.stroke != color.Transparent {
+		path.pen = svgStrokePen(m)
+	}
 	path.strokeWidth = float32(float64(float64(state.strokeWidth) * scale))
 	path.evenOdd = state.evenOdd
 	path.lineCap = state.lineCap
@@ -1218,6 +1699,9 @@ func (r *svgReader) addPath(state *svgState, operations []*svgPathOp) error {
 	path.clips = state.clips
 	path.choices = state.choices
 	svgTransformAll(m, operations)
+	if path.stroke != color.Transparent && state.lineCap == capstyle.ProjectingSquare {
+		svgStretchDots(operations, m)
+	}
 	image.paths = append(image.paths, path)
 	return nil
 }
@@ -1236,119 +1720,310 @@ func svgTransformAll(m [6]float64, operations []*svgPathOp) {
 	}
 }
 
-// clip sets the clip paths of the element: those of its ancestors and the one
-// its clip-path names, the shapes of the clipPath element in the user space
-// of the element. A use in it names a shape, moved by its x and y. A clip path
-// of one shape keeps the clip-rule of the shape; several are one path whose
-// nonzero rule draws their union, each turned the same way round, as opposite
-// ways would cancel out where they overlap. A clip path with no shape clips
-// with its texts, which are read again, as their matrices are, for each element
-// it clips. A clip path that is not there, or one in objectBoundingBox units,
-// which PDFjet does not draw, is left out; one with neither a shape nor a glyph
-// hides the element, as SVG clips all of it away.
-func (r *svgReader) clip(state *svgState) error {
-	clipPath := r.ids[state.clipPath]
-	if clipPath == nil || clipPath.LocalName() != "clipPath" ||
-		strings.TrimSpace(svgAttribute(clipPath, "clipPathUnits")) == "objectBoundingBox" {
-		return nil
+// svgClip is what a clipPath element clips to: a path, the union of its shapes,
+// or its texts when it has none, and the clip paths of its own, inside which it
+// is. What a path cannot hold, several shapes of which one is even-odd or has a
+// clip path of its own, or shapes and texts, is what a mask draws.
+type svgClip struct {
+	path   *svgPath
+	outer  []*svgPath
+	mask   []*svgPath
+	within *svgClip // The clip path of the clip path, when that is a mask too, or nil
+}
+
+// clip adds the clip path the clip-path of the element names to those of the
+// state, when it can before the element is drawn: one in objectBoundingBox units
+// and one that is a mask wait until then, and it returns true. A clip path that
+// is not there, or that is being read, is left out; one with neither a shape nor
+// a glyph hides the element, as SVG clips all of it away.
+func (r *svgReader) clip(state *svgState, operations []*svgPathOp) (*svgClip, bool, error) {
+	node := r.ids[state.clipPath]
+	if node == nil || node.LocalName() != "clipPath" || r.reusing[node] {
+		return nil, false, nil
 	}
-	if err := r.countAttributes(clipPath); err != nil {
-		return err
+	box := svgIdentity
+	if strings.TrimSpace(svgAttribute(node, "clipPathUnits")) == "objectBoundingBox" {
+		x0, y0, x1, y1, ok := svgBounds(operations)
+		if !ok {
+			return nil, operations == nil, nil
+		}
+		if !(x1 > x0 && y1 > y0) {
+			state.hidden = true
+			return nil, false, nil
+		}
+		box = [6]float64{x1 - x0, 0, 0, y1 - y0, x0, y0}
 	}
-	base := newSVGState()
-	base.matrix = state.matrix
-	attributes, order := svgAttributes(clipPath)
-	base, err := elementState(base, r.colorMap, r.rules, clipPath, attributes, order)
+	clip, err := r.readClip(node, state.matrix, box, state.viewport)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
+	if clip == nil {
+		state.hidden = true
+		return nil, false, nil
+	}
+	clips := slices.Clone(state.clips)
+	state.clips = append(clips, clip.outer...)
+	if clip.mask != nil {
+		return clip, true, nil
+	}
+	state.clips = append(state.clips, clip.path)
+	return clip.within, clip.within != nil, nil
+}
+
+// readClip reads the clipPath element for the user space of the matrix, in which
+// the box takes its units, or
+// returns nil for one that clips all away. Its shapes are those of its
+// children, or that a use in it names, moved by its x and y. A clip path of one
+// shape keeps the clip-rule of the shape; several are one path whose nonzero rule
+// draws their union, each turned the same way round, as opposite ways would
+// cancel out where they overlap. It is read again for each element it clips, as
+// the matrices of its texts are.
+func (r *svgReader) readClip(clipPath *xmlparser.XMLNode, matrix, box [6]float64,
+	viewport [2]float64) (*svgClip, error) {
+	defer r.rules.setCopied(r.rules.setCopied(nil))
+	if len(r.stack)+r.tspans+len(r.reusing) > 2*maxSVGDepth {
+		return nil, errSVGDepth()
+	}
+	r.reusing[clipPath] = true
+	defer delete(r.reusing, clipPath)
+	if err := r.countAttributes(clipPath); err != nil {
+		return nil, err
+	}
+	inherited, err := r.inherited(clipPath)
+	if err != nil {
+		return nil, err
+	}
+	base := *inherited
 	base.hidden = false // A clipPath element is not displayed anyway
-	clip := new(svgPath)
-	clip.operations = make([]*svgPathOp, 0)
-	shapes := make([][]*svgPathOp, 0)
+	base.viewport = viewport
+	base.matrix = svgMultiply(svgMultiply(matrix, base.transformed()), box)
+	base.opacity = 1.0
+	base.clips = nil
+	clip := &svgClip{path: new(svgPath)}
+	if base.clipPath != "" {
+		own := base
+		own.matrix = matrix
+		inner, _, err := r.clip(&own, nil)
+		if err != nil {
+			return nil, err
+		}
+		if own.hidden {
+			return nil, nil
+		}
+		clip.outer = own.clips
+		clip.within = inner
+	}
+	base.clipPath = ""
+	parts := make([]*svgPath, 0)
 	texts := make([]*svgPath, 0)
-	read := 0 // What is read of the texts
+	read := 0               // What is read of the texts
+	var masks [2][]*svgPath // The texts and the shapes, in the masks of their clip paths
+	wrapped := false
+	masked := false
 	for _, child := range clipPath.Children() {
 		if err := r.countAttributes(child); err != nil {
-			return err
+			return nil, err
 		}
 		attributes, order := svgAttributes(child)
 		shape, err := elementState(base, r.colorMap, r.rules, child, attributes, order)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		node := child
 		name := child.LocalName()
+		if name == "use" {
+			shape.matrix = svgMultiply(shape.matrix, [6]float64{
+				1, 0, 0, 1, shape.viewportLength(attributes["x"], shape.viewport[0], 0.0),
+				shape.viewportLength(attributes["y"], shape.viewport[1], 0.0)})
+		}
+		own := []svgState{shape} // The states with the clip paths of the shape
 		if name == "use" {
 			target := r.ids[svgHref(child)]
 			if target == nil {
 				continue
 			}
 			if err := r.countAttributes(target); err != nil {
-				return err
+				return nil, err
 			}
-			shape.matrix = svgMultiply(shape.matrix, [6]float64{
-				1, 0, 0, 1, parseSVGCoordinate(attributes["x"]), parseSVGCoordinate(attributes["y"])})
 			attributes, order = svgAttributes(target)
+			copied := r.rules.setCopied(target)
 			shape, err = elementState(shape, r.colorMap, r.rules, target, attributes, order)
+			r.rules.setCopied(copied)
 			if err != nil {
-				return err
+				return nil, err
 			}
+			own = append(own, shape)
 			node = target
 			name = target.LocalName()
 		}
 		if shape.hidden || shape.invisible {
 			continue
 		}
+		path := new(svgPath)
+		path.fill, path.fillAlpha = color.Black, 1.0
+		path.stroke = color.Transparent
+		path.miterLimit = svgMiterLimit
+		var operations []*svgPathOp
 		if name == "text" {
+			shape.fill, shape.stroke = color.Black, color.Transparent
+			shape.fillCurrent, shape.strokeCurrent = false, false
+			shape.fillAlpha, shape.fillOpacity, shape.opacity = 1.0, 1.0, 1.0
+			shape.fillGradient, shape.strokeGradient = nil, nil
 			r.clipping = true
 			text, err := r.readText(node, shape, attributes)
 			r.clipping = false
 			if err != nil {
-				return err
+				return nil, err
 			}
 			read += text.operations()
 			m := shape.matrix
-			if text.clips() && float64(m[0]*m[3])-float64(m[1]*m[2]) != 0.0 {
-				part := new(svgPath)
-				part.text = text
-				texts = append(texts, part)
+			if !text.clips() || float64(m[0]*m[3])-float64(m[1]*m[2]) == 0.0 {
+				continue
 			}
+			path.text = text
+		} else if operations = shapeOperations(name, attributes, &shape); len(operations) == 0 {
 			continue
 		}
-		operations, err := shapeOperations(name, attributes)
-		if err != nil {
+		hidden := false
+		var wraps []*svgClip // The clip paths of the shape that are masks
+		for _, state := range own {
+			if state.clipPath == "" {
+				continue
+			}
+			state.clips = path.clips
+			inner, _, err := r.clip(&state, operations)
+			if err != nil {
+				return nil, err
+			}
+			hidden = hidden || state.hidden
+			path.clips = state.clips
+			for ; inner != nil; inner = inner.within {
+				wraps = append(wraps, inner)
+			}
+		}
+		if hidden {
+			continue
+		}
+		masked = masked || len(path.clips) > 0
+		drawn := path
+		for _, wrap := range wraps {
+			drawn = newSVGGroup([]*svgPath{drawn})
+			r.image.clipShapes = append(r.image.clipShapes, drawn.group...)
+			drawn.mask = wrap.mask
+			drawn.maskAlpha = true
+			drawn.flat = wrap.path
+		}
+		wrapped = wrapped || len(wraps) > 0
+		if path.text != nil {
+			texts = append(texts, path)
+			masks[0] = append(masks[0], drawn)
+			continue
+		}
+		masks[1] = append(masks[1], drawn)
+		svgTransformAll(shape.matrix, operations)
+		path.operations = operations
+		path.evenOdd = shape.clipEvenOdd
+		masked = masked || name == "path" && (path.evenOdd || svgTurnsBothWays(operations))
+		parts = append(parts, path)
+	}
+	count := len(clipPath.Children()) + read
+	if len(parts)+len(texts) == 0 {
+		return nil, r.countOperations(count)
+	}
+	if len(parts)+len(texts) == 1 {
+		// The clip paths of the only shape are clip paths of the element
+		masked = false
+		for _, path := range slices.Concat(texts, parts) {
+			clip.outer = append(clip.outer, path.clips...)
+			path.clips = nil
+		}
+	}
+	masked = masked || wrapped || len(parts) > 0 && len(texts) > 0
+	if masked {
+		clip.mask = slices.Concat(masks[0], masks[1])
+		r.image.clipShapes = append(r.image.clipShapes, clip.mask...)
+	}
+	for _, part := range parts {
+		operations := part.operations
+		clip.path.evenOdd = part.evenOdd && len(parts) == 1
+		if masked {
+			operations, _ = svgOperations([]*svgPath{part}, nil)
+		}
+		if len(parts) > 1 && svgArea(operations) < 0.0 {
+			operations = svgReversed(operations)
+		}
+		clip.path.operations = append(clip.path.operations, operations...)
+	}
+	if len(parts) == 0 {
+		clip.path.operations = make([]*svgPathOp, 0)
+		clip.path.parts = texts
+		clip.path.glyphs = read
+		if !masked {
+			r.image.clipShapes = append(r.image.clipShapes, texts...)
+		}
+	}
+	r.image.clipShapes = append(r.image.clipShapes, clip.path)
+	return clip, r.countOperations(count + len(clip.path.operations))
+}
+
+// clipDrawn clips what an element drew, the paths since before, to a clip path
+// that had to wait for it: one in objectBoundingBox units, or one that is a
+// mask, given. The bounding box of an element with text is not known until its
+// fonts are, so there one in those units is left out.
+func (r *svgReader) clipDrawn(state *svgState, before int, unpainted []*svgPath, clip *svgClip) error {
+	image := r.image
+	if clip == nil {
+		operations, known := svgOperations(append(slices.Clone(unpainted), image.paths[before:]...), nil)
+		if err := r.countOperations(len(operations)); err != nil || !known {
 			return err
 		}
-		if len(operations) == 0 {
-			continue
+		inverse, ok := svgInverse(state.matrix)
+		if !ok {
+			return nil
 		}
-		svgTransformAll(shape.matrix, operations)
-		shapes = append(shapes, operations)
-		clip.evenOdd = shape.clipEvenOdd
-	}
-	for _, operations := range shapes {
-		if len(shapes) > 1 {
-			clip.evenOdd = false
-			if svgArea(operations) < 0.0 {
-				operations = svgReversed(operations)
-			}
+		svgTransformAll(inverse, operations)
+		own := *state
+		own.hidden = false
+		own.clips = nil
+		var err error
+		if clip, _, err = r.clip(&own, operations); err != nil {
+			return err
 		}
-		clip.operations = append(clip.operations, operations...)
+		if own.hidden {
+			image.paths = image.paths[:before]
+			return nil
+		}
+		if err := r.clipPaths(image.paths[before:], own.clips); err != nil || clip == nil {
+			return err
+		}
 	}
-	if err := r.countOperations(len(clipPath.Children()) + len(clip.operations) + read); err != nil {
+	for ; clip != nil; clip = clip.within {
+		group := slices.Clone(image.paths[before:])
+		image.clipShapes = append(image.clipShapes, group...)
+		path := newSVGGroup(group)
+		path.choices = state.choices
+		path.mask = clip.mask
+		path.maskAlpha = true
+		path.flat = clip.path
+		path.isolated = r.blended
+		image.paths = append(image.paths[:before], path)
+	}
+	return nil
+}
+
+// clipPaths adds the clip paths to those of the paths, and of what is in them.
+func (r *svgReader) clipPaths(paths, clips []*svgPath) error {
+	if err := r.countOperations(len(paths) * (1 + svgClipOperations(clips))); err != nil {
 		return err
 	}
-	if len(shapes) == 0 {
-		clip.parts = texts
-		clip.glyphs = read
-		r.image.clipShapes = append(r.image.clipShapes, texts...)
+	for _, path := range paths {
+		path.clips = append(slices.Clone(path.clips), clips...)
+		if path.group != nil && path.filter == nil {
+			if err := r.clipPaths(path.group, clips); err != nil {
+				return err
+			}
+		}
 	}
-	if len(clip.operations) == 0 && len(clip.parts) == 0 {
-		state.hidden = true
-		return nil
-	}
-	r.addClip(state, clip)
 	return nil
 }
 
@@ -1361,7 +2036,7 @@ func (r *svgReader) clip(state *svgState) error {
 // box of an element with text is not known until its fonts are: a mask in
 // objectBoundingBox units is then not cut to its x, y, width and height, and
 // one whose content is in those units is left out.
-func (r *svgReader) mask(state *svgState, before int) error {
+func (r *svgReader) mask(state *svgState, before int, unpainted []*svgPath) error {
 	image := r.image
 	node := r.ids[state.mask]
 	if node == nil || node.LocalName() != "mask" || r.reusing[node] || r.drawing[node] {
@@ -1373,29 +2048,40 @@ func (r *svgReader) mask(state *svgState, before int) error {
 		return err
 	}
 	maskAlpha := base.maskAlpha
+	switch state.maskMode {
+	case "alpha":
+		maskAlpha = true
+	case "luminance":
+		maskAlpha = false
+	}
+	linear := base.linear && !maskAlpha
 	userSpace := strings.TrimSpace(attributes["maskUnits"]) == "userSpaceOnUse"
 	inBox := strings.TrimSpace(attributes["maskContentUnits"]) == "objectBoundingBox"
 	var box [4]float64 // The x, y, width and height of the bounding box
-	known := false
+	known, measured := false, false
 	if !userSpace || inBox {
 		var operations []*svgPathOp
-		operations, known = svgOperations(group, nil)
+		operations, known = svgOperations(append(slices.Clone(unpainted), group...), nil)
 		if err := r.countOperations(len(operations)); err != nil {
 			return err
 		}
-		if known {
+		if measured = known; known {
 			box, known = svgBoundingBox(operations, state.matrix)
 		}
+	}
+	if !known && measured && !userSpace {
+		image.paths = image.paths[:before] // In a mask of no size
+		return nil
 	}
 	if inBox && !known {
 		return nil
 	}
 	var x, y, w, h float64
 	if userSpace {
-		x = svgViewportLength(attributes["x"], state.viewport[0], float64(-0.1*state.viewport[0]))
-		y = svgViewportLength(attributes["y"], state.viewport[1], float64(-0.1*state.viewport[1]))
-		w = svgViewportLength(attributes["width"], state.viewport[0], float64(1.2*state.viewport[0]))
-		h = svgViewportLength(attributes["height"], state.viewport[1], float64(1.2*state.viewport[1]))
+		x = state.viewportLength(attributes["x"], state.viewport[0], float64(-0.1*state.viewport[0]))
+		y = state.viewportLength(attributes["y"], state.viewport[1], float64(-0.1*state.viewport[1]))
+		w = state.viewportLength(attributes["width"], state.viewport[0], float64(1.2*state.viewport[0]))
+		h = state.viewportLength(attributes["height"], state.viewport[1], float64(1.2*state.viewport[1]))
 		known = state.viewport[0] > 0.0 && state.viewport[1] > 0.0 || w > 0.0 && h > 0.0
 	} else {
 		x = box[0] + float64(svgFraction(attributes["x"], -0.1)*box[2])
@@ -1428,6 +2114,7 @@ func (r *svgReader) mask(state *svgState, before int) error {
 	path.choices = state.choices
 	path.mask = mask
 	path.maskAlpha = maskAlpha
+	path.maskLinear = linear
 	path.isolated = r.blended
 	image.paths = append(image.paths, path)
 	return nil
@@ -1451,6 +2138,9 @@ func svgBoundingBox(operations []*svgPathOp, matrix [6]float64) (box [4]float64,
 // size is not known before its font is.
 func svgOperations(paths []*svgPath, operations []*svgPathOp) ([]*svgPathOp, bool) {
 	for _, path := range paths {
+		if path.outside {
+			continue
+		}
 		if path.text != nil {
 			return nil, false
 		}
@@ -1472,6 +2162,26 @@ func (r *svgReader) addClip(state *svgState, clip *svgPath) {
 	clips := make([]*svgPath, 0, len(state.clips)+1)
 	clips = append(clips, state.clips...)
 	state.clips = append(clips, clip)
+}
+
+// svgTurnsBothWays reports whether subpaths of the path go round opposite ways, as
+// those of a hole do.
+func svgTurnsBothWays(operations []*svgPathOp) bool {
+	first := 0.0
+	start := 0
+	for i := 1; i <= len(operations); i++ {
+		if i == len(operations) || operations[i].cmd == 'M' {
+			area := svgArea(operations[start:i])
+			if float64(area*first) < 0.0 {
+				return true
+			}
+			if first == 0.0 && area != 0.0 {
+				first = math.Copysign(1.0, area)
+			}
+			start = i
+		}
+	}
+	return false
 }
 
 // svgArea returns twice the area of the path, its sign the way it goes round,
@@ -1549,10 +2259,10 @@ func (r *svgReader) enterViewport(state *svgState, attributes map[string]string,
 	if size[1] != "" {
 		height = size[1]
 	}
-	w := svgViewportLength(width, state.viewport[0], state.viewport[0])
-	h := svgViewportLength(height, state.viewport[1], state.viewport[1])
-	x := svgViewportLength(attributes["x"], state.viewport[0], 0.0)
-	y := svgViewportLength(attributes["y"], state.viewport[1], 0.0)
+	w := state.viewportLength(width, state.viewport[0], state.viewport[0])
+	h := state.viewportLength(height, state.viewport[1], state.viewport[1])
+	x := state.viewportLength(attributes["x"], state.viewport[0], 0.0)
+	y := state.viewportLength(attributes["y"], state.viewport[1], 0.0)
 	m := [6]float64{1, 0, 0, 1, x, y}
 	box, err := parseSVGNumbers(attributes["viewBox"])
 	fitted := err == nil && len(box) == 4
@@ -1648,6 +2358,17 @@ func svgViewportLength(value string, whole, given float64) float64 {
 	return parseSVGCoordinate(value)
 }
 
+// viewportLength is svgViewportLength for a value that may be in the units of the
+// font size of the element too.
+func (state *svgState) viewportLength(value string, whole, given float64) float64 {
+	unit := strings.TrimSpace(value)
+	if strings.HasSuffix(unit, "em") || strings.HasSuffix(unit, "ex") {
+		length, _ := state.length(unit, whole)
+		return length
+	}
+	return svgViewportLength(value, whole, given)
+}
+
 // svgVertices returns the vertices of the path, where its markers are drawn,
 // in its user space: x, y and the angle of the path there, in degrees, which
 // is halfway between the directions in and out of a vertex in the middle.
@@ -1707,6 +2428,9 @@ func svgVertices(operations []*svgPathOp) [][3]float64 {
 			closing := &vertices[len(vertices)-1]
 			closing[4] = vertices[start][4]
 			closing[5] = vertices[start][5]
+			// And its start comes from its end
+			vertices[start][2] = closing[2]
+			vertices[start][3] = closing[3]
 		}
 		x = float64(op.x)
 		y = float64(op.y)
@@ -1725,9 +2449,12 @@ func svgVertices(operations []*svgPathOp) [][3]float64 {
 			dx += v[4] / outLength
 			dy += v[5] / outLength
 		}
-		if dx == 0.0 && dy == 0.0 && inLength > 0.0 {
-			dx = v[2] // A path that turns back: the direction in
-			dy = v[3]
+		if math.Abs(dx) < 1e-9 && math.Abs(dy) < 1e-9 && inLength > 0.0 {
+			dx = -v[3] // A path that turns back: halfway between the two
+			dy = v[2]
+			if outLength > 0.0 && float64(v[2]*1e-9) < v[4] {
+				dx, dy = v[3], -v[2]
+			}
 		}
 		result = append(result, [3]float64{v[0], v[1], svgDegrees(math.Atan2(dy, dx))})
 	}
@@ -1757,21 +2484,27 @@ func svgDirection(x, y float64, points ...float64) [2]float64 {
 
 // drawMarkers draws the markers of a path at its vertices: the start marker
 // at the first, the end marker at the last and the mid marker at the others.
-func (r *svgReader) drawMarkers(state *svgState, vertices [][3]float64) error {
+func (r *svgReader) drawMarkers(state *svgState, context *svgContext, vertices [][3]float64) error {
+	before := len(r.image.paths)
+	defer func() {
+		for _, path := range r.image.paths[min(before, len(r.image.paths)):] {
+			path.outside = true
+		}
+	}()
 	last := len(vertices) - 1
 	for i := 0; i <= last; i++ {
 		if i == 0 {
-			if err := r.drawMarker(state.markerStart, state, vertices[i], true); err != nil {
+			if err := r.drawMarker(state.markerStart, context, vertices[i], true); err != nil {
 				return err
 			}
 		}
 		if i > 0 && i < last {
-			if err := r.drawMarker(state.markerMid, state, vertices[i], false); err != nil {
+			if err := r.drawMarker(state.markerMid, context, vertices[i], false); err != nil {
 				return err
 			}
 		}
 		if i == last {
-			if err := r.drawMarker(state.markerEnd, state, vertices[i], false); err != nil {
+			if err := r.drawMarker(state.markerEnd, context, vertices[i], false); err != nil {
 				return err
 			}
 		}
@@ -1785,7 +2518,9 @@ func (r *svgReader) drawMarkers(state *svgState, vertices [][3]float64) error {
 // markerUnits are userSpaceOnUse. A size of nothing draws nothing. What is
 // drawn is clipped to that viewport, as hidden is the overflow of a marker
 // unless given, and the viewport is where the viewBox fitted to it leaves it.
-func (r *svgReader) drawMarker(id string, state *svgState, vertex [3]float64, start bool) error {
+func (r *svgReader) drawMarker(id string, context *svgContext, vertex [3]float64, start bool) error {
+	defer r.rules.setCopied(r.rules.setCopied(nil))
+	state := context.state
 	if id == "" {
 		return nil
 	}
@@ -1793,40 +2528,35 @@ func (r *svgReader) drawMarker(id string, state *svgState, vertex [3]float64, st
 	if marker == nil || marker.LocalName() != "marker" || r.reusing[marker] {
 		return nil
 	}
-	orient := strings.TrimSpace(svgAttribute(marker, "orient"))
-	angle := 0.0
-	if orient == "auto" {
+	read, err := r.markerOf(marker)
+	if err != nil {
+		return err
+	}
+	angle := read.angle
+	if read.auto {
 		angle = vertex[2]
-	} else if orient == "auto-start-reverse" {
-		angle = vertex[2]
-		if start {
+		if start && read.reversed {
 			angle = vertex[2] + 180.0
-		}
-	} else {
-		orient = strings.TrimSuffix(orient, "deg")
-		number, err := parseSVGFloat(strings.TrimSpace(orient), 64)
-		if err == nil && !math.IsNaN(number) && !math.IsInf(number, 0) {
-			angle = number
 		}
 	}
 	units := 1.0
-	if strings.TrimSpace(svgAttribute(marker, "markerUnits")) != "userSpaceOnUse" {
+	if !read.userSpace {
 		units = float64(state.strokeWidth)
 	}
-	width := svgMarkerSize(svgAttribute(marker, "markerWidth"))
-	height := svgMarkerSize(svgAttribute(marker, "markerHeight"))
+	width := svgMarkerSize(read.width, state.viewport[0])
+	height := svgMarkerSize(read.height, state.viewport[1])
 	if width == 0.0 || height == 0.0 {
 		return nil
 	}
 	sx := 1.0
 	sy := 1.0
 	viewport := []float64{0, 0, width, height}
-	if box, err := parseSVGNumbers(svgAttribute(marker, "viewBox")); err == nil && len(box) == 4 {
+	if box := read.viewBox; box != nil {
 		if box[2] <= 0.0 || box[3] <= 0.0 {
 			return nil // A viewBox of no size draws nothing
 		}
 		var tx, ty float64
-		sx, sy, tx, ty = svgFit(box, width, height, svgAttribute(marker, "preserveAspectRatio"))
+		sx, sy, tx, ty = svgFit(box, width, height, read.aspect)
 		viewport = []float64{box[0] - tx/sx, box[1] - ty/sy, width / sx, height / sy}
 	}
 	radians := svgRadians(angle)
@@ -1834,32 +2564,93 @@ func (r *svgReader) drawMarker(id string, state *svgState, vertex [3]float64, st
 	sin := math.Sin(radians)
 	m := svgMultiply(state.matrix, [6]float64{cos, sin, -sin, cos, vertex[0], vertex[1]})
 	m = svgMultiply(m, [6]float64{float64(units * sx), 0, 0, float64(units * sy), 0, 0})
-	m = svgMultiply(m, [6]float64{
-		1, 0, 0, 1, -parseSVGCoordinate(svgAttribute(marker, "refX")),
-		-parseSVGCoordinate(svgAttribute(marker, "refY"))})
-	// The marker inherits from the svg element, not from the path.
-	base := newSVGState()
+	m = svgMultiply(m, [6]float64{1, 0, 0, 1,
+		-svgMarkerPoint(read.refX, "left", "right", viewport[2], state.viewport[0]),
+		-svgMarkerPoint(read.refY, "top", "bottom", viewport[3], state.viewport[1])})
+	// The marker inherits from the elements it is in, not from the path.
+	base := *read.around
 	base.paints = state.paints
 	base.gradients = state.gradients
 	base.patterns = state.patterns
 	base.clips = state.clips
 	base.choices = state.choices
+	base.viewport = state.viewport
+	base.hidden = false
+	base.opacity = 1.0
 	base.matrix = m
+	base.context = context
 	r.stack = append(r.stack, base)
 	r.reusing[marker] = true
 	r.marker = viewport
-	err := r.draw(marker, true)
+	err = r.draw(marker, true)
 	delete(r.reusing, marker)
 	r.stack = r.stack[:len(r.stack)-1]
 	return err
 }
 
+// svgMarker is what the attributes of a marker element say, read once however
+// many vertices have it, and the state of the element it is in.
+type svgMarker struct {
+	auto, reversed bool
+	angle          float64
+	userSpace      bool
+	width, height  string
+	viewBox        []float64
+	aspect         string
+	refX, refY     string
+	around         *svgState
+}
+
+// markerOf reads the marker element.
+func (r *svgReader) markerOf(node *xmlparser.XMLNode) (*svgMarker, error) {
+	if marker := r.markers[node]; marker != nil {
+		return marker, nil
+	}
+	short := func(name string) string { return strings.TrimSpace(svgShort(svgAttribute(node, name))) }
+	marker := &svgMarker{width: short("markerWidth"), height: short("markerHeight"),
+		aspect: short("preserveAspectRatio"), refX: short("refX"), refY: short("refY"),
+		userSpace: short("markerUnits") == "userSpaceOnUse"}
+	orient := short("orient")
+	marker.reversed = orient == "auto-start-reverse"
+	marker.auto = orient == "auto" || marker.reversed
+	if !marker.auto {
+		marker.angle, _ = parseSVGAngle(orient)
+	}
+	if box, err := parseSVGNumbers(svgAttribute(node, "viewBox")); err == nil && len(box) == 4 {
+		marker.viewBox = box
+	}
+	first := newSVGState()
+	marker.around = &first
+	if elements := r.rules.withAncestors(node); len(elements) > 1 {
+		var err error
+		if marker.around, err = r.inherited(elements[len(elements)-2]); err != nil {
+			return nil, err
+		}
+	}
+	r.markers[node] = marker
+	return marker, nil
+}
+
+// svgMarkerPoint reads the refX or the refY, which may be a word, for a part of the
+// marker, or a percentage of the viewport it is in.
+func svgMarkerPoint(value, least, most string, size, whole float64) float64 {
+	switch value {
+	case least:
+		return 0.0
+	case "center":
+		return size / 2.0
+	case most:
+		return size
+	}
+	return svgViewportLength(value, whole, 0.0)
+}
+
 // svgMarkerSize reads the markerWidth or the markerHeight: 3 unless given.
-func svgMarkerSize(value string) float64 {
+func svgMarkerSize(value string, whole float64) float64 {
 	if strings.TrimSpace(value) == "" {
 		return 3.0
 	}
-	size := parseSVGCoordinate(value)
+	size := svgViewportLength(value, whole, 0.0)
 	if size > 0.0 {
 		return size
 	}
@@ -1869,6 +2660,7 @@ func svgMarkerSize(value string) float64 {
 // addText adds a text element, with its tspan elements, as the runs of its
 // characters.
 func (r *svgReader) addText(node *xmlparser.XMLNode, state svgState, attributes map[string]string) error {
+	state.shift = state.ownShift
 	text, err := r.readText(node, state, attributes)
 	if err != nil {
 		return err
@@ -1905,22 +2697,20 @@ func (r *svgReader) readText(node *xmlparser.XMLNode, state svgState, attributes
 	text := new(svgText)
 	text.matrix = state.matrix
 	text.viewport = state.viewport
-	pending := newSVGPending()
-	if err := r.addRuns(text, node, state, attributes, &pending, len(r.stack)+r.tspans); err != nil {
+	if err := r.addRuns(text, node, state, attributes, len(r.stack)+r.tspans); err != nil {
 		return nil, err
 	}
 	if text.languages {
 		text.keepRuns()
 	}
 	text.collapseSpaces()
-	return text, nil
+	return text, r.countOperations(text.spread())
 }
 
-// addRuns adds the runs of a text or a tspan element. Its x, y, dx and dy
-// apply to its first character, which may be in a tspan in it; they are kept
-// in pending until then. A tspan counts as a level of the depth of the elements.
+// addRuns adds the runs of a text or a tspan element. A tspan counts as a level
+// of the depth of the elements.
 func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgState,
-	attributes map[string]string, pending *[4]float64, depth int) error {
+	attributes map[string]string, depth int) error {
 	if depth > maxSVGDepth {
 		return errSVGDepth()
 	}
@@ -1929,23 +2719,22 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 			return err
 		}
 	}
-	move := svgTextMove{choices: state.choices, at: [4]float64{
-		svgTextLength(attributes["x"], state.fontSize),
-		svgTextLength(attributes["y"], state.fontSize),
-		svgTextLength(attributes["dx"], state.fontSize),
-		svgTextLength(attributes["dy"], state.fontSize),
-	}}
-	move.applyTo(pending)
-	text.moves = append(text.moves, move)
+	places, fit := text.places, text.fit
+	defer func() { text.places, text.fit = places, fit }()
+	if err := r.beginText(text, &state, attributes); err != nil {
+		return err
+	}
 	for _, item := range node.Content() {
 		switch item := item.(type) {
 		case string:
 			run := &svgTextRun{
 				text:           item,
-				x:              pending[0],
-				y:              pending[1],
-				dx:             pending[2],
-				dy:             pending[3],
+				places:         text.places,
+				fit:            text.fit,
+				shift:          state.shift,
+				letterSpacing:  state.letterSpacing,
+				wordSpacing:    state.wordSpacing,
+				keepsSpaces:    state.keepsSpaces,
 				fontSize:       state.fontSize,
 				weight:         state.fontWeight,
 				italic:         state.italic,
@@ -1964,9 +2753,8 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 				miterLimit:     state.miterLimit,
 				choices:        state.choices,
 				curve:          text.curve,
-				moves:          text.moves,
+				lines:          slices.Clone(state.lines),
 			}
-			text.moves = nil
 			if state.fillCurrent {
 				run.fill = state.color
 			}
@@ -1985,7 +2773,7 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 					// The pattern is as deep as the tspan
 					tspans := r.tspans
 					r.tspans = depth - len(r.stack)
-					f, err := r.patternFill(p, &state, b.operations)
+					f, err := r.patternFill(p, &state, nil, b.operations)
 					r.tspans = tspans
 					return f, err
 				}
@@ -2020,7 +2808,11 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 				run.stroke = color.Transparent
 				run.invisible = true
 			}
-			*pending = newSVGPending()
+			// The lines of an element around it in the same paint are drawn with it
+			for i := range run.lines {
+				line := &run.lines[i]
+				line.own = line.fill == run.fill && line.alpha == run.fillAlpha
+			}
 			text.runs = append(text.runs, run)
 		case *xmlparser.XMLNode:
 			name := item.LocalName()
@@ -2038,6 +2830,7 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 				return err
 			}
 			childState.matrix = state.matrix // A tspan has no transform
+			childState.shift = state.shift + childState.ownShift
 			if !r.clipping {
 				_, language := item.Attribute("systemLanguage")
 				text.languages = text.languages || language
@@ -2048,7 +2841,7 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 			}
 			curve := text.curve
 			if name == "textPath" {
-				if text.curve, err = r.textCurve(item, childState.fontSize); err != nil {
+				if text.curve, err = r.textCurve(item, &childState); err != nil {
 					return err
 				}
 				if text.curve == nil {
@@ -2056,7 +2849,7 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 				}
 				childAttributes = nil // It has no x, y, dx and dy
 			}
-			err = r.addRuns(text, item, childState, childAttributes, pending, depth+1)
+			err = r.addRuns(text, item, childState, childAttributes, depth+1)
 			text.curve = curve
 			if err != nil {
 				return err
@@ -2066,34 +2859,65 @@ func (r *svgReader) addRuns(text *svgText, node *xmlparser.XMLNode, state svgSta
 	return nil
 }
 
-// svgTextLength reads the first length of an x, y, dx or dy of a text, which
-// may be in em of its font size, and returns NaN for none.
-func svgTextLength(value string, fontSize float32) float64 {
+// svgTextLength reads a length, and returns NaN for one it cannot read or a
+// percentage.
+func svgTextLength(value string, state *svgState) float64 {
+	if length, ok := state.length(value, math.NaN()); ok {
+		return length
+	}
+	return math.NaN()
+}
+
+// svgTextLengths reads a list of the lengths of a text, NaN for one it cannot
+// read, of which the numbers are of the whole.
+func svgTextLengths(value string, whole float64, state *svgState) []float64 {
+	if value == "" {
+		return nil
+	}
 	fields := strings.Fields(strings.ReplaceAll(value, ",", " "))
-	if len(fields) == 0 {
-		return math.NaN()
-	}
-	first := fields[0]
-	var length float64
-	if strings.HasSuffix(first, "em") {
-		number, err := parseSVGFloat(first[:len(first)-2], 64)
-		if err != nil {
-			return math.NaN()
+	lengths := make([]float64, len(fields))
+	for i, field := range fields {
+		if length, ok := state.length(field, whole); ok {
+			lengths[i] = length
+		} else {
+			lengths[i] = math.NaN()
 		}
-		length = float64(number * float64(fontSize))
-	} else if strings.HasSuffix(first, "%") {
-		return math.NaN()
-	} else {
-		points, err := parseSVGLength(first)
-		if err != nil {
-			return math.NaN()
+	}
+	return lengths
+}
+
+// beginText adds to the text what the element says of its characters: their
+// places and its textLength. They are taken away again when
+// the text is as it was.
+func (r *svgReader) beginText(text *svgText, state *svgState, attributes map[string]string) error {
+	places := &svgTextPlaces{at: [4][]float64{
+		svgTextLengths(attributes["x"], state.viewport[0], state),
+		svgTextLengths(attributes["y"], state.viewport[1], state),
+		svgTextLengths(attributes["dx"], state.viewport[0], state),
+		svgTextLengths(attributes["dy"], state.viewport[1], state),
+	}}
+	if value := attributes["rotate"]; value != "" {
+		for _, field := range strings.Fields(strings.ReplaceAll(value, ",", " ")) {
+			angle, err := parseSVGFloat(field, 64)
+			if err != nil || math.IsInf(angle, 0) {
+				angle = 0.0
+			}
+			places.rotate = append(places.rotate, angle)
 		}
-		length = float64(points)
 	}
-	if math.IsInf(length, 0) {
-		return math.NaN()
+	count := len(places.rotate)
+	for _, values := range places.at {
+		count += len(values)
 	}
-	return length
+	if count > 0 {
+		text.places = append(slices.Clip(text.places), places)
+	}
+	if value := attributes["textLength"]; value != "" {
+		if length, ok := state.length(value, state.viewport[0]); ok && length > 0.0 {
+			text.fit = &svgTextFit{length, strings.TrimSpace(attributes["lengthAdjust"]) == "spacingAndGlyphs"}
+		}
+	}
+	return r.countOperations(count)
 }
 
 // svgTransform returns the point that the matrix takes the point to.
@@ -2102,13 +2926,28 @@ func svgTransform(m [6]float64, x, y float32) (float32, float32) {
 		float32(float64(m[1]*float64(x)) + float64(m[3]*float64(y)) + m[5])
 }
 
-// svgUnits are the units of a length of an SVG file, in points. A number
-// without a unit is in the user unit of the file, which PDFjet draws as a
-// point, and so is a number in px.
-var svgUnits = []struct {
+// svgUnit is a unit of a length and its size.
+type svgUnit struct {
 	suffix string
-	points float32
-}{
+	size   float32
+}
+
+// svgUserUnits are the units of a length in an SVG file, in its user units,
+// pixels, of which an inch has 96.
+var svgUserUnits = []svgUnit{
+	{"px", 1.0},
+	{"pt", 96.0 / 72.0},
+	{"pc", 16.0},
+	{"in", 96.0},
+	{"mm", 96.0 / 25.4},
+	{"cm", 96.0 / 2.54},
+	{"Q", 96.0 / 101.6},
+}
+
+// svgUnits are the units of the width and the height of the svg element, in
+// points. A number without a unit is in the user unit of the file, which PDFjet
+// draws as a point, and so is a number in px.
+var svgUnits = []svgUnit{
 	{"px", 1.0},
 	{"pt", 1.0},
 	{"pc", 12.0},
@@ -2118,12 +2957,12 @@ var svgUnits = []struct {
 }
 
 // svgUnitOf returns the number of the length, its unit taken off, and the
-// points of its unit, 1 for a length without one.
-func svgUnitOf(value string) (string, float32) {
+// size of its unit, 1 for a length without one.
+func svgUnitOf(value string, units []svgUnit) (string, float32) {
 	value = strings.TrimSpace(value)
-	for _, unit := range svgUnits {
+	for _, unit := range units {
 		if strings.HasSuffix(value, unit.suffix) {
-			return strings.TrimSpace(strings.TrimSuffix(value, unit.suffix)), unit.points
+			return strings.TrimSpace(strings.TrimSuffix(value, unit.suffix)), unit.size
 		}
 	}
 	return value, 1.0
@@ -2149,7 +2988,7 @@ func svgHasUnit(value string) bool {
 // and 0 for a length that PDFjet cannot read, a percentage among them, which
 // leaves the size to the viewBox.
 func parseLength(value string) float32 {
-	value, scale := svgUnitOf(value)
+	value, scale := svgUnitOf(value, svgUnits)
 	number, err := parseSVGFloat(value, 32)
 	if err != nil || math.IsInf(number, 0) || math.IsNaN(number) {
 		return 0.0
@@ -2203,6 +3042,9 @@ func (image *SVGImage) processPaths(paths []*svgPath) error {
 	} else if image.h == 0.0 {
 		image.h = float32(image.w*box[3]) / box[2]
 	}
+	if !fastfloat.IsWritable(image.w) || !fastfloat.IsWritable(image.h) {
+		return fmt.Errorf("The SVG is too large: its width and height have to be numbers below 2147483648.")
+	}
 
 	// The viewBox is scaled to the size, and, unless preserveAspectRatio is
 	// none, by the same factor across and down, as large as it fits (meet) or
@@ -2244,7 +3086,22 @@ func (image *SVGImage) processPaths(paths []*svgPath) error {
 		tile.matrix = svgMultiply(fitted, tile.matrix)
 	}
 	all := append(append(make([]*svgPath, 0, len(paths)+len(image.clipShapes)), paths...), image.clipShapes...)
+	fittedScale := strokeScale
+	pixel := float32(1.0)
+	if image.hasUnits {
+		pixel = svgPixel
+	}
 	for _, path := range all {
+		strokeScale := fittedScale
+		if path.nonScaling {
+			strokeScale = pixel
+		} else if fitted[0] != fitted[3] && path.stroke != color.Transparent {
+			pen := [6]float64{1, 0, 0, 1, 0, 0}
+			if path.pen != nil {
+				pen = [6]float64{path.pen[0], path.pen[1], path.pen[2], path.pen[3], 0, 0}
+			}
+			path.pen = svgStrokePen(svgMultiply([6]float64{fitted[0], 0, 0, fitted[3], 0, 0}, pen))
+		}
 		path.strokeWidth = float32(path.strokeWidth * strokeScale)
 		if path.dashArray != nil {
 			for i := range path.dashArray {
@@ -2311,7 +3168,11 @@ func alignOffset(align string, space float32) float32 {
 func (image *SVGImage) forgetFilters() {
 	image.filtered = nil
 	image.recolorings = nil
+	image.gradientTables = nil
+	image.samples = nil
 	image.recoloredTexts = nil
+	image.textPatterns = nil
+	image.filterExtents = nil
 }
 
 // ScaleBy scales this svgParser image by the specified factor.
@@ -2353,6 +3214,7 @@ func (image *SVGImage) ScaleBy(factor float32) *SVGImage {
 			op.y = float32(op.y * factor)
 		}
 	}
+	image.scaled = float64(image.scaled * float64(factor))
 	image.w = float32(image.w * factor)
 	image.h = float32(image.h * factor)
 	return image
@@ -2500,6 +3362,22 @@ func (image *SVGImage) drawPath(path *svgPath, page *Page) {
 		}
 	}
 
+	if fill && stroke && path.paintsAtOnce() && (path.knocks || path.fillAlpha == 1.0 && path.strokeAlpha == 1.0) {
+		page.SetBrushColor(path.fill)
+		page.SetPenColor(path.stroke)
+		page.SetPenWidth(path.strokeWidth)
+		image.appendPath(page, path.operations, true)
+		if path.evenOdd {
+			page.appendString("B*\n")
+		} else {
+			page.appendString("B\n")
+		}
+		if state {
+			page.RestoreGraphicsState()
+		}
+		return
+	}
+
 	for pass := 0; pass < 2; pass++ {
 		strokePass := (pass == 0) == path.strokeFirst
 		if !strokePass && fill && path.pattern != nil {
@@ -2539,11 +3417,19 @@ func (image *SVGImage) drawPath(path *svgPath, page *Page) {
 					page.appendString(" M\n")
 				}
 				page.SetPenWidth(path.strokeWidth)
-				image.appendPath(page, path.operations, true)
-				page.StrokePath()
+				image.strokePath(path, page)
 			}
 			if path.strokePattern != nil {
+				// A tiling is drawn with the alpha of a fill, whatever it strokes
+				if alpha && path.strokeAlpha != path.fillAlpha {
+					page.SaveGraphicsState()
+					page.SetGraphicsState(NewGraphicsState().SetAlphaNonStroking(path.strokeAlpha).
+						SetAlphaStroking(path.strokeAlpha))
+				}
 				image.paintPattern(path.strokePattern, page, true, paint)
+				if alpha && path.strokeAlpha != path.fillAlpha {
+					page.RestoreGraphicsState()
+				}
 			} else {
 				image.paintGradient(path.strokeGradient, page, true, paint)
 			}
@@ -2552,14 +3438,63 @@ func (image *SVGImage) drawPath(path *svgPath, page *Page) {
 			page.SetPenWidth(path.strokeWidth)
 			// Z closes a subpath, and the path is stroked once, all of its
 			// subpaths together, as SVG strokes it.
-			image.appendPath(page, path.operations, true)
-			page.StrokePath()
+			image.strokePath(path, page)
 		}
 	}
 
 	if state {
 		page.RestoreGraphicsState()
 	}
+}
+
+// strokePath strokes the path, with a pen that is not round when the transform
+// of its element is not as large across as it is down.
+func (image *SVGImage) strokePath(path *svgPath, page *Page) {
+	if path.pen == nil {
+		image.appendPath(page, path.operations, true)
+		page.StrokePath()
+		return
+	}
+	// The pen is that of the matrix, and the path goes through its inverse
+	m := [6]float64{path.pen[0], path.pen[1], path.pen[2], path.pen[3], 0.0, 0.0}
+	inverse, ok := svgInverse(m)
+	operations, _ := svgOperations([]*svgPath{{operations: path.operations}}, nil)
+	svgTransformAll(inverse, operations)
+	left := float64(image.x)
+	top := float64(page.height) - float64(image.y)
+	x := float32(left - float64(m[0]*left) + float64(m[2]*top))
+	y := float32(top + float64(m[1]*left) - float64(m[3]*top))
+	if !ok || !image.areWritable(operations, page) || !page.canHold(x) || !page.canHold(y) {
+		image.appendPath(page, path.operations, true)
+		page.StrokePath()
+		return
+	}
+	page.SaveGraphicsState()
+	for _, value := range [4]float64{m[0], -m[1], -m[2], m[3]} {
+		page.appendPrecise(float32(value))
+		page.appendByte(' ')
+	}
+	page.appendFloat32(x)
+	page.appendByte(' ')
+	page.appendFloat32(y)
+	page.appendString(" cm\n")
+	image.appendPath(page, operations, true)
+	page.StrokePath()
+	page.RestoreGraphicsState()
+}
+
+// svgStrokePen returns the matrix of the pen of a stroke under the transform, of the
+// area of a round one, or nil for one that is round.
+func svgStrokePen(m [6]float64) *[4]float64 {
+	across := float64(m[0]*m[0]) + float64(m[1]*m[1])
+	down := float64(m[2]*m[2]) + float64(m[3]*m[3])
+	skew := float64(m[0]*m[2]) + float64(m[1]*m[3])
+	scale := math.Sqrt(math.Abs(float64(m[0]*m[3]) - float64(m[1]*m[2])))
+	if math.Abs(across-down) <= float64(0.02*(across+down)) && math.Abs(skew) <= float64(0.01*(across+down)) ||
+		!(scale > float64(1e-3*math.Sqrt(across+down))) {
+		return nil
+	}
+	return &[4]float64{m[0] / scale, m[1] / scale, m[2] / scale, m[3] / scale}
 }
 
 // appendSVGDash sets the dashes of the stroke of the path.
@@ -2599,6 +3534,9 @@ func (image *SVGImage) drawPaths(paths []*svgPath, page *Page) {
 	}
 }
 
+// svgMaxFlats is how many clip paths of elements in each other are drawn in PDF/A-1.
+const svgMaxFlats = 16
+
 // drawGroup draws an element with a mask, an opacity or a blend mode: what it draws is one
 // transparency group, so that shapes in it that overlap fade as one, and what
 // its mask draws is the group of the soft mask that fades it. PDF/A-1 has no
@@ -2614,6 +3552,20 @@ func (image *SVGImage) drawGroup(path *svgPath, page *Page) {
 			image.drawPaths(path.group, page)
 		}
 	}
+	if path.flat != nil && page.pdf.isPDFA1() {
+		// Which allows 28 graphics states inside each other: deeper ones are not clipped
+		if image.flats >= svgMaxFlats {
+			draw()
+			return
+		}
+		image.flats++
+		page.SaveGraphicsState()
+		image.clip([]*svgPath{path.flat}, page)
+		draw()
+		page.RestoreGraphicsState()
+		image.flats--
+		return
+	}
 	if page.pdf.isPDFA1() || path.filter != nil && path.mask == nil && path.opacity == 1.0 &&
 		path.blend == "" && !path.filter.filter.blends {
 		draw()
@@ -2625,8 +3577,11 @@ func (image *SVGImage) drawGroup(path *svgPath, page *Page) {
 	}
 	var mask *pageForm
 	if path.mask != nil {
+		outer := image.outerClips
+		image.outerClips = 0 // The paths of a mask have its clip paths alone
 		page.beginForm()
-		image.drawPaths(path.mask, page)
+		image.drawPaths(image.maskOf(path), page)
+		image.outerClips = outer
 		mask = page.endForm(box, "/DeviceRGB")
 	}
 	page.beginForm()
@@ -2661,8 +3616,12 @@ func (image *SVGImage) formBox(page *Page) ([4]float32, bool) {
 		float32(math.Ceil(float64(image.x) + float64(image.w))),
 		float32(math.Ceil(top)),
 	}
+	box[0] -= image.reach[0]
+	box[1] -= image.reach[1]
+	box[2] += image.reach[0]
+	box[3] += image.reach[1]
 	for _, v := range box {
-		if !fastfloat.IsWritable(v) {
+		if !page.canHold(v) {
 			return box, false
 		}
 	}
@@ -2709,7 +3668,6 @@ func (image *SVGImage) strokeText(fill func(paint func()), alpha float32, page *
 func (image *SVGImage) paintGradient(f *svgGradientFill, page *Page, stroke bool, paint func()) {
 	matrix, ok := image.gradientMatrix(f, page)
 	if !ok {
-		page.pdf.fail(notWritable)
 		return
 	}
 	box, ok := image.formBox(page)
@@ -2741,7 +3699,7 @@ func (image *SVGImage) gradientMatrix(f *svgGradientFill, page *Page) (string, b
 	}
 	cm := make([]byte, 0, 96)
 	for i, v := range values {
-		if !fastfloat.IsWritable(v) {
+		if !page.canHold(v) {
 			return "", false
 		}
 		if i < 4 {
@@ -2762,7 +3720,6 @@ func (image *SVGImage) gradientMatrix(f *svgGradientFill, page *Page) (string, b
 func (image *SVGImage) fillGradient(path *svgPath, page *Page) {
 	cm, ok := image.gradientMatrix(path.gradient, page)
 	if !ok {
-		page.pdf.fail(notWritable)
 		return
 	}
 	cm += " cm\n"
@@ -2799,16 +3756,22 @@ func (image *SVGImage) fillGradient(path *svgPath, page *Page) {
 // page: its moves, lines and curves, and, when closes, the Z that closes a
 // subpath, which a stroke and a clip close and a fill needs not.
 func (image *SVGImage) appendPath(page *Page, operations []*svgPathOp, closes bool) {
+	point := func(x, y float32) (float32, float32) { return x + image.x, y + image.y }
+	if page.pdf.isPDFA1() { // Whose numbers are up to 32767
+		point = func(x, y float32) (float32, float32) {
+			return max(-32000.0, min(32000.0, x+image.x)), max(-32000.0+page.height, min(32000.0, y+image.y))
+		}
+	}
 	for _, op := range operations {
 		if op.cmd == 'M' {
-			page.MoveTo(op.x+image.x, op.y+image.y)
+			page.MoveTo(point(op.x, op.y))
 		} else if op.cmd == 'L' {
-			page.LineTo(op.x+image.x, op.y+image.y)
+			page.LineTo(point(op.x, op.y))
 		} else if op.cmd == 'C' {
-			page.CurveTo(
-				op.x1+image.x, op.y1+image.y,
-				op.x2+image.x, op.y2+image.y,
-				op.x+image.x, op.y+image.y)
+			x1, y1 := point(op.x1, op.y1)
+			x2, y2 := point(op.x2, op.y2)
+			x, y := point(op.x, op.y)
+			page.CurveTo(x1, y1, x2, y2, x, y)
 		} else if op.cmd == 'Z' && closes {
 			page.appendString("h\n")
 		}
@@ -2817,7 +3780,7 @@ func (image *SVGImage) appendPath(page *Page, operations []*svgPathOp, closes bo
 
 // clip clips what is drawn next to the clip paths, each in turn.
 func (image *SVGImage) clip(clips []*svgPath, page *Page) {
-	for _, clip := range clips {
+	for _, clip := range clips[min(image.outerClips, len(clips)):] {
 		if len(clip.parts) > 0 {
 			image.clipToText(clip, page)
 			continue
@@ -2866,111 +3829,152 @@ func (image *SVGImage) drawText(text *svgText, clips []*svgPath, page *Page) {
 		if run.drawn() == "" || !(run.fontSize > 0.0) {
 			continue
 		}
-		pieces := image.textPieces(text, run, page)
-		// The font size too, which a run that a PDF cannot hold is not
-		// drawn for, as a path is not.
-		writable := image.clipsAreWritable(clips, page) && fastfloat.IsWritable(run.fontSize)
-		writable = writable && len(pieces) > 0 && svgPiecesAreWritable(pieces)
-		strokeWidth := float32(float64(float64(run.strokeWidth) * scale))
-		fill := run.fill != color.Transparent && run.fillAlpha > 0.0
-		stroke := run.stroke != color.Transparent && run.strokeAlpha > 0.0 &&
-			strokeWidth > 0.0 && fastfloat.IsWritable(strokeWidth)
-		if !writable || !fill && !stroke {
+		image.drawLines(text, run, svgUnderline|svgOverline, clips, page)
+		image.drawRun(text, run, scale, clips, page)
+		image.drawLines(text, run, svgLineThrough, clips, page)
+	}
+}
+
+// drawRun draws the characters of a run of a text, whose lines are drawn under
+// and over them.
+func (image *SVGImage) drawRun(text *svgText, run *svgTextRun, scale float64, clips []*svgPath, page *Page) {
+	m := text.matrix
+	pieces := image.textPieces(text, run, page)
+	// The font size too, which a run that a PDF cannot hold is not
+	// drawn for, as a path is not.
+	writable := image.clipsAreWritable(clips, page) && page.canHold(run.fontSize)
+	writable = writable && len(pieces) > 0 && svgPiecesAreWritable(pieces, page)
+	strokeWidth := float32(float64(float64(run.strokeWidth) * scale))
+	fill := run.fill != color.Transparent && run.fillAlpha > 0.0
+	stroke := run.stroke != color.Transparent && run.strokeAlpha > 0.0 &&
+		strokeWidth > 0.0 && page.canHold(strokeWidth)
+	if !writable || !fill && !stroke {
+		return
+	}
+	fillColor, fillAlpha, fillGradient := run.fill, run.fillAlpha, (*svgGradientFill)(nil)
+	if fill && run.fillGradient != nil {
+		fillColor, fillAlpha, fillGradient = text.gradient(
+			run.fillGradient, fillColor, fillAlpha, 0.0, &image.drawnPieces)
+	}
+	strokeColor, strokeAlpha, strokeGradient := run.stroke, run.strokeAlpha, (*svgGradientFill)(nil)
+	if stroke && run.strokeGradient != nil && !page.pdf.isPDFA1() {
+		strokeColor, strokeAlpha, strokeGradient = text.gradient(run.strokeGradient, strokeColor, strokeAlpha,
+			svgStrokeReach(run.strokeWidth, run.miterLimit), &image.drawnPieces)
+	}
+	var strokePattern *svgPatternFill
+	if stroke && run.strokePattern != nil {
+		if page.pdf.isPDFA1() {
+			strokeColor, stroke = image.meanOf(run.strokePattern, strokeColor, page)
+		} else {
+			strokePattern = text.pattern(run.strokePattern)
+			stroke = strokePattern != nil
+		}
+		if !stroke && !fill {
+			return
+		}
+	}
+	var fillPattern *svgPatternFill
+	if fill && run.fillPattern != nil {
+		if fillPattern = text.pattern(run.fillPattern); fillPattern == nil && !stroke {
+			return
+		}
+		fill = fillPattern != nil
+	}
+	alpha := !page.pdf.isPDFA1() && (fill && fillAlpha < 1.0 || stroke && strokeAlpha < 1.0)
+	lineJoin := stroke && run.lineJoin != joinstyle.Miter
+	miter := stroke && run.lineJoin == joinstyle.Miter && run.miterLimit != svgMiterLimit
+	state := alpha || lineJoin || miter || clips != nil
+	if state {
+		page.SaveGraphicsState()
+		image.clip(clips, page)
+		if alpha {
+			gs := NewGraphicsState()
+			gs.SetAlphaNonStroking(fillAlpha)
+			gs.SetAlphaStroking(strokeAlpha)
+			page.SetGraphicsState(gs)
+		}
+		if lineJoin {
+			page.SetLineJoinStyle(run.lineJoin)
+		}
+		if miter {
+			page.appendFloat32(run.miterLimit)
+			page.appendString(" M\n")
+		}
+	}
+	lines := run.ownLines()
+	svgTransformAll(m, lines)
+	show := func(mode int) {
+		if len(lines) > 0 && image.areWritable(lines, page) {
+			image.appendPath(page, lines, true)
+			if mode == 1 {
+				page.StrokePath()
+			} else {
+				page.FillPath()
+			}
+		}
+		page.drawSVGText(run.font, run.fontSize, pieces, mode)
+	}
+	for pass := 0; pass < 2; pass++ {
+		strokePass := (pass == 0) == run.strokeFirst
+		if strokePass && stroke && (strokeGradient != nil || strokePattern != nil) {
+			if !fill { // Found and read, though not drawn as text
+				page.drawSVGText(run.font, run.fontSize, pieces, 3)
+			}
+			image.strokeText(func(paint func()) {
+				if strokePattern != nil {
+					image.paintPattern(strokePattern, page, false, paint)
+				} else {
+					image.paintGradient(strokeGradient, page, false, paint)
+				}
+			}, strokeAlpha, page, func() {
+				if lineJoin {
+					page.SetLineJoinStyle(run.lineJoin)
+				}
+				if miter {
+					page.appendFloat32(run.miterLimit)
+					page.appendString(" M\n")
+				}
+				page.SetPenWidth(strokeWidth)
+				show(1)
+			})
+		} else if strokePass && stroke {
+			page.SetPenColor(strokeColor)
+			page.SetPenWidth(strokeWidth)
+			show(1)
+		} else if !strokePass && fill && fillPattern != nil {
+			image.paintPattern(fillPattern, page, false, func() {
+				show(0)
+			})
+		} else if !strokePass && fill && fillGradient != nil {
+			image.paintGradient(fillGradient, page, false, func() {
+				show(0)
+			})
+		} else if !strokePass && fill {
+			page.SetBrushColor(fillColor)
+			show(0)
+		}
+	}
+	if state {
+		page.RestoreGraphicsState()
+	}
+}
+
+// drawLines draws the text-decoration of the elements around the run that are in
+// another color than it, those of the kinds.
+func (image *SVGImage) drawLines(text *svgText, run *svgTextRun, kinds int, clips []*svgPath, page *Page) {
+	for i := range run.lines {
+		line := &run.lines[i]
+		if line.own || line.kinds&kinds == 0 || line.fill == color.Transparent {
 			continue
 		}
-		fillColor, fillAlpha, fillGradient := run.fill, run.fillAlpha, (*svgGradientFill)(nil)
-		if fill && run.fillGradient != nil {
-			fillColor, fillAlpha, fillGradient = text.gradient(
-				run.fillGradient, fillColor, fillAlpha, 0.0, &image.drawnPieces)
-		}
-		strokeColor, strokeAlpha, strokeGradient := run.stroke, run.strokeAlpha, (*svgGradientFill)(nil)
-		if stroke && run.strokeGradient != nil && !page.pdf.isPDFA1() {
-			strokeColor, strokeAlpha, strokeGradient = text.gradient(run.strokeGradient, strokeColor, strokeAlpha,
-				svgStrokeReach(run.strokeWidth, run.miterLimit), &image.drawnPieces)
-		}
-		var strokePattern *svgPatternFill
-		if stroke && run.strokePattern != nil {
-			if page.pdf.isPDFA1() {
-				strokeColor, stroke = image.meanOf(run.strokePattern, strokeColor, page)
-			} else {
-				strokePattern = text.pattern(run.strokePattern)
-				stroke = strokePattern != nil
-			}
-			if !stroke && !fill {
-				continue
-			}
-		}
-		var fillPattern *svgPatternFill
-		if fill && run.fillPattern != nil {
-			if fillPattern = text.pattern(run.fillPattern); fillPattern == nil && !stroke {
-				continue
-			}
-			fill = fillPattern != nil
-		}
-		alpha := !page.pdf.isPDFA1() && (fill && fillAlpha < 1.0 || stroke && strokeAlpha < 1.0)
-		lineJoin := stroke && run.lineJoin != joinstyle.Miter
-		miter := stroke && run.lineJoin == joinstyle.Miter && run.miterLimit != svgMiterLimit
-		state := alpha || lineJoin || miter || clips != nil
-		if state {
-			page.SaveGraphicsState()
-			image.clip(clips, page)
-			if alpha {
-				gs := NewGraphicsState()
-				gs.SetAlphaNonStroking(fillAlpha)
-				gs.SetAlphaStroking(strokeAlpha)
-				page.SetGraphicsState(gs)
-			}
-			if lineJoin {
-				page.SetLineJoinStyle(run.lineJoin)
-			}
-			if miter {
-				page.appendFloat32(run.miterLimit)
-				page.appendString(" M\n")
-			}
-		}
-		for pass := 0; pass < 2; pass++ {
-			strokePass := (pass == 0) == run.strokeFirst
-			if strokePass && stroke && (strokeGradient != nil || strokePattern != nil) {
-				if !fill { // Found and read, though not drawn as text
-					page.drawSVGText(run.font, run.fontSize, pieces, 3)
-				}
-				image.strokeText(func(paint func()) {
-					if strokePattern != nil {
-						image.paintPattern(strokePattern, page, false, paint)
-					} else {
-						image.paintGradient(strokeGradient, page, false, paint)
-					}
-				}, strokeAlpha, page, func() {
-					if lineJoin {
-						page.SetLineJoinStyle(run.lineJoin)
-					}
-					if miter {
-						page.appendFloat32(run.miterLimit)
-						page.appendString(" M\n")
-					}
-					page.SetPenWidth(strokeWidth)
-					page.drawSVGText(run.font, run.fontSize, pieces, 1)
-				})
-			} else if strokePass && stroke {
-				page.SetPenColor(strokeColor)
-				page.SetPenWidth(strokeWidth)
-				page.drawSVGText(run.font, run.fontSize, pieces, 1)
-			} else if !strokePass && fill && fillPattern != nil {
-				image.paintPattern(fillPattern, page, false, func() {
-					page.drawSVGText(run.font, run.fontSize, pieces, 0)
-				})
-			} else if !strokePass && fill && fillGradient != nil {
-				image.paintGradient(fillGradient, page, false, func() {
-					page.drawSVGText(run.font, run.fontSize, pieces, 0)
-				})
-			} else if !strokePass && fill {
-				page.SetBrushColor(fillColor)
-				page.drawSVGText(run.font, run.fontSize, pieces, 0)
-			}
-		}
-		if state {
-			page.RestoreGraphicsState()
-		}
+		path := new(svgPath)
+		path.operations = run.linesOf(line, kinds)
+		svgTransformAll(text.matrix, path.operations)
+		path.fill, path.fillAlpha = line.fill, line.alpha
+		path.stroke = color.Transparent
+		path.miterLimit = svgMiterLimit
+		path.clips = clips
+		image.drawPath(path, page)
 	}
 }
 
@@ -3012,9 +4016,16 @@ func (image *SVGImage) overflows(paths []*svgPath, page *Page) bool {
 		if path.text != nil {
 			m := path.text.matrix
 			for _, run := range path.text.runs {
+				if run.text == "" {
+					continue
+				}
+				margin := float32(0.0)
+				if run.stroke != color.Transparent {
+					margin = float32(svgStrokeReach(run.strokeWidth, run.miterLimit) * svgLargestScale(m))
+				}
 				for _, corner := range run.corners(run.fontSize, float32(0.3*run.fontSize)) {
 					x, y := svgTransform(m, corner[0], corner[1])
-					if image.outside(x, y, 0.0) {
+					if image.outside(x, y, margin) {
 						return true
 					}
 				}
@@ -3026,7 +4037,7 @@ func (image *SVGImage) overflows(paths []*svgPath, page *Page) bool {
 		}
 		margin := float32(0.0)
 		if path.stroke != color.Transparent {
-			margin = float32(path.strokeWidth / 2.0)
+			margin = path.reachOfStroke()
 		}
 		for _, op := range path.operations {
 			if image.outside(op.x, op.y, margin) || op.cmd == 'C' &&
@@ -3038,10 +4049,34 @@ func (image *SVGImage) overflows(paths []*svgPath, page *Page) bool {
 	return false
 }
 
-// outside reports whether a point is outside the size of the image, by more
-// than a hundredth of a point and the margin.
+// reachOfStroke returns how far the stroke of the path is outside it, at most.
+func (path *svgPath) reachOfStroke() float32 {
+	reach := float64(path.strokeWidth) / 2.0
+	if path.lineCap == capstyle.ProjectingSquare {
+		reach = float64(reach * math.Sqrt2)
+	}
+	if path.lineJoin == joinstyle.Miter && len(path.operations) > 2 {
+		reach = math.Max(reach, svgStrokeReach(path.strokeWidth, path.miterLimit))
+	}
+	if path.pen != nil {
+		reach = float64(reach * svgLargestScale([6]float64{path.pen[0], path.pen[1], path.pen[2], path.pen[3], 0, 0}))
+	}
+	return float32(reach)
+}
+
+// svgLargestScale returns how much longer the matrix makes a line, at most.
+func svgLargestScale(m [6]float64) float64 {
+	a := float64(m[0]*m[0]) + float64(m[1]*m[1])
+	b := float64(m[2]*m[2]) + float64(m[3]*m[3])
+	c := float64(m[0]*m[2]) + float64(m[1]*m[3])
+	half := (a - b) / 2.0
+	return math.Sqrt(float64((a+b)*0.5) + math.Sqrt(float64(half*half)+float64(c*c)))
+}
+
+// outside reports whether a point with the margin around it, half of its stroke,
+// is outside the size of the image, by more than a hundredth of a point.
 func (image *SVGImage) outside(px, py, margin float32) bool {
-	e := 0.01 + margin
+	e := 0.01 - margin
 	return px < -e || py < -e || px > image.w+e || py > image.h+e
 }
 
@@ -3068,16 +4103,16 @@ func svgDashPhase(path *svgPath) float32 {
 // scale such as scale(1e30) can take them out of its range, and such a path is
 // not drawn.
 func (image *SVGImage) isWritable(path *svgPath, page *Page) bool {
-	if !fastfloat.IsWritable(path.strokeWidth) {
+	if !page.canHold(path.strokeWidth) {
 		return false
 	}
 	if path.stroke != color.Transparent && path.dashArray != nil {
 		for _, length := range path.dashArray {
-			if !fastfloat.IsWritable(length) {
+			if !page.canHold(length) {
 				return false
 			}
 		}
-		if !fastfloat.IsWritable(svgDashPhase(path)) {
+		if !page.canHold(svgDashPhase(path)) {
 			return false
 		}
 	}
@@ -3092,10 +4127,10 @@ func (image *SVGImage) clipsAreWritable(clips []*svgPath, page *Page) bool {
 		}
 		for _, part := range clip.parts {
 			for _, run := range part.text.runs {
-				if run.clips() && !fastfloat.IsWritable(run.fontSize) {
+				if run.clips() && !page.canHold(run.fontSize) {
 					return false
 				}
-				if run.clips() && !svgPiecesAreWritable(image.textPieces(part.text, run, page)) {
+				if run.clips() && !svgPiecesAreWritable(image.textPieces(part.text, run, page), page) {
 					return false
 				}
 			}
@@ -3104,11 +4139,20 @@ func (image *SVGImage) clipsAreWritable(clips []*svgPath, page *Page) bool {
 	return true
 }
 
+// canHold reports whether the PDF of the page can hold the number: PDF/A-1 has a
+// limit of its own for those with a decimal point.
+func (page *Page) canHold(value float32) bool {
+	if page.pdf.isPDFA1() {
+		return math.Abs(float64(value)) <= 32767.0
+	}
+	return fastfloat.IsWritable(value)
+}
+
 // svgPiecesAreWritable reports whether a PDF can hold the matrices of the text.
-func svgPiecesAreWritable(pieces []svgTextPiece) bool {
+func svgPiecesAreWritable(pieces []svgTextPiece, page *Page) bool {
 	for _, piece := range pieces {
 		for _, value := range piece.matrix {
-			if !fastfloat.IsWritable(value) {
+			if !page.canHold(value) {
 				return false
 			}
 		}
@@ -3192,6 +4236,13 @@ func (image *SVGImage) DrawOn(page *Page) [2]float32 {
 	image.drawnPieces = image.shadingPieces
 	image.drawnTiles = make(map[*svgTile]*pageForm)
 	image.filterWork = 0
+	image.filterExtents = nil
+	image.outerClips = 0
+	image.reach = [2]float32{}
+	if image.noPixels != page.pdf.isPDFA1() {
+		image.forgetFilters()
+		image.noPixels = page.pdf.isPDFA1()
+	}
 	if image.filtered == nil {
 		image.filtered = make(map[*svgPath][]svgFilterPart)
 		image.filterPictures = make(map[string]*ImageData)

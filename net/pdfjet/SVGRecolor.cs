@@ -19,7 +19,7 @@ internal sealed class SVGColorStep {
     internal readonly byte[][] tables;  // Or null
     internal readonly bool linear;
 
-    private SVGColorStep(double[] matrix, byte[][] tables, bool linear) {
+    internal SVGColorStep(double[] matrix, byte[][] tables, bool linear) {
         this.matrix = matrix;
         this.tables = tables;
         this.linear = linear;
@@ -120,7 +120,7 @@ internal sealed class SVGColorStep {
 
     // Returns the matrix that turns the hues, by degrees.
     internal static double[] HueRotation(double degrees) {
-        double angle = SVGImage.ToRadians(degrees % 360.0);
+        double angle = SVGReader.ToRadians(degrees % 360.0);
         double c = Math.Cos(angle);
         double s = Math.Sin(angle);
         Func<double, double, double, double> at = (from, cosine, sine) => from + c*cosine + s*sine;
@@ -322,6 +322,12 @@ internal sealed class SVGRecoloring {
                 one.strokeGradient = Gradient(run.strokeGradient);
                 one.fillPattern = Pattern(run.fillPattern);
                 one.strokePattern = Pattern(run.strokePattern);
+                one.lines = SVGTextLine.CopyOf(run.lines);
+                if (one.lines != null) {
+                    foreach (SVGTextLine line in one.lines) {
+                        line.fill = ColorOf(line.fill);
+                    }
+                }
                 made[run] = one;
             }
             result.Add(one);
@@ -511,7 +517,7 @@ internal sealed class SVGRecoloring {
     // Returns the pixels of a PNG of 16 bits, or of red, green and blue, or of a
     // BMP, in the new colors, and sets the alpha of its transparent color, or
     // null for none; or returns null for data that cannot be read.
-    private byte[] Pixels(ImageData data, out byte[] alpha) {
+    internal byte[] Pixels(ImageData data, out byte[] alpha) {
         alpha = null;
         int w = data.pixelWidth;
         int h = data.pixelHeight;
@@ -586,12 +592,21 @@ public partial class SVGImage {
     // placed as the others are
     internal SVGRecoloring recolorings = null;
     internal List<SVGPath> recoloredTexts = new List<SVGPath>();
+    // The colors of the gradients that filters draw, the pixels of their pictures,
+    // and the patterns of their texts
+    internal Dictionary<SVGGradientKey, SVGGradientTable> gradientTables = null;
+    internal Dictionary<ImageData, SVGPictureSamples> samples = null;
+    internal Dictionary<SVGTextPattern, SVGPatternFill> textPatterns = null;
 
     // Has what the filters draw made again when it is drawn next.
     private void ForgetFilters() {
         filtered = null;
         recolorings = null;
+        gradientTables = null;
+        samples = null;
         recoloredTexts = new List<SVGPath>();
+        textPatterns = null;
+        filterExtents = null;
     }
 
     // Returns the recoloring of the steps, the same for the same ones, or null
@@ -617,6 +632,9 @@ public partial class SVGImage {
         return made;
     }
 
+}
+
+internal sealed partial class SVGReader {
     // Returns what a function of an feComponentTransfer that is not a straight
     // line makes of each value of a channel, or null for another.
     private static byte[] TransferTable(XMLNode node, bool linear) {

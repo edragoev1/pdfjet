@@ -1189,7 +1189,7 @@ internal sealed class GlyphOutline {
                 // Compared as a number before it is made an integer, which
                 // differs from language to language and from processor to
                 // processor for one too large
-                if (Double.IsNaN(v) || v >= sp) {
+                if (Double.IsNaN(v) || sp == 0 || v >= sp) {
                     throw new Subset.NotSubset();
                 }
                 int index = 0;

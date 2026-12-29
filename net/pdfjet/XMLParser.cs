@@ -21,13 +21,15 @@ namespace PDFjet.NET {
 /// <list type="bullet">
 /// <item><description>A document type declaration, a DOCTYPE, is refused by Parse, and
 /// skipped by ParseSkippingDoctype, as the files of the drawing programs have
-/// one; either way its entities are not read: an entity that names a file or
-/// a URL reads what it should not, and the ones that stand for each other
-/// grow a short document into gigabytes.</description></item>
+/// one. The latter reads the entities it declares as text, as the namespaces
+/// of Illustrator are, and no others: an entity that names a file or a URL
+/// reads what it should not, and the ones that stand for each other grow a
+/// short document into gigabytes.</description></item>
 /// <item><description>The entities are the five of XML, &amp;lt;, &amp;gt;, &amp;amp;,
 /// &amp;quot; and &amp;apos;, and the numeric ones, such as &amp;#160; and
-/// &amp;#xA0;. Any other is an error, the ones a DOCTYPE declares among
-/// them.</description></item>
+/// &amp;#xA0;. Any other is an error, but for those of text that a skipped
+/// DOCTYPE declares, which add a million characters to the document at
+/// most.</description></item>
 /// <item><description>The elements nest MAX_DEPTH levels at most, and the reading does not
 /// recurse, so no document overflows the stack.</description></item>
 /// <item><description>The document is 20 MB at most, and has MAX_ELEMENTS elements at most.</description></item>
@@ -45,7 +47,8 @@ namespace PDFjet.NET {
 /// value of an attribute are spaces, as XML normalizes them.
 /// <para>
 /// The document is UTF-8, or UTF-16 when it starts with a byte order mark;
-/// another encoding in the declaration is an error. The bytes that are not
+/// another encoding in the declaration is an error, but for ISO-8859-1 and
+/// Windows-1252 in a document whose DOCTYPE is skipped. The bytes that are not
 /// valid UTF-8 are the character U+FFFD, one for each part of a sequence that
 /// is as much of a character as it is valid for, which is what the Unicode
 /// Standard recommends and the decoder of .NET does.
@@ -74,7 +77,28 @@ public sealed class XMLParser {
     // declaring it.
     private const string NAMESPACE_XML = "http://www.w3.org/XML/1998/namespace";
 
+    // The most characters the references to the entities of a DOCTYPE add to a
+    // document, so that a short one does not grow into gigabytes.
+    private const int MAX_EXPANDED = 1 << 20;
+    // The characters of Windows-1252 from 0x80 to 0x9F, which browsers read in
+    // ISO-8859-1 too; 0 is one it does not have.
+    private static readonly char[] LATIN = {
+        '\u20AC', '\0', '\u201A', '\u0192', '\u201E', '\u2026', '\u2020', '\u2021',
+        '\u02C6', '\u2030', '\u0160', '\u2039', '\u0152', '\0', '\u017D', '\0',
+        '\0', '\u2018', '\u2019', '\u201C', '\u201D', '\u2022', '\u2013', '\u2014',
+        '\u02DC', '\u2122', '\u0161', '\u203A', '\u0153', '\0', '\u017E', '\u0178',
+    };
+
     private readonly string xml;
+    // True for a document that says that it is in ISO-8859-1 or in Windows-1252,
+    // and may
+    private bool latin = false;
+    // The texts of the entities the DOCTYPE declares, or null, those read
+    // already, and the characters their references have added, MAX_EXPANDED at
+    // most
+    private Dictionary<string, string> declared = null;
+    private Dictionary<string, string> expanded = null;
+    private int added = 0;
     // True to skip a DOCTYPE, as SVGImage does, and false to refuse it; true
     // also reads a prefix that no element declares as no namespace, as SVG
     // files copied from web pages have xlink:href without xmlns:xlink.
@@ -112,8 +136,9 @@ public sealed class XMLParser {
 
     /// <summary>
     /// Reads the document and returns its root element, as Parse does, but
-    /// skips a document type declaration, whose entities are not read: as the
-    /// SVG files of the drawing programs have one. A prefix that no element
+    /// skips a document type declaration, as the SVG files of the drawing
+    /// programs have one, of which it reads the entities of text alone. A
+    /// document in ISO-8859-1 or in Windows-1252 is read too. A prefix that no element
     /// declares is read as no namespace, as SVG files copied from web pages
     /// have xlink:href without xmlns:xlink, rather than an error.
     /// </summary>
@@ -130,7 +155,15 @@ public sealed class XMLParser {
             throw new XMLException(TOO_LARGE);
         }
         int bad;
-        XMLParser parser = new XMLParser(Normalize(Decode(bytes), out bad), skipDoctype);
+        bool latin = skipDoctype && IsLatin(bytes);
+        XMLParser parser = new XMLParser(Normalize(latin ? DecodeLatin(bytes) : Decode(bytes), out bad), skipDoctype);
+        if (skipDoctype && HasUTF8Mark(bytes)) {
+            // It is in UTF-8 whatever it says, as browsers have it
+            byte[] rest = new byte[Math.Min(bytes.Length - 3, 200)];
+            Array.Copy(bytes, 3, rest, 0, rest.Length);
+            latin = IsLatin(rest);
+        }
+        parser.latin = latin;
         if (bad != -1) {
             parser.Skip(bad);
             throw parser.Error("The character U+" + ((int) parser.xml[bad]).ToString("X4",
@@ -155,8 +188,8 @@ public sealed class XMLParser {
 
     /// <summary>
     /// Reads the document of the stream and returns its root element, as
-    /// Parse(Stream) does, but skips a document type declaration, whose
-    /// entities are not read.
+    /// Parse(Stream) does, but skips a document type declaration, of which it
+    /// reads the entities of text alone.
     /// </summary>
     /// <param name="stream">the stream.</param>
     /// <returns>the root element.</returns>
@@ -181,6 +214,55 @@ public sealed class XMLParser {
         return bytes.ToArray();
     }
 
+    // Whether the document starts with the byte order mark of UTF-8.
+    private static bool HasUTF8Mark(byte[] bytes) {
+        return bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+    }
+
+    // Whether the declaration of the document says that it is in ISO-8859-1 or
+    // in Windows-1252, as those of older drawing programs are.
+    private static bool IsLatin(byte[] bytes) {
+        char[] first = new char[Math.Min(bytes.Length, 200)];
+        for (int i = 0; i < first.Length; i++) {
+            first[i] = (char) bytes[i];
+        }
+        string declaration = new string(first);
+        int end = declaration.IndexOf("?>", StringComparison.Ordinal);
+        if (!declaration.StartsWith("<?xml", StringComparison.Ordinal) || end == -1) {
+            return false;
+        }
+        declaration = declaration.Substring(0, end);
+        int encoding = declaration.IndexOf("encoding", StringComparison.Ordinal);
+        if (encoding == -1) {
+            return false;
+        }
+        string name = declaration.Substring(encoding + "encoding".Length).TrimStart(' ', '\t', '\r', '\n', '=');
+        if (name.Length == 0 || (name[0] != '"' && name[0] != '\'')) {
+            return false;
+        }
+        int close = name.IndexOf(name[0], 1);
+        name = (close == -1) ? name.Substring(1) : name.Substring(1, close - 1);
+        switch (name.ToLowerInvariant()) {
+        case "iso-8859-1":
+        case "latin1":
+        case "windows-1252":
+        case "us-ascii":
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    // The characters of the bytes, one of each.
+    private static string DecodeLatin(byte[] bytes) {
+        char[] characters = new char[bytes.Length];
+        for (int i = 0; i < bytes.Length; i++) {
+            byte b = bytes[i];
+            characters[i] = (b >= 0x80 && b < 0xA0 && LATIN[b - 0x80] != '\0') ? LATIN[b - 0x80] : (char) b;
+        }
+        return new string(characters);
+    }
+
     // The characters of the document: UTF-8, or the UTF-16 of a byte order
     // mark, without the mark. A half of a character that has no other half,
     // and a last byte with no pair, is the replacement character, and what
@@ -194,7 +276,7 @@ public sealed class XMLParser {
         if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
             return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
         }
-        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) {
+        if (HasUTF8Mark(bytes)) {
             return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
         }
         return Encoding.UTF8.GetString(bytes);
@@ -290,13 +372,15 @@ public sealed class XMLParser {
 
     // <!DOCTYPE svg PUBLIC "..." "..." [ ... ]>: skipped to its end, its
     // internal subset too, past the > of its declarations, of its comments and
-    // of its quoted strings. Its entities are not read.
+    // of its quoted strings. Its entities of text are kept.
     private void Doctype() {
         Skip("<!DOCTYPE".Length);
         int depth = 0;
         while (index < xml.Length) {
             char ch = Peek();
-            if (Ahead("<!--")) {
+            if (Ahead("<!ENTITY")) {
+                DeclareEntity();
+            } else if (Ahead("<!--")) {
                 int end = xml.IndexOf("-->", index + 4, StringComparison.Ordinal);
                 if (end == -1) {
                     throw Error("A comment of the document type declaration does not end");
@@ -353,7 +437,7 @@ public sealed class XMLParser {
             }
             int close = (quote == -1) ? -1 : declaration.IndexOf(declaration[quote], quote + 1);
             string name = (close == -1) ? "" : declaration.Substring(quote + 1, close - quote - 1);
-            if (!string.Equals(name, "UTF-8", StringComparison.OrdinalIgnoreCase)
+            if (!latin && !string.Equals(name, "UTF-8", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(name, "UTF-16", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(name, "UTF-16BE", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(name, "UTF-16LE", StringComparison.OrdinalIgnoreCase)) {
@@ -687,11 +771,97 @@ public sealed class XMLParser {
         open[open.Count - 1].AddText(buf.ToString());
     }
 
+    // Keeps the text of the entity whose declaration is next, as
+    // <!ENTITY ns_svg "http://www.w3.org/2000/svg">, the first of its name, as
+    // XML has it. An entity of a file or an address, and one of the DOCTYPE
+    // itself, with a %, are left out. The declaration is not skipped.
+    private void DeclareEntity() {
+        int start = SpacesEnd(index + "<!ENTITY".Length);
+        if (start == index + "<!ENTITY".Length) {
+            return;
+        }
+        int i = start;
+        while (i < xml.Length) {
+            int ch = xml[i];
+            int count = 1;
+            if (Char.IsHighSurrogate(xml[i]) && i + 1 < xml.Length && Char.IsLowSurrogate(xml[i + 1])) {
+                ch = Char.ConvertToUtf32(xml[i], xml[i + 1]);
+                count = 2;
+            }
+            if (!IsNameStart(ch) && !IsNameRest(ch)) {
+                break;
+            }
+            i += count;
+        }
+        string name = xml.Substring(start, i - start);
+        start = SpacesEnd(i);
+        if (name.Length == 0 || start == i || start >= xml.Length || (xml[start] != '"' && xml[start] != '\'')) {
+            return;
+        }
+        if (declared != null && declared.ContainsKey(name)) {
+            return;
+        }
+        int end = xml.IndexOf(xml[start], start + 1);
+        if (end != -1) {
+            if (declared == null) {
+                declared = new Dictionary<string, string>(StringComparer.Ordinal);
+                expanded = new Dictionary<string, string>(StringComparer.Ordinal);
+            }
+            declared[name] = xml.Substring(start + 1, end - start - 1);
+        }
+    }
+
+    // Where the spaces at i end.
+    private int SpacesEnd(int i) {
+        while (i < xml.Length && (xml[i] == ' ' || xml[i] == '\t' || xml[i] == '\n')) {
+            i++;
+        }
+        return i;
+    }
+
+    // Returns the text of an entity of the DOCTYPE, in which the characters of
+    // XML and the numeric ones are read; markup and another entity of the
+    // DOCTYPE are not.
+    private string DeclaredEntity(string name) {
+        string text;
+        if (!expanded.TryGetValue(name, out text)) {
+            XMLParser value = new XMLParser(declared[name], false);
+            StringBuilder buf = new StringBuilder();
+            while (value.index < value.xml.Length) {
+                char ch = value.Next();
+                if (ch == '<') {
+                    throw Error("The entity &" + name + "; has markup in it, which is not read");
+                } else if (ch == '&') {
+                    string characters;
+                    try {
+                        characters = value.Entity();
+                    } catch (XMLException) {
+                        throw Error("The entity &" + name + "; has an & in it that is not read");
+                    }
+                    buf.Append(characters);
+                } else {
+                    buf.Append((ch == '\t' || ch == '\n') ? ' ' : ch);
+                }
+            }
+            text = buf.ToString();
+            expanded[name] = text;
+        }
+        foreach (char ch in text) {
+            if (!Char.IsLowSurrogate(ch)) {
+                added++;
+            }
+        }
+        if (added > MAX_EXPANDED) {
+            throw Error("The entities of the document type declaration add too much to the document");
+        }
+        return text;
+    }
+
     // The &lt;, &gt;, &amp;, &quot; and &apos; of XML, and the numeric ones,
     // such as &#160; and &#xA0;. The & is read.
     private string Entity() {
         int end = xml.IndexOf(';', index);
-        if (end == -1 || end - index > 16) {
+        if (end == -1 || end - index > 64) {
             throw Error("An & that is not an entity, such as &amp;");
         }
         string name = xml.Substring(index, end - index);
@@ -729,6 +899,9 @@ public sealed class XMLParser {
                 throw Error("The character &" + name + "; is not a character of XML");
             }
             return char.ConvertFromUtf32((int) code);
+        }
+        if (declared != null && declared.ContainsKey(name)) {
+            return DeclaredEntity(name);
         }
         throw Error("The entity &" + name + "; is not one of XML, and this reads no others");
     }

@@ -6,7 +6,7 @@
  */
 import Foundation
 
-/// The picture of an image element: a PNG, JPEG or BMP file in the SVG itself,
+/// The picture of an image element, but for an SVG file, which is drawn: a PNG, JPEG or BMP file in the SVG itself,
 /// and the matrix from the unit square, its corner the upper left one, to where
 /// it is in the image.
 final class SVGPicture {
@@ -133,6 +133,31 @@ final class SVGPicture {
         }
     }
 
+    // Reports whether the href is an SVG file in a data URL.
+    static func isSVG(_ href: String) -> Bool {
+        let kind = "data:image/svg+xml".utf8
+        return href.utf8.count > kind.count
+                && lowercased(Array(href.utf8.prefix(kind.count))[...]).elementsEqual(kind)
+    }
+
+    // Returns the text with its %XX read.
+    static func unescaped(_ text: ArraySlice<UInt8>) -> [UInt8] {
+        var buf = [UInt8]()
+        buf.reserveCapacity(text.count)
+        var i = text.startIndex
+        while i < text.endIndex {
+            if text[i] == UInt8(ascii: "%") && i + 2 < text.endIndex,
+                    let high = hexDigit(text[i + 1]), let low = hexDigit(text[i + 2]) {
+                buf.append(high << 4 | low)
+                i += 3
+                continue
+            }
+            buf.append(text[i])
+            i += 1
+        }
+        return buf
+    }
+
     // Returns the length, or "" for auto, as for none.
     fileprivate static func givenLength(_ value: String?) -> String {
         let value = SVGState.trimSpace(value ?? "")
@@ -181,15 +206,52 @@ final class ReadPicture {
     }
 }
 
-extension SVGImage {
+/// The href of a picture, as its bytes, and whether it is smooth when it is larger
+/// than its pixels, as it is unless its image-rendering says otherwise.
+struct SVGPictureKey: Hashable {
+    let href: [UInt8]
+    let smooth: Bool
+}
+
+/// An SVG file in an image element.
+final class SVGFile {
+    let reader: SVGReader?      // Or nil for one that cannot be read
+    var natural = [0.0, 0.0]    // Its size, or that of its viewBox
+    var sized = false           // It has a size of its own
+
+    // Reads the size of the file, once however often it is drawn.
+    init(_ reader: SVGReader?) {
+        self.reader = reader
+        guard let reader = reader else {
+            return
+        }
+        var order = [String]()
+        let given = SVGReader.attributes(reader.document, &order)
+        let width = given["width"] ?? ""
+        let height = given["height"] ?? ""
+        sized = !SVGPicture.givenLength(width).isEmpty || !SVGPicture.givenLength(height).isEmpty
+        natural = [SVGReader.viewportLength(width, 0.0, 0.0), SVGReader.viewportLength(height, 0.0, 0.0)]
+        if let box = SVGState.parseNumbers(given["viewBox"] ?? ""), box.count == 4, box[2] > 0.0, box[3] > 0.0 {
+            if !(natural[0] > 0.0) && !(natural[1] > 0.0) {
+                natural = [box[2], box[3]]
+            } else if !(natural[0] > 0.0) {
+                natural[0] = natural[1]*box[2] / box[3]
+            } else if !(natural[1] > 0.0) {
+                natural[1] = natural[0]*box[3] / box[2]
+            }
+        }
+    }
+}
+
+extension SVGReader {
     // Returns the picture of the image element, or nil for one that is not drawn.
     // The href, which may be megabytes, is looked at once for each element,
     // however many times the element is drawn.
-    private func picture(_ node: PDFjetXMLNode) throws -> SVGPictureData? {
+    private func picture(_ node: PDFjetXMLNode, _ smooth: Bool) throws -> SVGPictureData? {
         if let picture = pictureOf[ObjectIdentifier(node)] {
             return picture
         }
-        let picture = try readPicture(SVGImage.hrefValue(node))
+        let picture = try readPicture(SVGReader.hrefValue(node), smooth)
         pictureOf[ObjectIdentifier(node)] = .some(picture)
         return picture
     }
@@ -198,8 +260,9 @@ extension SVGImage {
     // elements have it, or nil for one that is not drawn: a file or an address
     // outside the SVG, which PDFjet does not open, or data that is not a PNG,
     // JPEG or BMP file it can read.
-    private func readPicture(_ href: String) throws -> SVGPictureData? {
-        if let picture = pictures[href] {
+    func readPicture(_ href: String, _ smooth: Bool) throws -> SVGPictureData? {
+        let key = SVGPictureKey(href: Array(href.utf8), smooth: smooth)
+        if let picture = pictures[key] {
             return picture
         }
         var picture: SVGPictureData?
@@ -210,11 +273,12 @@ extension SVGImage {
                     "The pictures of the SVG have more than \(SVGPicture.MAX_PIXELS) pixels.")
             }
             // One that cannot be read is left out
-            if let image = try? ImageData(buf), image.colorSpace != nil {
+            if var image = try? ImageData(buf), image.colorSpace != nil {
+                image.interpolated = smooth
                 picture = SVGPictureData(image)
             }
         }
-        pictures[href] = .some(picture)
+        pictures[key] = .some(picture)
         return picture
     }
 
@@ -228,7 +292,11 @@ extension SVGImage {
         if state.hidden || state.invisible || m[0]*m[3] - m[1]*m[2] == 0.0 {
             return
         }
-        guard let data = try picture(node) else {
+        if let file = file(of: node) {
+            try addEmbedded(state, attributes, file)
+            return
+        }
+        guard let data = try picture(node, !state.pixelated) else {
             return
         }
         var across = Double(data.image.pixelWidth)
@@ -236,49 +304,160 @@ extension SVGImage {
         if data.image.orientation >= 5 {
             swap(&across, &down)
         }
-        let x = SVGImage.viewportLength(attributes["x"] ?? "", state.viewport[0], 0.0)
-        let y = SVGImage.viewportLength(attributes["y"] ?? "", state.viewport[1], 0.0)
-        let width = SVGPicture.givenLength(attributes["width"])
-        let height = SVGPicture.givenLength(attributes["height"])
-        var w = SVGImage.viewportLength(width, state.viewport[0], -1.0)
-        var h = SVGImage.viewportLength(height, state.viewport[1], -1.0)
-        if width.isEmpty {
-            w = height.isEmpty ? across : h*across / down
-        }
-        if height.isEmpty {
-            h = w*down / across
-        }
-        if !(w > 0.0 && h > 0.0) {
+        let x = state.viewportLength(attributes["x"], state.viewport[0], 0.0)
+        let y = state.viewportLength(attributes["y"], state.viewport[1], 0.0)
+        var natural = [across, down]
+        guard let (w, h) = SVGReader.pictureSize(state, attributes, &natural) else {
             return
         }
-        let fit = SVGImage.fit([0.0, 0.0, across, down], w, h, attributes["preserveAspectRatio"] ?? "")
-        across *= fit[0]
-        down *= fit[1]
+        let fit = SVGReader.fit([0.0, 0.0, across, down], w, h, attributes["preserveAspectRatio"] ?? "")
+        across = across*fit[0]
+        down = down*fit[1]
         let left = x + fit[2]
         let top = y + fit[3]
-        var drawn = state
+        var clips = state.clips
         // Sliced, by more than rounding, and cut off whatever its overflow, as in a
         // browser
         if across > w*1.000001 || down > h*1.000001 {
-            try clipToViewport(&drawn, x, y, w, h)
+            clips = try clipToViewport(state, x, y, w, h)
         }
-        var b = Builder()
+        var b = SVGBuilder()
         b.moveTo(left, top)
         b.lineTo(left + across, top)
         b.lineTo(left + across, top + down)
         b.lineTo(left, top + down)
         b.closePath()
-        try countOperations(b.operations.count + SVGImage.clipOperations(drawn.clips))
-        SVGImage.transform(m, b.operations)
+        try countOperations(b.operations.count + SVGReader.clipOperations(clips))
+        SVGReader.transform(m, b.operations)
         let path = SVGPath()
         path.operations = b.operations      // Its bounding box
         path.fillAlpha = state.opacity
-        path.clips = drawn.clips
+        path.clips = clips
         path.choices = state.choices
         path.picture = SVGPicture(data, SVGState.multiply(m, [across, 0.0, 0.0, down, left, top]))
-        paths.append(path)
+        image.paths.append(path)
     }
 
+    // Returns the SVG file of an image element, by its href, read once, or nil for
+    // another picture: an href can be megabytes.
+    func file(of node: PDFjetXMLNode) -> SVGFile? {
+        if let file = files[ObjectIdentifier(node)] {
+            return file
+        }
+        let href = SVGReader.hrefValue(node)
+        let file = SVGPicture.isSVG(href) ? SVGFile(embedded(href)) : nil
+        files[ObjectIdentifier(node)] = .some(file)
+        return file
+    }
+
+    // Returns the reader of the SVG file in the href, read once, or nil for one that
+    // cannot be.
+    private func embedded(_ href: String) -> SVGReader? {
+        let text = Array(href.utf8)
+        if let reader = embedded[text] {
+            return reader
+        }
+        embedded[text] = .some(nil)
+        var buf = SVGPicture.dataOf(href)
+        if buf == nil, let comma = text.firstIndex(of: UInt8(ascii: ",")) {
+            buf = SVGPicture.unescaped(text[(comma + 1)...])
+        }
+        guard let document = try? PDFjetXMLParser.parseSkippingDoctype(buf ?? []), document.getLocalName() == "svg",
+                let reader = try? SVGReader(document, image) else {
+            return nil
+        }
+        reader.root = false
+        embedded[text] = .some(reader)
+        return reader
+    }
+
+    // Draws the SVG file of an image element, as large as it is, or its viewBox,
+    // fitted as a picture is. It inherits nothing, as a file of its own.
+    @inline(never)
+    func addEmbedded(_ state: SVGState, _ attributes: [String: String], _ file: SVGFile) throws {
+        guard let inner = file.reader, !drawing.contains(ObjectIdentifier(inner.document)) else {
+            return
+        }
+        guard let first = try enterEmbedded(state, attributes, file, inner) else {
+            return
+        }
+        let before = image.paths.count
+        // What it draws counts for the limits of the file it is in
+        inner.stack = [first]
+        inner.tspans = stack.count + tspans
+        inner.takeCounts(self)
+        inner.reusing.insert(ObjectIdentifier(inner))
+        inner.blended = false
+        defer {
+            inner.tspans = 0
+            takeCounts(inner)
+        }
+        try inner.draw(inner.document, false)
+        if inner.blended {
+            image.isolate(before)
+        }
+        for path in image.paths[before...] {
+            path.outside = true     // The bounding box of the element is that of its width and height
+        }
+    }
+
+    // Returns the first state of the SVG file, or nil for one of no size.
+    @inline(never)
+    private func enterEmbedded(_ state: SVGState, _ attributes: [String: String], _ file: SVGFile,
+            _ inner: SVGReader) throws -> SVGState? {
+        try countReused()
+        var natural = file.natural
+        let x = state.viewportLength(attributes["x"], state.viewport[0], 0.0)
+        let y = state.viewportLength(attributes["y"], state.viewport[1], 0.0)
+        guard let (w, h) = SVGReader.pictureSize(state, attributes, &natural) else {
+            return nil
+        }
+        let aspect = attributes["preserveAspectRatio"] ?? ""
+        if !file.sized && !SVGState.hasPrefix(SVGState.trimSpace(aspect), "none") {
+            natural = [w, h]    // It fits its viewBox to that itself
+        }
+        let fit = SVGReader.fit([0.0, 0.0, natural[0], natural[1]], w, h, aspect)
+        let clips = try clipToViewport(state, x, y, w, h)
+        try addUnpainted(SVGBox(x, y, x + w, y + h).operations(SVGState.identity), state.matrix)
+        let first = inner.stack[0].copy()
+        first.matrix = SVGState.multiply(state.matrix, [fit[0], 0.0, 0.0, fit[1], x + fit[2], y + fit[3]])
+        first.viewport = natural
+        first.clips = clips
+        first.choices = state.choices
+        return first
+    }
+
+    // Takes what another reader counted, for the limits of one file.
+    private func takeCounts(_ from: SVGReader) {
+        counted = from.counted
+        attributeText = from.attributeText
+        reused = from.reused
+        pixels = from.pixels
+    }
+
+    // Returns the width and the height of an image element: as given, one of them in
+    // proportion to the other when it is not, or those of the picture, or nil for
+    // none. A picture of no size has that of the element.
+    private static func pictureSize(_ state: SVGState, _ attributes: [String: String],
+            _ natural: inout [Double]) -> (Double, Double)? {
+        let width = SVGPicture.givenLength(attributes["width"])
+        let height = SVGPicture.givenLength(attributes["height"])
+        var w = state.viewportLength(width, state.viewport[0], -1.0)
+        var h = state.viewportLength(height, state.viewport[1], -1.0)
+        if !(natural[0] > 0.0 && natural[1] > 0.0) {
+            natural = (w > 0.0 && h > 0.0) ? [w, h] : [300.0, 150.0]
+        }
+        if width.isEmpty {
+            w = height.isEmpty ? natural[0] : h*natural[0] / natural[1]
+        }
+        if height.isEmpty {
+            h = w*natural[1] / natural[0]
+        }
+        return (w > 0.0 && h > 0.0) ? (w, h) : nil
+    }
+}
+
+extension SVGImage {
     /// Draws the picture of an image element. A PDF/A-1 file cannot hold one with
     /// transparency, as it cannot an Image.
     func drawPicture(_ path: SVGPath, _ page: Page) {
@@ -288,7 +467,7 @@ extension SVGImage {
             Float(m[0]), Float(-m[1]), Float(-m[2]), Float(m[3]),
             Float(m[2] + m[4] + Double(x)), Float(Double(page.height) - Double(y) - m[3] - m[5]),
         ]
-        if !matrix.allSatisfy({ FastFloat.isWritable($0) }) || path.fillAlpha == 0.0 || !isWritable(path, page) {
+        if !matrix.allSatisfy({ page.canHold($0) }) || path.fillAlpha == 0.0 || !isWritable(path, page) {
             return
         }
         guard let name = page.pictureName(picture.data) else {

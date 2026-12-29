@@ -51,6 +51,7 @@ type Image struct {
 	degrees        int
 	flipUpsideDown bool
 	orientation    int   // The Exif orientation of a JPEG, 2 to 8, or 0; w and h are its size as seen
+	interpolated   bool  // Its pixels are mixed when it is drawn larger, which PDF/A does not allow
 	invertedInks   bool  // A CMYK JPEG that Adobe software wrote, with its inks inverted
 	colorKeyMask   []int // The /Mask of the transparent color of a grayscale or truecolor PNG
 	// The colors of a pixel of a PNG whose stream is its IDAT data, for the
@@ -157,6 +158,7 @@ func (image *Image) use(d *ImageData, add func(data, alpha []byte, imageType ima
 	image.decodeColors = d.decodeColors
 	image.palette = d.palette
 	image.invertedInks = d.invertedInks
+	image.interpolated = d.interpolated
 	image.recolor = d.recolor
 	add(d.data, d.alpha, d.imageType, d.colorSpace, d.bitsPerComponent)
 	image.setPhysicalSize(d.physicalWidth, d.physicalHeight)
@@ -711,6 +713,7 @@ func (image *Image) addSoftMask(pdf *PDF, data []byte, colorSpace string, bitsPe
 	pdf.appendString("/BitsPerComponent ")
 	pdf.appendInteger(bitsPerComponent)
 	pdf.appendString("\n")
+	image.appendInterpolate(pdf)
 
 	buf := data
 	if pdf.encryption != nil {
@@ -718,6 +721,14 @@ func (image *Image) addSoftMask(pdf *PDF, data []byte, colorSpace string, bitsPe
 	}
 	pdf.appendStreamBody(buf)
 	image.objNumber = pdf.getObjNumber()
+}
+
+// appendInterpolate asks for a picture that is smooth when it is drawn larger. On
+// a page of a PDF that was read, which may be a PDF/A, none is.
+func (image *Image) appendInterpolate(pdf *PDF) {
+	if image.interpolated && !pdf.isPDFA() {
+		pdf.appendString("/Interpolate true\n")
+	}
 }
 
 // addRecolorFunction adds the function of the colors of a JPEG, and returns
@@ -805,6 +816,7 @@ func (image *Image) addImageToPDF(
 	pdf.appendString("/BitsPerComponent ")
 	pdf.appendInteger(bitsPerComponent)
 	pdf.appendString("\n")
+	image.appendInterpolate(pdf)
 	if colorSpace == device.CMYK && image.invertedInks {
 		// Adobe software, Photoshop among them, stores the inks inverted.
 		pdf.appendString("/Decode [1.0 0.0 1.0 0.0 1.0 0.0 1.0 0.0]\n")
@@ -915,6 +927,9 @@ func (image *Image) addImageToObjects(
 	obj.dict = append(obj.dict, "/XObject")
 	obj.dict = append(obj.dict, "/Subtype")
 	obj.dict = append(obj.dict, "/Image")
+	if image.interpolated {
+		obj.dict = append(obj.dict, "/Interpolate", "true")
+	}
 	switch imageType {
 	case imagetype.JPG:
 		obj.dict = append(obj.dict, "/Filter")

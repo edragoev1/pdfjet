@@ -470,7 +470,7 @@ class ReviewMediaTest {
         SVGImage image = svg(svg);
         image.setLocation(0f, 0f);
         TestSupport.assertXY(image.getWidth(), image.getHeight(), image.drawOn(page));
-        return SVGImageTest.withoutMiterLimit(TestSupport.content(page));
+        return SVGImageTest.withoutMiterLimit(SVGImageTest.uncut(TestSupport.content(page)));
     }
 
     private static String repeat(String text, int count) {
@@ -567,11 +567,10 @@ class ReviewMediaTest {
     @Test
     void aCommandAfterZStartsAtTheStartOfTheSubpathItClosed() throws Exception {
         // A line after Z, with no moveto, starts where the closed subpath did;
-        // the path is stroked once, and filled with every subpath in place.
+        // the path is filled and stroked once, with every subpath in place.
         String content = draw("<svg width=\"100\" height=\"100\">"
                 + "<path d=\"M10 10 L50 10 L50 50 Z L 90 90\" fill=\"red\" stroke=\"black\"/></svg>");
-        assertEquals("1 0 0 rg\n10 782 m\n50 782 l\n50 742 l\n10 782 m\n90 702 l\nf\n"
-                + "0 0 0 RG\n1 w\n10 782 m\n50 782 l\n50 742 l\nh\n10 782 m\n90 702 l\nS\n", content);
+        assertEquals("1 0 0 rg\n0 0 0 RG\n1 w\n10 782 m\n50 782 l\n50 742 l\nh\n10 782 m\n90 702 l\nB\n", content);
     }
 
     // A PNG file with the IHDR of the size, bit depth and color type, and the

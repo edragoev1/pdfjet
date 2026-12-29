@@ -6,6 +6,7 @@
 package pdfjet
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -28,13 +29,15 @@ func testStyledFill(t *testing.T, style string) string {
 func TestSVGStyleSelectorsOfNamesIdsAndClasses(t *testing.T) {
 	for _, selector := range []string{"rect", "*", "#i", ".b", "rect.b", "rect#i.c.b", "*.c", "g rect", ".a .b",
 		".a>g>.b", ".a > g > rect", "svg g>rect", "svg > .a rect", "g > g rect", "g g .b", "\n svg\t#i ",
-		"circle, .b", ":is(.x, .y), rect", "/* a */rect", ".a > * > .b"} {
+		"circle, .b", ":is(.x, .y), rect", "/* a */rect", ".a > * > .b", ":root rect", "svg:root g > .b", "[id]",
+		"rect[id=i][width='5'].b", `[class~="c"]`, "[class^=b]", "[class$=c]", "[class*=c]", "[id|=i]"} {
 		if fill := testStyledFill(t, selector+"{fill:red}"); fill != "1 0 0" {
 			t.Errorf("%q fills %q", selector, fill)
 		}
 	}
 	for _, selector := range []string{"circle", ".a", "#b", ".a > .b", "svg > rect", "g > g > g > rect", "rect g",
-		".b.a", "rect#x", "Rect", "", ">", "g >", "> rect", "g > > rect", "rect:hover", "rect::before", "[id]",
+		".b.a", "rect#x", "Rect", "", ">", "g >", "> rect", "g > > rect", "rect:hover", "rect::before", "[x]",
+		"rect:root", ":root", "[id=j]", "[id", "[]", "[=i]", "[class=b]", "[class~='']", "[id='i]", "[id^='']",
 		"g + rect", "g ~ rect", ".", "#", ":is(.a, .b, .c)", "rect.", "..b", "rect*", "svg > svg g rect"} {
 		if fill := testStyledFill(t, selector+"{fill:red}"); fill != "0 0 1" {
 			t.Errorf("%q fills %q", selector, fill)
@@ -87,10 +90,11 @@ func TestSVGStyleARuleIsForTheElementsBeforeItAndForStops(t *testing.T) {
 	if !strings.Contains(pdf, "/C0 [ 1 0 0 ] /C1 [ 0 1 0 ]") {
 		t.Error("the rules are not for the stops")
 	}
-	// An element drawn again is in the elements of the file, not in the use
+	// An element drawn again is in no element of the file: neither in those around it nor in
+	// those around the use, as in a browser
 	content = testDrawSVG(t, `<svg width="10" height="10"><style>.u rect{fill:red} .d rect{stroke:blue}</style>`+
 		`<g class="d"><rect id="r" width="5" height="5"/></g><g class="u"><use href="#r"/></g></svg>`)
-	if strings.Contains(content, "1 0 0 rg") || strings.Count(content, "h\nS\n") != 2 {
+	if strings.Contains(content, "1 0 0 rg") || strings.Count(content, "h\nB\n") != 1 {
 		t.Errorf("content %q", content)
 	}
 }
@@ -235,5 +239,70 @@ func TestSVGStyleASelectorIsReadUpToThePartThatIsForNoElement(t *testing.T) {
 	}
 	if time.Since(start) > fuzzRaceTime*2*time.Second {
 		t.Errorf("it took %v", time.Since(start))
+	}
+}
+
+func TestSVGStyleTheVariablesOfCSSAreRead(t *testing.T) {
+	for style, want := range map[string]string{
+		":root{--a:red}.b{fill:var(--a)}":                                               "1 0 0",
+		"svg{--a:lime}.a{--a:red}g{--a:blue}g>g{--b:0}.a>g{--a:red}.b{fill:var( --a )}": "1 0 0", // The class wins, and is inherited
+		".b{fill:var(--A, red);--a:lime}":                                               "1 0 0", // In the case they are written
+		".b{fill:rgb(var(--a),0,0);--a:var(--b);--b:255}":                               "1 0 0",
+		".b{fill:var(--x, rgb(255, 0, 0))}":                                             "1 0 0",
+		".b{fill:red}.c{fill:var(--x)}":                                                 "0 0 0", // Of none: as if not given
+		".b{fill:var(--a)}.a{--a:var(--b);--b:red}.b{--b:lime}":                         "1 0 0", // Where it is declared
+		".b{fill:red}#i{fill:var(--a);--a:var(--b);--b:var(--a)}":                       "0 0 0", // Of each other
+		".b{fill:red!important}#i{fill:lime}":                                           "1 0 0",
+		".b{FILL:Red ! IMPORTANT}":                                                      "1 0 0",
+	} {
+		if fill := testStyledFill(t, style); fill != want {
+			t.Errorf("%q fills %q", style, fill)
+		}
+	}
+	// Variables that name each other many times do not take long
+	style := ".b{--a0:x"
+	for i := 1; i < 12; i++ {
+		style += fmt.Sprintf(";--a%d:%s", i, strings.Repeat(fmt.Sprintf("var(--a%d,)", i-1), 300))
+	}
+	start := time.Now()
+	if _, err := NewSVGImage(strings.NewReader("<svg><style>" + style + ";fill:var(--a11)}</style>" +
+		`<rect class="b"/></svg>`)); err == nil {
+		t.Error("the variables were read")
+	}
+	if time.Since(start) > fuzzRaceTime*2*time.Second {
+		t.Errorf("took %v", time.Since(start))
+	}
+}
+
+func TestSVGColorsOfStopsAndFloodsMayBeTheCurrentColorOrAVariable(t *testing.T) {
+	for _, stop := range []string{`stop-color="currentColor"`, `style="stop-color:var(--a)"`,
+		`style="color:red;stop-color:currentcolor"`} {
+		content := testDrawSVG(t, `<svg width="10" height="10" color="red" style="--a:red"><g><linearGradient id="g">`+
+			`<stop `+stop+`/></linearGradient></g><rect width="5" height="5" fill="url(#g)"/></svg>`)
+		if !strings.HasPrefix(content, "1 0 0 rg\n") {
+			t.Errorf("%s draws %q", stop, content)
+		}
+	}
+}
+
+func TestSVGLengthsHaveUnitsAndPercentages(t *testing.T) {
+	for shape, same := range map[string]string{
+		`<rect x="10%" y="10%" width="50%" height="1in"/>`:                  `<rect x="20" y="10" width="100" height="96"/>`,
+		`<g font-size="10"><rect x="1em" width="2ex" height="1rem"/></g>`:   `<rect x="10" width="10" height="16"/>`,
+		`<circle cx="3pc" cy="9pt" r="25.4mm"/>`:                            `<circle cx="48" cy="12" r="96"/>`,
+		`<ellipse cx="9" cy="9" rx="5"/>`:                                   `<circle cx="9" cy="9" r="5"/>`,
+		`<ellipse cx="9" cy="9" rx="-1" ry="5"/>`:                           `<circle cx="9" cy="9" r="5"/>`,
+		`<path d="M0 0H9" stroke="red" style="stroke-width:3pt"/>`:          `<path d="M0 0H9" stroke="red" stroke-width="4"/>`,
+		`<rect width="9" height="9" style="transform:translate(5px,10%)"/>`: `<rect x="5" y="10" width="9" height="9"/>`,
+		`<rect width="9" height="9" transform="rotate(90)" transform-origin="4.5 4.5"/>`: `<rect width="9" height="9" ` +
+			`transform="rotate(90 4.5 4.5)"/>`,
+		`<rect width="9" height="9" style="transform:rotate(.25turn);transform-origin:right 50%"/>`: `<rect width="9" ` +
+			`height="9" transform="rotate(90 200 50)"/>`,
+		`<rect width="9" height="9"><rect width="99" height="9"/></rect>`: `<rect width="9" height="9"/>`,
+	} {
+		content := testDrawSVG(t, `<svg width="200" height="100">`+shape+`</svg>`)
+		if want := testDrawSVG(t, `<svg width="200" height="100">`+same+`</svg>`); content != want || want == "" {
+			t.Errorf("%s draws %q, not %q", shape, content, want)
+		}
 	}
 }

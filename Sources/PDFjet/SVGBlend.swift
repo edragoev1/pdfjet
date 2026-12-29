@@ -48,37 +48,11 @@ struct SVGCompositing {
     var opacity: Float = 1.0
     var blend = BlendMode.NORMAL
     var isolates = false        // What is blended in it is mixed with what is in it alone
+    var clips = false           // Its clip path waits until it is drawn, and is that of a mask or nil
+    var clip: SVGClip? = nil
 }
 
 extension SVGImage {
-    // Sets whether something is blended with what is outside the element, and returns
-    // what it was. This and composite are apart from draw, which calls itself, for
-    // the size of its frame.
-    @inline(never)
-    func setBlended(_ value: Bool) -> Bool {
-        let outer = blended
-        blended = value
-        return outer
-    }
-
-    // Puts what an element drew, the paths since before, on what is under it, and
-    // sets whether something in it, or before it, as outer says, is blended with what
-    // is outside the element it is in.
-    @inline(never)
-    func composite(_ own: SVGCompositing, _ before: Int, _ outer: Bool) {
-        if own.isolates && blended {
-            isolate(before)
-            blended = false
-        }
-        if own.opacity != 1.0 {
-            fade(own.opacity, before)
-        }
-        if own.blend != .NORMAL && blend(own.blend, before) {
-            blended = true
-        }
-        blended = blended || outer
-    }
-
     // Returns how many of the paths since before paint something, and the last one
     // that does.
     func paintedSince(_ before: Int) -> (Int, SVGPath?) {
@@ -122,7 +96,7 @@ extension SVGImage {
     // Blends what an element drew, the paths since before, as one: a shape of only a
     // fill or only a stroke by itself, and anything else as a group. Returns false
     // when nothing was drawn.
-    private func blend(_ mode: BlendMode, _ before: Int) -> Bool {
+    func blend(_ mode: BlendMode, _ before: Int) -> Bool {
         let (painted, last) = paintedSince(before)
         guard var path = last else {
             return false

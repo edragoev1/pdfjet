@@ -378,6 +378,10 @@ func (r *svgRecoloring) text(text *svgText) *svgText {
 				one.fill, one.stroke = r.color(run.fill), r.color(run.stroke)
 				one.fillGradient, one.strokeGradient = r.gradient(run.fillGradient), r.gradient(run.strokeGradient)
 				one.fillPattern, one.strokePattern = r.pattern(run.fillPattern), r.pattern(run.strokePattern)
+				one.lines = slices.Clone(run.lines)
+				for i := range one.lines {
+					one.lines[i].fill = r.color(one.lines[i].fill)
+				}
 				made[run] = &one
 			}
 			result[i] = made[run]

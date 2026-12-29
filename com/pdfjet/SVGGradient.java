@@ -8,10 +8,12 @@ package com.pdfjet;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The gradients of an SVG file, drawn as the shadings of a PDF: a
@@ -53,6 +55,7 @@ class SVGGradient implements Cloneable {
     // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
     Map<String, String> geometry = new HashMap<String, String>();
     double[] transform = SVGState.IDENTITY;
+    String origin = "";                     // Its transform-origin, or ""
     int spread = SPREAD_PAD;
     List<Stop> stops = null;
 
@@ -139,15 +142,14 @@ class SVGGradient implements Cloneable {
     // attributes and the stops it inherits by href from the gradients it
     // names, up to ten of them, which may go round in a circle. A gradient
     // without stops is none, and is left out, as gradientColors leaves it out.
-    static Map<String, SVGGradient> readGradients(
-            Map<String, XMLNode> ids, ColorMap colorMap, SVGStyleSheet rules) {
-        Map<XMLNode, XMLNode> hrefs = new IdentityHashMap<XMLNode, XMLNode>();
+    static Map<String, SVGGradient> readGradients(SVGReader r) {
+        Links links = new Links(r.ids);
         Map<String, SVGGradient> gradients = new HashMap<String, SVGGradient>();
         Map<XMLNode, List<Stop>> stopsOf = new HashMap<XMLNode, List<Stop>>();
         Map<XMLNode, double[]> transforms = new HashMap<XMLNode, double[]>();
-        for (Map.Entry<String, XMLNode> entry : ids.entrySet()) {
+        for (Map.Entry<String, XMLNode> entry : r.ids.entrySet()) {
             XMLNode node = entry.getValue();
-            if (!SVGImage.isGradient(node)) {
+            if (!isGradient(node)) {
                 continue;
             }
             SVGGradient g = new SVGGradient();
@@ -164,26 +166,29 @@ class SVGGradient implements Cloneable {
             boolean haveSpread = false;
             boolean haveStops = false;
             XMLNode chain = node;
-            for (int i = 0; i < 10 && chain != null && SVGImage.isGradient(chain); i++) {
-                for (String name : names) {
-                    if (!g.geometry.containsKey(name)) {
-                        String value = chain.getAttribute(name);
-                        if (value != null) {
+            for (int i = 0; i < 10 && chain != null && isGradient(chain); i++) {
+                Link link = links.of(chain);
+                // Those of the other kind of gradient are none of this one's
+                if (chain.getLocalName().equals(node.getLocalName())) {
+                    for (String name : names) {
+                        String value = link.values.get(name);
+                        if (value != null && !g.geometry.containsKey(name)) {
                             g.geometry.put(name, SVGPattern.shortValue(value));
                         }
                     }
                 }
-                String value = chain.getAttribute("gradientUnits");
+                String value = link.values.get("gradientUnits");
                 if (value != null && !haveUnits) {
                     units = SVGPattern.shortValue(value);
                     haveUnits = true;
                 }
-                value = chain.getAttribute("gradientTransform");
+                value = link.values.get("gradientTransform");
                 if (value != null && !haveTransform) {
-                    g.transform = SVGPattern.transformOf(transforms, chain, value);
-                    haveTransform = true;
+                    double[] transform = SVGPattern.transformOf(transforms, chain, value);
+                    haveTransform = transform != null;
+                    g.transform = haveTransform ? transform : SVGState.IDENTITY;
                 }
-                value = chain.getAttribute("spreadMethod");
+                value = link.values.get("spreadMethod");
                 if (value != null && !haveSpread) {
                     spread = SVGPattern.shortValue(value);
                     haveSpread = true;
@@ -191,7 +196,7 @@ class SVGGradient implements Cloneable {
                 if (!haveStops) {
                     List<Stop> stops = stopsOf.get(chain);
                     if (stops == null) {
-                        stops = readStops(chain, colorMap, rules);
+                        stops = readStops(r, chain);
                         stopsOf.put(chain, stops);
                     }
                     if (stops.size() > 0) {
@@ -199,7 +204,7 @@ class SVGGradient implements Cloneable {
                         haveStops = true;
                     }
                 }
-                chain = SVGImage.hrefElement(ids, hrefs, chain);
+                chain = link.next;
             }
             if (!haveStops) {
                 continue;
@@ -211,16 +216,72 @@ class SVGGradient implements Cloneable {
             } else if (spread.equals("repeat")) {
                 g.spread = SPREAD_REPEAT;
             }
+            if (!SVGState.isIdentity(g.transform)) {
+                g.origin = SVGPattern.shortValue(r.property(node, "transform-origin"));
+            }
+            if (r.inherited(node).linear) {
+                g.stops = linearStops(g.stops);
+            }
             gradients.put(entry.getKey(), g);
         }
         return gradients;
+    }
+
+    // Returns true when the element is a gradient.
+    static boolean isGradient(XMLNode node) {
+        String name = node.getLocalName();
+        return name.equals("linearGradient") || name.equals("radialGradient");
+    }
+
+    /**
+     * A gradient or a pattern element in a chain of those that take what they do
+     * not have from the next by href: its own values, and the next element.
+     */
+    static final class Link {
+        final Map<String, String> values = new HashMap<String, String>();
+        XMLNode next = null;
+    }
+
+    /**
+     * The elements of the chains, each read once however many chains it is in.
+     */
+    static final class Links {
+        // The attributes that such an element has or takes
+        private static final Set<String> VALUES = new HashSet<String>(Arrays.asList(
+                "x1", "y1", "x2", "y2", "cx", "cy", "r", "fx", "fy", "fr",
+                "gradientUnits", "gradientTransform", "spreadMethod",
+                "x", "y", "width", "height", "patternUnits", "patternContentUnits",
+                "preserveAspectRatio", "patternTransform", "viewBox"));
+
+        private final Map<XMLNode, Link> links = new HashMap<XMLNode, Link>();
+        private final Map<String, XMLNode> ids;
+
+        Links(Map<String, XMLNode> ids) {
+            this.ids = ids;
+        }
+
+        // Returns the link of the element.
+        Link of(XMLNode node) {
+            Link link = links.get(node);
+            if (link == null) {
+                link = new Link();
+                link.next = ids.get(SVGReader.href(node));
+                for (Map.Entry<String, String> attribute : node.getAttributes().entrySet()) {
+                    if (VALUES.contains(attribute.getKey())) {
+                        link.values.put(attribute.getKey(), attribute.getValue());
+                    }
+                }
+                links.put(node, link);
+            }
+            return link;
+        }
     }
 
     // Returns the stops of a gradient element itself, at most MAX_STOPS: an
     // offset is a number or a percentage, kept from 0 to 1 and never before the
     // offset of the stop before it; a stop-color is black and a stop-opacity 1
     // unless given, as attributes, in rules for it or in its style.
-    static List<Stop> readStops(XMLNode gradient, ColorMap colorMap, SVGStyleSheet rules) {
+    private static List<Stop> readStops(SVGReader r, XMLNode gradient) {
         List<Stop> stops = new ArrayList<Stop>();
         double previous = 0.0;
         for (XMLNode node : gradient.getChildren()) {
@@ -230,19 +291,24 @@ class SVGGradient implements Cloneable {
             String offset = attribute(node, "offset");
             String stopColor = attribute(node, "stop-color");
             String stopOpacity = attribute(node, "stop-opacity");
-            for (String[] declaration : SVGImage.stopDeclarations(node, rules)) {
-                if (declaration[0].equals("stop-color")) {
-                    stopColor = declaration[1];
-                } else if (declaration[0].equals("stop-opacity")) {
-                    stopOpacity = declaration[1];
+            for (SVGState.Declaration declaration : r.stopDeclarations(node)) {
+                if (declaration.name.equals("stop-color")) {
+                    stopColor = declaration.value;
+                } else if (declaration.name.equals("stop-opacity")) {
+                    stopOpacity = declaration.value;
                 }
             }
             Stop stop = new Stop(0.0, Color.black, 1.0);
             stop.offset = Math.max(previous, Math.min(1.0, Math.max(0.0, fraction(offset, 0.0))));
             previous = stop.offset;
+            if (SVGState.trim(stopColor).equals("inherit")) {
+                // From the gradient, which has it for nothing else
+                stopColor = r.property(gradient, "stop-color");
+            }
             if (!stopColor.isEmpty()) {
+                stopColor = r.colorOf(node, stopColor);
                 float[] alpha = {1f};
-                Integer c = SVGState.parseColor(colorMap, "stop-color", SVGState.trim(stopColor), alpha);
+                Integer c = SVGState.parseColor(r.colorMap, SVGState.trim(stopColor), alpha);
                 if (c != null && c != Color.transparent) {
                     stop.color = c;
                     stop.opacity = (double) alpha[0];
@@ -256,6 +322,36 @@ class SVGGradient implements Cloneable {
             stops.add(stop);
         }
         return stops;
+    }
+
+    // How many pieces each part of a gradient in linear RGB is drawn in, as a PDF
+    // mixes its colors in sRGB.
+    private static final int LINEAR_STEPS = 16;
+
+    // Returns the stops with those between them that mix their colors in linear
+    // RGB.
+    static List<Stop> linearStops(List<Stop> stops) {
+        int steps = Math.min(LINEAR_STEPS, Math.max(1, MAX_STOPS/stops.size()));
+        List<Stop> all = new ArrayList<Stop>(stops.size()*steps);
+        for (int i = 0; i < stops.size(); i++) {
+            Stop stop = stops.get(i);
+            if (i > 0 && stop.offset > stops.get(i - 1).offset && stop.color != stops.get(i - 1).color) {
+                Stop from = stops.get(i - 1);
+                for (int k = 1; k < steps; k++) {
+                    double part = ((double) k)/((double) steps);
+                    int color = 0;
+                    for (int shift = 16; shift >= 0; shift -= 8) {
+                        double a = SVGRecolor.channel(from.color >> shift & 0xFF, true);
+                        double b = SVGRecolor.channel(stop.color >> shift & 0xFF, true);
+                        color = color << 8 | SVGRecolor.channelOf(a + part*(b - a), true);
+                    }
+                    all.add(new Stop(from.offset + part*(stop.offset - from.offset), color,
+                            from.opacity + part*(stop.opacity - from.opacity)));
+                }
+            }
+            all.add(stop);
+        }
+        return all;
     }
 
     // Returns the attribute of the element, or an empty value.
@@ -298,9 +394,12 @@ class SVGGradient implements Cloneable {
     // spent[0] is the number of pieces of the shadings of the image so far,
     // which the fill adds its own to.
     //
+    // The context is what the gradient is of when it is not the shape itself,
+    // whose bounding box and user space it is then in, or null.
+    //
     // reach is how far from the shape is drawn, in its user space, for a
     // stroke: a reflected or repeated gradient goes as far.
-    Fill fill(SVGState state, List<PathOp> operations, double reach, int[] spent) {
+    Fill fill(SVGState state, SVGState.Context context, List<PathOp> operations, double reach, int[] spent) {
         Fill f = new Fill();
         f.alpha = stops.get(0).opacity;
         double sum = 0.0;
@@ -331,16 +430,26 @@ class SVGGradient implements Cloneable {
         double[] m = state.matrix;
         double w = state.viewport[0];
         double h = state.viewport[1];
+        List<PathOp> around = operations;
+        if (context != null && context.box != null) {
+            m = context.state.matrix;
+            around = context.box;
+            w = context.state.viewport[0];
+            h = context.state.viewport[1];
+        }
         if (!userSpace) {
-            double[] box = bounds(operations);
+            double[] box = bounds(around);
             if (box == null || box[2] - box[0] <= 0.0 || box[3] - box[1] <= 0.0) {
-                return null;
+                f.solid = true;
+                f.color = last.color;
+                f.alpha = 0.0;      // Nothing is drawn with it
+                return f;
             }
             m = SVGState.multiply(m, new double[] {box[2] - box[0], 0, 0, box[3] - box[1], box[0], box[1]});
             w = 1.0;
             h = 1.0;
         }
-        m = SVGState.multiply(m, transform);
+        m = SVGState.multiply(m, transformAbout(origin, transform, state, new double[] {w, h}));
         if (m[0]*m[3] - m[1]*m[2] == 0.0) {
             return null;
         }
@@ -371,9 +480,13 @@ class SVGGradient implements Cloneable {
             if (r <= 0.0) {
                 f.solid = true;
                 f.color = last.color;
+                f.alpha = last.opacity;
                 return f;
             }
-            fr = Math.max(0.0, Math.min(fr, r));
+            fr = Math.max(0.0, fr);
+            if (fr == r && fx == cx && fy == cy) {
+                r = r*1.0001;   // An edge between the first color and the last
+            }
             // A repeat to the farthest point, when the focal circle is inside the
             // last one, so that the circles grow faster than they move
             double moved = hypot(cx - fx, cy - fy);
@@ -400,9 +513,19 @@ class SVGGradient implements Cloneable {
             if (length == 0.0) {
                 f.solid = true;
                 f.color = last.color;
+                f.alpha = last.opacity;
                 return f;
             }
-            if (points != null) {
+            if (points == null) {
+                // A stop with another at the same end is what is before it, or past it
+                int n = stops.size();
+                if (n > 1 && stops.get(0).offset == 0.0 && stops.get(1).offset == 0.0) {
+                    t0 = -1.0;
+                }
+                if (n > 1 && stops.get(n - 1).offset == 1.0 && stops.get(n - 2).offset == 1.0) {
+                    t1 = 2.0;
+                }
+            } else {
                 double lo = Double.POSITIVE_INFINITY;
                 double hi = Double.NEGATIVE_INFINITY;
                 for (double[] p : points) {
@@ -416,15 +539,31 @@ class SVGGradient implements Cloneable {
             f.coords = new double[] {x1, y1, x2, y2};
             coords = new double[] {x1 + t0*dx, y1 + t0*dy, x1 + t1*dx, y1 + t1*dy};
         }
+        m = moveNear(m, coords, f.coords);
+        // Coordinates a PDF cannot hold are smaller ones, and the matrix larger
+        double largest = 0.0;
+        for (double value : coords) {
+            largest = Math.max(largest, Math.abs(value));
+        }
+        if (largest > 32000.0) {    // In PDF/A-1 too
+            double factor = largest/1000.0;
+            for (int i = 0; i < coords.length; i++) {
+                coords[i] /= factor;
+            }
+            for (int i = 0; i < f.coords.length; i++) {
+                f.coords[i] /= factor;
+            }
+            m = SVGState.multiply(m, new double[] {factor, 0, 0, factor, 0, 0});
+        }
         double pieces = (t1 - t0)*((double) (stops.size() + 1));
         if (t1 - t0 > MAX_GRADIENT_COPIES || !(pieces <= MAX_SHADING_PIECES)) {
-            return paddedFill(state, operations, spent);
+            return paddedFill(state, context, operations, spent);
         }
         if (!same) {
             pieces = pieces*2.0;    // The mask, as many pieces again
         }
         if (spread != SPREAD_PAD && (double) spent[0] + pieces > MAX_IMAGE_COPYING) {
-            return paddedFill(state, operations, spent);
+            return paddedFill(state, context, operations, spent);
         }
         if ((double) spent[0] + pieces > MAX_IMAGE_PIECES) {
             return null;
@@ -440,6 +579,38 @@ class SVGGradient implements Cloneable {
         f.matrix = m;
         f.gradient = this;
         return f;
+    }
+
+    // Returns the transform about its origin, "" for none, in the viewport.
+    static double[] transformAbout(String origin, double[] transform, SVGState state, double[] viewport) {
+        if (origin.isEmpty()) {
+            return transform;
+        }
+        SVGState moved = state.copy();
+        moved.viewport = viewport;
+        moved.transform = transform;
+        moved.origin = origin;
+        return moved.transformed();
+    }
+
+    // Returns the matrix with the coordinates moved to where it moves less. One
+    // that moves far, as that of a drawing program does, moves less from the
+    // point that it takes to the corner of the image: PDF/A-1 has numbers up to
+    // 32767.
+    private static double[] moveNear(double[] m, double[]... coords) {
+        double[] inverse = inverse(m);
+        if (inverse == null || !(Math.max(Math.abs(m[4]), Math.abs(m[5])) > 1000.0)
+                || !(Math.max(Math.abs(inverse[4]), Math.abs(inverse[5])) < 1e9)) {
+            return m;
+        }
+        for (double[] points : coords) {
+            int second = (points.length == 4) ? 2 : 3;
+            for (int i : new int[] {0, second}) {
+                points[i] -= inverse[4];
+                points[i + 1] -= inverse[5];
+            }
+        }
+        return new double[] {m[0], m[1], m[2], m[3], 0.0, 0.0};
     }
 
     // Returns the coordinate or the length of the geometry of the name, or the
@@ -466,15 +637,10 @@ class SVGGradient implements Cloneable {
 
     // Returns the fill of a gradient whose reflections or repeats would be too
     // many to draw: it is drawn padded instead.
-    private Fill paddedFill(SVGState state, List<PathOp> operations, int[] spent) {
-        SVGGradient padded = new SVGGradient();
-        padded.radial = radial;
-        padded.userSpace = userSpace;
-        padded.geometry = geometry;
-        padded.transform = transform;
+    private Fill paddedFill(SVGState state, SVGState.Context context, List<PathOp> operations, int[] spent) {
+        SVGGradient padded = clone();
         padded.spread = SPREAD_PAD;
-        padded.stops = stops;
-        return padded.fill(state, operations, 0.0, spent);
+        return padded.fill(state, context, operations, 0.0, spent);
     }
 
     // Returns the entries of the shading of the gradient, of the coordinates
@@ -486,6 +652,11 @@ class SVGGradient implements Cloneable {
     String shadingDictionary(double[] coords, double t0, double t1, boolean opacity) {
         List<Piece> pieces = new ArrayList<Piece>();
         for (double k = t0; k < t1; k++) {
+            if (spread == SPREAD_PAD && k != 0.0) {
+                Stop stop = stops.get((k > 0.0) ? stops.size() - 1 : 0);
+                pieces.add(new Piece(k, k + 1.0, stop, stop));
+                continue;
+            }
             boolean reflected = spread == SPREAD_REFLECT && ((long) Math.abs(k)) % 2 == 1;
             // The stops, from 0 to 1, the first color before the first stop and the
             // last one after the last
@@ -633,16 +804,16 @@ class SVGGradient implements Cloneable {
 
     // Adds the point to the bounding box.
     private static void add(double[] box, double x, double y) {
-        box[0] = Math.min(box[0], x);
-        box[1] = Math.min(box[1], y);
-        box[2] = Math.max(box[2], x);
-        box[3] = Math.max(box[3], y);
+        box[0] = SVGBox.least(box[0], x);
+        box[1] = SVGBox.least(box[1], y);
+        box[2] = SVGBox.most(box[2], x);
+        box[3] = SVGBox.most(box[3], y);
     }
 
     // Returns the least and the greatest value of a cubic Bézier of the four
     // values, at its ends and where its derivative is zero.
     static double[] cubicReach(double p0, double p1, double p2, double p3) {
-        double[] reach = {Math.min(p0, p3), Math.max(p0, p3)};
+        double[] reach = {SVGBox.least(p0, p3), SVGBox.most(p0, p3)};
         // The derivative over 3: a t² + b t + c
         double a = -p0 + 3.0*p1 - 3.0*p2 + p3;
         double b = 2.0*p0 - 4.0*p1 + 2.0*p2;
@@ -673,8 +844,8 @@ class SVGGradient implements Cloneable {
     private static void reachAt(double[] reach, double t, double p0, double p1, double p2, double p3) {
         double u = 1.0 - t;
         double v = (u*u)*(u*p0) + (3.0*u)*(u*(t*p1)) + (3.0*u)*(t*(t*p2)) + (t*t)*(t*p3);
-        reach[0] = Math.min(reach[0], v);
-        reach[1] = Math.max(reach[1], v);
+        reach[0] = SVGBox.least(reach[0], v);
+        reach[1] = SVGBox.most(reach[1], v);
     }
 
     // Returns the points of the operations, their control points too, moved
@@ -713,11 +884,11 @@ class SVGGradient implements Cloneable {
             m[1]*x + m[3]*y + m[5]};
     }
 
-    // Returns the inverse of a matrix, or the identity for one that flattens.
+    // Returns the inverse of a matrix, or null for one that flattens.
     static double[] inverse(double[] m) {
         double det = m[0]*m[3] - m[1]*m[2];
         if (det == 0.0) {
-            return SVGState.IDENTITY;
+            return null;
         }
         double a = m[3]/det;
         double b = -m[1]/det;

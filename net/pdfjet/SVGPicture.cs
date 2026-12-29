@@ -6,6 +6,8 @@
  */
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 
 namespace PDFjet.NET {
 /// <summary>
@@ -117,7 +119,7 @@ internal sealed class SVGPicture {
     }
 
     // Returns the value of a hexadecimal digit, or -1.
-    private static int HexDigit(char ch) {
+    internal static int HexDigit(char ch) {
         if (ch >= '0' && ch <= '9') {
             return ch - '0';
         }
@@ -131,12 +133,38 @@ internal sealed class SVGPicture {
     }
 }
 
-public partial class SVGImage {
+/// <summary>
+/// An SVG file in an image element.
+/// </summary>
+internal sealed class SVGFile {
+    internal SVGReader reader = null;   // Or null for one that cannot be read
+    internal double width = 0.0;        // Its size, or that of its viewBox
+    internal double height = 0.0;
+    internal bool sized = false;        // It has a size of its own
+}
+
+internal sealed partial class SVGReader {
+    private long pixels = 0;            // Those SVGPicture.MAX_PIXELS limits
+    // The pictures by their href, those that are smooth and those whose pixels
+    // stay squares, and by their elements, null for one that is not drawn
+    private readonly Dictionary<String, ImageData> smoothPictures =
+            new Dictionary<String, ImageData>(StringComparer.Ordinal);
+    private readonly Dictionary<String, ImageData> pixelatedPictures =
+            new Dictionary<String, ImageData>(StringComparer.Ordinal);
+    private readonly Dictionary<XMLNode, ImageData> pictureOf = new Dictionary<XMLNode, ImageData>();
+    // The SVG files in it by their href, null for one that cannot be read, and by
+    // their elements, null for another picture
+    private readonly Dictionary<String, SVGReader> embedded =
+            new Dictionary<String, SVGReader>(StringComparer.Ordinal);
+    private readonly Dictionary<XMLNode, SVGFile> files = new Dictionary<XMLNode, SVGFile>();
+
     // Returns the picture of the href of an image element, read once however
     // many elements have it, or null for one that is not drawn: a file or an
     // address outside the SVG, which PDFjet does not open, or data that is not a
-    // PNG, JPEG or BMP file it can read.
-    private ImageData ReadPicture(String href) {
+    // PNG, JPEG or BMP file it can read. It is smooth when it is larger than its
+    // pixels, as it is unless its image-rendering says otherwise.
+    private ImageData ReadPicture(String href, bool smooth) {
+        Dictionary<String, ImageData> pictures = smooth ? smoothPictures : pixelatedPictures;
         ImageData data;
         if (pictures.TryGetValue(href, out data)) {
             return data;
@@ -151,6 +179,7 @@ public partial class SVGImage {
             }
             try {
                 data = new ImageData(buf, false);
+                data.interpolated = smooth;
             } catch (Exception) {
                 data = null;    // One that cannot be read is left out
             }
@@ -168,9 +197,14 @@ public partial class SVGImage {
         if (state.hidden || state.invisible || m[0]*m[3] - m[1]*m[2] == 0.0) {
             return;
         }
+        SVGFile file = FileOf(node);
+        if (file != null) {
+            AddEmbedded(state, attributes, file);
+            return;
+        }
         ImageData data;
         if (!pictureOf.TryGetValue(node, out data)) {   // By the element too: an href can be megabytes
-            data = ReadPicture(HrefValue(node));
+            data = ReadPicture(HrefValue(node), !state.pixelated);
             pictureOf[node] = data;
         }
         if (data == null) {
@@ -182,22 +216,11 @@ public partial class SVGImage {
             across = data.pixelHeight;
             down = data.pixelWidth;
         }
-        String width = GivenLength(Attribute(attributes, "width"));
-        String height = GivenLength(Attribute(attributes, "height"));
-        double x = ViewportLength(Attribute(attributes, "x"), state.viewport[0], 0.0);
-        double y = ViewportLength(Attribute(attributes, "y"), state.viewport[1], 0.0);
-        double w = ViewportLength(width, state.viewport[0], -1.0);
-        double h = ViewportLength(height, state.viewport[1], -1.0);
-        if (width.Length == 0) {
-            w = across;
-            if (height.Length > 0) {
-                w = h*across/down;
-            }
-        }
-        if (height.Length == 0) {
-            h = w*down/across;
-        }
-        if (!(w > 0.0 && h > 0.0)) {
+        double x = state.ViewportLength(Attribute(attributes, "x"), state.viewport[0], 0.0);
+        double y = state.ViewportLength(Attribute(attributes, "y"), state.viewport[1], 0.0);
+        double w;
+        double h;
+        if (!PictureSize(state, attributes, ref across, ref down, out w, out h)) {
             return;
         }
         double[] fit = Fit(new List<double> {0.0, 0.0, across, down}, w, h,
@@ -218,7 +241,7 @@ public partial class SVGImage {
         b.LineTo(x + tx, y + ty + down);
         b.ClosePath();
         CountOperations(b.operations.Count + ClipOperations(drawn.clips));
-        Transform(m, b.operations);
+        SVGImage.Transform(m, b.operations);
         SVGPath path = new SVGPath();
         path.operations = b.operations;     // Its bounding box
         path.fillAlpha = state.opacity;
@@ -226,7 +249,184 @@ public partial class SVGImage {
         path.choices = state.choices;
         path.picture = new SVGPicture(data,
                 SVGState.Multiply(m, new double[] {across, 0.0, 0.0, down, x + tx, y + ty}));
-        paths.Add(path);
+        image.paths.Add(path);
+    }
+
+    // Returns true when the href is an SVG file in a data URL.
+    private static bool IsSVG(String href) {
+        const String kind = "data:image/svg+xml";
+        return href.Length > kind.Length && href.StartsWith(kind, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Returns the SVG file of an image element, read once, or null for another
+    // picture.
+    private SVGFile FileOf(XMLNode node) {
+        SVGFile file;
+        if (files.TryGetValue(node, out file)) {    // By the element: an href can be megabytes
+            return file;
+        }
+        String href = HrefValue(node);
+        if (IsSVG(href)) {
+            file = new SVGFile();
+            file.reader = EmbeddedOf(href);
+            if (file.reader != null) {
+                Measure(file);
+            }
+        }
+        files[node] = file;
+        return file;
+    }
+
+    // Returns the reader of the SVG file in the href, read once, or null for one
+    // that cannot be.
+    private SVGReader EmbeddedOf(String href) {
+        SVGReader reader;
+        if (embedded.TryGetValue(href, out reader)) {
+            return reader;
+        }
+        embedded[href] = null;
+        byte[] buf = SVGPicture.DataOf(href);
+        int comma = href.IndexOf(',');
+        if (buf == null && comma >= 0) {
+            buf = Unescaped(href.Substring(comma + 1));
+        }
+        if (buf == null) {
+            return null;
+        }
+        try {
+            XMLNode file = XMLParser.ParseSkippingDoctype(new MemoryStream(buf));
+            if (!file.GetLocalName().Equals("svg")) {
+                return null;
+            }
+            reader = new SVGReader(file, image);
+        } catch (Exception) {
+            return null;        // It is left out
+        }
+        reader.root = false;
+        embedded[href] = reader;
+        return reader;
+    }
+
+    // Reads the size of the file, once however often it is drawn.
+    private static void Measure(SVGFile file) {
+        Dictionary<String, String> given = Attributes(file.reader.document, new List<String>());
+        String width = Attribute(given, "width");
+        String height = Attribute(given, "height");
+        file.sized = GivenLength(width).Length > 0 || GivenLength(height).Length > 0;
+        file.width = ViewportLength(width, 0.0, 0.0);
+        file.height = ViewportLength(height, 0.0, 0.0);
+        List<double> box = SVGState.ParseNumbers(Attribute(given, "viewBox"));
+        if (box != null && box.Count == 4 && box[2] > 0.0 && box[3] > 0.0) {
+            if (!(file.width > 0.0) && !(file.height > 0.0)) {
+                file.width = box[2];
+                file.height = box[3];
+            } else if (!(file.width > 0.0)) {
+                file.width = file.height*box[2]/box[3];
+            } else if (!(file.height > 0.0)) {
+                file.height = file.width*box[3]/box[2];
+            }
+        }
+    }
+
+    // Returns the text, in UTF-8, with its %XX read.
+    private static byte[] Unescaped(String text) {
+        byte[] from = Encoding.UTF8.GetBytes(text);
+        byte[] buf = new byte[from.Length];
+        int length = 0;
+        for (int i = 0; i < from.Length; i++) {
+            if (from[i] == '%' && i + 2 < from.Length) {
+                int high = SVGPicture.HexDigit((char) from[i + 1]);
+                int low = SVGPicture.HexDigit((char) from[i + 2]);
+                if (high >= 0 && low >= 0) {
+                    buf[length++] = (byte) (high << 4 | low);
+                    i += 2;
+                    continue;
+                }
+            }
+            buf[length++] = from[i];
+        }
+        Array.Resize(ref buf, length);
+        return buf;
+    }
+
+    // Draws the SVG file of an image element, as large as it is, or its viewBox,
+    // fitted as a picture is. It inherits nothing, as a file of its own.
+    private void AddEmbedded(SVGState state, Dictionary<String, String> attributes, SVGFile file) {
+        SVGReader inner = file.reader;
+        if (inner == null || drawing.Contains(inner.document)) {
+            return;
+        }
+        CountReused();
+        double across = file.width;
+        double down = file.height;
+        double x = state.ViewportLength(Attribute(attributes, "x"), state.viewport[0], 0.0);
+        double y = state.ViewportLength(Attribute(attributes, "y"), state.viewport[1], 0.0);
+        double w;
+        double h;
+        if (!PictureSize(state, attributes, ref across, ref down, out w, out h)) {
+            return;
+        }
+        String aspect = Attribute(attributes, "preserveAspectRatio");
+        if (!file.sized && !SVGState.Trim(aspect).StartsWith("none", StringComparison.Ordinal)) {
+            across = w;     // It fits its viewBox to that itself
+            down = h;
+        }
+        double[] fit = Fit(new List<double> {0.0, 0.0, across, down}, w, h, aspect);
+        SVGState drawn = state.Copy();
+        ClipToViewport(drawn, x, y, w, h);
+        AddUnpainted(new SVGBox(x, y, x + w, y + h).Operations(SVGState.IDENTITY), state.matrix);
+        SVGState first = inner.stack[0].Copy();
+        first.matrix = SVGState.Multiply(
+                state.matrix, new double[] {fit[0], 0.0, 0.0, fit[1], x + fit[2], y + fit[3]});
+        first.viewport = new double[] {across, down};
+        first.clips = drawn.clips;
+        first.choices = state.choices;
+        int before = image.paths.Count;
+        // What it draws counts for the limits of the file it is in
+        inner.stack = new List<SVGState> {first};
+        inner.tspans = stack.Count + tspans;
+        inner.counted = counted;
+        inner.attributeText = attributeText;
+        inner.reused = reused;
+        inner.pixels = pixels;
+        inner.reusing.Add(null);
+        inner.blended = false;
+        inner.Draw(inner.document, false);
+        inner.tspans = 0;
+        counted = inner.counted;
+        attributeText = inner.attributeText;
+        reused = inner.reused;
+        pixels = inner.pixels;
+        if (inner.blended) {
+            image.Isolate(before);
+        }
+        for (int i = before; i < image.paths.Count; i++) {
+            // The bounding box of the element is that of its width and height
+            image.paths[i].outside = true;
+        }
+    }
+
+    // Returns the width and the height of an image element: as given, one of them in
+    // proportion to the other when it is not, or those of the picture. Returns
+    // false for none. A picture of no size has that of the element.
+    private static bool PictureSize(SVGState state, Dictionary<String, String> attributes,
+            ref double across, ref double down, out double w, out double h) {
+        String width = GivenLength(Attribute(attributes, "width"));
+        String height = GivenLength(Attribute(attributes, "height"));
+        w = state.ViewportLength(width, state.viewport[0], -1.0);
+        h = state.ViewportLength(height, state.viewport[1], -1.0);
+        if (!(across > 0.0 && down > 0.0)) {
+            bool given = w > 0.0 && h > 0.0;
+            across = given ? w : 300.0;
+            down = given ? h : 150.0;
+        }
+        if (width.Length == 0) {
+            w = (height.Length > 0) ? h*across/down : across;
+        }
+        if (height.Length == 0) {
+            h = w*down/across;
+        }
+        return w > 0.0 && h > 0.0;
     }
 
     // Returns the length, or "" for auto, as for none.
@@ -234,7 +434,9 @@ public partial class SVGImage {
         value = SVGState.Trim(value);
         return value.Equals("auto") ? "" : value;
     }
+}
 
+public partial class SVGImage {
     // Draws the picture of an image element. A PDF/A-1 file cannot hold one with
     // transparency, as it cannot an Image.
     private void DrawPicture(SVGPath path, Page page) {
@@ -245,7 +447,7 @@ public partial class SVGImage {
             (float) ((double) page.height - (double) y - m[3] - m[5]),
         };
         foreach (float v in matrix) {
-            if (!FastFloat.IsWritable(v)) {
+            if (!page.CanHold(v)) {
                 return;
             }
         }
@@ -257,7 +459,7 @@ public partial class SVGImage {
             return;
         }
         page.SaveGraphicsState();
-        Clip(path, page);
+        Clip(path.clips, page);
         if (path.fillAlpha < 1f && !page.pdf.IsPDFA1()) {
             GraphicsState gs = new GraphicsState();
             gs.SetAlphaNonStroking(path.fillAlpha);

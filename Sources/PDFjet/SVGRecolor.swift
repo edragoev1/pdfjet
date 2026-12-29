@@ -8,7 +8,7 @@ import Foundation
 
 /// What a step of a filter does to the colors: the first three rows of its
 /// matrix, or, of functions that are not straight lines, a table of each channel.
-final class SVGColorStep {
+final class SVGColorStep: Sendable {
     let matrix: [Double]
     let tables: [[UInt8]]?      // Of the red, the green and the blue, or nil
     let linear: Bool
@@ -30,6 +30,31 @@ final class SVGColorStep {
         self.tables = tables
         self.linear = linear
     }
+
+    // One of tables alone.
+    private init(tables: [[UInt8]]) {
+        self.matrix = SVGFilter.alphaMatrix(1.0)
+        self.tables = tables
+        self.linear = false
+    }
+
+    // One that makes all colors the one.
+    init(flat color: Int32) {
+        var matrix = [Double](repeating: 0.0, count: 20)
+        matrix[4] = Double(color >> 16 & 0xFF) / 255.0
+        matrix[9] = Double(color >> 8 & 0xFF) / 255.0
+        matrix[14] = Double(color & 0xFF) / 255.0
+        matrix[18] = 1.0
+        self.matrix = matrix
+        self.tables = nil
+        self.linear = false
+    }
+
+    // The step that takes the colors of sRGB to linear RGB.
+    static let toLinear: [SVGColorStep] = {
+        let table = SVGFilter.linearized.map { UInt8(($0 + 128) / 257) }
+        return [SVGColorStep(tables: [table, table, table])]
+    }()
 
     // Returns the channel of sRGB, 0 to 255, from 0 to 1, in linear RGB or as it
     // is.
@@ -98,7 +123,7 @@ final class SVGColorStep {
 
     // Returns the matrix that turns the hues, by degrees.
     static func hueRotation(_ degrees: Double) -> [Double] {
-        let angle = degrees.truncatingRemainder(dividingBy: 360.0) * SVGImage.radiansPerDegree
+        let angle = degrees.truncatingRemainder(dividingBy: 360.0) * SVGReader.radiansPerDegree
         let c = cos(angle)
         let s = sin(angle)
         func at(_ base: Double, _ cosine: Double, _ sine: Double) -> Double {
@@ -192,7 +217,7 @@ final class SVGColorStep {
     // line makes of each value of a channel, or nil for another.
     private static func transferTable(_ node: PDFjetXMLNode, _ linear: Bool) -> [UInt8]? {
         func number(_ name: String, _ given: Double) -> Double {
-            guard let value = SVGState.parseDouble(SVGState.trimSpace(SVGImage.short(node.getAttribute(name) ?? ""))),
+            guard let value = SVGState.parseDouble(SVGState.trimSpace(SVGReader.short(node.getAttribute(name) ?? ""))),
                     abs(value) <= 1e6 else {
                 return given
             }
@@ -207,7 +232,7 @@ final class SVGColorStep {
             let offset = number("offset", 0.0)
             function = { amplitude*pow($0, exponent) + offset }
         case "table", "discrete":
-            guard let v = SVGState.parseNumbers(SVGImage.short(node.getAttribute("tableValues") ?? "")),
+            guard let v = SVGState.parseNumbers(SVGReader.short(node.getAttribute("tableValues") ?? "")),
                     !v.isEmpty, kind != "table" || v.count != 2 else {
                 return nil
             }
@@ -371,6 +396,9 @@ final class SVGRecoloring {
             one.strokeGradient = run.strokeGradient.map(gradient)
             one.fillPattern = pattern(run.fillPattern)
             one.strokePattern = pattern(run.strokePattern)
+            for i in one.lines.indices {
+                one.lines[i].fill = color(one.lines[i].fill)
+            }
             made[ObjectIdentifier(run)] = one
             return one
         }
@@ -547,7 +575,7 @@ final class SVGRecoloring {
     // Returns the pixels of a PNG of 16 bits, or of red, green and blue, or of a
     // BMP, in the new colors, and gives the copy the alpha of its transparent color,
     // or returns nil for data that cannot be read.
-    private func pixels(_ data: ImageData, _ copied: inout ImageData) -> [UInt8]? {
+    func pixels(_ data: ImageData, _ copied: inout ImageData) -> [UInt8]? {
         let w = data.pixelWidth
         let h = data.pixelHeight
         image.filterWork += Int64(w)*Int64(h)*8*Int64(steps.count)

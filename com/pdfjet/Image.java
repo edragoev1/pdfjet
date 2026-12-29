@@ -46,6 +46,8 @@ final public class Image implements Drawable {
     private int orientation = 0;
     // True for a CMYK JPEG that Adobe software wrote, with its inks inverted.
     private boolean invertedInks = false;
+    // Its pixels are mixed when it is drawn larger, which PDF/A does not allow.
+    private boolean interpolated = false;
     // The /Mask of the transparent color of a grayscale or truecolor PNG, or
     // null.
     private int[] colorKeyMask;
@@ -145,6 +147,7 @@ final public class Image implements Drawable {
         decodeColors = d.decodeColors;
         palette = d.palette;
         invertedInks = d.invertedInks;
+        interpolated = d.interpolated;
         recolor = d.recolor;
         if (d.colorSpace != null) {
             add(pdf, objects, d.data, d.alpha, d.imageType, d.colorSpace, d.bitsPerComponent);
@@ -775,6 +778,14 @@ final public class Image implements Drawable {
         return (degrees == 90 || degrees == 270) ? this.w : this.h;
     }
 
+    // Asks for a picture that is smooth when it is drawn larger. On a page of a
+    // PDF that was read, which may be a PDF/A, none is.
+    private void appendInterpolate(PDF pdf) throws Exception {
+        if (interpolated && !pdf.isPDFA()) {
+            pdf.append("/Interpolate true\n");
+        }
+    }
+
     private void addSoftMask(
             PDF pdf,
             byte[] data,
@@ -797,6 +808,7 @@ final public class Image implements Drawable {
         pdf.append("/BitsPerComponent ");
         pdf.append(bitsPerComponent);
         pdf.append('\n');
+        appendInterpolate(pdf);
 
         byte[] buf = data;
         if (pdf.encryption != null) {
@@ -881,6 +893,7 @@ final public class Image implements Drawable {
         pdf.append("/BitsPerComponent ");
         pdf.append(bitsPerComponent);
         pdf.append('\n');
+        appendInterpolate(pdf);
         if (colorSpace.equals("DeviceCMYK") && invertedInks) {
             // Adobe software, Photoshop among them, stores the inks inverted.
             pdf.append("/Decode [1.0 0.0 1.0 0.0 1.0 0.0 1.0 0.0]\n");
@@ -993,6 +1006,10 @@ final public class Image implements Drawable {
         obj.dict.add("/XObject");
         obj.dict.add("/Subtype");
         obj.dict.add("/Image");
+        if (interpolated) {
+            obj.dict.add("/Interpolate");
+            obj.dict.add("true");
+        }
         if (imageType == ImageType.JPG) {
             obj.dict.add("/Filter");
             obj.dict.add("/DCTDecode");

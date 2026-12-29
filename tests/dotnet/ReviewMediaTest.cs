@@ -464,7 +464,7 @@ public class ReviewMediaTest {
         SVGImage image = new SVGImage(new MemoryStream(Encoding.UTF8.GetBytes(svg)));
         image.SetLocation(0f, 0f);
         image.DrawOn(page);
-        return SVGImageTest.WithoutMiterLimit(TestSupport.Content(page));
+        return SVGImageTest.WithoutMiterLimit(SVGImageTest.WithoutTheCut(TestSupport.Content(page)));
     }
 
     private static string Repeat(string text, int count) {
@@ -577,8 +577,7 @@ public class ReviewMediaTest {
         // the path is stroked once, and filled with every subpath in place.
         string content = DrawSVG("<svg width=\"100\" height=\"100\">"
                 + "<path d=\"M10 10 L50 10 L50 50 Z L 90 90\" fill=\"red\" stroke=\"black\"/></svg>");
-        Assert.Equal("1 0 0 rg\n10 782 m\n50 782 l\n50 742 l\n10 782 m\n90 702 l\nf\n"
-                + "0 0 0 RG\n1 w\n10 782 m\n50 782 l\n50 742 l\nh\n10 782 m\n90 702 l\nS\n", content);
+        Assert.Equal("1 0 0 rg\n0 0 0 RG\n1 w\n10 782 m\n50 782 l\n50 742 l\nh\n10 782 m\n90 702 l\nB\n", content);
     }
 
     private static void WriteChunk(MemoryStream ms, string type, byte[] data) {

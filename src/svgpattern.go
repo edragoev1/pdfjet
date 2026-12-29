@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/edragoev1/pdfjet/v9/src/internal/fastfloat"
 	"github.com/edragoev1/pdfjet/v9/src/xmlparser"
 )
 
@@ -28,6 +27,7 @@ type svgPattern struct {
 	contentInBox bool // patternContentUnits="objectBoundingBox"
 	x, y, w, h   string
 	transform    [6]float64
+	origin       string    // Its transform-origin, or ""
 	viewBox      []float64 // Or nil
 	aspect       string
 }
@@ -64,16 +64,17 @@ type svgPatternFill struct {
 
 // svgMinTile is the least width and height of a tile that is drawn, in points:
 // a page of smaller ones would have a viewer draw hundreds of millions.
-const svgMinTile = 0.1
+const svgMinTile = 0.0999999999 // Not 0.1, which the last bit of a sine would decide on
 
 // readPatterns reads the patterns of the file, by their ids: each with the
 // attributes it does not have, and the children when it has none, of the
 // patterns its href names, up to ten of them, which may go round in a circle.
 // A pattern of no children is none, and is left out.
-func (r *svgReader) readPatterns() map[string]*svgPattern {
+func (r *svgReader) readPatterns() (map[string]*svgPattern, error) {
 	patterns := make(map[string]*svgPattern)
-	transforms := make(map[*xmlparser.XMLNode][6]float64)
+	transforms := make(map[*xmlparser.XMLNode]*[6]float64)
 	boxes := make(map[*xmlparser.XMLNode][]float64)
+	links := make(svgLinks)
 	for id, node := range r.ids {
 		if node.LocalName() != "pattern" {
 			continue
@@ -83,19 +84,19 @@ func (r *svgReader) readPatterns() map[string]*svgPattern {
 		haveTransform, haveBox := false, false
 		chain := node
 		for i := 0; i < 10 && chain != nil && chain.LocalName() == "pattern"; i++ {
+			link := links.of(chain, r.ids)
 			for _, name := range []string{"x", "y", "width", "height", "patternUnits", "patternContentUnits",
 				"preserveAspectRatio"} {
 				if _, found := given[name]; !found {
-					if value, ok := chain.Attribute(name); ok {
+					if value, ok := link.values[name]; ok {
 						given[name] = svgShort(value)
 					}
 				}
 			}
-			if value, ok := chain.Attribute("patternTransform"); ok && !haveTransform {
-				p.transform = svgTransformOf(transforms, chain, value)
-				haveTransform = true
+			if value, ok := link.values["patternTransform"]; ok && !haveTransform {
+				p.transform, haveTransform = svgTransformOf(transforms, chain, value)
 			}
-			if value, ok := chain.Attribute("viewBox"); ok && !haveBox {
+			if value, ok := link.values["viewBox"]; ok && !haveBox {
 				box, read := boxes[chain]
 				if !read {
 					if numbers, err := parseSVGNumbers(value); err == nil && len(numbers) == 4 {
@@ -109,7 +110,7 @@ func (r *svgReader) readPatterns() map[string]*svgPattern {
 			if p.node == nil && len(chain.Children()) > 0 {
 				p.node = chain
 			}
-			chain = r.ids[svgHref(chain)]
+			chain = link.next
 		}
 		if p.node == nil {
 			continue
@@ -118,24 +119,34 @@ func (r *svgReader) readPatterns() map[string]*svgPattern {
 		p.userSpace = strings.TrimSpace(given["patternUnits"]) == "userSpaceOnUse"
 		p.contentInBox = strings.TrimSpace(given["patternContentUnits"]) == "objectBoundingBox"
 		p.aspect = given["preserveAspectRatio"]
+		if p.transform != svgIdentity {
+			properties, err := r.properties(node, "transform-origin")
+			if err != nil {
+				return nil, err
+			}
+			p.origin = svgShort(properties["transform-origin"])
+		}
 		patterns[id] = p
 	}
-	return patterns
+	return patterns, nil
 }
 
-// svgTransformOf returns the transform of a gradient or a pattern element, read
+// svgTransformOf returns the transform of a gradient or a pattern element, or false
+// for none or for one that is an error, which leaves it to the one it names, read
 // once however many of them take it by href: N of them that name one of N
 // transforms were N x N read, 20 s for 416 KB.
-func svgTransformOf(read map[*xmlparser.XMLNode][6]float64, node *xmlparser.XMLNode, value string) [6]float64 {
+func svgTransformOf(read map[*xmlparser.XMLNode]*[6]float64, node *xmlparser.XMLNode, value string) ([6]float64, bool) {
 	m, found := read[node]
 	if !found {
-		var ok bool
-		if m, ok = parseSVGTransform(value); !ok {
-			m = svgIdentity
+		if given, ok := parseSVGTransform(value, nil); ok && strings.TrimSpace(value) != "" {
+			m = &given
 		}
 		read[node] = m
 	}
-	return m
+	if m == nil {
+		return svgIdentity, false
+	}
+	return *m, true
 }
 
 // svgShort returns the value of an attribute that is a number or a word or two,
@@ -177,7 +188,13 @@ func (p *svgPattern) fill(matrix [6]float64, viewport [2]float64, operations []*
 		return nil, false
 	}
 	// The content starts at the corner of the tile, whatever its x and y
-	m := svgMultiply(svgMultiply(matrix, p.transform), [6]float64{1, 0, 0, 1, x, y})
+	transform := p.transform
+	if p.origin != "" {
+		moved := newSVGState()
+		moved.viewport, moved.transform, moved.origin = viewport, p.transform, p.origin
+		transform = moved.transformed()
+	}
+	m := svgMultiply(svgMultiply(matrix, transform), [6]float64{1, 0, 0, 1, x, y})
 	f.cell = [4]float64{0, 0, w, h}
 	if p.viewBox != nil {
 		if !(p.viewBox[2] > 0.0 && p.viewBox[3] > 0.0) {
@@ -205,7 +222,11 @@ func (f *svgPatternFill) scale() float64 {
 
 // patternFill returns how a shape is filled with the pattern, or nil when it is
 // not drawn with it, as one that is being drawn is not in itself.
-func (r *svgReader) patternFill(p *svgPattern, state *svgState, operations []*svgPathOp) (*svgPatternFill, error) {
+func (r *svgReader) patternFill(p *svgPattern, state *svgState, context *svgContext, operations []*svgPathOp) (
+	*svgPatternFill, error) {
+	if context != nil && context.box != nil {
+		state, operations = context.state, context.box
+	}
 	if r.reusing[p.node] || r.drawing[p.node] {
 		return nil, nil
 	}
@@ -263,6 +284,7 @@ func (r *svgReader) readTile(p *svgPattern, size float64, viewport [2]float64, s
 // Such an element is not displayed, and is itself neither moved, faded, clipped
 // nor masked, as a browser has it.
 func (r *svgReader) stateOf(node *xmlparser.XMLNode, state *svgState) (svgState, map[string]string, error) {
+	defer r.rules.setCopied(r.rules.setCopied(nil))
 	base := newSVGState()
 	base.paints = state.paints
 	base.gradients = state.gradients
@@ -294,6 +316,7 @@ func (r *svgReader) stateOf(node *xmlparser.XMLNode, state *svgState) (svgState,
 // drawApart returns what the children of the element draw in the state, which
 // is not added to the image.
 func (r *svgReader) drawApart(node *xmlparser.XMLNode, state svgState) ([]*svgPath, error) {
+	defer r.rules.setCopied(r.rules.setCopied(nil))
 	image := r.image
 	before := len(image.paths)
 	outer := r.blended
@@ -347,7 +370,7 @@ func (image *SVGImage) paintPattern(f *svgPatternFill, page *Page, stroke bool, 
 	bbox := []float32{float32(x), float32(y), float32(x + w), float32(y + h)}
 	steps := []float32{float32(w), float32(h)}
 	for _, v := range slices.Concat(matrix, bbox, steps) {
-		if !fastfloat.IsWritable(v) {
+		if !page.canHold(v) {
 			return
 		}
 	}
@@ -361,13 +384,17 @@ func (image *SVGImage) paintPattern(f *svgPatternFill, page *Page, stroke bool, 
 		if len(image.switches) > 0 {
 			paths = svgChosen(paths)
 		}
-		inTile := image.inTile
-		image.inTile = true
+		inTile, outer := image.inTile, image.outerClips
+		image.inTile, image.outerClips = true, 0
 		tileBox, _ := image.formBox(page)
 		page.beginForm()
+		if !page.pdf.isPDFA1() {
+			// The opacity of the shape is that of the tiling, not of the tile too
+			page.SetGraphicsState(NewGraphicsState())
+		}
 		image.drawPaths(paths, page)
 		content = page.endForm(tileBox, "")
-		image.inTile = inTile
+		image.inTile, image.outerClips = inTile, outer
 		image.drawnTiles[f.tile] = content
 	}
 	page.beginForm()

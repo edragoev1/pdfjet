@@ -310,7 +310,7 @@ class SVGRecolor {
 
     // Returns the paths in the new colors. The shapes, the clip paths and the
     // masks are those of the paths.
-    private List<SVGPath> paths(List<SVGPath> paths) {
+    List<SVGPath> paths(List<SVGPath> paths) {
         if (paths.isEmpty()) {
             return paths;
         }
@@ -379,6 +379,10 @@ class SVGRecolor {
                 one.strokeGradient = gradient(run.strokeGradient);
                 one.fillPattern = pattern(run.fillPattern);
                 one.strokePattern = pattern(run.strokePattern);
+                one.lines = SVGText.Line.copyOf(run.lines);
+                for (SVGText.Line line : one.lines) {
+                    line.fill = color(line.fill);
+                }
                 made.put(run, one);
             }
             result.add(one);
@@ -544,6 +548,18 @@ class SVGRecolor {
     // BMP, with its pixels in the new colors, and with the alpha of its
     // transparent color, or null for data that cannot be read.
     private ImageData pixels(ImageData data) {
+        byte[][] alpha = {null};
+        byte[] pixels = pixels(data, alpha);
+        if (pixels == null) {
+            return null;
+        }
+        return data.withPixels(SVGRaster.deflated(pixels),
+                (alpha[0] != null) ? SVGRaster.deflated(alpha[0]) : data.alpha);
+    }
+
+    // Returns the red, the green and the blue of each pixel, and sets madeAlpha to the
+    // alpha of a picture with a transparent color.
+    byte[] pixels(ImageData data, byte[][] madeAlpha) {
         int w = data.pixelWidth;
         int h = data.pixelHeight;
         image.filterWork += (long) w*(long) h*8*steps.size();
@@ -600,6 +616,7 @@ class SVGRecolor {
                 }
             }
         }
-        return data.withPixels(SVGRaster.deflated(pixels), (alpha != null) ? SVGRaster.deflated(alpha) : data.alpha);
+        madeAlpha[0] = alpha;
+        return pixels;
     }
 }   // End of SVGRecolor.java

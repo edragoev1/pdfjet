@@ -26,6 +26,11 @@ type svgPath struct {
 	strokeAlpha float32
 	dashArray   []float32 // The dashes and the gaps, in the space of the svg element; nil is solid
 	dashOffset  float32
+	nonScaling  bool             // The stroke width is that of the image, whatever the viewBox
+	pen         *[4]float64      // The pen of the stroke, or nil for a round one: see svgStrokePen
+	outside     bool             // In a marker, and not in the bounding box of its element
+	knocks      bool             // Faded with its stroke over its fill, as one
+	maskLinear  bool             // The luminance of its mask is that of linear RGB
 	strokeFirst bool             // paint-order: the stroke drawn before the fill
 	clips       []*svgPath       // The clip paths it is drawn inside, all of them
 	choices     []svgChoice      // The children of the switches it is in
@@ -46,6 +51,8 @@ type svgPath struct {
 	opacity   float32
 	mask      []*svgPath
 	maskAlpha bool
+	// Of a mask that is a clip path, the union of its shapes, for PDF/A-1
+	flat *svgPath
 	// How it is mixed with what is under it, or "" for painted over it
 	blend    blendmode.BlendMode
 	isolated bool              // A group in which something is blended, with what is in the group alone

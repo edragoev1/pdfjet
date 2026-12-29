@@ -66,9 +66,9 @@ class SVGFilterTest {
 
     // Returns the alpha, 0 to 255, of the picture at the point of the image, and
     // its color there.
-    private static int[] at(SVGPicture picture, double x, double y) throws Exception {
+    static int[] at(SVGPicture picture, double x, double y) throws Exception {
         assertNotNull(picture);
-        double[] inverse = SVGRaster.inverse(picture.matrix);
+        double[] inverse = SVGRaster.finiteInverse(picture.matrix);
         ImageData data = picture.data;
         int column = (int) Math.floor((inverse[0]*x + inverse[2]*y + inverse[4])*data.pixelWidth);
         int row = (int) Math.floor((inverse[1]*x + inverse[3]*y + inverse[5])*data.pixelHeight);
@@ -150,7 +150,8 @@ class SVGFilterTest {
 
     @Test
     void theStepsOfAnExportedShadowAreOne() throws Exception {
-        String filter = "<filter id='f' x='0' y='0' width='300' height='300' filterUnits='userSpaceOnUse'>"
+        String filter = "<filter id='f' x='0' y='0' width='300' height='300' filterUnits='userSpaceOnUse'"
+                + " color-interpolation-filters='sRGB'>"
                 + "<feFlood flood-opacity='0' result='bg'/><feColorMatrix in='SourceAlpha' values='0 0 0 0 0 0 0 0 0 0 "
                 + "0 0 0 0 0 0 0 0 127 0' result='hard'/><feOffset dy='20'/><feGaussianBlur stdDeviation='4'/>"
                 + "<feComposite in2='hard' operator='out'/>"
@@ -180,7 +181,8 @@ class SVGFilterTest {
 
     @Test
     void anInnerShadowIsCutByTheElement() throws Exception {
-        String svg = "<filter id='f'><feOffset in='SourceAlpha' dx='8'/><feGaussianBlur stdDeviation='3'/>"
+        String svg = "<filter id='f' color-interpolation-filters='sRGB'>"
+                + "<feOffset in='SourceAlpha' dx='8'/><feGaussianBlur stdDeviation='3'/>"
                 + "<feComposite in2='SourceAlpha' operator='arithmetic' k2='-1' k3='1'/>"
                 + "<feColorMatrix values='0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 1 0'/><feBlend in2='SourceGraphic'/>"
                 + "</filter><rect x='50' y='50' width='60' height='40' fill='red' filter='url(#f)'/>";
@@ -210,11 +212,8 @@ class SVGFilterTest {
         String rect = "<rect x='50' y='50' width='60' height='40' fill='red' filter='url(#f)'/>";
         String plain = filterPDF(rect, Compliance.PDF_1_7)[0];
         for (String filter : new String[] {
-                "", "<filter id='f'/>", "<filter id='f'><feTurbulence/></filter>",
-                "<filter id='f'><feTurbulence/><feDisplacementMap in='SourceGraphic' in2='t'/></filter>",
-                "<filter id='f'><feColorMatrix type='luminanceToAlpha' values='0'/></filter>",
+                "",
                 "<filter id='f'><feOffset/><feGaussianBlur stdDeviation='0'/></filter>",
-                "<filter id='f' width='0'><feGaussianBlur stdDeviation='3'/></filter>",
                 "<filter id='f'>" + repeat("<feGaussianBlur stdDeviation='3'/>", 65) + "</filter>"}) {
             String content = filterPDF(filter + rect, Compliance.PDF_1_7)[0];
             // An image with a filter is cut off at its edge
@@ -244,10 +243,10 @@ class SVGFilterTest {
 
     @Test
     void ofAStrokeAGradientAndAPicture() throws Exception {
-        String filter = "<filter id='f' x='-1' y='-1' width='3' height='3'>"
+        String filter = "<filter id='f' x='-1' y='-1' width='3' height='3' color-interpolation-filters='sRGB'>"
                 + "<feDropShadow dx='0' dy='0' stdDeviation='2'/></filter>";
-        // A box of no height, so the filter is not drawn
-        parts(1, filter + "<path d='M40 60 H140' stroke='red' stroke-width='20' stroke-dasharray='40 20' "
+        // A box of no height, and so nothing of it is in the filter
+        parts(0, filter + "<path d='M40 60 H140' stroke='red' stroke-width='20' stroke-dasharray='40 20' "
                 + "filter='url(#f)'/>");
         SVGPicture picture = parts(filter + "<path d='M40 60 H140 V100' stroke='red' fill='none' stroke-width='20' "
                 + "stroke-dasharray='40 20' filter='url(#f)'/>").get(0).picture;
@@ -347,7 +346,8 @@ class SVGFilterTest {
     @Test
     void filtersInFiltersDrawWhatTheyHoldOnce() throws Exception {
         String in = repeat("<g filter='url(#f)'>", 40) + "<rect width='9' height='9'/>" + repeat("</g>", 40);
-        assertEquals(40, forms(filterPDF("<filter id='f' x='-9' y='-9' width='19' height='19'>"
+        assertEquals(40, forms(filterPDF("<filter id='f' x='-9' y='-9' width='19' height='19'"
+                + " color-interpolation-filters='sRGB'>"
                 + "<feDropShadow dx='1' dy='1' stdDeviation='0'/></filter>" + in, Compliance.PDF_1_7)[1]).size());
         // Nor twice in PDF/A-1
         String content = filterPDF("<filter id='f'><feMerge><feMergeNode in='SourceGraphic'/>"

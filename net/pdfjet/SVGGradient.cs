@@ -89,6 +89,7 @@ internal class SVGGradient {
     // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
     internal Dictionary<String, String> geometry = new Dictionary<String, String>();
     internal double[] transform = SVGState.IDENTITY;
+    internal String origin = "";        // Its transform-origin, or ""
     internal int spread = SPREAD_PAD;
     internal List<SVGStop> stops = null;
 
@@ -126,9 +127,13 @@ internal class SVGGradient {
     // spent is the number of pieces of the shadings of the image so far, which
     // the fill adds its own to.
     //
+    // The context is what the gradient is of when it is not the shape itself,
+    // whose bounding box and user space it is then in, or null.
+    //
     // reach is how far from the shape is drawn, in its user space, for a
     // stroke: a reflected or repeated gradient goes as far.
-    internal SVGGradientFill Fill(SVGState state, List<PathOp> operations, double reach, ref int spent) {
+    internal SVGGradientFill Fill(
+            SVGState state, SVGContext context, List<PathOp> operations, double reach, ref int spent) {
         SVGGradientFill f = new SVGGradientFill();
         f.alpha = stops[0].opacity;
         double sum = 0.0;
@@ -159,19 +164,37 @@ internal class SVGGradient {
         double[] m = state.matrix;
         double w = state.viewport[0];
         double h = state.viewport[1];
+        List<PathOp> around = operations;
+        if (context != null && context.box != null) {
+            m = context.state.matrix;
+            around = context.box;
+            w = context.state.viewport[0];
+            h = context.state.viewport[1];
+        }
         if (!userSpace) {
             double bx0;
             double by0;
             double bx1;
             double by1;
-            if (!Bounds(operations, out bx0, out by0, out bx1, out by1) || bx1 - bx0 <= 0.0 || by1 - by0 <= 0.0) {
-                return null;
+            if (!Bounds(around, out bx0, out by0, out bx1, out by1) || bx1 - bx0 <= 0.0 || by1 - by0 <= 0.0) {
+                f.solid = true;
+                f.color = last.color;
+                f.alpha = 0.0;      // Nothing is drawn with it
+                return f;
             }
             m = SVGState.Multiply(m, new double[] {bx1 - bx0, 0.0, 0.0, by1 - by0, bx0, by0});
             w = 1.0;
             h = 1.0;
         }
-        m = SVGState.Multiply(m, transform);
+        if (origin.Length == 0) {
+            m = SVGState.Multiply(m, transform);
+        } else {
+            SVGState shifted = state.Copy();
+            shifted.viewport = new double[] {w, h};
+            shifted.transform = transform;
+            shifted.origin = origin;
+            m = SVGState.Multiply(m, shifted.Transformed());
+        }
         if (m[0]*m[3] - m[1]*m[2] == 0.0) {
             return null;
         }
@@ -202,9 +225,13 @@ internal class SVGGradient {
             if (r <= 0.0) {
                 f.solid = true;
                 f.color = last.color;
+                f.alpha = last.opacity;
                 return f;
             }
-            fr = Math.Max(0.0, Math.Min(fr, r));
+            fr = Math.Max(0.0, fr);
+            if (fr == r && fx == cx && fy == cy) {
+                r = r*1.0001;       // An edge between the first color and the last
+            }
             // A repeat to the farthest point, when the focal circle is inside the
             // last one, so that the circles grow faster than they move
             double moved = Hypot(cx - fx, cy - fy);
@@ -212,7 +239,7 @@ internal class SVGGradient {
             if (points != null && grows > moved) {
                 double far = 0.0;
                 foreach (double[] p in points) {
-                    far = Math.Max(far, Hypot(p[0] - fx, p[1] - fy));
+                    far = SVGBox.Most(far, Hypot(p[0] - fx, p[1] - fy));
                 }
                 t1 = Math.Max(1.0, Math.Ceiling((far + fr)/(grows - moved)));
             }
@@ -231,15 +258,25 @@ internal class SVGGradient {
             if (length == 0.0) {
                 f.solid = true;
                 f.color = last.color;
+                f.alpha = last.opacity;
                 return f;
             }
-            if (points != null) {
+            if (points == null) {
+                // A stop with another at the same end is what is before it, or past it
+                int n = stops.Count;
+                if (n > 1 && stops[0].offset == 0.0 && stops[1].offset == 0.0) {
+                    t0 = -1.0;
+                }
+                if (n > 1 && stops[n - 1].offset == 1.0 && stops[n - 2].offset == 1.0) {
+                    t1 = 2.0;
+                }
+            } else {
                 double lo = double.PositiveInfinity;
                 double hi = double.NegativeInfinity;
                 foreach (double[] p in points) {
                     double t = ((p[0] - x1)*dx + (p[1] - y1)*dy) / length;
-                    lo = Math.Min(lo, t);
-                    hi = Math.Max(hi, t);
+                    lo = SVGBox.Least(lo, t);
+                    hi = SVGBox.Most(hi, t);
                 }
                 t0 = Math.Min(0.0, Math.Floor(lo));
                 t1 = Math.Max(1.0, Math.Ceiling(hi));
@@ -247,15 +284,44 @@ internal class SVGGradient {
             f.coords = new double[] {x1, y1, x2, y2};
             coords = new double[] {x1 + t0*dx, y1 + t0*dy, x1 + t1*dx, y1 + t1*dy};
         }
+        // A matrix that moves far, as that of a drawing program does, moves less
+        // from the point that it takes to the corner of the image: PDF/A-1 has
+        // numbers up to 32767
+        if (SVGBox.Most(Math.Abs(m[4]), Math.Abs(m[5])) > 1000.0
+                && SVGBox.Most(Math.Abs(inverse[4]), Math.Abs(inverse[5])) < 1e9) {
+            m[4] = 0.0;
+            m[5] = 0.0;
+            foreach (double[] ends in new double[][] {coords, f.coords}) {
+                int second = ends.Length / 2;
+                ends[0] -= inverse[4];
+                ends[1] -= inverse[5];
+                ends[second] -= inverse[4];
+                ends[second + 1] -= inverse[5];
+            }
+        }
+        // Coordinates a PDF cannot hold are smaller ones, and the matrix larger
+        double largest = 0.0;
+        foreach (double value in coords) {
+            largest = SVGBox.Most(largest, Math.Abs(value));
+        }
+        if (largest > 32000.0) {    // In PDF/A-1 too
+            double factor = largest / 1000.0;
+            foreach (double[] ends in new double[][] {coords, f.coords}) {
+                for (int i = 0; i < ends.Length; i++) {
+                    ends[i] /= factor;
+                }
+            }
+            m = SVGState.Multiply(m, new double[] {factor, 0.0, 0.0, factor, 0.0, 0.0});
+        }
         double pieces = (t1 - t0)*(double) (stops.Count + 1);
         if (t1 - t0 > MAX_GRADIENT_COPIES || !(pieces <= MAX_SHADING_PIECES)) {
-            return PaddedFill(state, operations, ref spent);
+            return PaddedFill(state, context, operations, ref spent);
         }
         if (!same) {
             pieces = pieces*2.0;    // The mask, as many pieces again
         }
         if (spread != SPREAD_PAD && (double) spent + pieces > MAX_IMAGE_COPYING) {
-            return PaddedFill(state, operations, ref spent);
+            return PaddedFill(state, context, operations, ref spent);
         }
         if ((double) spent + pieces > MAX_IMAGE_PIECES) {
             return null;
@@ -301,10 +367,43 @@ internal class SVGGradient {
 
     // Fill for a gradient whose reflections or repeats would be too many to
     // draw: it is drawn padded instead.
-    private SVGGradientFill PaddedFill(SVGState state, List<PathOp> operations, ref int spent) {
+    private SVGGradientFill PaddedFill(
+            SVGState state, SVGContext context, List<PathOp> operations, ref int spent) {
         SVGGradient padded = (SVGGradient) MemberwiseClone();
         padded.spread = SPREAD_PAD;
-        return padded.Fill(state, operations, 0.0, ref spent);
+        return padded.Fill(state, context, operations, 0.0, ref spent);
+    }
+
+    // How many pieces each part of a gradient in linear RGB is drawn in, as a
+    // PDF mixes its colors in sRGB.
+    internal const int LINEAR_STEPS = 16;
+
+    // Returns the stops with those between them that mix their colors in linear
+    // RGB.
+    internal static List<SVGStop> LinearStops(List<SVGStop> stops) {
+        int steps = Math.Min(LINEAR_STEPS, Math.Max(1, MAX_STOPS/stops.Count));
+        List<SVGStop> all = new List<SVGStop>(stops.Count*steps);
+        for (int i = 0; i < stops.Count; i++) {
+            SVGStop stop = stops[i];
+            if (i > 0 && stop.offset > stops[i - 1].offset && stop.color != stops[i - 1].color) {
+                SVGStop from = stops[i - 1];
+                for (int k = 1; k < steps; k++) {
+                    double part = (double) k / (double) steps;
+                    SVGStop mixed = new SVGStop();
+                    mixed.color = 0;
+                    mixed.offset = from.offset + part*(stop.offset - from.offset);
+                    mixed.opacity = from.opacity + part*(stop.opacity - from.opacity);
+                    for (int shift = 16; shift >= 0; shift -= 8) {
+                        double a = SVGColorStep.Channel(from.color >> shift & 0xFF, true);
+                        double b = SVGColorStep.Channel(stop.color >> shift & 0xFF, true);
+                        mixed.color = mixed.color << 8 | SVGColorStep.ChannelOf(a + part*(b - a), true);
+                    }
+                    all.Add(mixed);
+                }
+            }
+            all.Add(stop);
+        }
+        return all;
     }
 
     // A piece of the function of a shading: from where to where, and the
@@ -332,6 +431,11 @@ internal class SVGGradient {
     internal String ShadingDictionary(double[] coords, double t0, double t1, bool opacity) {
         List<Piece> pieces = new List<Piece>();
         for (double k = t0; k < t1; k++) {
+            if (spread == SPREAD_PAD && k != 0.0) {
+                SVGStop stop = (k > 0.0) ? stops[stops.Count - 1] : stops[0];
+                pieces.Add(new Piece(k, k + 1.0, stop, stop));
+                continue;
+            }
             bool reflected = spread == SPREAD_REFLECT && ((long) Math.Abs(k)) % 2 == 1;
             // The stops, from 0 to 1, the first color before the first stop and the
             // last one after the last
@@ -451,10 +555,10 @@ internal class SVGGradient {
         double py = 0.0;
         foreach (PathOp op in operations) {
             if (op.cmd == 'M' || op.cmd == 'L') {
-                x0 = Math.Min(x0, (double) op.x);
-                y0 = Math.Min(y0, (double) op.y);
-                x1 = Math.Max(x1, (double) op.x);
-                y1 = Math.Max(y1, (double) op.y);
+                x0 = SVGBox.Least(x0, (double) op.x);
+                y0 = SVGBox.Least(y0, (double) op.y);
+                x1 = SVGBox.Most(x1, (double) op.x);
+                y1 = SVGBox.Most(y1, (double) op.y);
             } else if (op.cmd == 'C') {
                 double ax;
                 double bx;
@@ -462,14 +566,14 @@ internal class SVGGradient {
                 double by;
                 CubicReach(px, (double) op.x1, (double) op.x2, (double) op.x, out ax, out bx);
                 CubicReach(py, (double) op.y1, (double) op.y2, (double) op.y, out ay, out by);
-                x0 = Math.Min(x0, ax);
-                y0 = Math.Min(y0, ay);
-                x1 = Math.Max(x1, ax);
-                y1 = Math.Max(y1, ay);
-                x0 = Math.Min(x0, bx);
-                y0 = Math.Min(y0, by);
-                x1 = Math.Max(x1, bx);
-                y1 = Math.Max(y1, by);
+                x0 = SVGBox.Least(x0, ax);
+                y0 = SVGBox.Least(y0, ay);
+                x1 = SVGBox.Most(x1, ax);
+                y1 = SVGBox.Most(y1, ay);
+                x0 = SVGBox.Least(x0, bx);
+                y0 = SVGBox.Least(y0, by);
+                x1 = SVGBox.Most(x1, bx);
+                y1 = SVGBox.Most(y1, by);
             } else {
                 continue;
             }
@@ -482,8 +586,8 @@ internal class SVGGradient {
     // Returns the least and the greatest value of a cubic Bézier of the four
     // values, at its ends and where its derivative is zero.
     internal static void CubicReach(double p0, double p1, double p2, double p3, out double lo, out double hi) {
-        lo = Math.Min(p0, p3);
-        hi = Math.Max(p0, p3);
+        lo = SVGBox.Least(p0, p3);
+        hi = SVGBox.Most(p0, p3);
         // The derivative over 3: a t² + b t + c
         double a = -p0 + 3.0*p1 - 3.0*p2 + p3;
         double b = 2.0*p0 - 4.0*p1 + 2.0*p2;
@@ -513,8 +617,8 @@ internal class SVGGradient {
     private static void At(double t, double p0, double p1, double p2, double p3, ref double lo, ref double hi) {
         double u = 1.0 - t;
         double v = (u*u)*(u*p0) + (3.0*u)*(u*(t*p1)) + (3.0*u)*(t*(t*p2)) + (t*t)*(t*p3);
-        lo = Math.Min(lo, v);
-        hi = Math.Max(hi, v);
+        lo = SVGBox.Least(lo, v);
+        hi = SVGBox.Most(hi, v);
     }
 
     // Returns the points of the operations, their control points too, moved by

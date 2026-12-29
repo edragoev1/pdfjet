@@ -5,7 +5,6 @@
  * Licensed under the MIT License. See LICENSE file in the project root.
  */
 using System;
-using System.IO;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Reflection;
@@ -40,10 +39,18 @@ internal class SVGState {
     internal double[] matrix = IDENTITY;        // Replaced, never changed in place
     internal double[] viewport = {0.0, 0.0};    // The width and the height of the viewport, in user units; replaced too
     internal bool hidden = false;               // In <defs> and the like, or under display="none": not drawn
+    internal bool undisplayed = false;          // display="none", of the element itself, not inherited
+    internal bool nonScaling = false;           // vector-effect="non-scaling-stroke", not inherited
+    internal SVGContext context = null;         // Of what is in a marker or a use: the element it is drawn for
+    internal SVGContext fillContext = null;     // Whose bounding box the gradient or the pattern of the fill is in
+    internal SVGContext strokeContext = null;
     internal bool invisible = false;            // visibility: not painted, but its children may be
     internal float[] dashArray = null;          // stroke-dasharray, in the user space; null is a solid line
     internal float dashOffset = 0f;
     internal bool strokeFirst = false;          // paint-order: the stroke drawn before the fill
+    internal int markersAt = 0;                 // How many of the fill and the stroke are drawn after the markers
+    internal bool pixelated = false;            // image-rendering, of a picture whose pixels stay squares
+    internal bool linear = false;               // color-interpolation="linearRGB", of a gradient or a mask
     internal float fontSize = 16f;              // In the user space; medium, as a browser has it
     internal int fontWeight = 400;              // normal 400, bold 700
     // The size and the weight of the parent, which em, %, bolder and lighter are
@@ -52,8 +59,16 @@ internal class SVGState {
     internal int parentFontWeight = 400;
     internal bool italic = false;               // A font-style of italic or oblique
     internal int fontFamily = BundledFonts.SANS;    // The family of the bundled fonts its names stand for
+    internal double letterSpacing = 0.0;
+    internal double wordSpacing = 0.0;
+    internal bool keepsSpaces = false;          // xml:space="preserve", or a white-space of pre
+    internal double shift = 0.0;                // The baseline-shifts of a tspan and of those around it, upwards
+    internal double ownShift = 0.0;
+    internal int decoration = 0;                // The text-decoration of the element itself, not inherited
+    // The text-decorations of the element and those around it, or null; never changed in place
+    internal List<SVGTextLine> lines = null;
     internal int textAnchor = 0;                // 0 start, 1 middle, 2 end
-    internal int baseline = 0;                  // dominant-baseline: 0 the alphabetic, 1 the middle, 2 the hanging
+    internal int baseline = 0;                  // dominant-baseline: SVGText.BASELINE_MIDDLE and the like
     internal String markerStart = null;         // The ids of the markers, inherited
     internal String markerMid = null;
     internal String markerEnd = null;
@@ -63,6 +78,13 @@ internal class SVGState {
     internal String blend = null;               // mix-blend-mode, of the element itself, not inherited
     internal String isolation = null;           // isolation, not inherited
     internal bool maskAlpha = false;            // mask-type="alpha", of a mask element, not inherited
+    internal double[] transform = IDENTITY;     // Of the element itself, not inherited
+    internal String origin = null;              // transform-origin, as written, not inherited
+    internal bool originInBox = false;          // Which is in the bounding box of the shape
+    internal String maskMode = null;            // The first one, not inherited
+    internal int background = 0;                // Of the svg element of the file
+    internal float backgroundAlpha = 0f;
+    internal SVGVariables variables = null;     // The variables of CSS it has or inherits
     internal String overflow = null;            // The overflow of the element, not inherited unless it says inherit
     internal List<SVGPath> clips = null;        // The clip paths of the element and of its ancestors
     // The children of the switches it is in, and its tests of systemLanguage; never changed in place
@@ -104,8 +126,7 @@ internal class SVGState {
 
     // Sets a property of the state, of a presentation attribute, a rule or a
     // style attribute. Properties that PDFjet does not draw, and values it
-    // cannot read, are left as they are inherited; it throws only for a color
-    // that starts with # and is not hexadecimal, as it always has.
+    // cannot read, are left as they are inherited.
     internal void SetProperty(String name, String value) {
         value = value.Trim();
         if (SVGStyleSheet.IsTooLong(value)) {
@@ -141,15 +162,19 @@ internal class SVGState {
         switch (name) {
             case "fill":
             case "stroke":
+                if (value.Equals("context-fill") || value.Equals("context-stroke")) {
+                    TakePaint(name.Equals("stroke"), value.Equals("context-stroke"));
+                    return;
+                }
                 int paint;
                 float paintAlpha;
                 bool current;
-                if (!ParsePaint(paints, name, value, out paint, out paintAlpha, out current)) {
+                if (!ParsePaint(paints, value, out paint, out paintAlpha, out current)) {
                     return;
                 }
                 SVGGradient gradient = null;
                 SVGPattern pattern = null;
-                if (value.StartsWith("url(", StringComparison.Ordinal)) {
+                if (IsURL(value)) {
                     String id = UrlId(value);
                     if (id != null && gradients != null) {
                         gradients.TryGetValue(id, out gradient);
@@ -159,12 +184,14 @@ internal class SVGState {
                     }
                 }
                 if (name.Equals("fill")) {
+                    fillContext = null;
                     fill = paint;
                     fillAlpha = paintAlpha;
                     fillCurrent = current;
                     fillGradient = gradient;
                     fillPattern = pattern;
                 } else {
+                    strokeContext = null;
                     stroke = paint;
                     strokeAlpha = paintAlpha;
                     strokeCurrent = current;
@@ -175,18 +202,15 @@ internal class SVGState {
             case "color":
                 int c;
                 float cAlpha;
-                if (ParseColor(name, value, out c, out cAlpha)) {
+                if (ParseColor(value, out c, out cAlpha)) {
                     color = c;
                     colorAlpha = cAlpha;
                 }
                 break;
             case "stroke-width":
-                if (value.EndsWith("%", StringComparison.Ordinal)) {
-                    return;
-                }
-                float width;
-                if (ParseLength(value, out width) && width >= 0f) {
-                    strokeWidth = width;
+                double width;
+                if (Length(value, Diagonal(), out width) && width >= 0.0) {
+                    strokeWidth = (float) width;
                 }
                 break;
             case "fill-rule":
@@ -237,15 +261,13 @@ internal class SVGState {
                 }
                 break;
             case "display":
-                if (value.Equals("none")) {
-                    hidden = true;
-                }
+                undisplayed = value.Equals("none");
                 break;
             case "stroke-miterlimit":
                 // Below 1 is an error in SVG, and a PDF has to be able to hold it
-                float limit;
-                if (ParseLength(value, out limit) && limit >= 1f && FastFloat.IsWritable(limit)) {
-                    miterLimit = limit;
+                double limit;
+                if (ParseNumber(value, true, out limit) && limit >= 1.0 && FastFloat.IsWritable((float) limit)) {
+                    miterLimit = (float) limit;
                 }
                 break;
             case "visibility":
@@ -259,18 +281,55 @@ internal class SVGState {
                 dashArray = ParseDashArray(value);
                 break;
             case "stroke-dashoffset":
-                float offset;
-                if (!value.EndsWith("%", StringComparison.Ordinal) && ParseLength(value, out offset)) {
-                    dashOffset = offset;
+                double offset;
+                if (Length(value, Diagonal(), out offset)) {
+                    dashOffset = (float) offset;
                 }
                 break;
             case "paint-order":
-                // The stroke is drawn first when it comes before the fill, and
-                // the markers, which PDFjet draws last, are left out.
                 List<String> order = Fields(value);
-                int strokeIndex = order.IndexOf("stroke");
-                int fillIndex = order.IndexOf("fill");
-                strokeFirst = strokeIndex >= 0 && (fillIndex < 0 || strokeIndex < fillIndex);
+                for (int i = 0; i < order.Count; i++) {
+                    String one = order[i];
+                    if ((!one.Equals("fill") && !one.Equals("stroke") && !one.Equals("markers")
+                            && (!one.Equals("normal") || order.Count > 1)) || order.IndexOf(one) < i) {
+                        return;     // An error
+                    }
+                }
+                // Those that are not named come after the others, in the usual order
+                order.Remove("normal");
+                foreach (String one in new String[] {"fill", "stroke", "markers"}) {
+                    if (!order.Contains(one)) {
+                        order.Add(one);
+                    }
+                }
+                strokeFirst = order.IndexOf("stroke") < order.IndexOf("fill");
+                markersAt = 2 - order.IndexOf("markers");
+                break;
+            case "image-rendering":
+                pixelated = value.Equals("pixelated") || value.Equals("crisp-edges") || value.Equals("optimizeSpeed");
+                break;
+            case "color-interpolation":
+                linear = value.Equals("linearRGB");
+                break;
+            case "background":
+            case "background-color":
+                int back;
+                float backAlpha;
+                if (ParseColor(value, out back, out backAlpha)) {
+                    background = back;
+                    backgroundAlpha = backAlpha;
+                }
+                break;
+            case "mask-mode":
+                String[] modes = value.Split(',');
+                for (int i = 0; i < modes.Length; i++) {
+                    modes[i] = Trim(modes[i]);
+                    if (!modes[i].Equals("alpha") && !modes[i].Equals("luminance")
+                            && !modes[i].Equals("match-source")) {
+                        return;
+                    }
+                }
+                maskMode = modes[0];
                 break;
             case "font-size":
                 float size;
@@ -306,14 +365,96 @@ internal class SVGState {
                     textAnchor = 2;
                 }
                 break;
+            case "letter-spacing":
+            case "word-spacing":
+                double spacing;
+                if (!Length(value, fontSize, out spacing)) {
+                    if (!value.Equals("normal")) {
+                        return;
+                    }
+                    spacing = 0.0;
+                }
+                if (name.Equals("letter-spacing")) {
+                    letterSpacing = spacing;
+                } else {
+                    wordSpacing = spacing;
+                }
+                break;
+            case "xml:space":
+                keepsSpaces = value.Equals("preserve");
+                break;
+            case "white-space":
+                switch (value) {
+                    case "pre":
+                    case "pre-wrap":
+                    case "break-spaces":
+                    case "preserve":
+                        keepsSpaces = true;
+                        break;
+                    case "normal":
+                    case "nowrap":
+                    case "pre-line":
+                    case "collapse":
+                        keepsSpaces = false;
+                        break;
+                }
+                break;
+            case "baseline-shift":
+                double by;
+                if (value.Equals("baseline")) {
+                    ownShift = 0.0;
+                } else if (value.Equals("sub")) {
+                    ownShift = -0.2*parentFontSize;
+                } else if (value.Equals("super")) {
+                    ownShift = 0.33*parentFontSize;
+                } else if (Length(value, fontSize, out by)) {
+                    ownShift = by;
+                }
+                break;
+            case "text-decoration":
+            case "text-decoration-line":
+                decoration = 0;
+                foreach (String field in Fields(value)) {
+                    if (field.Equals("underline")) {
+                        decoration |= SVGText.UNDERLINE;
+                    } else if (field.Equals("overline")) {
+                        decoration |= SVGText.OVERLINE;
+                    } else if (field.Equals("line-through")) {
+                        decoration |= SVGText.LINE_THROUGH;
+                    }
+                }
+                break;
             case "dominant-baseline":
             case "alignment-baseline":
-                if (value.Equals("middle") || value.Equals("central")) {
-                    baseline = 1;
-                } else if (value.Equals("hanging") || value.Equals("text-before-edge")) {
-                    baseline = 2;
-                } else if (value.Equals("auto") || value.Equals("alphabetic") || value.Equals("baseline")) {
-                    baseline = 0;
+                switch (value) {
+                    case "middle":
+                        baseline = SVGText.BASELINE_MIDDLE;
+                        break;
+                    case "central":
+                        baseline = SVGText.BASELINE_CENTRAL;
+                        break;
+                    case "hanging":
+                        baseline = SVGText.BASELINE_HANGING;
+                        break;
+                    case "auto":
+                    case "alphabetic":
+                    case "baseline":
+                        baseline = SVGText.BASELINE_ALPHABETIC;
+                        break;
+                    case "ideographic":
+                    case "text-after-edge":
+                    case "after-edge":
+                    case "text-bottom":
+                        baseline = SVGText.BASELINE_BOTTOM;
+                        break;
+                    case "text-before-edge":
+                    case "before-edge":
+                    case "text-top":
+                        baseline = SVGText.BASELINE_TOP;
+                        break;
+                    case "mathematical":
+                        baseline = SVGText.BASELINE_MATHEMATICAL;
+                        break;
                 }
                 break;
             case "marker-start":
@@ -339,17 +480,218 @@ internal class SVGState {
             case "filter":
                 filter = (value.Length == 0 || value.Equals("none")) ? null : value;
                 break;
+            case "transform":
+                // One it cannot read is none
+                double[] matrixOf = ParseTransform(value, viewport);
+                if (matrixOf != null) {
+                    transform = matrixOf;
+                } else if (value.Equals("none")) {
+                    transform = IDENTITY;
+                }
+                break;
+            case "vector-effect":
+                nonScaling = value.Equals("non-scaling-stroke");
+                break;
+            case "transform-origin":
+                origin = value;
+                break;
+            case "transform-box":
+                originInBox = value.Equals("fill-box");
+                break;
             case "mask-type":
                 maskAlpha = value.Equals("alpha");
                 break;
         }
     }
 
+    // Makes the fill or the stroke that of the path that has the marker the
+    // element is in, or none.
+    private void TakePaint(bool ofStroke, bool fromStroke) {
+        int paint = Color.transparent;
+        float alpha = 1f;
+        SVGGradient gradient = null;
+        SVGPattern pattern = null;
+        SVGState from = null;
+        SVGContext box = context;   // The gradient or the pattern is in the bounding box of the same element
+        if (context != null) {
+            from = context.state;
+            if (fromStroke && from.strokeContext != null) {
+                box = from.strokeContext;
+            } else if (!fromStroke && from.fillContext != null) {
+                box = from.fillContext;
+            }
+        }
+        if (from != null && (fromStroke ? from.strokeCurrent : from.fillCurrent)) {
+            paint = from.color;
+            alpha = from.colorAlpha;
+        } else if (from != null && fromStroke) {
+            paint = from.stroke;
+            alpha = from.strokeAlpha;
+            gradient = from.strokeGradient;
+            pattern = from.strokePattern;
+        } else if (from != null) {
+            paint = from.fill;
+            alpha = from.fillAlpha;
+            gradient = from.fillGradient;
+            pattern = from.fillPattern;
+        }
+        if (ofStroke) {
+            stroke = paint;
+            strokeAlpha = alpha;
+            strokeGradient = gradient;
+            strokePattern = pattern;
+            strokeCurrent = false;
+            strokeContext = box;
+        } else {
+            fill = paint;
+            fillAlpha = alpha;
+            fillGradient = gradient;
+            fillPattern = pattern;
+            fillCurrent = false;
+            fillContext = box;
+        }
+    }
+
+    // Makes the property what it is in the other state, and returns false for
+    // one that is not inherited, or not one of a state.
+    internal bool CopyProperty(SVGState from, String name) {
+        switch (name) {
+            case "fill":
+                fill = from.fill;
+                fillAlpha = from.fillAlpha;
+                fillCurrent = from.fillCurrent;
+                fillGradient = from.fillGradient;
+                fillPattern = from.fillPattern;
+                fillContext = from.fillContext;
+                return true;
+            case "stroke":
+                stroke = from.stroke;
+                strokeAlpha = from.strokeAlpha;
+                strokeCurrent = from.strokeCurrent;
+                strokeGradient = from.strokeGradient;
+                strokePattern = from.strokePattern;
+                strokeContext = from.strokeContext;
+                return true;
+            case "color":
+                color = from.color;
+                colorAlpha = from.colorAlpha;
+                return true;
+            case "stroke-width":
+                strokeWidth = from.strokeWidth;
+                return true;
+            case "fill-rule":
+                evenOdd = from.evenOdd;
+                return true;
+            case "clip-rule":
+                clipEvenOdd = from.clipEvenOdd;
+                return true;
+            case "stroke-linecap":
+                lineCap = from.lineCap;
+                return true;
+            case "stroke-linejoin":
+                lineJoin = from.lineJoin;
+                return true;
+            case "baseline-shift":
+                ownShift = from.ownShift;
+                return true;
+            case "image-rendering":
+                pixelated = from.pixelated;
+                return true;
+            case "color-interpolation":
+                linear = from.linear;
+                return true;
+            case "paint-order":
+                strokeFirst = from.strokeFirst;
+                markersAt = from.markersAt;
+                return true;
+            case "stroke-miterlimit":
+                miterLimit = from.miterLimit;
+                return true;
+            case "fill-opacity":
+                fillOpacity = from.fillOpacity;
+                return true;
+            case "stroke-opacity":
+                strokeOpacity = from.strokeOpacity;
+                return true;
+            case "visibility":
+                invisible = from.invisible;
+                return true;
+            case "stroke-dasharray":
+                dashArray = from.dashArray;
+                return true;
+            case "stroke-dashoffset":
+                dashOffset = from.dashOffset;
+                return true;
+            case "font-size":
+                fontSize = from.fontSize;
+                return true;
+            case "font-weight":
+                fontWeight = from.fontWeight;
+                return true;
+            case "font-style":
+                italic = from.italic;
+                return true;
+            case "font-family":
+                fontFamily = from.fontFamily;
+                return true;
+            case "text-anchor":
+                textAnchor = from.textAnchor;
+                return true;
+            case "letter-spacing":
+                letterSpacing = from.letterSpacing;
+                return true;
+            case "word-spacing":
+                wordSpacing = from.wordSpacing;
+                return true;
+            case "marker-start":
+                markerStart = from.markerStart;
+                return true;
+            case "marker-mid":
+                markerMid = from.markerMid;
+                return true;
+            case "marker-end":
+                markerEnd = from.markerEnd;
+                return true;
+            case "opacity":
+                ownOpacity = from.ownOpacity;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // Makes the dashes those of a path whose length is the pathLength it is
+    // given.
+    internal void FitDashes(List<PathOp> operations, String pathLength) {
+        float given;
+        bool ok = ParseLength(pathLength, out given);
+        if (ok && given == 0f) {
+            dashArray = null;   // The dashes are without end
+            return;
+        }
+        SVGCurve curve = SVGCurve.Of(operations);
+        if (!ok || !(given > 0f) || curve == null) {
+            return;
+        }
+        float scale = (float) (curve.length / (double) given);
+        float[] dashes = new float[dashArray.Length];
+        for (int i = 0; i < dashes.Length; i++) {
+            dashes[i] = dashArray[i]*scale;
+        }
+        dashArray = dashes;
+        dashOffset = dashOffset*scale;
+    }
+
+    // Returns true when the value starts as url(#id) does.
+    internal static bool IsURL(String value) {
+        return value.Length > 4 && String.Compare(value, 0, "url(", 0, 4, StringComparison.OrdinalIgnoreCase) == 0;
+    }
+
     // Returns the id of a reference, url(#id), with or without quotes, and
     // null for none or for a value of another kind.
     internal static String UrlId(String value) {
         value = Trim(value);
-        if (!value.StartsWith("url(", StringComparison.Ordinal)) {
+        if (!IsURL(value)) {
             return null;
         }
         int end = value.IndexOf(')');
@@ -370,18 +712,17 @@ internal class SVGState {
     // many again when they are an odd number. It returns null, a solid line,
     // for none, for a length below zero or one it cannot read, and for
     // lengths that are all zero.
-    internal static float[] ParseDashArray(String value) {
+    private float[] ParseDashArray(String value) {
         if (value.Equals("none")) {
             return null;
         }
         List<float> lengths = new List<float>();
         foreach (String field in Fields(value.Replace(',', ' '))) {
-            float length;
-            if (field.EndsWith("%", StringComparison.Ordinal) || !ParseLength(field, out length)
-                    || length < 0f || float.IsNaN(length) || float.IsInfinity(length)) {
+            double length;
+            if (!Length(field, Diagonal(), out length) || length < 0.0) {
                 return null;
             }
-            lengths.Add(length);
+            lengths.Add((float) length);
         }
         float sum = 0f;
         foreach (float length in lengths) {
@@ -400,8 +741,9 @@ internal class SVGState {
 
     // The font sizes of the keywords, as a browser has them.
     private static readonly String[] SIZE_NAMES = {
-        "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"};
-    private static readonly float[] SIZES = {9f, 10f, 13f, 16f, 18f, 24f, 32f};
+        "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large",
+        "xxx-large"};
+    private static readonly float[] SIZES = {9f, 10f, 13f, 16f, 18f, 24f, 32f, 48f};
 
     // Reads a font-size: a length, a number of em or a percentage of the
     // font size of the parent, or a keyword. It returns false for a size it
@@ -413,8 +755,21 @@ internal class SVGState {
                 return true;
             }
         }
+        if (value.Equals("larger")) {
+            size = parentSize*1.2f;
+            return true;
+        } else if (value.Equals("smaller")) {
+            size = parentSize/1.2f;
+            return true;
+        }
         bool ok;
-        if (value.EndsWith("em", StringComparison.Ordinal) && !value.EndsWith("rem", StringComparison.Ordinal)) {
+        if (value.EndsWith("rem", StringComparison.Ordinal)) {
+            ok = ParseFactor(value.Substring(0, value.Length - 3), out size);
+            size = size*16f;
+        } else if (value.EndsWith("ex", StringComparison.Ordinal)) {
+            ok = ParseFactor(value.Substring(0, value.Length - 2), out size);
+            size = size*parentSize/2f;
+        } else if (value.EndsWith("em", StringComparison.Ordinal)) {
             ok = ParseFactor(value.Substring(0, value.Length - 2), out size);
             size = size*parentSize;
         } else if (value.EndsWith("%", StringComparison.Ordinal)) {
@@ -453,7 +808,7 @@ internal class SVGState {
             return true;
         }
         float number;
-        if (!ParseFactor(value, out number) || number < 1f || number > 1000f) {
+        if (!ParseFactor(value, out number) || !(number >= 1f && number <= 1000f)) {
             return false;
         }
         // Rounded half up, as Java's Math.round
@@ -474,8 +829,7 @@ internal class SVGState {
             int slash = field.IndexOf('/');
             String size = (slash < 0) ? field : field.Substring(0, slash);
             // A size has a unit or is a keyword; a number alone is a weight.
-            if (size.Length > 0 && CharUnicodeInfo.GetUnicodeCategory(
-                    size[size.Length - 1]) != UnicodeCategory.DecimalDigitNumber) {
+            if (size.Length > 0 && (size[size.Length - 1] < '0' || size[size.Length - 1] > '9')) {
                 float newSize;
                 if (ParseFontSize(size, parentFontSize, out newSize)) {
                     fontSize = newSize;
@@ -536,13 +890,14 @@ internal class SVGState {
     // url of anything else, a pattern, which SetProperty finds, or an element
     // that is not there, is the color after it, which SVG draws when it cannot
     // draw the url, or none, as a browser draws it. Returns false for a value
-    // that leaves the paint as it is inherited.
-    private static bool ParsePaint(Dictionary<String, int> paints, String name, String value,
+    // that leaves the paint as it is inherited. none and currentColor are
+    // keywords of CSS, in any case.
+    private static bool ParsePaint(Dictionary<String, int> paints, String value,
             out int paint, out float alpha, out bool current) {
         paint = 0;
         alpha = 1f;
         current = false;
-        if (value.StartsWith("url(", StringComparison.Ordinal)) {
+        if (IsURL(value)) {
             int end = value.IndexOf(')');
             if (end < 0) {
                 return false;
@@ -551,12 +906,13 @@ internal class SVGState {
             if (id != null && paints != null && paints.TryGetValue(id, out paint)) {
                 return true;
             }
+            paint = 0;
             value = Trim(value.Substring(end + 1));
             if (value.Equals("")) {
                 value = "none";
             }
         }
-        String keyword = value.ToLowerInvariant();
+        String keyword = ToLower(value);
         if (keyword.Equals("none")) {
             paint = Color.transparent;
             return true;
@@ -565,7 +921,7 @@ internal class SVGState {
             current = true;
             return true;
         }
-        return ParseColor(name, value, out paint, out alpha);
+        return ParseColor(value, out paint, out alpha);
     }
 
     // Reports whether what the element draws outside its viewport is cut off:
@@ -585,10 +941,10 @@ internal class SVGState {
         return strokeOpacity * opacity * (strokeCurrent ? colorAlpha : strokeAlpha);
     }
 
-    // Reads a color: #rgb, #rrggbb, rgb() of three numbers or percentages, or
-    // a name. Returns false for a color it does not know, and throws for one
-    // that starts with # but is not hexadecimal.
-    internal static bool ParseColor(String name, String value, out int color, out float alpha) {
+    // Reads a color and its alpha: #rgb, #rgba, #rrggbb, #rrggbbaa, rgb() of
+    // three numbers or percentages, hsl(), with an alpha after them in either,
+    // or a name. Returns false for a color it does not know.
+    internal static bool ParseColor(String value, out int color, out float alpha) {
         color = 0;
         alpha = 1f;
         if (value.StartsWith("#", StringComparison.Ordinal)) {
@@ -608,7 +964,8 @@ internal class SVGState {
             int a = 255;
             if (!ParseHex(hex.Substring(0, 6), out color)
                     || (hex.Length == 8 && !ParseHex(hex.Substring(6), out a))) {
-                throw new InvalidDataException("Invalid SVG " + name + ": invalid color \"" + value + "\".");
+                color = 0;
+                return false;
             }
             alpha = ((float) Math.Max(a, 0))/255f;
             return true;
@@ -638,12 +995,14 @@ internal class SVGState {
                 return ParseHSL(parts, out color);
             }
             int rgb = 0;
+            int percents = 0;   // Of the three
             for (int i = 0; i < 3; i++) {
                 String part = parts[i];
                 double scale = 1.0;
                 if (part.EndsWith("%", StringComparison.Ordinal)) {
                     part = part.Substring(0, part.Length - 1);
                     scale = 2.55;
+                    percents++;
                 }
                 double number;
                 if (!ParseDouble(part, out number) || double.IsNaN(number) || double.IsInfinity(number)) {
@@ -651,6 +1010,9 @@ internal class SVGState {
                 }
                 double channel = Math.Round(number*scale, MidpointRounding.AwayFromZero);
                 rgb = rgb << 8 | (int) Math.Max(0.0, Math.Min(255.0, channel));
+            }
+            if (percents != 0 && percents != 3) {
+                return false;   // Numbers and percentages
             }
             color = rgb;
             return true;
@@ -682,7 +1044,20 @@ internal class SVGState {
     // Reads a hue, in degrees unless it has a unit, and returns it from 0 to
     // 360, or false for one it cannot read.
     private static bool ParseHue(String text, out double hue) {
-        hue = 0.0;
+        if (!ParseAngle(text, out hue)) {
+            return false;
+        }
+        hue = hue % 360.0;
+        if (hue < 0.0) {
+            hue += 360.0;
+        }
+        return true;
+    }
+
+    // Reads an angle, in degrees unless it has a unit, and returns it in
+    // degrees, or false for one it cannot read.
+    internal static bool ParseAngle(String text, out double angle) {
+        angle = 0.0;
         double scale = 1.0;
         if (text.EndsWith("deg", StringComparison.Ordinal)) {
             text = text.Substring(0, text.Length - 3);
@@ -697,16 +1072,10 @@ internal class SVGState {
             scale = 360.0;
         }
         double number;
-        if (!ParseDouble(text, out number) || double.IsNaN(number) || double.IsInfinity(number)) {
-            return false;
+        if (!ParseNumber(text, false, out number) || double.IsNaN(number*scale) || double.IsInfinity(number*scale)) {
+            return false;   // Or too large for its unit
         }
-        hue = (number*scale) % 360.0;
-        if (double.IsNaN(hue)) {
-            return false;   // Too large for its unit
-        }
-        if (hue < 0.0) {
-            hue += 360.0;
-        }
+        angle = number*scale;
         return true;
     }
 
@@ -813,34 +1182,118 @@ internal class SVGState {
         return false;
     }
 
-    // The units of a length of an SVG file, in points. A number without a
-    // unit is in the user unit of the file, which PDFjet draws as a point,
-    // and so is a number in px.
-    internal static readonly String[] UNITS = {"px", "pt", "pc", "in", "mm", "cm"};
-    internal static readonly float[] POINTS = {1f, 1f, 12f, 72f, 72f/25.4f, 72f/2.54f};
+    // The units of a length in an SVG file, in its user units, pixels, of which
+    // an inch has 96.
+    private static readonly String[] USER_UNITS = {"px", "pt", "pc", "in", "mm", "cm", "Q"};
+    private static readonly float[] USER_SIZES = {
+        1f, (float) (96.0/72.0), 16f, 96f, (float) (96.0/25.4), (float) (96.0/2.54), (float) (96.0/101.6)};
 
-    // Reads a length in user units, which PDFjet draws as points, with or
-    // without a unit; an empty value is 0, as an omitted attribute.
-    internal static bool ParseLength(String value, out float length) {
-        length = 0f;
-        String text = value.Trim();
-        float scale = 1f;
-        for (int i = 0; i < UNITS.Length; i++) {
-            if (text.EndsWith(UNITS[i], StringComparison.Ordinal)) {
-                text = text.Substring(0, text.Length - UNITS[i].Length).Trim();
-                scale = POINTS[i];
-                break;
+    // The units of the width and the height of the svg element, in points. A
+    // number without a unit is in the user unit of the file, which PDFjet draws
+    // as a point, and so is a number in px.
+    internal static readonly String[] UNITS = {"px", "pt", "pc", "in", "mm", "cm"};
+    internal static readonly float[] POINTS = {1f, 1f, 12f, 72f, (float) (72.0/25.4), (float) (72.0/2.54)};
+
+    // Returns the number of the length, its unit taken off, and the size of its
+    // unit, 1 for a length without one.
+    internal static String UnitOf(String value, String[] units, float[] sizes, out float size) {
+        value = Trim(value);
+        for (int i = 0; i < units.Length; i++) {
+            if (value.EndsWith(units[i], StringComparison.Ordinal)) {
+                size = sizes[i];
+                return Trim(value.Substring(0, value.Length - units[i].Length));
             }
         }
-        float number = 0f;
-        if (text.Length > 0 && !ParseFloat(text, out number)) {
+        size = 1f;
+        return value;
+    }
+
+    // Reads a length in user units, with or without a unit, of which an inch
+    // has 96; an empty value is 0, as an omitted attribute.
+    internal static bool ParseLength(String value, out float length) {
+        length = 0f;
+        float scale;
+        String text = UnitOf(value, USER_UNITS, USER_SIZES, out scale);
+        double number = 0.0;
+        if (text.Length > 0 && !ParseNumber(text, true, out number)) {
             return false;
         }
-        if (float.IsInfinity(number) || float.IsNaN(number)) {
+        if (double.IsInfinity(number) || double.IsNaN(number)) {
             return false;
         }
-        length = number*scale;
+        length = (float) number*scale;
         return true;
+    }
+
+    // Reads a length of the element, in user units: a percentage is of the
+    // whole, and an em, an ex and a rem are of the font size. Returns false for
+    // one it cannot read, or that is not finite as a float.
+    internal bool Length(String value, double whole, out double length) {
+        length = 0.0;
+        value = Trim(value);
+        double unit;
+        int size;
+        if (value.EndsWith("%", StringComparison.Ordinal)) {
+            unit = whole/100.0;
+            size = 1;
+        } else if (value.EndsWith("rem", StringComparison.Ordinal)) {
+            unit = 16.0;
+            size = 3;
+        } else if (value.EndsWith("em", StringComparison.Ordinal)) {
+            unit = fontSize;
+            size = 2;
+        } else if (value.EndsWith("ex", StringComparison.Ordinal)) {
+            unit = fontSize/2.0;
+            size = 2;
+        } else {
+            float single;
+            if (value.Length == 0 || !ParseLength(value, out single) || float.IsInfinity(single)) {
+                return false;
+            }
+            length = single;
+            return true;
+        }
+        double number;
+        if (!ParseNumber(Trim(value.Substring(0, value.Length - size)), false, out number)) {
+            return false;
+        }
+        number = number*unit;
+        if (double.IsNaN(number) || Math.Abs(number) > float.MaxValue) {
+            return false;
+        }
+        length = number;
+        return true;
+    }
+
+    // Reads an x, a y, a width or a height of a viewport as
+    // SVGReader.ViewportLength does, or in the units of the font size of the
+    // element.
+    internal double ViewportLength(String value, double whole, double given) {
+        String text = Trim(value);
+        if (text.EndsWith("em", StringComparison.Ordinal) || text.EndsWith("ex", StringComparison.Ordinal)) {
+            double length;
+            Length(text, whole, out length);
+            return length;
+        }
+        return SVGReader.ViewportLength(value, whole, given);
+    }
+
+    // Returns the transform of the element about its transform-origin.
+    internal double[] Transformed() {
+        if (String.IsNullOrEmpty(origin) || IsIdentity(transform)) {
+            return transform;
+        }
+        double[] at = OriginOf(origin);
+        return Multiply(new double[] {1.0, 0.0, 0.0, 1.0, at[0], at[1]},
+                Multiply(transform, new double[] {1.0, 0.0, 0.0, 1.0, -at[0], -at[1]}));
+    }
+
+    // Returns what a percentage that is neither of a width nor of a height is
+    // of: the diagonal of the viewport over the square root of 2.
+    internal double Diagonal() {
+        double w = viewport[0];
+        double h = viewport[1];
+        return Math.Sqrt(w*w + h*h) / 1.4142135623730951;
     }
 
     // Reads a coordinate or a size of a shape, and returns 0 for one it
@@ -943,7 +1396,7 @@ internal class SVGState {
         List<double> numbers = new List<double>();
         StringBuilder buf = new StringBuilder();
         foreach (char ch in text) {
-            if (IsSpace(ch) || ch == ',') {
+            if (SVG.IsSpace(ch) || ch == ',') {
                 if (!Flush(buf, numbers)) {
                     return null;
                 }
@@ -1016,13 +1469,16 @@ internal class SVGState {
         };
     }
 
-    // Returns the matrix of a transform attribute, the list of its matrix,
-    // translate, scale, rotate, skewX and skewY, applied from the last to the
-    // first, or null for a list PDFjet cannot read, which is drawn as if the
-    // element had none.
-    internal static double[] ParseTransform(String text) {
+    // Returns the matrix of a transform, the list of its matrix, translate,
+    // scale, rotate, skewX and skewY, applied from the last to the first, and
+    // those of CSS alone: translateX and Y, scaleX and Y, and skew, lengths in px
+    // and the other units or, of the viewport, in percent, and angles in deg,
+    // grad, rad and turn. The transform attribute, which is read with no
+    // viewport, has numbers alone. It returns null for a list PDFjet cannot
+    // read, which is drawn as if the element had none.
+    internal static double[] ParseTransform(String text, double[] viewport) {
         double[] matrix = IDENTITY;
-        text = text.Trim();
+        text = Trim(text);
         int start = 0;      // An index, as a copy of the rest for each transform is N x N characters
         while (start < text.Length) {
             int open = text.IndexOf('(', start);
@@ -1030,48 +1486,175 @@ internal class SVGState {
             if (open < 0 || end < open) {
                 return null;
             }
-            String name = text.Substring(start, open - start).Trim();
-            List<double> args = ParseNumbers(text.Substring(open + 1, end - (open + 1)));
+            String name = Trim(text.Substring(start, open - start));
+            List<double> args = ParseArguments(name, text.Substring(open + 1, end - (open + 1)), viewport);
             if (args == null) {
                 return null;
             }
             start = end + 1;
-            while (start < text.Length && " \t\r\n,".IndexOf(text[start]) >= 0) {
+            while (start < text.Length && SVG.IsSpace(text[start])) {
                 start++;
             }
-            double[] m;
-            if (name.Equals("matrix") && args.Count == 6) {
-                m = new double[] {args[0], args[1], args[2], args[3], args[4], args[5]};
-            } else if (name.Equals("translate") && args.Count == 1) {
-                m = new double[] {1.0, 0.0, 0.0, 1.0, args[0], 0.0};
-            } else if (name.Equals("translate") && args.Count == 2) {
-                m = new double[] {1.0, 0.0, 0.0, 1.0, args[0], args[1]};
-            } else if (name.Equals("scale") && args.Count == 1) {
-                m = new double[] {args[0], 0.0, 0.0, args[0], 0.0, 0.0};
-            } else if (name.Equals("scale") && args.Count == 2) {
-                m = new double[] {args[0], 0.0, 0.0, args[1], 0.0, 0.0};
-            } else if (name.Equals("rotate") && (args.Count == 1 || args.Count == 3)) {
-                double angle = args[0] * Math.PI / 180.0;
-                double cos = Math.Cos(angle);
-                double sin = Math.Sin(angle);
-                m = new double[] {cos, sin, -sin, cos, 0.0, 0.0};
-                if (args.Count == 3) {
-                    m = Multiply(new double[] {1.0, 0.0, 0.0, 1.0, args[1], args[2]},
-                            Multiply(m, new double[] {1.0, 0.0, 0.0, 1.0, -args[1], -args[2]}));
+            if (start < text.Length && text[start] == ',') {
+                start++;
+                while (start < text.Length && SVG.IsSpace(text[start])) {
+                    start++;
                 }
-            } else if ((name.Equals("skewX") || name.Equals("skewY")) && args.Count == 1
-                    && Math.Abs(args[0]) % 180.0 == 90.0) {
-                return null;    // A skew of 90 degrees flattens everything: not a transform
-            } else if (name.Equals("skewX") && args.Count == 1) {
-                m = new double[] {1.0, 0.0, Math.Tan(args[0] * Math.PI / 180.0), 1.0, 0.0, 0.0};
-            } else if (name.Equals("skewY") && args.Count == 1) {
-                m = new double[] {1.0, Math.Tan(args[0] * Math.PI / 180.0), 0.0, 1.0, 0.0, 0.0};
-            } else {
+                if (start == text.Length) {
+                    return null;
+                }
+            }
+            double[] m = TransformOf(name, args, viewport != null);
+            if (m == null) {
                 return null;
             }
             matrix = Multiply(matrix, m);
         }
         return matrix;
     }
+
+    // Returns the matrix of a function of a transform, or null for one that is
+    // none.
+    private static double[] TransformOf(String name, List<double> args, bool ofCSS) {
+        switch (name + "/" + args.Count.ToString(CultureInfo.InvariantCulture)) {
+            case "matrix/6":
+                return args.ToArray();
+            case "translate/1":
+                return new double[] {1.0, 0.0, 0.0, 1.0, args[0], 0.0};
+            case "translate/2":
+                return new double[] {1.0, 0.0, 0.0, 1.0, args[0], args[1]};
+            case "translateX/1":
+                return ofCSS ? new double[] {1.0, 0.0, 0.0, 1.0, args[0], 0.0} : null;
+            case "translateY/1":
+                return ofCSS ? new double[] {1.0, 0.0, 0.0, 1.0, 0.0, args[0]} : null;
+            case "scale/1":
+                return new double[] {args[0], 0.0, 0.0, args[0], 0.0, 0.0};
+            case "scale/2":
+                return new double[] {args[0], 0.0, 0.0, args[1], 0.0, 0.0};
+            case "scaleX/1":
+                return ofCSS ? new double[] {args[0], 0.0, 0.0, 1.0, 0.0, 0.0} : null;
+            case "scaleY/1":
+                return ofCSS ? new double[] {1.0, 0.0, 0.0, args[0], 0.0, 0.0} : null;
+            case "rotate/1":
+            case "rotate/3":
+                double angle = Turn(args[0]);
+                double cos = Math.Cos(angle);
+                double sin = Math.Sin(angle);
+                double[] m = {cos, sin, -sin, cos, 0.0, 0.0};
+                if (args.Count == 3) {
+                    m = Multiply(new double[] {1.0, 0.0, 0.0, 1.0, args[1], args[2]},
+                            Multiply(m, new double[] {1.0, 0.0, 0.0, 1.0, -args[1], -args[2]}));
+                }
+                return m;
+            case "skewX/1":
+            case "skewY/1":
+            case "skew/1":
+            case "skew/2":
+                if (Math.Abs(args[0]) % 180.0 == 90.0 || Math.Abs(args[args.Count - 1]) % 180.0 == 90.0) {
+                    return null;    // A skew of 90 degrees flattens everything: not a transform
+                }
+                if (name.Equals("skewX")) {
+                    return new double[] {1.0, 0.0, Math.Tan(Turn(args[0])), 1.0, 0.0, 0.0};
+                } else if (name.Equals("skewY")) {
+                    return new double[] {1.0, Math.Tan(Turn(args[0])), 0.0, 1.0, 0.0, 0.0};
+                } else if (!ofCSS) {
+                    return null;
+                } else if (args.Count == 1) {
+                    return new double[] {1.0, 0.0, Math.Tan(Turn(args[0])), 1.0, 0.0, 0.0};
+                }
+                return new double[] {1.0, Math.Tan(Turn(args[1])), Math.Tan(Turn(args[0])), 1.0, 0.0, 0.0};
+            default:
+                return null;
+        }
+    }
+
+    // Returns the radians of an angle of a transform.
+    internal static double Turn(double degrees) {
+        return degrees*Math.PI / 180.0;
+    }
+
+    // Reads the arguments of a function of a transform: numbers, or, for those
+    // of CSS, lengths and angles with their units. Returns null for those it
+    // cannot read.
+    private static List<double> ParseArguments(String name, String text, double[] viewport) {
+        if (viewport == null) {
+            bool ok;
+            List<double> points = SVG.Points(text, out ok);
+            return ok ? points : null;
+        }
+        List<double> args = ParseNumbers(text);
+        if (args != null) {
+            return args;
+        }
+        args = new List<double>();
+        String[] fields = text.Split(new char[] {',', ' ', '\t', '\n', '\r'}, StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < fields.Length; i++) {
+            double value = 0.0;
+            bool ok = false;
+            if (name.StartsWith("translate", StringComparison.Ordinal)) {
+                double whole = (i == 1 || name.Equals("translateY")) ? viewport[1] : viewport[0];
+                ok = new SVGState().Length(fields[i], whole, out value);
+            } else if (name.StartsWith("skew", StringComparison.Ordinal) || (name.Equals("rotate") && i == 0)) {
+                ok = ParseAngle(fields[i], out value);
+            } else if (name.StartsWith("scale", StringComparison.Ordinal)) {
+                value = SVGGradient.Fraction(fields[i], double.NaN);
+                ok = !double.IsNaN(value);
+            }
+            if (!ok) {
+                return null;
+            }
+            args.Add(value);
+        }
+        return args;
+    }
+
+    // Returns the point of a transform-origin, 0, 0 for one it cannot read: one
+    // or two lengths or percentages of the viewport, or words.
+    internal double[] OriginOf(String value) {
+        List<String> fields = Fields(value);
+        if (fields.Count == 0 || fields.Count > 3) {
+            return new double[] {0.0, 0.0};
+        }
+        if (fields.Count == 1) {
+            fields.Insert((fields[0].Equals("top") || fields[0].Equals("bottom")) ? 0 : 1, "center");
+        }
+        if (fields[0].Equals("top") || fields[0].Equals("bottom")
+                || fields[1].Equals("left") || fields[1].Equals("right")) {
+            String first = fields[0];
+            fields[0] = fields[1];
+            fields[1] = first;
+        }
+        for (int i = 0; i < 2; i++) {
+            switch (fields[i]) {
+                case "left":
+                case "top":
+                    fields[i] = "0%";
+                    break;
+                case "center":
+                    fields[i] = "50%";
+                    break;
+                case "right":
+                case "bottom":
+                    fields[i] = "100%";
+                    break;
+            }
+        }
+        double x;
+        double y;
+        if (!Length(fields[0], viewport[0], out x) || !Length(fields[1], viewport[1], out y)) {
+            return new double[] {0.0, 0.0};
+        }
+        return new double[] {x, y};
+    }
+}
+
+/// <summary>
+/// What a marker or a use is drawn for: the element whose fill and stroke are
+/// the context-fill and the context-stroke of what is in it.
+/// </summary>
+internal sealed class SVGContext {
+    internal SVGState state;
+    internal List<PathOp> box;  // Its bounding box, in its user space, or null when it is not known
+    internal XMLNode uses;      // The element a use names, until its box is
 }
 }   // End of PDFjet.NET namespace

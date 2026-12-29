@@ -8,7 +8,6 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text;
 
 namespace PDFjet.NET {
     /// <summary>Converts SVG path data to PDF path operations.</summary>
@@ -43,75 +42,166 @@ namespace PDFjet.NET {
             }
         }
 
-        /// <summary>Parses SVG path data into a list of path operations.</summary>
         // Returns true when the character separates the numbers of path data: the
         // white space of SVG 1.1 section 8.3.9, which is the white space of XML.
         // Path data is often written over several lines.
-        private static bool IsSpace(char ch) {
+        internal static bool IsSpace(char ch) {
             return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
         }
 
-        // Returns true when the next argument of the operation is one of the two
-        // flags of an elliptical arc. SVG 1.1 section 8.3.9 writes a flag as a
-        // single character, which needs no separator from what follows, so that
-        // the seven arguments of an arc are often written as "10 10 0 0120 20".
-        private static bool IsArcFlag(PathOp op) {
-            if (op.cmd != 'A' && op.cmd != 'a') {
-                return false;
+        // Returns how many numbers a command of path data takes, once or more
+        // often.
+        private static int ArgumentsOf(char command) {
+            switch (command) {
+                case 'M':
+                case 'm':
+                case 'L':
+                case 'l':
+                case 'T':
+                case 't':
+                    return 2;
+                case 'H':
+                case 'h':
+                case 'V':
+                case 'v':
+                    return 1;
+                case 'Q':
+                case 'q':
+                case 'S':
+                case 's':
+                    return 4;
+                case 'C':
+                case 'c':
+                    return 6;
+                case 'A':
+                case 'a':
+                    return 7;
+                default:
+                    return 0;
             }
-            int argument = op.args.Count % 7;
-            return argument == 3 || argument == 4;
         }
 
-        internal static List<PathOp> GetOperations(String path) {
-            List<PathOp> operations = new List<PathOp>();
-            // Path data starts with a command; the numbers before the first one
-            // belong to this operation, which is not added to the list.
-            PathOp op = new PathOp(' ');
-            StringBuilder buf = new StringBuilder();
-            bool token = false;
-            foreach (char ch in path) {
-                if (isCommand(ch)) {                    // open path
-                    if (token) {
-                        op.args.Add(buf.ToString());
-                        buf.Length = 0;
-                    }
-                    token = false;
-                    op = new PathOp(ch);
-                    operations.Add(op);
-                } else if (IsSpace(ch) || ch == ',') {
-                    if (token) {
-                        op.args.Add(buf.ToString());
-                        buf.Length = 0;
-                    }
-                    token = false;
-                } else if (ch == '-' || ch == '+') {
-                    // The sign starts a number, unless it is the sign of an
-                    // exponent: 1e-3 is one number, and 10-3 is two.
-                    if (token && !SVGState.AfterExponent(buf)) {
-                        op.args.Add(buf.ToString());
-                        buf.Length = 0;
-                    }
-                    token = true;
-                    buf.Append(ch);
-                } else if (ch == '.') {
-                    if (buf.ToString().Contains(".")) {
-                        op.args.Add(buf.ToString());
-                        buf.Length = 0;
-                    }
-                    token = true;
-                    buf.Append(ch);
-                } else if (!token && IsArcFlag(op) && (ch == '0' || ch == '1')) {
-                    op.args.Add(ch.ToString());
-                } else {
-                    token = true;
-                    buf.Append(ch);
+        // Returns where the text goes on after white space.
+        private static int SkipSpaces(String text, int i) {
+            while (i < text.Length && IsSpace(text[i])) {
+                i++;
+            }
+            return i;
+        }
+
+        private static int SkipDigits(String text, int i) {
+            while (i < text.Length && text[i] >= '0' && text[i] <= '9') {
+                i++;
+            }
+            return i;
+        }
+
+        // Returns the end of the number that starts there, as SVG 1.1 section
+        // 8.3.9 writes it: sign, digits, point and exponent, or the start when
+        // none does. What follows may start another number, as in 10-3 and
+        // 1.5.5, or be an error, as in 5px.
+        private static int NumberEnd(String text, int start) {
+            int first = start;
+            if (first < text.Length && (text[first] == '-' || text[first] == '+')) {
+                first++;
+            }
+            int end = SkipDigits(text, first);
+            int count = end - first;
+            if (end < text.Length && text[end] == '.') {
+                int point = end;
+                end = SkipDigits(text, point + 1);
+                count += end - point - 1;
+            }
+            if (count == 0) {
+                return start;
+            }
+            if (end < text.Length && (text[end] == 'e' || text[end] == 'E')) {
+                first = end + 1;
+                if (first < text.Length && (text[first] == '-' || text[first] == '+')) {
+                    first++;
+                }
+                int last = SkipDigits(text, first);
+                if (last > first) {
+                    end = last;
                 }
             }
-            if (token) {    // The last number of a path that does not end with Z
-                op.args.Add(buf.ToString());
+            return end;
+        }
+
+        /// <summary>
+        /// Parses SVG path data into path operations, one by one, each when its
+        /// arguments are read, so that ToPDF converts each before the next is
+        /// read: a list of all took ten times the memory of what is drawn. It
+        /// ends at the first error, after what is before it, as browsers do.
+        /// </summary>
+        internal static IEnumerable<PathOp> GetOperations(String path) {
+            int i = SkipSpaces(path, 0);
+            while (i < path.Length && isCommand(path[i])) {
+                PathOp op = new PathOp(path[i]);
+                op.args = new List<String>();
+                int count = ArgumentsOf(path[i]);
+                i = SkipSpaces(path, i + 1);
+                bool failed = false;
+                while (count > 0) {
+                    int argument = op.args.Count % count;
+                    if (op.args.Count > 0 && argument == 0 && (i == path.Length || isCommand(path[i]))) {
+                        break;
+                    }
+                    int end;
+                    if (count == 7 && (argument == 3 || argument == 4)) {
+                        // A flag of an arc is one character, which needs no
+                        // separator from what follows: 10 10 0 0120 20
+                        end = i;
+                        if (i < path.Length && (path[i] == '0' || path[i] == '1')) {
+                            end++;
+                        }
+                    } else {
+                        end = NumberEnd(path, i);
+                    }
+                    if (end == i) {
+                        failed = true;
+                        op.args.RemoveRange(op.args.Count - argument, argument);
+                        break;
+                    }
+                    op.args.Add(path.Substring(i, end - i));
+                    i = SkipSpaces(path, end);
+                    if (i < path.Length && path[i] == ',') {
+                        i = SkipSpaces(path, i + 1);
+                    }
+                }
+                if (failed && op.args.Count == 0) {
+                    yield break;
+                }
+                yield return op;
+                if (failed) {
+                    yield break;
+                }
             }
-            return operations;
+        }
+
+        // Returns the numbers of a list, up to the first error, and in ok
+        // whether there is none.
+        internal static List<double> Points(String text, out bool ok) {
+            List<double> numbers = new List<double>();
+            int i = SkipSpaces(text, 0);
+            bool comma = false;
+            ok = false;
+            while (i < text.Length) {
+                int end = NumberEnd(text, i);
+                double number;
+                if (end == i || !SVGState.ParseNumber(text.Substring(i, end - i), false, out number)
+                        || double.IsInfinity(number) || double.IsNaN(number)) {
+                    return numbers;
+                }
+                numbers.Add(number);
+                i = SkipSpaces(text, end);
+                comma = i < text.Length && text[i] == ',';
+                if (comma) {
+                    i = SkipSpaces(text, i + 1);
+                }
+            }
+            ok = !comma;
+            return numbers;
         }
 
         // Returns the argument as a number, and refuses path data with one that is
@@ -167,9 +257,21 @@ namespace PDFjet.NET {
             return i == text.Length;
         }
 
-        /// <summary>Converts SVG path operations to PDF path operations.</summary>
-        internal static List<PathOp> ToPDF(List<PathOp> list) {
+        /// <summary>
+        /// Converts SVG path operations to PDF path operations, those up to an
+        /// argument of an operation that is not a number.
+        /// </summary>
+        internal static List<PathOp> ToPDF(IEnumerable<PathOp> list) {
             List<PathOp> operations = new List<PathOp>();
+            try {
+                Convert(list, operations);
+            } catch (InvalidDataException) {
+                // What is before it is drawn, as browsers do
+            }
+            return operations;
+        }
+
+        private static void Convert(IEnumerable<PathOp> list, List<PathOp> operations) {
             // The current point starts at the origin: path data that begins with a
             // command that needs one is drawn from there rather than throwing.
             PathOp lastOp = new PathOp(' ');
@@ -372,7 +474,6 @@ namespace PDFjet.NET {
                     operations[i].from = Char.ToUpperInvariant(op.cmd);
                 }
             }
-            return operations;
         }
 
         /// <summary>

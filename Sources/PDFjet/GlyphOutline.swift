@@ -1136,7 +1136,7 @@ final class GlyphOutline {
                 // Compared as a number before it is made an integer, which differs
                 // from language to language and from processor to processor for
                 // one too large
-                if v.isNaN || v >= Double(sp) {
+                if v.isNaN || sp == 0 || v >= Double(sp) {
                     throw Subset.NotSubset()
                 }
                 var i = 0

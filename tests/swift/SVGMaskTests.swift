@@ -24,7 +24,7 @@ import Testing
 
     // Draws an image of 100 by 100 with the content at 0, 0 on a Letter page and
     // returns the page's content and the PDF, uncompressed.
-    private func maskPDF(_ svg: String, _ compliance: Compliance = Compliance.PDF_1_7) throws -> (String, String) {
+    func maskPDF(_ svg: String, _ compliance: Compliance = Compliance.PDF_1_7) throws -> (String, String) {
         let memory = MemoryPDF(compliance)
         memory.pdf.setCompression(false)
         memory.pdf.setTitle("Masks")
@@ -39,7 +39,7 @@ import Testing
     }
 
     // Returns the streams of the forms of an uncompressed PDF, in turn.
-    private func forms(_ pdf: String) -> [String] {
+    func forms(_ pdf: String) -> [String] {
         return pdf.components(separatedBy: "/Subtype /Form").dropFirst().map { part in
             let stream = part.components(separatedBy: "stream\n").dropFirst().joined(separator: "stream\n")
             return stream.components(separatedBy: "\nendstream")[0]

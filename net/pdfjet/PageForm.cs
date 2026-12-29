@@ -31,6 +31,7 @@ internal sealed class PageForm {
         internal readonly MemoryStream buf;
         internal readonly bool renderingModeSet;
         internal readonly List<Page.ReadResource> resources = new List<Page.ReadResource>();
+        internal readonly HashSet<String> names = new HashSet<String>(StringComparer.Ordinal);  // Those of them
 
         internal Drawing(Drawing outer, MemoryStream buf, bool renderingModeSet) {
             this.outer = outer;

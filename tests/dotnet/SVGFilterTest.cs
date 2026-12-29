@@ -58,7 +58,7 @@ public class SVGFilterTest {
 
     // Returns the alpha, 0 to 255, of the picture at the point of the image,
     // and its red, green and blue there.
-    private static int AlphaAt(SVGPicture picture, double x, double y, out int[] color) {
+    internal static int AlphaAt(SVGPicture picture, double x, double y, out int[] color) {
         double[] inverse = SVGGradient.Inverse(picture.matrix);
         ImageData data = picture.data;
         int column = (int) Math.Floor((inverse[0]*x + inverse[2]*y + inverse[4])*(double) data.pixelWidth);
@@ -154,8 +154,9 @@ public class SVGFilterTest {
 
     [Fact]
     public void TheStepsOfAnExportedShadowAreOne() {
-        string filter = "<filter id=\"f\" x=\"0\" y=\"0\" width=\"300\" height=\"300\" filterUnits=\"userSpaceOnUse\">"
-                + "<feFlood flood-opacity=\"0\" result=\"bg\"/><feColorMatrix in=\"SourceAlpha\" values=\"0 0 0 "
+        string filter = "<filter id=\"f\" x=\"0\" y=\"0\" width=\"300\" height=\"300\" filterUnits=\"userSpaceOnUse\" "
+                + "color-interpolation-filters=\"sRGB\"><feFlood flood-opacity=\"0\" result=\"bg\"/>"
+                + "<feColorMatrix in=\"SourceAlpha\" values=\"0 0 0 "
                 + "0 0 0 0 0 "
                 + "0 0 0 0 0 0 0 0 0 0 127 0\" result=\"hard\"/><feOffset dy=\"20\"/><feGaussianBlur "
                 + "stdDeviation=\"4\"/>"
@@ -192,7 +193,8 @@ public class SVGFilterTest {
 
     [Fact]
     public void AnInnerShadowIsCutByTheElement() {
-        string svg = "<filter id=\"f\"><feOffset in=\"SourceAlpha\" dx=\"8\"/><feGaussianBlur stdDeviation=\"3\"/>"
+        string svg = "<filter id=\"f\" color-interpolation-filters=\"sRGB\"><feOffset in=\"SourceAlpha\" dx=\"8\"/>"
+                + "<feGaussianBlur stdDeviation=\"3\"/>"
                 + "<feComposite in2=\"SourceAlpha\" operator=\"arithmetic\" k2=\"-1\" k3=\"1\"/>"
                 + "<feColorMatrix values=\"0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 1 0\"/><feBlend in2=\"SourceGraphic\"/>"
                 + "</filter><rect x=\"50\" y=\"50\" width=\"60\" height=\"40\" fill=\"red\" filter=\"url(#f)\"/>";
@@ -227,11 +229,8 @@ public class SVGFilterTest {
         string rect = "<rect x=\"50\" y=\"50\" width=\"60\" height=\"40\" fill=\"red\" filter=\"url(#f)\"/>";
         string plain = FilterPDF(rect, Compliance.PDF_1_7)[0];
         foreach (string filter in new string[] {
-            "", "<filter id=\"f\"/>", "<filter id=\"f\"><feTurbulence/></filter>",
-            "<filter id=\"f\"><feTurbulence/><feDisplacementMap in=\"SourceGraphic\" in2=\"t\"/></filter>",
-            "<filter id=\"f\"><feColorMatrix type=\"luminanceToAlpha\" values=\"0\"/></filter>",
+            "",
             "<filter id=\"f\"><feOffset/><feGaussianBlur stdDeviation=\"0\"/></filter>",
-            "<filter id=\"f\" width=\"0\"><feGaussianBlur stdDeviation=\"3\"/></filter>",
             "<filter id=\"f\">" + Repeat("<feGaussianBlur stdDeviation=\"3\"/>", 65) + "</filter>",
         }) {
             string content = FilterPDF(filter + rect, Compliance.PDF_1_7)[0];
@@ -263,12 +262,12 @@ public class SVGFilterTest {
 
     [Fact]
     public void AFilterOfAStrokeAGradientAndAPicture() {
-        string filter = "<filter id=\"f\" x=\"-1\" y=\"-1\" width=\"3\" height=\"3\">"
-                + "<feDropShadow dx=\"0\" dy=\"0\" stdDeviation=\"2\"/></filter>";
+        string filter = "<filter id=\"f\" x=\"-1\" y=\"-1\" width=\"3\" height=\"3\" "
+                + "color-interpolation-filters=\"sRGB\"><feDropShadow dx=\"0\" dy=\"0\" stdDeviation=\"2\"/></filter>";
         List<SVGFilterPart> parts = Parts(filter
                 + "<path d=\"M40 60 H140\" stroke=\"red\" stroke-width=\"20\" stroke-dasharray=\"40 20\" "
                 + "filter=\"url(#f)\"/>");
-        Assert.Single(parts);   // A box of no height, so the filter is not drawn
+        Assert.Empty(parts);    // A box of no height, and so nothing of it is in the filter
         parts = Parts(filter + "<path d=\"M40 60 H140 V100\" stroke=\"red\" fill=\"none\" stroke-width=\"20\" "
                 + "stroke-dasharray=\"40 20\" filter=\"url(#f)\"/>");
         AlphaIs("dash", parts[0].picture, 60, 60, 255);
@@ -379,7 +378,8 @@ public class SVGFilterTest {
     [Fact]
     public void FiltersInFiltersDrawWhatTheyHoldOnce() {
         string nested = Repeat("<g filter=\"url(#f)\">", 40) + "<rect width=\"9\" height=\"9\"/>" + Repeat("</g>", 40);
-        string hard = "<filter id=\"f\" x=\"-9\" y=\"-9\" width=\"19\" height=\"19\">"
+        string hard = "<filter id=\"f\" x=\"-9\" y=\"-9\" width=\"19\" height=\"19\" "
+                + "color-interpolation-filters=\"sRGB\">"
                 + "<feDropShadow dx=\"1\" dy=\"1\" stdDeviation=\"0\"/></filter>";
         Assert.Equal(40, SVGMaskTest.Forms(FilterPDF(hard + nested, Compliance.PDF_1_7)[1]).Count);
         // Nor twice in PDF/A-1

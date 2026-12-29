@@ -8,6 +8,7 @@ package com.pdfjet;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The picture of an image element: a PNG, JPEG or BMP file in the SVG itself,
@@ -26,6 +27,114 @@ class SVGPicture {
     SVGPicture(ImageData data, double[] matrix) {
         this.data = data;
         this.matrix = matrix;
+    }
+
+    /**
+     * The href of a picture, and whether it is smooth when it is larger than its
+     * pixels, as it is unless its image-rendering says otherwise.
+     */
+    static final class Key {
+        private final String href;
+        private final boolean smooth;
+
+        Key(String href, boolean smooth) {
+            this.href = href;
+            this.smooth = smooth;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Key && smooth == ((Key) other).smooth && href.equals(((Key) other).href);
+        }
+
+        @Override
+        public int hashCode() {
+            return 2*href.hashCode() + (smooth ? 1 : 0);
+        }
+    }
+
+    /** An SVG file in an image element. */
+    static final class File {
+        final SVGReader reader;             // Or null for one that cannot be read
+        double[] natural = {0.0, 0.0};      // Its size, or that of its viewBox
+        boolean sized = false;              // It has a size of its own
+
+        File(SVGReader reader) {
+            this.reader = reader;
+            if (reader != null) {
+                measure();
+            }
+        }
+
+        // Reads the size of the file, once however often it is drawn.
+        private void measure() {
+            Map<String, String> given = SVGReader.attributes(reader.document, null);
+            String width = SVGReader.attribute(given, "width");
+            String height = SVGReader.attribute(given, "height");
+            sized = !givenLength(width).isEmpty() || !givenLength(height).isEmpty();
+            double w = SVGReader.viewportLength(width, 0.0, 0.0);
+            double h = SVGReader.viewportLength(height, 0.0, 0.0);
+            double[] box = SVGState.parseNumbers(SVGReader.attribute(given, "viewBox"));
+            if (box != null && box.length == 4 && box[2] > 0.0 && box[3] > 0.0) {
+                if (!(w > 0.0) && !(h > 0.0)) {
+                    w = box[2];
+                    h = box[3];
+                } else if (!(w > 0.0)) {
+                    w = h*box[2]/box[3];
+                } else if (!(h > 0.0)) {
+                    h = w*box[3]/box[2];
+                }
+            }
+            natural = new double[] {w, h};
+        }
+    }
+
+    // Returns true when the href is an SVG file in a data URL.
+    static boolean isSVG(String href) {
+        String kind = "data:image/svg+xml";
+        return href.length() > kind.length() && SVGState.toLower(href.substring(0, kind.length())).equals(kind);
+    }
+
+    // Returns the text with its %XX read, in UTF-8.
+    static byte[] unescaped(String text) {
+        byte[] bytes = Util.utf8(text);
+        int length = 0;
+        for (int i = 0; i < bytes.length; i++) {
+            if (bytes[i] == '%' && i + 2 < bytes.length) {
+                int high = hexDigit((char) (bytes[i + 1] & 0xFF));
+                int low = hexDigit((char) (bytes[i + 2] & 0xFF));
+                if (high >= 0 && low >= 0) {
+                    bytes[length++] = (byte) (high << 4 | low);
+                    i += 2;
+                    continue;
+                }
+            }
+            bytes[length++] = bytes[i];
+        }
+        return Arrays.copyOf(bytes, length);
+    }
+
+    // Returns the width and the height of an image element: as given, one of them
+    // in proportion to the other when it is not, or those of the picture, or null
+    // for none. A picture of no size has that of the element, which natural is
+    // set to.
+    static double[] sizeOf(SVGState state, Map<String, String> attributes, double[] natural) {
+        String width = givenLength(SVGReader.attribute(attributes, "width"));
+        String height = givenLength(SVGReader.attribute(attributes, "height"));
+        double w = SVGReader.viewportLength(state, width, state.viewport[0], -1.0);
+        double h = SVGReader.viewportLength(state, height, state.viewport[1], -1.0);
+        if (!(natural[0] > 0.0 && natural[1] > 0.0)) {
+            boolean given = w > 0.0 && h > 0.0;
+            natural[0] = given ? w : 300.0;
+            natural[1] = given ? h : 150.0;
+        }
+        if (width.isEmpty()) {
+            w = height.isEmpty() ? natural[0] : h*natural[0]/natural[1];
+        }
+        if (height.isEmpty()) {
+            h = w*natural[1]/natural[0];
+        }
+        return (w > 0.0 && h > 0.0) ? new double[] {w, h} : null;
     }
 
     // Returns the pixels a PNG or a BMP says it has, 0 for a JPEG, or -1 for

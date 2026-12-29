@@ -59,6 +59,8 @@ internal sealed class SVGCompositing {
     internal float opacity = 1f;
     internal BlendMode? blend = null;
     internal bool isolates = false;     // What is blended in it is mixed with what is in it alone
+    internal bool clips = false;        // Its clip path waits until it is drawn, and is that of a mask or null
+    internal SVGClip clip = null;
 }
 
 public partial class SVGImage {
@@ -91,7 +93,7 @@ public partial class SVGImage {
     // Makes the paths since before, some of which are blended, a group in which
     // they are blended with one another alone, unless they are one already:
     // that of a filter or a mask.
-    private void Isolate(int before) {
+    internal void Isolate(int before) {
         if (paths.Count == before) {
             return;
         }
@@ -104,7 +106,7 @@ public partial class SVGImage {
     // Blends what an element drew, the paths since before, as one: a shape of
     // only a fill or only a stroke by itself, and anything else as a group.
     // Returns false when nothing was drawn.
-    private bool Blend(BlendMode mode, int before) {
+    internal bool Blend(BlendMode mode, int before) {
         SVGPath path;
         int painted = PaintedSince(before, out path);
         if (painted == 0) {
