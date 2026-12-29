@@ -276,3 +276,10 @@ swift: Series.setStrokeDashPattern(_:) :: @discardableResult func setStrokeDashP
 swift: Series.setStrokeWidth(_:) :: @discardableResult func setStrokeWidth(_ strokeWidth: Float) -> Series
 swift: Slice :: class Slice
 swift: Slice.init(_:_:_:) :: init(_ value: Float, _ color: Int32, _ text: String)
+
+# 9.3.3: Font.setItalic, which slanted a regular font, removed in the four
+# ports (29 December 2026; Removed in CHANGELOG.md)
+java: public final class com.pdfjet.Font :: public com.pdfjet.Font setItalic(boolean);
+go: pdfjet func (font *Font) SetItalic(skew15 bool) *Font
+dotnet: PDFjet.NET.Font :: Method PDFjet.NET.Font SetItalic(Boolean)
+swift: Font.setItalic(_:) :: @discardableResult func setItalic(_ skew15: Bool) -> Font

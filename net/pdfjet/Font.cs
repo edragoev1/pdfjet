@@ -94,7 +94,6 @@ public class Font {
     internal float size = 12.0f;
     internal bool isCoreFont = false;
     internal bool isCJK = false;
-    internal bool skew15 = false;
     internal bool kernPairs = false;
     // True for Symbol and ZapfDingbats, whose characters are the codes of
     // their own encodings, not WinAnsi.
@@ -1397,21 +1396,6 @@ public class Font {
             }
         }
         return 0;
-    }
-
-    /// <summary>
-    /// Slants the glyphs of this font by about 15 degrees, so that a regular
-    /// font looks like an italic one. Horizontal text only: text drawn at an
-    /// angle is not slanted. Deprecated: use the italic font of the family,
-    /// like IBMPlexSans-Italic.otf, whose letters are drawn as italics. This
-    /// method will be removed in the next major version.
-    /// </summary>
-    /// <param name="skew15">true to slant the glyphs.</param>
-    /// <returns>this Font object.</returns>
-    [Obsolete("Use the italic font of the family. SetItalic will be removed in the next major version.")]
-    public Font SetItalic(bool skew15) {
-        this.skew15 = skew15;
-        return this;
     }
 
     // Returns true for the right-to-left and left-to-right marks and the zero

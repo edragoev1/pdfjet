@@ -111,7 +111,6 @@ public class Font {
     var size: Float = 12.0
     var isCoreFont = false
     var isCJK = false
-    var skew15 = false
     var kernPairs = false
     // True for Symbol and ZapfDingbats, whose characters are the codes of
     // their own encodings, not WinAnsi.
@@ -1358,22 +1357,6 @@ public class Font {
             j += 2
         }
         return 0
-    }
-
-    ///
-    /// Slants the glyphs of this font by about 15 degrees, so that a regular
-    /// font looks like an italic one. Horizontal text only: text drawn at an
-    /// angle is not slanted. Deprecated: use the italic font of the family,
-    /// like IBMPlexSans-Italic.otf, whose letters are drawn as italics. This
-    /// method will be removed in the next major version.
-    ///
-    /// - Parameter skew15: true to slant the glyphs.
-    ///
-    @available(*, deprecated, message: "Use the italic font of the family; removed in the next major version.")
-    @discardableResult
-    public func setItalic(_ skew15: Bool) -> Font {
-        self.skew15 = skew15
-        return self
     }
 
     ///

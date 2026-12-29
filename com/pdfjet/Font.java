@@ -139,8 +139,6 @@ final public class Font {
     protected boolean isCoreFont = false;
     /** True if this is a Chinese, Japanese or Korean font. */
     protected boolean isCJK = false;
-    /** True if the text is skewed to simulate italic. */
-    protected boolean skew15 = false;
     /** True if kerning pairs are applied. */
     protected boolean kernPairs = false;
     // True for Symbol and ZapfDingbats, whose characters are the codes of
@@ -1444,23 +1442,6 @@ final public class Font {
             }
         }
         return 0;
-    }
-
-    /**
-     * Slants the glyphs of this font by about 15 degrees, so that a regular
-     * font looks like an italic one. Horizontal text only: text drawn at an
-     * angle is not slanted.
-     *
-     * @param skew15 true to slant the glyphs.
-     * @return this Font object.
-     * @deprecated Use the italic font of the family, like
-     * IBMPlexSans-Italic.otf, whose letters are drawn as italics. This method
-     * will be removed in the next major version.
-     */
-    @Deprecated
-    public Font setItalic(boolean skew15) {
-        this.skew15 = skew15;
-        return this;
     }
 
     /**

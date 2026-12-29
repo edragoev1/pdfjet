@@ -824,25 +824,7 @@ public class Page {
             Append(" Tr\n");
         }
 
-        if (font.skew15 &&
-                tmx[0] == 1f &&
-                tmx[1] == 0f &&
-                tmx[2] == 0f &&
-                tmx[3] == 1f) {
-            float skew = 0.26f;
-            Append(tmx[0]);
-            Append(' ');
-            Append(tmx[1]);
-            Append(' ');
-            Append(tmx[2] + skew);
-            Append(' ');
-            Append(tmx[3]);
-            Append(' ');
-            Append(x);
-            Append(' ');
-            Append(height - y);
-            Append(" Tm\n");
-        } else if (tmx[0] == 1f && tmx[1] == 0f && tmx[2] == 0f && tmx[3] == 1f) {
+        if (tmx[0] == 1f && tmx[1] == 0f && tmx[2] == 0f && tmx[3] == 1f) {
             // BT sets the line matrix to the identity, which is the text matrix
             // here, so Td puts the text where Tm would, in fewer bytes.
             SetTextLocation(x, y);

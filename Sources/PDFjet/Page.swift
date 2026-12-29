@@ -682,25 +682,7 @@ public class Page {
             append(" Tr\n")
         }
 
-        if font.skew15 &&
-                self.tmx[0] == 1.0 &&
-                self.tmx[1] == 0.0 &&
-                self.tmx[2] == 0.0 &&
-                self.tmx[3] == 1.0 {
-            let skew = Float(0.26)
-            append(self.tmx[0])
-            append(Token.space)
-            append(self.tmx[1])
-            append(Token.space)
-            append(self.tmx[2] + skew)
-            append(Token.space)
-            append(self.tmx[3])
-            append(Token.space)
-            append(x)
-            append(Token.space)
-            append(self.height - y)
-            append(" Tm\n")
-        } else if self.tmx[0] == 1.0 && self.tmx[1] == 0.0 &&
+        if self.tmx[0] == 1.0 && self.tmx[1] == 0.0 &&
                 self.tmx[2] == 0.0 && self.tmx[3] == 1.0 {
             // BT sets the line matrix to the identity, which is the text matrix
             // here, so Td puts the text where Tm would, in fewer bytes.
