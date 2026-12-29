@@ -122,7 +122,7 @@ import Testing
         chart.addSeries("", [1, 2, 3, 4, 5, 6, 7])
         chart.drawOn(page)
         let content = TestSupport.content(page)
-        #expect(endOf(content, font, "the last one") <= 350)
+        #expect(endOf(content, font, "the last one") <= 350.01)   // The place is written to 0.01
     }
 
     @Test func scatterDescriptionTellsWhatIsDrawn() {

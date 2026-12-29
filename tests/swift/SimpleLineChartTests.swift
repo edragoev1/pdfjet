@@ -226,7 +226,7 @@ import Testing
         #expect(chart.getAltDescription().contains("from 0.001 to 0.004"), "\(chart.getAltDescription())")
     }
 
-    // The number of times the text is drawn in a core font at the start of a
+    // The number of times the text is drawn in Helvetica at the start of a
     // string.
     static func drawn(_ content: String, _ text: String) -> Int {
         return content.components(separatedBy: "<" + TestSupport.hex(text)).count - 1

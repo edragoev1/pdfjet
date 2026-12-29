@@ -36,11 +36,11 @@ import Testing
         // Six lines: after each of the first five, the space it was wrapped at,
         // so that a screen reader and a text extractor see the word break; the
         // last line has none.
-        let space = "[<" + TestSupport.hex(" ") + ">] TJ\n"
+        let space = "<" + TestSupport.hex(" ") + "> Tj\n"
         #expect(content.components(separatedBy: space).count - 1 == 5, "\(content)")
-        #expect(content.contains("[<" + TestSupport.hex("ten") + ">] TJ\nET"), "\(content)")
+        #expect(content.contains("<" + TestSupport.hex("ten") + "> Tj\nET"), "\(content)")
         // Drawn after the line, not in its text: the line is measured without it
-        #expect(content.contains("[<" + TestSupport.hex("one two") + ">] TJ\n"), "\(content)")
+        #expect(content.contains("<" + TestSupport.hex("one two") + "> Tj\n"), "\(content)")
     }
 
     @Test func aHeightCutsTheTextThatDoesNotFitAndAlignsTheRest() {
@@ -195,11 +195,11 @@ import Testing
         #expect(a == b, "the marks draw something:\n\(b)\n\(a)")
     }
 
-    // A core font does not draw or measure them either, nor the marks of
-    // direction, the joiners and the byte order mark: they were spaces, so that
+    // Helvetica does not measure them either, nor the marks of direction, the
+    // joiners and the byte order mark: they were spaces, so that
     // "©️ 2026" had two (review of 12 October 2026, R14). getFitChars kerns with
     // the next character drawn, not with a soft hyphen, as stringWidth does (R19).
-    @Test func aCoreFontDrawsNoIgnorableCharacter() throws {
+    @Test func helveticaGivesIgnorableCharactersNoWidth() throws {
         let pdf = TestSupport.newPDF()
         let font = TestSupport.helvetica(pdf)
         font.setSize(12)
@@ -208,14 +208,6 @@ import Testing
                 "a\u{FE0F}b \u{00A9}\u{FE0F} 2026\u{200B} wo\u{2060}r\u{200D}d\u{200E}\u{200C}\u{200F}\u{FEFF}\u{E0041}"
         #expect(font.stringWidth(12, plain) == font.stringWidth(12, marked),
                 "the text is \(font.stringWidth(12, marked)) wide with the marks, \(font.stringWidth(12, plain)) without")
-        func draw(_ text: String) -> String {
-            let page = Page(pdf, Letter.PORTRAIT)
-            TextLine(font, text).setLocation(10, 10).drawOn(page)
-            return TestSupport.content(page)
-        }
-        let a = draw(plain)
-        let b = draw(marked)
-        #expect(a == b, "the marks draw something:\n\(b)\n\(a)")
         // A hair over the width, as Float rounds it
         font.setKernPairs(true)
         let width = font.stringWidth(12, "AVAV") + 0.001

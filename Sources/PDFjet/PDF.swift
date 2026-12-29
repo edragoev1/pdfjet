@@ -196,11 +196,6 @@ public final class PDF {
     // files (review of 11 October 2026, #5)
     var embeddedFiles = [EmbeddedFile]()
     var attachedFiles = [EmbeddedFile]()    // Attached to pages, by FileAttachment
-    // Lets the tests of what a document of PDF/A or PDF/UA tags draw in a core
-    // font, whose text they find by its encoding: complete() refuses one
-    // otherwise. A property of the document, not a static, so that the tests
-    // that run at the same time do not share it. Never set outside the tests.
-    var coreFontsInCompliance = false
     // The fonts PDFjet carries that the document draws in, by their files
     var bundledFonts = [String: Font]()
     // The descriptions that a standard of its own asks the metadata to carry.
@@ -2238,10 +2233,10 @@ public final class PDF {
             fail(message)
             throw PDFjetError(message: message)
         }
-        // PDF/A and PDF/UA ask for every font to be embedded, which a core font
-        // and the deprecated CJK fonts are not: such a document was written as
-        // what it was not (review of 11 October 2026, #6)
-        if compliance != Compliance.PDF_1_7 && !coreFontsInCompliance {
+        // PDF/A and PDF/UA ask for every font to be embedded, which Symbol,
+        // ZapfDingbats and the deprecated CJK fonts are not: such a document was
+        // written as what it was not (review of 11 October 2026, #6)
+        if compliance != Compliance.PDF_1_7 {
             for font in fonts where font.isCoreFont || font.isCJK {
                 let message = "The font " + font.name + " is not embedded, which a document of "
                         + "\(compliance) needs: use a font that is, such as IBM Plex Sans."

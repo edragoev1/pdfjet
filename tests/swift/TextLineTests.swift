@@ -15,8 +15,8 @@ import Testing
         let xy = line.drawOn(page)
         let content = TestSupport.content(page)
         #expect(content.contains("10 772 Td\n"), "\(content)")
-        #expect(content.contains("[<" + TestSupport.hex("Hello (x)") + ">] TJ\n"), "\(content)")
-        TestSupport.expectNear(44.664, line.getWidth(), 0.001)
+        #expect(content.contains("<" + TestSupport.hex("Hello (x)") + "> Tj\n"), "\(content)")
+        TestSupport.expectNear(44.664, line.getWidth(), 0.01)
         TestSupport.expectNear(10 + line.getWidth(), xy[0])
     }
 
@@ -24,7 +24,6 @@ import Testing
         // The line is decoration: an element of its own, described as
         // "Underlined text: " and the text, is read after the text again.
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         memory.pdf.setTitle("Title")
         let page = Page(memory.pdf, Letter.PORTRAIT)

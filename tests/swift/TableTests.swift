@@ -290,7 +290,6 @@ import Testing
 
     @Test func aTableInAPDFUADocumentIsTaggedAsATable() throws {
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         _ = memory.pdf.setTitle("Title")
         let font = TestSupport.helvetica(memory.pdf)
@@ -326,7 +325,6 @@ import Testing
         // element and its description (the review of 9 October 2026).
         for text in ["short", "a note long enough to wrap to four lines"] {
             let memory = MemoryPDF(Compliance.PDF_UA_1)
-            memory.pdf.coreFontsInCompliance = true    // Draws in a core font
             memory.pdf.setTitle("Test")
             let font = TestSupport.helvetica(memory.pdf)
             let marked = Cell(font, text).setMarker(
@@ -346,7 +344,6 @@ import Testing
 
     @Test func theHeaderRowsOnTheNextPagesAreArtifacts() throws {
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         _ = memory.pdf.setTitle("Title")
         let table = Table().setTableData(rows(TestSupport.helvetica(memory.pdf), 60, 2), 1).setLocation(20, 20)
@@ -380,7 +377,6 @@ import Testing
 
     @Test func aTableWithAPageLeftOutOfTheDocumentStillHasAStructureTree() throws {
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         _ = memory.pdf.setTitle("Title")
         let table = Table().setTableData(rows(TestSupport.helvetica(memory.pdf), 60, 2), 1).setLocation(20, 20)
@@ -588,7 +584,6 @@ import Testing
 
     @Test func aCellThatSpansRowsSaysSoInAPDFUADocument() throws {
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         _ = memory.pdf.setTitle("Title")
         let font = TestSupport.helvetica(memory.pdf)
@@ -902,7 +897,6 @@ import Testing
         // of the cell there, one on each page, as an element is of one page, and
         // the TD lists them after its text, or a screen reader would not find them.
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         let font = TestSupport.helvetica(memory.pdf)
         let text = (0..<200).map { "word\($0)" }.joined(separator: " ")
@@ -1032,7 +1026,7 @@ import Testing
     // The y of the baseline of the text on the page, or NaN.
     private func yOf(_ page: Page, _ text: String) -> Float {
         let content = TestSupport.content(page)
-        let pattern = "[-0-9.]+ ([-0-9.]+) Td\\n(?:/F\\d+ [0-9.]+ Tf\\n)?\\[<" + TestSupport.hex(text) + ">\\] TJ"
+        let pattern = "[-0-9.]+ ([-0-9.]+) Td\\n(?:/F\\d+ [0-9.]+ Tf\\n)?<" + TestSupport.hex(text) + "> Tj"
         let regex = try! NSRegularExpression(pattern: pattern)
         guard let m = regex.firstMatch(in: content, range: NSRange(content.startIndex..., in: content)),
                 let range = Range(m.range(at: 1), in: content) else {
@@ -1086,7 +1080,6 @@ import Testing
 
     @Test func theFooterRowsBeforeTheEndOfTheTableAreArtifacts() throws {
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         _ = memory.pdf.setTitle("Title")
         let pages = withFooter(memory.pdf, ["total", "sum"])

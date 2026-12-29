@@ -22,7 +22,6 @@ import Testing
         let memory = MemoryPDF(compliance)
         let pdf = memory.pdf
         pdf.objectStreamsOff = !packed
-        pdf.coreFontsInCompliance = coreFonts
         _ = pdf.setTitle("Packed")
         _ = pdf.setCompression(compressed)
         let font = coreFonts ? try Font(pdf, CoreFont.HELVETICA) : try TestSupport.plexSans(pdf)

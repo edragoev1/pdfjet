@@ -12,12 +12,9 @@ import Testing
 /// the metadata and the files a document carries.
 @Suite struct ReviewWriterTests {
     /// Writes a document of the compliance with a heading on its one page,
-    /// drawn with draw, and returns it. The heading is in a core font, which
-    /// the tests of what a document of PDF/A or PDF/UA tags find by its
-    /// encoding: complete() refuses one otherwise.
+    /// drawn with draw, and returns it.
     private func document(_ compliance: Compliance, _ draw: ((PDF, Page) throws -> Void)? = nil) throws -> String {
         let memory = MemoryPDF(compliance)
-        memory.pdf.coreFontsInCompliance = true
         memory.pdf.setTitle("Test")
         let page = Page(memory.pdf, Letter.PORTRAIT)
         TextLine(TestSupport.helvetica(memory.pdf), "Heading")
@@ -459,7 +456,6 @@ import Testing
         // review of 9 October 2026): the hexadecimal of its UTF-8 bytes, as in
         // the other ports.
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         _ = memory.pdf.setEncryption(Encryption(memory.pdf, Passwords(), Permissions()))
         let font = TestSupport.helvetica(memory.pdf)
@@ -496,9 +492,11 @@ import Testing
         let helvetica: (PDF) throws -> Font = { TestSupport.helvetica($0) }
         let plexSans: (PDF) throws -> Font = { try TestSupport.plexSans($0) }
         for level in [Compliance.PDF_UA_1, Compliance.PDF_A_1B, PDF.complianceA3A] {
-            let message = try complete(level, text(helvetica))
-            #expect(message.contains("The font Helvetica is not embedded"), "\(level): Helvetica: \(message)")
-            #expect(try complete(level, text(plexSans)) == "", "\(level): IBM Plex Sans")
+            let message = try complete(level, text { try Font($0, CoreFont.SYMBOL) })
+            #expect(message.contains("The font Symbol is not embedded"), "\(level): Symbol: \(message)")
+            for font in [plexSans, helvetica] {
+                #expect(try complete(level, text(font)) == "", "\(level): an embedded font")
+            }
         }
         let attach: (PDF, Page) throws -> Void = { pdf, page in
             try text(plexSans)(pdf, page)
@@ -594,9 +592,7 @@ import Testing
     /// 16684-1 asks of it, in the document's metadata and a font's, written
     /// as UTF-8 once (review of 11 October 2026, #28).
     @Test func theXMPPacketHasItsBeginAttribute() throws {
-        let raw = try document(Compliance.PDF_UA_1) { pdf, page in
-            TextLine(try TestSupport.plexSans(pdf), "Text").setLocation(50, 100).drawOn(page)
-        }
+        let raw = try document(Compliance.PDF_UA_1)
         // The bytes EF BB BF, read as Latin-1.
         let header = "<?xpacket begin=\"\u{EF}\u{BB}\u{BF}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
         #expect(count(raw, header) == 2, "the document's packet and the font's")

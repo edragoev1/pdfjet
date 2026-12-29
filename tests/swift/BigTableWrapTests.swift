@@ -61,23 +61,13 @@ import Testing
         return words.joined(separator: " ")
     }
 
-    /// The strings the page draws, in the order they are drawn. A core font
-    /// draws a character as the one byte of its code.
+    /// The strings the page draws, in the order they are drawn.
     private func drawnText(_ page: Page) -> [String] {
         let content = TestSupport.latin1(page.getContent())
-        let regex = try! NSRegularExpression(pattern: "\\[<([0-9A-Fa-f]*)>\\] TJ")
-        var list = [String]()
-        for m in regex.matches(in: content, range: NSRange(content.startIndex..., in: content)) {
-            let hex = (content as NSString).substring(with: m.range(at: 1))
-            var text = ""
-            var i = hex.startIndex
-            while let next = hex.index(i, offsetBy: 2, limitedBy: hex.endIndex) {
-                text.append(Character(UnicodeScalar(UInt8(hex[i..<next], radix: 16)!)))
-                i = next
-            }
-            list.append(text)
+        let regex = try! NSRegularExpression(pattern: "<([0-9A-F]*)> Tj")
+        return regex.matches(in: content, range: NSRange(content.startIndex..., in: content)).map {
+            TestSupport.unhex((content as NSString).substring(with: $0.range(at: 1)))
         }
-        return list
     }
 
     // A table whose columns fit its page draws the same with wrapping on as
@@ -193,7 +183,6 @@ import Testing
     // whole of its text.
     @Test func aRowTallerThanAPageIsCutAndItsCellKeepsTheText() throws {
         let memory = MemoryPDF(Compliance.PDF_UA_1)
-        memory.pdf.coreFontsInCompliance = true    // Draws in a core font
         memory.pdf.setTitle("Test")
         let font = try Font(memory.pdf, CoreFont.HELVETICA).setSize(12)
         let text = String(repeating: "a note that runs on and on ", count: 400)

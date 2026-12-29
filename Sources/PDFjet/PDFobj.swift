@@ -1048,8 +1048,13 @@ public final class PDFobj {
     public final func addResource(
             _ coreFont: Int,
             _ objects: inout [PDFobj]) throws -> Font {
+        let coreFont = try CoreFont(coreFont)
+        let font = try Font(&objects, coreFont)
+        if !font.isCoreFont {
+            addResource(font, &objects)
+            return font
+        }
         ownResources()
-        let font = try Font(coreFont)
         font.fontID = font.name.replacingOccurrences(of: "-", with: "_").uppercased()
 
         let obj = PDFobj()
@@ -1060,10 +1065,6 @@ public final class PDFobj {
         obj.dict.append("/Type1")
         obj.dict.append("/BaseFont")
         obj.dict.append("/" + font.name)
-        if font.name != "Symbol" && font.name != "ZapfDingbats" {
-            obj.dict.append("/Encoding")
-            obj.dict.append("/WinAnsiEncoding")
-        }
         obj.dict.append(">>")
         obj.number = objects.count + 1
         font.objNumber = obj.number     // For a form of an SVG image that draws with it

@@ -1,0 +1,105 @@
+/**
+ * CoreFontFilesTests.swift
+ *
+ * Copyright (c) 2026 PDFjet Software
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+import Foundation
+import Testing
+@testable import PDFjet
+
+/// The standard fonts Helvetica, Times and Courier, drawn in Arimo, Tinos and
+/// Cousine, embedded.
+@Suite struct CoreFontFilesTests {
+    // The twelve standard fonts of text, with the font each is drawn in and the
+    // sum of the widths of the characters U+0020 to U+007E in the standard
+    // font, from its Adobe Font Metrics file.
+    private let coreFonts: [(font: Int, name: String, width: Float)] = [
+        (CoreFont.HELVETICA, "Arimo-Regular", 50058),
+        (CoreFont.HELVETICA_BOLD, "Arimo-Bold", 52367),
+        (CoreFont.HELVETICA_OBLIQUE, "Arimo-Italic", 50058),
+        (CoreFont.HELVETICA_BOLD_OBLIQUE, "Arimo-BoldItalic", 52367),
+        (CoreFont.TIMES_ROMAN, "Tinos-Regular", 48458),
+        (CoreFont.TIMES_BOLD, "Tinos-Bold", 50845),
+        (CoreFont.TIMES_ITALIC, "Tinos-Italic", 47816),
+        (CoreFont.TIMES_BOLD_ITALIC, "Tinos-BoldItalic", 48863),
+        (CoreFont.COURIER, "Cousine-Regular", 57000),
+        (CoreFont.COURIER_BOLD, "Cousine-Bold", 57000),
+        (CoreFont.COURIER_OBLIQUE, "Cousine-Italic", 57000),
+        (CoreFont.COURIER_BOLD_OBLIQUE, "Cousine-BoldItalic", 57000),
+    ]
+
+    private func count(_ text: String, _ part: String) -> Int {
+        return text.components(separatedBy: part).count - 1
+    }
+
+    @Test func coreFontsAreDrawnInEmbeddedFontsAsWide() throws {
+        let memory = MemoryPDF(Compliance.PDF_A_3A_UA_1)
+        memory.pdf.setTitle("Test")
+        let page = Page(memory.pdf, Letter.PORTRAIT)
+        let ascii = String(String.UnicodeScalarView((0x20...0x7E).map { Unicode.Scalar(UInt8($0)) }))
+        for (i, c) in coreFonts.enumerated() {
+            let core = try CoreFont(c.font)
+            let name = core.name!
+            let font = try Font(memory.pdf, c.font)
+            #expect(font.getName() == c.name, "\(name) is drawn in \(font.getName())")
+            // Each width is rounded to its own units per em, 1000 and 2048
+            TestSupport.expectNear(c.width, font.stringWidth(1000, ascii), 10, "\(name): the width")
+            // The measures up and down are those of the standard font exactly
+            #expect(font.getAscent(1000) == Float(core.bBoxURy!), "\(name): the ascent")
+            #expect(font.getDescent(1000) == -Float(core.bBoxLLy!), "\(name): the descent")
+            #expect(font.getLineGap(1000) == 0, "\(name): the line gap")
+            #expect(font.getUnderlineThickness(1000) == Float(core.underlineThickness!), "\(name): the underline")
+            TextLine(font, "Hamburg").setLocation(50, Float(50 + 20 * i)).drawOn(page)
+        }
+        try memory.pdf.complete()
+        let raw = TestSupport.latin1(memory.bytes)
+        #expect(count(raw, "/Subtype /CIDFontType0C") == 12)
+        #expect(!raw.contains("/Type1\n"), "a font is not embedded")
+    }
+
+    // A program that makes a font for each text has one font in its PDF, and
+    // each of the fonts keeps its own size, kerning and ligatures.
+    @Test func coreFontsOfOneNameAreOneFontOfThePDF() throws {
+        let memory = MemoryPDF()
+        let page = Page(memory.pdf, Letter.PORTRAIT)
+        let first = TestSupport.helvetica(memory.pdf).setSize(20).setKernPairs(true)
+        first.setLigatures(true)
+        for i in 0..<30 {
+            let font = TestSupport.helvetica(memory.pdf)
+            try #require(font.getSize() == 12 && !font.kernPairs && !font.ligaturesOn
+                    && font.objNumber == first.objNumber, "a new font is not as a new font is")
+            TextLine(font, String(Unicode.Scalar(UInt8(0x41 + i % 26))))
+                    .setLocation(50, Float(50 + 20 * i)).drawOn(page)
+        }
+        #expect(first.getSize() == 20 && first.kernPairs, "the first font was changed")
+        try memory.pdf.complete()
+        #expect(count(TestSupport.latin1(memory.bytes), "/Subtype /CIDFontType0C") == 1)
+    }
+
+    // Each page of an existing PDF that Helvetica is added to has it, embedded
+    // once, with the glyphs of the text of all the pages.
+    @Test func aCoreFontAddedToThePagesOfAnExistingPDFIsEmbeddedOnce() throws {
+        let old = MemoryPDF()
+        for _ in 0..<3 {
+            let page = Page(old.pdf, Letter.PORTRAIT)
+            TextLine(try TestSupport.plexSans(old.pdf), "Old").setLocation(50, 50).drawOn(page)
+        }
+        try old.pdf.complete()
+        let memory = MemoryPDF()
+        var objects = try TestSupport.read(old.bytes)
+        for (i, obj) in memory.pdf.getPageObjects(from: objects).enumerated() {
+            let page = Page(memory.pdf, obj)
+            let font = try page.addResource(CoreFont.HELVETICA, &objects)
+            TextLine(font, "New \(i + 1)").setLocation(50, 90).drawOn(page)
+            page.complete(&objects)
+        }
+        try memory.pdf.addObjects(objects)
+        try memory.pdf.complete()
+        let fonts = try TestSupport.read(memory.bytes).filter {
+            $0.getValue("/Type") == "/Font" && $0.getValue("/Subtype") == "/Type0"
+                    && $0.getValue("/BaseFont").hasSuffix("+Arimo-Regular")
+        }
+        #expect(fonts.count == 1, "\(fonts.count) fonts of Helvetica, not 1")
+    }
+}

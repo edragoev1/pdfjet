@@ -739,13 +739,6 @@ import Testing
                 "\(content)")
     }
 
-    @Test func aCoreFontDrawsTheMinusSignAsAHyphenMinus() throws {
-        let page = TestSupport.newPage()
-        try image("<svg width=\"200\" height=\"100\"><text y=\"20\">\u{2212}5</text></svg>")
-                .setFont(TestSupport.helvetica(page.pdf)).drawOn(page)
-        #expect(TestSupport.content(page).contains("[<2D35>] TJ"), "\(TestSupport.content(page))")
-    }
-
     @Test func theFamilyTheWeightAndTheStyleChooseTheFontPDFjetCarries() throws {
         let page = TestSupport.newPage()
         try image("<svg width=\"200\" height=\"100\">"
@@ -757,8 +750,8 @@ import Testing
         try image("<svg width=\"200\" height=\"100\"><text y=\"10\" font-family=\"Georgia\" "
                 + "font-weight=\"600\" font-style=\"oblique\">e</text></svg>").drawOn(page)
         #expect(Set(page.pdf.bundledFonts.keys) == [
-                "IBMPlexSerif/IBMPlexSerif-SemiBoldItalic.otf", "CascadiaMono/CascadiaMono-Bold.otf",
-                "IBMPlexSans/IBMPlexSans-Regular.otf", "IBMPlexSans/IBMPlexSans-Bold.otf"])
+                "Arimo/Arimo-Regular.otf", "Cousine/Cousine-Bold.otf", "IBMPlexSans/IBMPlexSans-Bold.otf",
+                "IBMPlexSerif/IBMPlexSerif-SemiBoldItalic.otf", "Tinos/Tinos-BoldItalic.otf"])
     }
 
     @Test func theTextOfADocumentOfPDFAOrPDFUAIsInEmbeddedFonts() throws {

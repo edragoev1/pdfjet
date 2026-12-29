@@ -404,7 +404,7 @@ import Testing
         let font = try Font(memory.pdf, TextBlockShapedTests.devanagari)
         let shaper = CountingShaper(font)
         let page = Page(memory.pdf, Letter.PORTRAIT)
-        TextBlock(font, "कख").setFallbackFont(try Font(memory.pdf, CoreFont.HELVETICA)).setShaper(shaper)
+        TextBlock(font, "कख").setFallbackFont(try Font(memory.pdf, CoreFont.SYMBOL)).setShaper(shaper)
                 .setWidth(200).drawOn(page)
         #expect(shaper.files.count == 1)
         #expect(count(TestSupport.content(page), " cm /Fm") == 2)

@@ -1063,7 +1063,7 @@ public class Table : Drawable {
     // Returns a cell that is not in the table, for a wrong index, in the font
     // of the first cell, or a font of no PDF when the table has no cells.
     private func notInTheTable() -> Cell {
-        return Cell((tableData.first { !$0.isEmpty }?[0].font ?? (try? Font(CoreFont.HELVETICA)))!)
+        return Cell(tableData.first { !$0.isEmpty }?[0].font ?? Font())
     }
 
     ///

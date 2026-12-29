@@ -124,8 +124,7 @@ enum TestSupport {
     }
 
     /// Returns IBM Plex Sans, a font that is embedded, as a document of PDF/A
-    /// or PDF/UA needs: a core font is refused in one (review of
-    /// 11 October 2026, #6).
+    /// or PDF/UA needs.
     static func plexSans(_ pdf: PDF) throws -> Font {
         return try Font(pdf, open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"))
     }
@@ -182,20 +181,42 @@ enum TestSupport {
         return hex + ">"
     }
 
-    /// Returns the text as a core font draws it: a byte per character in upper case hexadecimal.
+    /// Returns ASCII text as Helvetica, Times or Courier draws it: the numbers
+    /// of its glyphs in Arimo, Tinos or Cousine, upper case hexadecimal, which
+    /// are 29 less than the characters in all but the italics of Arimo.
     static func hex(_ text: String) -> String {
-        let digits = Array("0123456789ABCDEF")
-        var result = ""
-        for scalar in text.unicodeScalars {
-            let byte = Int(scalar.value) & 0xFF
-            result.append(digits[byte >> 4])
-            result.append(digits[byte & 0x0F])
-        }
-        return result
+        return text.unicodeScalars.map { glyph(Int($0.value) - 29) }.joined()
     }
 
-    /// Returns the x and the y of the Td before the first text, drawn in a core
-    /// font, that starts with the text.
+    /// hex for letters and spaces in the italics of Helvetica: the glyphs of
+    /// the italics of Arimo are the space, 1, then A to Z and a to z.
+    static func hexItalic(_ text: String) -> String {
+        return text.unicodeScalars.map { scalar in
+            let c = Int(scalar.value)
+            return glyph(c >= 0x61 ? c - 0x61 + 28 : c >= 0x41 ? c - 0x41 + 2 : 1)
+        }.joined()
+    }
+
+    // The number of a glyph as Page writes it, four digits; a character that
+    // is not ASCII can have none, and is drawn nowhere.
+    private static func glyph(_ gid: Int) -> String {
+        return String(format: "%04X", gid & 0xFFFF)
+    }
+
+    /// Returns the text of the glyphs that hex gives, and of the ellipsis, the
+    /// glyph 170.
+    static func unhex(_ glyphs: String) -> String {
+        let digits = Array(glyphs)
+        var text = String.UnicodeScalarView()
+        for i in stride(from: 0, to: digits.count - 3, by: 4) {
+            let gid = UInt32(String(digits[i..<(i + 4)]), radix: 16)!
+            text.append(gid == 170 ? "\u{2026}" : Unicode.Scalar(gid + 29)!)
+        }
+        return String(text)
+    }
+
+    /// Returns the x and the y of the Td before the first text, drawn in
+    /// Helvetica, that starts with the text.
     static func positionOf(_ content: String, _ text: String,
             sourceLocation: SourceLocation = #_sourceLocation) -> [Float] {
         guard let textRange = content.range(of: "<" + hex(text)) else {
@@ -213,7 +234,7 @@ enum TestSupport {
         return [Float(parts[0])!, Float(parts[1])!]
     }
 
-    /// Returns the fill color set last before the text, drawn in a core font, as
+    /// Returns the fill color set last before the text, drawn in Helvetica, as
     /// its operator, for example "1 1 1 rg".
     static func fillColorBefore(_ content: String, _ text: String) -> String {
         guard let textRange = content.range(of: "<" + hex(text) + ">"),

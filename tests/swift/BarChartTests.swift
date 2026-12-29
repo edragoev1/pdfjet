@@ -190,9 +190,9 @@ import Testing
         #expect(!content.contains(TestSupport.hex(name)), "\(content)")
         let font = TestSupport.helvetica(pdf)
         let shortened = ChartScale.shorten(font, font.getSize(), name, 0.4 * 200)
-        // The ellipsis is 85 in WinAnsi, the encoding of a core font
+        // The ellipsis is the glyph 170 of the font
         let start = String(String.UnicodeScalarView(shortened.unicodeScalars.dropLast()))
-        #expect(shortened.hasSuffix("\u{2026}") && content.contains(TestSupport.hex(start) + "85>"), "\(content)")
+        #expect(shortened.hasSuffix("\u{2026}") && content.contains(TestSupport.hex(start) + "00AA>"), "\(content)")
         page = Page(pdf, Letter.PORTRAIT)
         self.chart(pdf).setSize(20, 20).setCategories("a").addSeries("s", [5]).drawOn(page)
         #expect(TestSupport.content(page) == "")

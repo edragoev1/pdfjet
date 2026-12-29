@@ -240,9 +240,8 @@ import Testing
     @Test func misuseIsReported() throws {
         func check(_ draw: (Page, Font, Font, Int) -> Void) throws {
             let memory = MemoryPDF()
-            memory.pdf.coreFontsInCompliance = true
             let plex = try TestSupport.plexSans(memory.pdf)
-            let core = TestSupport.helvetica(memory.pdf)
+            let core = try Font(memory.pdf, CoreFont.SYMBOL)
             let page = Page(memory.pdf, Letter.PORTRAIT)
             draw(page, plex, core, plex.unicodeToGID[0x41])
             #expect(memory.pdf.error != nil)

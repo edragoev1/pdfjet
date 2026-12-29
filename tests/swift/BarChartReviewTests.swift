@@ -21,7 +21,7 @@ import Testing
         return TestSupport.content(page)
     }
 
-    /// Returns how many times the text is drawn in a core font.
+    /// Returns how many times the text is drawn in Helvetica.
     private func count(_ content: String, _ text: String) -> Int {
         return content.components(separatedBy: "<" + TestSupport.hex(text) + ">").count - 1
     }
