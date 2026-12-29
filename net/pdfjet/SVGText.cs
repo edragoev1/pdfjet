@@ -6,6 +6,7 @@
  */
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace PDFjet.NET {
@@ -570,58 +571,125 @@ internal class SVGText {
     }
 
     // Measures the runs in their fonts, with the spacing of their characters,
-    // and spreads or stretches those of an element with a textLength to it: n
-    // characters have n - 1 spaces between them. One whose characters start
-    // again at an x of their own is left as it is.
+    // and spreads or stretches those of an element with a textLength to it,
+    // those of an element in another first.
     private void Measure() {
-        foreach (Run run in runs) {
+        List<SVGTextFit> fits = new List<SVGTextFit>();
+        Dictionary<SVGTextFit, SVGTextFitted> all = new Dictionary<SVGTextFit, SVGTextFitted>();
+        for (int i = 0; i < runs.Count; i++) {
+            Run run = runs[i];
             run.letters = null;
             run.spacing = run.letterSpacing;
             run.stretch = 1.0;
             run.width = run.Measured();
-        }
-        for (int i = 0; i < runs.Count; i++) {
-            SVGTextFit fit = runs[i].fit;
-            if (fit == null || (i > 0 && runs[i - 1].fit == fit)) {
-                continue;
+            for (SVGTextFit fit = run.fit; fit != null; fit = fit.outer) {
+                SVGTextFitted of;
+                if (!all.TryGetValue(fit, out of)) {
+                    of = new SVGTextFitted();
+                    of.first = i;
+                    for (SVGTextFit around = fit.outer; around != null; around = around.outer) {
+                        of.depth++;
+                    }
+                    all[fit] = of;
+                    fits.Add(fit);
+                }
+                of.end = i + 1;
             }
-            double length = 0.0;
-            int count = 0;
-            int last = -1;
-            for (int end = i; end < runs.Count && runs[end].fit == fit; end++) {
-                Run run = runs[end];
+        }
+        // OrderByDescending keeps the order of those of the same depth
+        foreach (SVGTextFit fit in fits.OrderByDescending(fit => all[fit].depth)) {
+            FitRuns(fit, all);
+        }
+    }
+
+    // Returns the end of the runs from k that are one for the textLength, and
+    // whether they are fitted to a length of their own.
+    private int UnitEnd(SVGTextFit fit, Dictionary<SVGTextFit, SVGTextFitted> all, int k, out bool fitted) {
+        int end = k + 1;
+        fitted = false;
+        for (SVGTextFit inner = runs[k].fit; inner != fit; inner = inner.outer) {
+            if (all[inner].fitted) {
+                end = all[inner].end;
+                fitted = true;
+            }
+        }
+        return end;
+    }
+
+    // Fits the runs of an element with a textLength to it: n characters have n - 1
+    // spaces between them, those of an element in it that are fitted to a length of
+    // their own being one. One whose characters start again at an x of their own is
+    // left as it is.
+    private void FitRuns(SVGTextFit fit, Dictionary<SVGTextFit, SVGTextFitted> all) {
+        SVGTextFitted of = all[fit];
+        double length = 0.0;
+        int count = 0;
+        int last = -1;      // The last run with a text
+        int k = of.first;
+        while (k < of.end) {
+            bool fitted;
+            int end = UnitEnd(fit, all, k, out fitted);
+            bool drawn = false;
+            for (; k < end; k++) {
+                Run run = runs[k];
                 if (run.text.Length == 0) {
                     continue;
                 }
-                if (count > 0) {
+                if (last >= 0) {
                     if (!double.IsNaN(run.x) || !double.IsNaN(run.y)) {
-                        count = 0;
-                        break;
+                        return;
                     }
                     length += run.dx;
                 }
                 length += (double) run.width;
-                count += Run.Clusters(Text(run)).Count;
-                last = end;
+                if (!fitted) {
+                    count += Run.Clusters(Text(run)).Count;
+                }
+                drawn = true;
+                last = k;
             }
-            if (count == 0 || !(length > 0.0) || (!fit.glyphs && count == 1)) {
+            if (fitted && drawn) {
+                count++;
+            }
+        }
+        if (count == 0 || !(length > 0.0) || (!fit.glyphs && count == 1)) {
+            return;
+        }
+        of.fitted = true;
+        double stretch = fit.length/length;
+        double extra = (fit.length - length)/(double) (count - 1);
+        k = of.first;
+        while (k <= last) {
+            bool fitted;
+            int end = UnitEnd(fit, all, k, out fitted);
+            if (fitted) {   // It keeps its length, and what is after it is moved
+                double width = 0.0;
+                int final = -1;
+                for (; k < end; k++) {
+                    if (runs[k].text.Length > 0) {
+                        width += (double) runs[k].width;
+                        final = k;
+                    }
+                }
+                if (final >= 0 && fit.glyphs) {
+                    runs[final].width += (float) (width*(stretch - 1.0));
+                } else if (final >= 0 && final != last) {
+                    runs[final].width += (float) extra;
+                }
                 continue;
             }
-            double stretch = fit.length/length;
-            double extra = (fit.length - length)/(double) (count - 1);
-            for (int k = i; k <= last; k++) {
-                Run run = runs[k];
-                if (fit.glyphs) {
-                    run.stretch = stretch;
-                    run.width = (float) (((double) run.width)*stretch);
-                    continue;
-                }
-                run.spacing += extra;
-                run.width = run.Measured();
+            Run one = runs[k];
+            if (fit.glyphs) {
+                one.stretch = stretch;
+                one.width = (float) (((double) one.width)*stretch);
+            } else {
+                one.spacing += extra;
+                one.width = one.Measured();
                 if (k == last) {
-                    run.width -= (float) extra;
+                    one.width -= (float) extra;
                 }
             }
+            k++;
         }
     }
 
@@ -809,11 +877,23 @@ internal sealed class SVGTextPlaces {
 internal sealed class SVGTextFit {
     internal readonly double length;
     internal readonly bool glyphs;      // The lengthAdjust: the glyphs are stretched too
+    internal readonly SVGTextFit outer; // That of an element around it, or null
 
-    internal SVGTextFit(double length, bool glyphs) {
+    internal SVGTextFit(double length, bool glyphs, SVGTextFit outer) {
         this.length = length;
         this.glyphs = glyphs;
+        this.outer = outer;
     }
+}
+
+/// <summary>
+/// The runs that a textLength is of, and whether they are fitted to it.
+/// </summary>
+internal sealed class SVGTextFitted {
+    internal int first = 0;
+    internal int end = 0;
+    internal int depth = 0;
+    internal bool fitted = false;
 }
 
 /// <summary>

@@ -177,8 +177,8 @@ public partial class SVGImage : IDrawable {
     internal void ReadSize(Dictionary<String, String> attributes, SVGState state) {
         String width = SVGReader.Attribute(attributes, "width");
         String height = SVGReader.Attribute(attributes, "height");
-        w = ParseLength(width);
-        h = ParseLength(height);
+        w = RootLength(state, width);
+        h = RootLength(state, height);
         // viewbox in lower case when there is no viewBox, as an HTML page's
         // parser reads an inline svg, whose files keep it
         if (!attributes.TryGetValue("viewBox", out viewBox)) {
@@ -509,6 +509,17 @@ public partial class SVGImage : IDrawable {
             return 0f;
         }
         return number*scale;
+    }
+
+    // Returns ParseLength of a length that may be in the units of the font size of
+    // the svg element.
+    private static float RootLength(SVGState state, String value) {
+        if (SVGState.IsInFontUnits(value)) {
+            double length;
+            state.Length(value, 0.0, out length);
+            return (float) length;
+        }
+        return ParseLength(value);
     }
 
     private void ProcessPaths(List<SVGPath> paths) {
@@ -1204,7 +1215,10 @@ public partial class SVGImage : IDrawable {
             }
             flats++;
             page.SaveGraphicsState();
+            int around = outerClips;
+            outerClips = 0;     // It is none of the clip paths of what a filter draws
             Clip(new List<SVGPath> {path.flat}, page);
+            outerClips = around;
             DrawFilterOrGroup(path, page);
             page.RestoreGraphicsState();
             flats--;

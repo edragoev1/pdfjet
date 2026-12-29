@@ -16,6 +16,7 @@ namespace PDFjet.NET {
 internal sealed partial class SVGFilter {
     internal List<SVGFilterStep> steps = new List<SVGFilterStep>();
     internal bool userSpace = false;    // filterUnits="userSpaceOnUse"
+    internal float fontSize = 0f;       // Of the filter element, when its x, y, width or height is in its units
     internal bool inBox = false;        // primitiveUnits="objectBoundingBox"
     internal bool exact = false;        // It is drawn as pixels whatever its layers are
     internal bool blends = false;       // A feBlend of it has a mode that is not normal
@@ -857,6 +858,7 @@ internal sealed partial class SVGReader {
         filter.y = FilterAttribute(node, "y");
         filter.w = FilterAttribute(node, "width");
         filter.h = FilterAttribute(node, "height");
+        filter.fontSize = FontSizeOf(node, filter.x, filter.y, filter.w, filter.h);
         const String space = "color-interpolation-filters";
         Dictionary<String, String> own = Properties(node, space, "flood-color", "flood-opacity");
         String given = Attribute(own, space);

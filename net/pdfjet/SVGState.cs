@@ -1229,6 +1229,11 @@ internal class SVGState {
     // whole, and an em, an ex and a rem are of the font size. Returns false for
     // one it cannot read, or that is not finite as a float.
     internal bool Length(String value, double whole, out double length) {
+        return Length(value, whole, fontSize, out length);
+    }
+
+    // Reads a length for a font size.
+    internal static bool Length(String value, double whole, float fontSize, out double length) {
         length = 0.0;
         value = Trim(value);
         double unit;
@@ -1265,17 +1270,16 @@ internal class SVGState {
         return true;
     }
 
+    // Returns true when the length is in the units of a font size.
+    internal static bool IsInFontUnits(String value) {
+        value = Trim(value);
+        return value.EndsWith("em", StringComparison.Ordinal) || value.EndsWith("ex", StringComparison.Ordinal);
+    }
+
     // Reads an x, a y, a width or a height of a viewport as
-    // SVGReader.ViewportLength does, or in the units of the font size of the
-    // element.
+    // SVGReader.ViewportLength does, for the font size of the element.
     internal double ViewportLength(String value, double whole, double given) {
-        String text = Trim(value);
-        if (text.EndsWith("em", StringComparison.Ordinal) || text.EndsWith("ex", StringComparison.Ordinal)) {
-            double length;
-            Length(text, whole, out length);
-            return length;
-        }
-        return SVGReader.ViewportLength(value, whole, given);
+        return SVGReader.ViewportLength(value, whole, given, fontSize);
     }
 
     // Returns the transform of the element about its transform-origin.
