@@ -44,6 +44,7 @@ class SVGPixels {
     static final class Step implements Cloneable {
         final String[] box = {"", "", "", ""};  // Its x, y, width and height, "" for one not given
         boolean given = false;          // One of them is
+        float fontSize = 0f;            // Of the element, when one of them is in its units
         SVGFilter region = null;        // The filter it is of, one of several, or null
         double[] matrix = null;         // Of feColorMatrix
         Transfer[] transfer = null;     // Of feComponentTransfer, null for a channel that stays
@@ -72,6 +73,7 @@ class SVGPixels {
                 p.box[i] = SVGFilter.attribute(node, names[i]);
                 p.given = p.given || !p.box[i].isEmpty();
             }
+            p.fontSize = r.fontSizeOf(node, p.box);
             switch (step.name) {
             case "feColorMatrix":
                 p.matrix = step.matrix;
@@ -507,7 +509,7 @@ class SVGPixels {
                     given[i] += corner[k];
                 }
             } else {
-                given[i] = SVGReader.viewportLength(value, view[k], 0.0);
+                given[i] = SVGReader.viewportLength(value, view[k], 0.0, step.pixels.fontSize);
             }
         }
         result.box = SVGBox.NONE;
@@ -1015,8 +1017,9 @@ class SVGPixels {
                     }
                 }
                 double alpha = ((double) in[0][at])/ONE;
+                double bias = c.bias*alpha;     // None where there is nothing
                 if (!c.keepsAlpha) {
-                    alpha = Math.max(0.0, Math.min(1.0, sums[0] + c.bias));
+                    alpha = Math.max(0.0, Math.min(1.0, sums[0] + bias));
                 }
                 out[0][at] = (char) SVGRaster.fixed(alpha);
                 for (int k = 1; k < 4; k++) {
@@ -1024,7 +1027,7 @@ class SVGPixels {
                     if (c.keepsAlpha) {
                         value = Math.max(0.0, Math.min(1.0, sums[k] + c.bias))*alpha;
                     } else {
-                        value = Math.min(alpha, sums[k] + c.bias*alpha);
+                        value = Math.min(alpha, sums[k] + bias);
                     }
                     out[k][at] = (char) SVGRaster.fixed(value);
                 }

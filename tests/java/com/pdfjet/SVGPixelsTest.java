@@ -34,7 +34,7 @@ class SVGPixelsTest {
 
     // Returns the picture that the filter of the element draws, or fails when it
     // draws none.
-    private static SVGPicture picture(String svg) throws Exception {
+    static SVGPicture picture(String svg) throws Exception {
         List<SVGFilterDraw.Part> parts = parts(svg);
         assertEquals(1, parts.size(), svg);
         assertNotNull(parts.get(0).picture, svg);
@@ -43,7 +43,7 @@ class SVGPixelsTest {
 
     // want: the red, the green, the blue and the alpha, or none for a pixel that is
     // not drawn
-    private static void assertPixel(String name, SVGPicture picture, double x, double y,
+    static void assertPixel(String name, SVGPicture picture, double x, double y,
             int... want) throws Exception {
         int[] at = at(picture, x, y);
         int[] got = {at[1], at[2], at[3], at[0]};

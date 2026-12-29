@@ -43,6 +43,7 @@ class SVGFilter {
 
     final List<Step> steps = new ArrayList<Step>();
     boolean userSpace = false;      // filterUnits="userSpaceOnUse"
+    float fontSize = 0f;            // Of the filter element, when its x, y, width or height is in its units
     boolean inBox = false;          // primitiveUnits="objectBoundingBox"
     boolean exact = false;          // It is drawn as pixels whatever its layers are
     boolean blends = false;         // A feBlend of it has a mode that is not normal
@@ -261,6 +262,7 @@ class SVGFilter {
         filter.y = attribute(node, "y");
         filter.w = attribute(node, "width");
         filter.h = attribute(node, "height");
+        filter.fontSize = r.fontSizeOf(node, filter.x, filter.y, filter.w, filter.h);
         Map<String, String> given = r.properties(node, SPACE, FLOOD_COLOR, FLOOD_OPACITY);
         Map<String, Integer> named = new HashMap<String, Integer>();
         for (XMLNode child : node.getChildren()) {
@@ -636,10 +638,10 @@ class SVGFilter {
         double down;
         if (userSpace) {
             double[] view = element.viewport;
-            left = SVGReader.viewportLength(x, view[0], -0.1*view[0]);
-            top = SVGReader.viewportLength(y, view[1], -0.1*view[1]);
-            across = SVGReader.viewportLength(w, view[0], 1.2*view[0]);
-            down = SVGReader.viewportLength(h, view[1], 1.2*view[1]);
+            left = SVGReader.viewportLength(x, view[0], -0.1*view[0], fontSize);
+            top = SVGReader.viewportLength(y, view[1], -0.1*view[1], fontSize);
+            across = SVGReader.viewportLength(w, view[0], 1.2*view[0], fontSize);
+            down = SVGReader.viewportLength(h, view[1], 1.2*view[1], fontSize);
         } else {
             if (!(width > 0.0 && height > 0.0)) {
                 return null;

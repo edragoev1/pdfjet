@@ -6,6 +6,7 @@
  */
 package com.pdfjet;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -68,12 +69,20 @@ class SVGPicture {
 
         // Reads the size of the file, once however often it is drawn.
         private void measure() {
-            Map<String, String> given = SVGReader.attributes(reader.document, null);
+            List<String> order = new ArrayList<String>();
+            Map<String, String> given = SVGReader.attributes(reader.document, order);
+            SVGState state;
+            try {
+                state = SVGReader.elementState(
+                        new SVGState(), reader.colorMap, reader.rules, reader.document, given, order);
+            } catch (IllegalArgumentException e) {
+                return;     // Drawing it says so
+            }
             String width = SVGReader.attribute(given, "width");
             String height = SVGReader.attribute(given, "height");
             sized = !givenLength(width).isEmpty() || !givenLength(height).isEmpty();
-            double w = SVGReader.viewportLength(width, 0.0, 0.0);
-            double h = SVGReader.viewportLength(height, 0.0, 0.0);
+            double w = SVGReader.viewportLength(state, width, 0.0, 0.0);
+            double h = SVGReader.viewportLength(state, height, 0.0, 0.0);
             double[] box = SVGState.parseNumbers(SVGReader.attribute(given, "viewBox"));
             if (box != null && box.length == 4 && box[2] > 0.0 && box[3] > 0.0) {
                 if (!(w > 0.0) && !(h > 0.0)) {

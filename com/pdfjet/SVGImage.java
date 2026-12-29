@@ -561,6 +561,16 @@ public class SVGImage implements Drawable {
         }
     }
 
+    // The same for a length that may be in the units of the font size of the svg
+    // element.
+    static float rootLength(SVGState state, String value) {
+        if (SVGReader.isInFontUnits(value)) {
+            Double length = state.length(value, 0.0);
+            return (length == null) ? 0f : (float) (double) length;
+        }
+        return parseLength(value);
+    }
+
     private void processPaths(List<SVGPath> paths) throws Exception {
         if (viewBox.isEmpty() && !inUnits) {
             return;
@@ -1272,7 +1282,10 @@ public class SVGImage implements Drawable {
             }
             flats++;
             page.saveGraphicsState();
+            int outer = outerClips;
+            outerClips = 0;     // It is none of the clip paths of what a filter draws
             clip(Collections.singletonList(path.flat), page);
+            outerClips = outer;
             drawContent(path, page);
             page.restoreGraphicsState();
             flats--;
