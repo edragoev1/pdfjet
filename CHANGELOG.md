@@ -7,7 +7,7 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
-## Unreleased
+## v9.3.3 — not released yet
 
 - **Go: PNG images are read faster**, a photo in about two thirds of the time.
   The check of the compressed data, which refuses what zlib refuses, looks its

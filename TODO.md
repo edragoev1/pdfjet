@@ -290,7 +290,7 @@ example PDFs as its check.
      font picker or to check a font uploaded. To decide: the library or
      Pro (it is a new feature).
   3. DONE 31 December 2026 in Java, C#, Go and Swift: **Web and email
-     addresses made links**, Paragraph.linkAddresses (CHANGELOG, Unreleased).
+     addresses made links**, Paragraph.linkAddresses (CHANGELOG, v9.3.3).
      Still to do: in Rust and @pdfjet/core.
   4. **Maybe, Pro: the accessibility check of a document.** Write's
      check.rs: an image without a description, headings out of order, a

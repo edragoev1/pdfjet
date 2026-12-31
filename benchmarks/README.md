@@ -76,6 +76,23 @@ go run ./src/examples/example24 $EV                                # Go: 7 times
 
 Each prints the time of the document in milliseconds; the PDF is checked
 too: 2,546 pages, the last footer "Page 2546 of 2546". The figures of
+31 December 2026, for the tag v9.3.1 and main at 06b28d44c, before 9.3.3
+(SVG, WebP, the standard fonts embedded), on the same machine with nothing
+else running, the two alternated run by run, 7 runs of each, the median,
+each port's own time:
+
+| Port | v9.3.1 | 9.3.3 | |
+|---|---|---|---|
+| Go | 919 ms | 913 ms | -0.7% |
+| Java | 1,544 ms | 1,535 ms | -0.6% |
+| C# | 2,222 ms | 2,233 ms | +0.5% |
+| Swift | 2,279 ms | 2,254 ms | -1.1% |
+
+Every port within the 5%, both PDFs 2,546 pages. The first PDF of a fresh
+process, below, the median of 5 processes, v9.3.1 and then 9.3.3: Java 45.4
+and 45.6 ms, C# 47.1 and 46.9, Swift 3.2 and 3.1, Go 1.2 and 1.3.
+
+The figures of
 23 December 2026, for the tags v9.2.9 and v9.3.1 (object streams for the
 structure elements, Markdown's lists and quotes over pages), on the same
 machine with nothing else running, the two alternated run by run, 7 runs

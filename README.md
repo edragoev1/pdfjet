@@ -249,13 +249,13 @@ PDFjet is on NuGet, as `PDFjet`, for .NET 8 or later and .NET Framework 4.8,
 strong-named. With the .NET CLI:
 
 ```bash
-dotnet add package PDFjet --version 9.3.1
+dotnet add package PDFjet --version 9.3.3
 ```
 
 Or in the project file:
 
 ```xml
-<PackageReference Include="PDFjet" Version="9.3.1" />
+<PackageReference Include="PDFjet" Version="9.3.3" />
 ```
 
 PDFjet includes every European language (Latin, Greek, Cyrillic). **For
@@ -394,7 +394,7 @@ of the four ports, their examples and their test data:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/edragoev1/pdfjet-swift", from: "9.3.1"),
+    .package(url: "https://github.com/edragoev1/pdfjet-swift", from: "9.3.3"),
 ],
 targets: [
     .executableTarget(name: "App", dependencies: [

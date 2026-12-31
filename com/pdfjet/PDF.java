@@ -153,7 +153,7 @@ final public class PDF {
     private final Map<Integer, int[]> packed = new HashMap<Integer, int[]>();
     // For the tests that read the elements in the bytes of the file
     boolean objectStreamsOff = false;
-    private static final String producer = "PDFjet 9.3.1";
+    private static final String producer = "PDFjet 9.3.3";
     // The version of the library, such as 9.1.7, of the producer string
     static final String VERSION = producer.substring("PDFjet ".length());
     private String title;
