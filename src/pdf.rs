@@ -12,7 +12,7 @@ use crate::strings::trim_space;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-pub(crate) const PRODUCER: &str = "PDFjet 9.3.1";
+pub(crate) const PRODUCER: &str = "PDFjet 9.3.3";
 
 pub type PageId = usize;
 pub type ElemId = usize;

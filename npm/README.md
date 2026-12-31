@@ -8,7 +8,7 @@ Every PDF, every time: there is nothing to turn on.
 
 - Typed for TypeScript: the types of the whole document come with it, so
   the editor checks a document as you write it.
-- One file of WebAssembly, fonts included: about 1.7 MB compressed, no
+- One file of WebAssembly, fonts included: about 2.1 MB compressed, no
   dependencies, nothing to install on the server.
 - Node (20 or later), Bun, Deno, Cloudflare Workers and browsers, with the
   same code.

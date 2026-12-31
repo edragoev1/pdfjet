@@ -141,7 +141,7 @@ dependencies = [
 
 [[package]]
 name = "pdfjet"
-version = "9.3.1"
+version = "9.3.3"
 dependencies = [
  "flate2",
  "libm",

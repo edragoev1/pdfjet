@@ -7,7 +7,7 @@ readme = "README.md"
 keywords = ["pdf", "pdf-ua", "pdf-a", "accessibility", "wasm"]
 categories = ["encoding", "text-processing", "wasm"]
 include = ["src/**", "fonts/**/*.otf", "fonts/**/*.ttf", "fonts/**/*.txt", "Cargo.toml", "LICENSE", "README.md"]
-version = "9.3.1"
+version = "9.3.3"
 license = "MIT"
 edition = "2024"
 
