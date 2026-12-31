@@ -500,7 +500,7 @@ impl<'a> Raster<'a> {
         }
     }
 
-    /// The pixels of a PNG or a BMP, read once, or None for a JPEG, which is not
+    /// The pixels of a PNG, a BMP or a WebP, read once, or None for a JPEG, which is not
     /// decoded, and for one that cannot be read
     pub(crate) fn samples_of(&mut self, data: &Rc<PictureData>) -> Option<Rc<PictureSamples>> {
         if let Some((_, samples)) = self.filtering.samples.get(&data.id) {

@@ -178,7 +178,7 @@ impl Session {
         self.add_font(bytes)
     }
 
-    /// An image of the bytes given, a PNG, a JPEG or a BMP: its number,
+    /// An image of the bytes given, a PNG, a JPEG, a BMP or a WebP: its number,
     /// width and height in points
     pub fn add_image(&mut self, bytes: &[u8]) -> Result<Value, String> {
         let read = crate::image::read_image_with(bytes, false)?;

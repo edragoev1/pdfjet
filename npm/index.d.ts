@@ -97,7 +97,7 @@ export interface Table {
 }
 
 interface ImageBase {
-    /** The id of the bytes given beside the JSON: PNG, JPEG, BMP or SVG. */
+    /** The id of the bytes given beside the JSON: PNG, JPEG, BMP, WebP or SVG. */
     image: string;
     /** Points. */
     width?: number;
@@ -534,8 +534,8 @@ export class PreparedImage {
 export function prepareFont(bytes: Bytes): PreparedFont;
 
 /**
- * An image's bytes made ready for many pdf() calls, such as a logo on every invoice: a PNG, JPEG or BMP read, decoded
- * and compressed once, at the first pdf() that draws it, not for each document (an SVG is still read by each). The
+ * An image's bytes made ready for many pdf() calls, such as a logo on every invoice: a PNG, JPEG, BMP or WebP read,
+ * decoded and compressed once, at the first pdf() that draws it, not for each document (an SVG is still read by each). The
  * bytes are copied: a change to them after does not change the image. Let go when the object is no longer used.
  */
 export function prepareImage(bytes: Bytes): PreparedImage;

@@ -862,7 +862,7 @@ export class Line {
     }
 }
 
-/** An image of the PDF, a PNG, a JPEG or a BMP, read once however often it is drawn */
+/** An image of the PDF, a PNG, a JPEG, a BMP or a WebP, read once however often it is drawn */
 export class Image {
     #pdf;
     #id;

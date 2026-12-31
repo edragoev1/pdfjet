@@ -2380,7 +2380,7 @@ impl Copier {
 /// maskContentUnits and color-interpolation. A <pattern> fills or strokes as a
 /// tiling pattern of the PDF, with its units, transform, viewBox and what it
 /// takes by href; tiles of less than a tenth of a point are not drawn. An
-/// <image> draws the PNG, JPEG, BMP or SVG picture that is in the file itself, a
+/// <image> draws the PNG, JPEG, BMP, WebP or SVG picture that is in the file itself, a
 /// data URL, but for a JPEG in CMYK: PDFjet does not open the files and addresses
 /// an SVG names. An opacity fades what an element draws as one group too, the
 /// fill and the stroke of a shape together. A <textPath> places the letters of
@@ -2406,7 +2406,7 @@ impl Copier {
 /// It is an error for a file that nests what it draws more than 48 deep, or that
 /// draws more than 4,000,000 path operations again, by use elements, markers,
 /// clip paths and masks, or reads more than 20,000,000 characters of attributes
-/// again for them, or whose PNG and BMP pictures have more than 50,000,000
+/// again for them, or whose PNG, BMP and WebP pictures have more than 50,000,000
 /// pixels: a tenth of each in WebAssembly.
 pub struct SvgImage {
     pub x: f64,

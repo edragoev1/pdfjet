@@ -307,7 +307,7 @@ export declare class Line {
     drawOn(page: Page): XY;
 }
 
-/** An image of the PDF, a PNG, a JPEG or a BMP, read once however often it is drawn */
+/** An image of the PDF, a PNG, a JPEG, a BMP or a WebP, read once however often it is drawn */
 export declare class Image {
     constructor(pdf: PDF, bytes: Uint8Array | ArrayBuffer);
     setLocation(x: number, y: number): this;

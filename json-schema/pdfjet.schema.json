@@ -509,7 +509,7 @@
         "image": {
           "type": "string",
           "minLength": 1,
-          "description": "The id of the bytes given beside the JSON: PNG, JPEG, BMP or SVG."
+          "description": "The id of the bytes given beside the JSON: PNG, JPEG, BMP, WebP or SVG."
         },
         "alt": {
           "type": "string",

@@ -315,6 +315,15 @@ fn a_bmp_is_a_picture_but_not_one_of_the_older_header() {
 }
 
 #[test]
+fn a_webp_is_a_picture() {
+    let webp = std::fs::read("tests/testdata/webp/lossless-ten.webp").unwrap();
+    let href = format!("data:image/webp;base64,{}", base64(&webp));
+    let (content, pdf) = svg_pdf(&format!(r#"<image width="37" href="{href}"/>"#));
+    assert!(content.contains("37 0 0 21 0 771 cm\n/Im"), "{content}");
+    assert!(pdf.contains("/Width 37\n/Height 21\n"));
+}
+
+#[test]
 fn a_picture_is_added_to_the_pdf_once() {
     let svg = format!(
         r##"<svg width="100" height="100"><defs>{}</defs><use href="#i"/><use href="#i" x="20" opacity="0.5"/>{}</svg>"##,

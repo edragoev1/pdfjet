@@ -19,7 +19,7 @@ Every PDF, every time: there is nothing to turn on.
   of your own works too, Chinese, Japanese and Korean among them.
 - Right to left text: Hebrew and Arabic, in a font of your own that has
   them, with numbers and Latin words in it.
-- PNG, JPEG, BMP and SVG images; QR codes, Code 128, EAN-13 and UPC-A barcodes.
+- PNG, JPEG, BMP, WebP and SVG images; QR codes, Code 128, EAN-13 and UPC-A barcodes.
 - Bar charts that compare a few values, as simple as a chart can be.
 - Line charts of a few lines over time, each labeled at its end: no legend to read.
 - Donut and pie charts of the shares of a whole, their percentages worked out.
@@ -157,7 +157,7 @@ await writeFile(`invoice-${order.number}.pdf`, await doc.pdf());
 | `list(items, options?)` | a list; an array of items is the sub-list of the item before it; `numbered`, `start` |
 | `table(header, options?)` | a table: `widths`, `align`, `background` per column; `large`, `rowHeight` |
 | `columns(widths?)` | a row of columns, read one after the other |
-| `image(bytes, options)` | PNG, JPEG, BMP or SVG: `alt`, or `decorative: true` |
+| `image(bytes, options)` | PNG, JPEG, BMP, WebP or SVG: `alt`, or `decorative: true` |
 | `barcode(value, type, options)` | `"qr"`, `"code128"`, `"ean13"` or `"upca"`, with its `alt` |
 | `barChart(title, options?)` | a bar chart; `.bar(name, value)` adds each bar: `subtitle`, `highlight`, `reference` |
 | `lineChart(title, options?)` | a line chart; `.line(name, values)` adds each line: `categories`, `highlight`, `markers` |
@@ -172,7 +172,7 @@ await writeFile(`invoice-${order.number}.pdf`, await doc.pdf());
 When the page is yours to lay out, `@pdfjet/core/draw` draws on it with
 typed classes, as PDFjet does in Java and .NET: a `TextLine` at a point, a
 `TextBlock` in a width, a `Table`, a `BigTable` of thousands of rows, a
-barcode, a path, a PNG, JPEG, BMP or SVG image. You give each place; the PDF is
+barcode, a path, a PNG, JPEG, BMP, WebP or SVG image. You give each place; the PDF is
 still tagged for screen readers and PDF/A-3a, so an image or a barcode needs
 its alternate description, and is refused without one.
 
@@ -556,12 +556,14 @@ A font has the letters it was made for: Plex Sans Hebrew has Latin and
 Hebrew, but no Greek, so a Greek paragraph in that document takes
 `"font": "Plex Sans"`.
 
-Images are SVG, PNG of every kind, and JPEG in gray or RGB of up to 250
-million pixels, and BMP that is not compressed. A CMYK JPEG is refused, since the PDFs are PDF/A in sRGB:
-save it as RGB.
+Images are SVG, PNG of every kind, JPEG in gray or RGB of up to 250
+million pixels, BMP that is not compressed, and WebP: lossy, lossless, with
+alpha, and the first frame of an animation. A CMYK JPEG is refused, since the
+PDFs are PDF/A in sRGB: save it as RGB. A lossy WebP is embedded without loss,
+so a photo makes a smaller PDF as a JPEG.
 
 The pictures inside an SVG are drawn when they are in the file itself, as
-`data:` URLs: PNG and BMP of up to 5 million pixels in all, JPEG in gray or
+`data:` URLs: PNG, BMP and WebP of up to 5 million pixels in all, JPEG in gray or
 RGB, and another SVG; a JPEG in CMYK is left out. PDFjet does not open the files
 and addresses an SVG names.
 
@@ -589,7 +591,7 @@ is on the page under the image. `plus-lighter` is not drawn.
 a batch of letters: prepare them once, and give what `prepareFont` and
 `prepareImage` return in place of the bytes. A prepared font is copied
 into the engine and parsed once, not for each document; a prepared PNG,
-JPEG or BMP is decoded and compressed once, at the first document that
+JPEG, BMP or WebP is decoded and compressed once, at the first document that
 draws it (an SVG is still read by each). Each PDF is the same as with the
 bytes, and still embeds only the characters it draws. On a one-page
 invoice with a PNG logo this makes the PDF about twice as fast.

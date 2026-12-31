@@ -1,4 +1,4 @@
-//! The pictures in an SVG file: a PNG, a JPEG, a BMP or an SVG in a data URL.
+//! The pictures in an SVG file: a PNG, a JPEG, a BMP, a WebP or an SVG in a data URL.
 //! The files and the addresses an SVG names are never opened.
 
 use crate::image::{ImageData, read_image};
@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The most pixels of the PNG and BMP pictures of an SVG file, each counted
+/// The most pixels of the PNG, BMP and WebP pictures of an SVG file, each counted
 /// once: a few kilobytes of a PNG can hold millions of one color. A JPEG is not
 /// decoded. A tenth of them in WebAssembly, as of the operations.
 #[cfg(not(target_arch = "wasm32"))]
@@ -50,7 +50,7 @@ pub(crate) enum Colors {
 }
 
 /// The picture of the bytes, or None for one that is not drawn: what is not a
-/// PNG, a JPEG or a BMP that can be read, and a JPEG in CMYK, which this engine
+/// PNG, a JPEG, a BMP or a WebP that can be read, and a JPEG in CMYK, which this engine
 /// refuses. It is smooth when it is larger than its pixels, or they are squares.
 pub(crate) fn picture_of(buf: &[u8], smooth: bool) -> Option<Rc<PictureData>> {
     let image = read_image(buf).ok().filter(|image| image.color_space != "DeviceCMYK")?;
@@ -85,8 +85,8 @@ impl PictureData {
     }
 }
 
-/// The pixels a PNG or a BMP says it has, one more than the most when they are
-/// more, 0 for a JPEG, or None for another file
+/// The pixels a PNG, a BMP or a WebP says it has, one more than the most when
+/// they are more, 0 for a JPEG, or None for another file
 pub(crate) fn pixels_of(buf: &[u8]) -> Option<i64> {
     let bytes = |at: usize| -> Option<[u8; 4]> { buf.get(at..at + 4)?.try_into().ok() };
     let pixels = |width: i64, height: i64| {
@@ -108,6 +108,9 @@ pub(crate) fn pixels_of(buf: &[u8]) -> Option<i64> {
         }
         let size = |at| Some(i64::from(i32::from_le_bytes(bytes(at)?)).abs()); // Below 0 from the top down
         return Some(pixels(size(18)?, size(22)?));
+    }
+    if crate::webp::is_webp(buf) {
+        return crate::webp::size_of(buf).ok().map(|(w, h)| pixels(w as i64, h as i64));
     }
     buf.starts_with(&[0xFF, 0xD8]).then_some(0)
 }
@@ -225,7 +228,7 @@ impl Reader {
     /// The picture of the href of an image element, read once however many
     /// elements have it, or None for one that is not drawn: a file or an address
     /// outside the SVG, which PDFjet does not open, or data that is not a PNG,
-    /// JPEG or BMP file it can read
+    /// JPEG, BMP or WebP file it can read
     pub(crate) fn read_picture(&mut self, href: &str, smooth: bool) -> R<Option<Rc<PictureData>>> {
         let key = (href.to_string(), smooth);
         if let Some(picture) = self.pictures.get(&key) {

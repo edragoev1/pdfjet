@@ -98,7 +98,7 @@ const STOP_READS: i64 = 3;
 /// The forms of a fill or a stroke of a pattern, its tiling and what is drawn
 /// in it, as two elements
 const TILING_COST: i64 = 40;
-/// The pixels of a PNG or a BMP that cost 1: 500,000 are the limit of the PNGs
+/// The pixels of a PNG, a BMP or a WebP that cost 1: 500,000 are the limit of the PNGs
 /// of a document, and of an SVG
 const PIXELS: i64 = 50;
 /// The bytes of a picture, which the PDF holds too, that cost 1

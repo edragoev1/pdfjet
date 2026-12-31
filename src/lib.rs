@@ -116,4 +116,8 @@ pub mod trig;
 pub mod varfont;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
+pub mod webp;
+mod webp_lossless;
+mod webp_lossy;
+mod webp_tables;
 pub mod xml_parser;

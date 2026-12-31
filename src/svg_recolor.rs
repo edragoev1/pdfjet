@@ -503,7 +503,7 @@ impl Recoloring {
         made
     }
 
-    /// A PNG of 16 bits, or of red, green and blue, or a BMP, in the new colors,
+    /// A PNG of 16 bits, or of red, green and blue, a BMP or a WebP, in the new colors,
     /// with an alpha of its transparent color, or None for data that cannot be
     /// read
     fn pixels(&self, image: &ImageData, work: &mut i64) -> Option<ImageData> {
@@ -523,7 +523,7 @@ impl Recoloring {
 }
 
 /// The red, the green and the blue of each pixel of a PNG of 16 bits, or of red,
-/// green and blue, or of a BMP, after the steps, and the alpha that its
+/// green and blue, a BMP or a WebP, after the steps, and the alpha that its
 /// transparent color makes, or None for data that cannot be read
 pub(crate) fn read_pixels(
     image: &ImageData,

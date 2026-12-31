@@ -1,4 +1,4 @@
-//! A PNG, a JPEG or a BMP (bmp.rs) drawn on a page: the file read, and written as an image
+//! A PNG, a JPEG, a BMP (bmp.rs) or a WebP (webp.rs) drawn on a page: the file read, and written as an image
 //! XObject. An opaque PNG's IDAT data as it is, with the
 //! /DecodeParms of its filters; any other PNG decoded and compressed again,
 //! its alpha in a soft mask; a JPEG byte for byte, turned by its Exif
@@ -56,7 +56,7 @@ pub fn read_image(data: &[u8]) -> Result<ImageData, String> {
     read_image_with(data, false)
 }
 
-/// The PNG, the JPEG or the BMP read. Every PNG is read with little memory, its data
+/// The PNG, the JPEG, the BMP or the WebP read. Every PNG is read with little memory, its data
 /// inflated, unfiltered and compressed again a row at a time, never whole
 /// (stream_png): the same objects, the same bytes, as the whole
 /// image read at once gave (tests/png_paths.rs), which held its data four
@@ -67,9 +67,10 @@ pub fn read_image_with(data: &[u8], _low_memory: bool) -> Result<ImageData, Stri
     match crate::limits::image_kind(data) {
         "png" => read_png(data),
         "jpg" => read_jpg(data),
-        // Not one of image_kind's: a request's images are not BMPs
+        // Not one of image_kind's: a request's images are not BMPs or WebPs
         _ if crate::bmp::is_bmp(data) => crate::bmp::read_bmp(data),
-        _ => Err("The image is not a PNG, a JPEG or a BMP.".into()),
+        _ if crate::webp::is_webp(data) => crate::webp::read_webp(data),
+        _ => Err("The image is not a PNG, a JPEG, a BMP or a WebP.".into()),
     }
 }
 

@@ -146,7 +146,7 @@ unsafe fn taken(p: *mut u8, n: usize) -> Vec<u8> {
 
 /// A font's bytes, kept so that its parsing is kept too (font.rs's cache
 /// holds a font while its bytes are held); an image's bytes, and what was
-/// read of a PNG, a JPEG or a BMP, or why it could not be read
+/// read of a PNG, a JPEG, a BMP or a WebP, or why it could not be read
 enum Kept {
     Font(Arc<[u8]>),
     Image { bytes: Vec<u8>, read: Option<Result<Arc<crate::image::ImageData>, String>> },
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn kept_font(data: *mut u8, data_len: usize) -> u32 {
 }
 
 /// An image kept for many documents, its bytes in the room of alloc(len),
-/// which the module keeps; a PNG, a JPEG or a BMP read now, once (an SVG is
+/// which the module keeps; a PNG, a JPEG, a BMP or a WebP read now, once (an SVG is
 /// read by each document): its number, for doc_use_image
 ///
 /// # Safety
@@ -517,7 +517,7 @@ pub extern "C" fn draw_use_font(n: u32, kept: u32) -> i32 {
     with_draw(n, |s| Ok(serde_json::json!({"font": s.add_font(bytes.ok_or("a prepared font was let go")?)?})))
 }
 
-/// An image of the PDF, a PNG, a JPEG or a BMP: {"image", "width", "height"}
+/// An image of the PDF, a PNG, a JPEG, a BMP or a WebP: {"image", "width", "height"}
 ///
 /// # Safety
 ///

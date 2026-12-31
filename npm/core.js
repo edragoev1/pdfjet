@@ -136,7 +136,7 @@ export class PreparedFont extends Prepared {
     }
 }
 
-/** An image read once for many documents: a PNG, JPEG or BMP decoded and compressed once */
+/** An image read once for many documents: a PNG, JPEG, BMP or WebP decoded and compressed once */
 export class PreparedImage extends Prepared {
     constructor(bytes) {
         super(bytes, "prepareImage");
@@ -148,7 +148,7 @@ export function prepareFont(bytes) {
     return new PreparedFont(bytes);
 }
 
-/** An image's bytes made ready for many pdf() calls: a PNG, JPEG or BMP read once, not for each document */
+/** An image's bytes made ready for many pdf() calls: a PNG, JPEG, BMP or WebP read once, not for each document */
 export function prepareImage(bytes) {
     return new PreparedImage(bytes);
 }
