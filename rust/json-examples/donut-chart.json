@@ -1,0 +1,28 @@
+{ "title": "Fruit sold, 2026", "language": "en-US",
+  "content": [
+    { "heading": "Fruit sold", "level": 1 },
+    { "paragraph": "Bananas and apples were more than half of the crates sold this week." },
+    { "donutChart": "Fruit sold this week", "subtitle": "share of 100 crates",
+      "slices": [
+        { "name": "Apples", "value": 25 },
+        { "name": "Oranges", "value": 20 },
+        { "name": "Bananas", "value": 30 },
+        { "name": "Grapes", "value": 15 },
+        { "name": "Lemons", "value": 10 }
+      ],
+      "centerText": "100 crates" },
+    { "paragraph": "Over the month more kinds were sold, some of them a few crates only: a legend under the circle has their names." },
+    { "donutChart": "Fruit sold this month", "subtitle": "share of 420 crates",
+      "slices": [
+        { "name": "Apples", "value": 130 },
+        { "name": "Bananas", "value": 101 },
+        { "name": "Oranges", "value": 71 },
+        { "name": "Grapes", "value": 42 },
+        { "name": "Lemons", "value": 29 },
+        { "name": "Pears", "value": 21 },
+        { "name": "Plums", "value": 17 },
+        { "name": "Cherries", "value": 9 }
+      ],
+      "centerText": "420 crates", "legend": true }
+  ]
+}

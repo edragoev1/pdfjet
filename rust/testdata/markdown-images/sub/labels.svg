@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+  <text x="10" y="30">Start <tspan dx="5" dy="-4">up</tspan> and <tspan dy="8">down</tspan> again</text>
+  <text x="10 40 70" y="80">Lists <tspan x="200" y="80">at 200</tspan><tspan dx="1em">one em on</tspan></text>
+  <text x="10" y="130"><tspan x="10" dy="1.2em">Line one</tspan><tspan x="10" dy="1.2em">Line two</tspan><tspan x="10" dy="1.2em">Line three</tspan></text>
+  <text x="250" y="200" dx="10, 20" dy="5,6">Comma lists <tspan x="250" dy="2em" dx="0.5em">tail</tspan></text>
+  <text>No position at all</text>
+  <text x="300" y="20">  Lots   of
+    white	space   </text>
+  <text x="10" y="280" dx="3pt" dy="1mm">units <tspan dx="-2px" dy="0.1in">more</tspan></text>
+</svg>

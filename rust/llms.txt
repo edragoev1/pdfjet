@@ -1,0 +1,170 @@
+# PDFjet for Rust
+
+> The crate `pdfjet` makes accessible PDFs from JSON: every PDF tagged for screen readers (PDF/UA-1) and archival (PDF/A-3a). Headings, paragraphs of styled runs, lists, tables that flow over pages, images (PNG, JPEG, BMP, WebP, SVG), barcodes (QR, Code 128, EAN-13, UPC-A), bar, line and donut charts, Markdown, columns, headers and footers, embedded fonts, right to left text; pages drawn at points, and existing PDFs stamped, merged and split. The same engine as the npm package @pdfjet/core. This file is for AI coding assistants: the rules below are where code written without reading the examples goes wrong.
+
+## Install
+
+```toml
+[dependencies]
+pdfjet = { git = "https://github.com/edragoev1/pdfjet-rust" }
+serde_json = "1"    # to build a document from data with json!
+```
+
+```rust
+use pdfjet::{Options, Font, pdf};
+```
+
+## Rules
+
+1. **`pdfjet::pdf(document, &options)` takes the document as JSON text, a `&str`, and returns `Result<Vec<u8>, String>`:** the bytes of the PDF, `std::fs::write("out.pdf", bytes)?`. There are no pages to add and nothing to close. Write `main` as `fn main() -> Result<(), Box<dyn std::error::Error>>`, so that `?` takes both the crate's `String` errors and `std::io` ones.
+2. **The document is written as a raw string, `r#"{ ... }"#`, or built with `serde_json::json!` and passed as `&doc.to_string()`:** `json!` for documents made from data, rows read from a file or a loop. Keys are quoted in both: it is JSON, not Rust.
+3. **`title` and `language` are required**, and so are `alt` on every image and barcode (or `"decorative": true` on an image) and `header` on every table: the PDF is always PDF/UA-1, for screen readers. `language` is a BCP 47 tag such as `"en-US"`.
+4. **No coordinates.** `content` is a flow: elements one after another, over as many pages as they take. Place things side by side with `{ "columns": [{ "width": 2, "content": [...] }, { "width": 1, "content": [...] }] }`; a row of columns stays on one page, so a table in it is a small one (a long table goes on its own, under the columns).
+5. **An element is told by its key:** `heading` (with `level` 1 to 6), `paragraph`, `list`, `table`, `image`, `barcode`, `barChart`, `lineChart`, `donutChart`, `markdown`, `columns`, `pageBreak`. One of them per object; the other keys are its properties. A list: `{ "list": ["First", "Second", ["A sub-item of Second"]] }`, bullets, or `"numbered": true`.
+6. **Text is a string or a list of runs**, `[{ "text": "Total: ", "bold": true }, { "text": "$40" }]`. `"\n"` is a line break. No HTML: for rich text, runs, or a `markdown` element. A run takes `bold`, `weight` (100 to 900; `bold` is 700), `width` (percent: Plex Sans from 85, condensed, to 100), `italic`, `strikethrough`, `font`, `size`, `color`, `link`, `language`; a paragraph takes the same for all its runs, and `align` (`left`, `center`, `right`, `justify`). There is no underline.
+7. **Images, fonts and attached files are bytes, given in `Options` by name**, never paths in the JSON: `{ "image": "logo", "alt": "..." }` with `Options::new().image("logo", std::fs::read("logo.png")?)`. Images are SVG, PNG, JPEG in gray or RGB, BMP that is not compressed, or WebP (of an animation, the first frame). A font: `Options::new().font("brand", Font::new(regular).bold(bold).italic(italic).bold_italic(bold_italic))`, each the bytes of a .otf or .ttf, used as `"font": "brand"`; the faces the document's runs use (`bold`, `italic`) must be given. Built in: `"Plex Sans"` (the default; upright and italic, weights 100 to 700) and `"Cascadia Mono"` (upright). They draw Latin, Greek and Cyrillic only: Chinese, Japanese, Korean, Hebrew, Arabic and other scripts need a font that has them (IBM Plex Sans JP, Noto), given as a font and named in `"styles": { "body": { "font": "jp" } }`, or as a paragraph's `font`. A character the font lacks is drawn as an empty box, with no error.
+8. **Bar charts** compare a few values, horizontal bars on a light panel, a name at the left of each and its value at its end: `{ "barChart": "Time to make 1,000 invoices", "subtitle": "seconds, lower is better", "bars": [{ "name": "A", "value": 1.2 }, { "name": "B", "value": 3.9 }], "highlight": "lowest" }`. `highlight` is `"lowest"`, `"highest"` or a bar's index (navy, bold); `reference: { value, label }` draws a dashed line across the bars (a target); `fractionDigits`, `width`, `align`; `alt` unless its title and values say it. 1 to 50 bars, never in a header or footer. Put a table of the same numbers beside it.
+   **Line charts** draw a few lines over categories, left to right, each labeled at its end (no legend): `{ "lineChart": "Sales by month", "subtitle": "thousands of dollars", "categories": ["Jan", "Feb", "Mar"], "lines": [{ "name": "Online", "values": [12.5, 13.1, null] }, { "name": "Stores", "values": [21.4, 20.8, 22.1] }], "highlight": 0 }`. A value for each category, `null` for a gap; `highlight` is a line's index (navy, bold); `markers`, `valueLabels`, `areaFilled` (true or false); `xAxisTitle`, `yAxisTitle`, `yAxisRange: [from, to]`; `width`, `height` (three quarters of the width unless given), `align`; `alt` unless its data says it. 1 to 10 lines, never in a header or footer.
+   **Donut charts** show the shares of a whole: `{ "donutChart": "Crates sold", "subtitle": "this week", "slices": [{ "name": "Apples", "value": 25 }, { "name": "Bananas", "value": 30 }], "centerText": "55 crates" }`. Values in any unit, from 0: the chart works out the percentages, so do not write them. `hole` is the hole's share of the circle (0.6 unless given; `0` is a pie chart); `legend: true` puts the names under the circle, for many slices or small ones; a slice's `color` unless the chart's own; `diameter` of the circle, `align`; `alt` unless its data says it. 1 to 20 slices, never in a header or footer.
+   **Tables:** `{ "table": { "columns": [...], "header": [...], "rows": [[...]], "footer": [[...]] } }`. Every row has as many cells as the header. Column widths are shares (`6, 1, 2` or percentages), given for every column or for none; `align` per column. Totals go in `footer`. A long table breaks over pages and repeats its header.
+9. **Sizes are points** (72 to the inch); colors are `"#1a2b3c"`; the page is an object, `"page": { "size": "A4", "orientation": "landscape", "margins": [54, 54, 54, 54] }`: sizes `Letter` (the default), `Legal`, `Tabloid`, `A3`, `A4`, `A5`, or a size of its own, `[width, height]` in points: `"size": [288, 432]` is a 4 x 6 inch label; orientation `portrait` (the default) or `landscape`, margins in points `[top, right, bottom, left]` (small ones on a small page).
+10. **Look of the whole document in `styles`**, by fixed names: `body`, `heading1`…`heading6`, `list`, `table`, `link`, `header`, `footer` (`lineHeight`, `spaceAfter` only there). An element's own properties win.
+11. **Drawing at points**, where things go at places of their own rather than one after another: `pdfjet::pdf::Pdf`, `pdf.add_font(builtin_font("IBMPlexSans-Bold")?)?` (or the bytes of a font file, `std::fs::read(path)?.into()`), `pdf.new_page(width, height)?`, then things drawn with `draw_on(&mut pdf.page(page))`, and `joined(pdf.complete()?)` for the bytes. Point (0, 0) is the top left corner, and a `TextLine`'s y is its baseline. Its PDFs are PDF/UA-1 and PDF/A-3a too: set the title and the language. The built-in faces are `IBMPlexSans-Regular`, `-Bold`, `-Italic`, `-BoldItalic` (and `-Light`, `-Medium`, `-SemiBold`) and `CascadiaMono-Regular`, `-Bold`. Colors are `0xRRGGBB` numbers.
+12. **Existing PDFs:** `pdfjet::editor::PdfEditor`: `read(bytes)?` returns a document; `add_all_pages(doc)?`, `add_page(doc, n)?`, `add_pages(doc, &[3, 1, 2])?` or `add_pages_except(doc, &[2])?` add its pages to the new PDF and return them (the PDF written has only the pages added: to stamp one page of a PDF and keep the rest, add them all and draw on `pages[0]`), to draw on with `editor.page(page)`; `set_rotation(page, editor.rotation(page) + 90)`; `new_page(w, h)?` adds a page of your own. Then `joined(editor.complete()?)`. The PDF written is PDF 1.7, not PDF/UA or PDF/A.
+13. **Errors:** a wrong document returns `Err` with a message saying where and what: `content[2].table.rows[1]: 3 cells, and a header of 4`. Read it; do not retry the same document. Text in a script that needs shaping (Hindi, Bengali, Tamil, Khmer and others) is refused.
+
+## An invoice
+
+```rust
+use pdfjet::{Options, pdf};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let invoice = r#"{
+      "title": "Invoice 1042",
+      "language": "en-US",
+      "footer": [{ "paragraph": "Acme Consulting · Page {page} of {pages}", "align": "center", "size": 8 }],
+      "content": [
+        { "columns": [
+          { "width": 3, "content": [
+            { "image": "logo", "alt": "Acme Consulting", "width": 150 },
+            { "paragraph": "Acme Consulting\n120 King Street West\nToronto ON M5H 1A1" } ] },
+          { "width": 2, "content": [
+            { "heading": "Invoice 1042", "level": 1, "align": "right" },
+            { "paragraph": [{ "text": "Due: ", "bold": true }, { "text": "December 31, 2026" }], "align": "right" } ] }
+        ] },
+        { "table": {
+          "columns": [{ "width": 6 }, { "width": 1, "align": "right" }, { "width": 2, "align": "right" }],
+          "header": ["Description", "Hours", "Amount"],
+          "rows": [
+            ["Workshop: accessible PDF forms", "6", "$720.00"],
+            ["Form templates, design and review", "4", "$480.00"]
+          ],
+          "footer": [["", "Total", [{ "text": "$1,200.00", "bold": true }]]]
+        } },
+        { "barcode": "https://acme.example/pay/1042", "type": "qr", "alt": "Link to pay invoice 1042 online", "width": 72 }
+      ]
+    }"#;
+    let options = Options::new().image("logo", std::fs::read("logo.png")?);
+    std::fs::write("invoice.pdf", pdf(invoice, &options)?)?;
+    Ok(())
+}
+```
+
+## A report made from data, with Markdown and a table
+
+```rust
+use pdfjet::{Options, pdf};
+use serde_json::{Value, json};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut rows = Vec::new();
+    for month in 1..=12 {
+        rows.push(json!([format!("2026-{month:02}"), (100 + month * 7).to_string(), format!("${}.00", 2400 + month * 160)]));
+    }
+    let mut content = vec![
+        json!({ "heading": "Sales report 2026", "level": 1 }),
+        json!({ "markdown": "Orders are counted **when paid**.\n\n- Revenue in Canadian dollars\n- Before tax" }),
+        json!({ "table": {
+            "columns": [{ "width": 2 }, { "width": 1, "align": "right" }, { "width": 2, "align": "right" }],
+            "header": ["Month", "Orders", "Revenue"],
+            "rows": rows
+        } }),
+    ];
+    for n in 1..=3 {
+        content.push(json!({ "pageBreak": true }));
+        content.push(json!({ "heading": format!("Region {n}"), "level": 2 }));
+    }
+    let report: Value = json!({
+        "title": "Sales report 2026",
+        "language": "en-CA",
+        "styles": { "body": { "lineHeight": 1.4 }, "table": { "stripe": "#f5f7fa" } },
+        "footer": [{ "paragraph": "Page {page} of {pages}", "align": "center", "size": 8 }],
+        "content": content
+    });
+    std::fs::write("report.pdf", pdf(&report.to_string(), &Options::new())?)?;
+    Ok(())
+}
+```
+
+## Drawing at points: a shipping label
+
+```rust
+use pdfjet::barcode::{Kind, draw_linear, linear};
+use pdfjet::pdf::{Pdf, PdfOptions, joined};
+use pdfjet::qrcode::{LEVEL_M, draw_qr_code_in};
+use pdfjet::text_line::TextLine;
+use pdfjet::builtin_font;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut pdf = Pdf::new(PdfOptions::default());               // PDF/UA-1 and PDF/A-3a
+    pdf.set_title("Shipping label");
+    pdf.set_language("en-US");
+    let bold = pdf.add_font(builtin_font("IBMPlexSans-Bold")?)?;
+    let regular = pdf.add_font(builtin_font("IBMPlexSans-Regular")?)?;
+    let page = pdf.new_page(288.0, 432.0)?;                      // 4 x 6 inches: any width and height, in points
+
+    let mut name = TextLine::new(bold, 14.0, "Maple Bakery");     // a font, its size, the text
+    name.set_location(20.0, 40.0);                                // y is the baseline, from the top
+    name.draw_on(&mut pdf.page(page));
+    let mut street = TextLine::new(regular, 11.0, "12 King Street");
+    street.set_location(20.0, 58.0);
+    street.draw_on(&mut pdf.page(page));
+
+    // Code 128: x, y of its top left, module (narrowest bar), bar height, the text under it (font, size), color, alt
+    let code = linear(Kind::Code128, "MB-1042")?;
+    draw_linear(&mut pdf.page(page), &code, 20.0, 80.0, 1.0, 50.0, Some((regular, 10.0)), 0x000000, "Tracking number MB-1042");
+    // QR code: text, x, y, module length, alt, error correction, color
+    draw_qr_code_in(&mut pdf.page(page), "https://example.com/orders/1042", 20.0, 170.0, 3.0, "The order's page", LEVEL_M, 0x000000)?;
+
+    std::fs::write("label.pdf", joined(pdf.complete()?))?;       // complete() returns the PDF's pieces
+    Ok(())
+}
+```
+
+## Stamping an existing PDF
+
+```rust
+use pdfjet::builtin_font;
+use pdfjet::editor::PdfEditor;
+use pdfjet::pdf::{PdfOptions, joined};
+use pdfjet::text_line::TextLine;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut editor = PdfEditor::new(PdfOptions::default());
+    let statement = editor.read(std::fs::read("statement.pdf")?)?;
+    // The PDF written has the pages added, and only those: add them all to keep them all
+    let pages = editor.add_all_pages(statement)?;                // every page, in order, to draw on
+    let bold = editor.add_font(builtin_font("IBMPlexSans-Bold")?)?;
+    let mut paid = TextLine::new(bold, 72.0, "PAID");
+    paid.set_text_color(0xff0000);                                // 0xRRGGBB
+    paid.set_location(150.0, 200.0);
+    paid.draw_on(&mut editor.page(pages[0]));
+    std::fs::write("statement-paid.pdf", joined(editor.complete()?))?;
+    Ok(())
+}
+```
+
+## More
+
+- The JSON of a document, all of it: the README of @pdfjet/core, npm/README.md in the repository, and its JSON Schema, npm/pdfjet.schema.json. The crate draws the same JSON.
+- Editing PDFs: README.md, "Editing PDFs"; the example examples/edit_pdf.rs.

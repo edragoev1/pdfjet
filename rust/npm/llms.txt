@@ -1,0 +1,204 @@
+# @pdfjet/core
+
+> @pdfjet/core makes accessible PDFs from JSON, for TypeScript and JavaScript, in WebAssembly, in Node, Cloudflare Workers and browsers: every PDF tagged for screen readers (PDF/UA-1) and archival (PDF/A-3a). Headings, paragraphs of styled runs, lists, tables that flow over pages, images (PNG, JPEG, BMP, WebP, SVG), barcodes (QR, Code 128, EAN-13, UPC-A), Markdown, columns, headers and footers, embedded fonts, right to left text. No dependencies. This file is for AI coding assistants: the rules below are where code written without reading the examples goes wrong.
+
+## Install
+
+```bash
+npm install @pdfjet/core
+```
+
+```ts
+import { pdf, PdfjetError, type Document } from "@pdfjet/core";
+```
+
+## Rules
+
+1. **`pdf(document, options)` is async and returns a `Uint8Array`:** `const bytes = await pdf(doc)`. Write it with `fs.writeFile`, return it as a `Response` body, or make a `Blob` of it. There are no pages to add and nothing to close: the document is one JSON object, written as an object or made by `DocumentBuilder` (rule 13).
+2. **`title` and `language` are required**, and so are `alt` on every image and barcode (or `"decorative": true` on an image) and `header` on every table: the PDF is always PDF/UA-1, for screen readers. `language` is a BCP 47 tag such as `"en-US"`.
+3. **No coordinates.** `content` is a flow: elements one after another, over as many pages as they take. Place things side by side with `{ "columns": [{ "width": 2, "content": [...] }, { "width": 1, "content": [...] }] }`; a row of columns stays on one page, so a table in it is a small one (a long table goes on its own, under the columns).
+4. **An element is told by its key:** `heading` (with `level` 1 to 6), `paragraph`, `list`, `table`, `image`, `barcode`, `barChart`, `lineChart`, `donutChart`, `markdown`, `columns`, `pageBreak`. One of them per object; the other keys are its properties. A list: `{ "list": ["First", "Second", ["A sub-item of Second"]] }`, bullets, or `"numbered": true`.
+5. **Text is a string or a list of runs**, `[{ "text": "Total: ", "bold": true }, { "text": "$40" }]`. `"\n"` is a line break. No HTML: for rich text, runs, or a `markdown` element. A run takes `bold`, `weight` (100 to 900; `bold` is 700), `width` (percent: Plex Sans from 85, condensed, to 100), `italic`, `strikethrough`, `font`, `size`, `color`, `link`, `language`; a paragraph takes the same for all its runs, and `align` (`left`, `center`, `right`, `justify`). There is no underline.
+6. **Images and fonts are bytes, given in `options` by name**, never paths or URLs in the JSON: `{ image: "logo", alt: "..." }` with `pdf(doc, { images: { logo: bytes } })`. A font: `pdf(doc, { fonts: { brand: { regular, bold, italic, boldItalic } } })` (or the bytes of one face), used as `"font": "brand"`; `bold` and `italic` pick the face, which must be given. A face may be a variable font at the values of its axes, `{ variable: bytes, axes: { wght: 350 } }` (a variable .ttf or a CFF2 .otf); PDFjet makes the static instance and keeps it (`setVariableFontCacheSize(bytes)`, 4 MB by default). Built in, as variable fonts: `"Plex Sans"` (the default; upright and italic, weights 100 to 700, widths 85 to 100) and `"Cascadia Mono"` (upright, weights 200 to 700); a given font's `bold` face is used from weight 600; `"Plex Serif"` is not built in: give its faces from `@pdfjet/core/fonts/IBMPlexSerif-{Regular,Bold,Italic,BoldItalic}.otf` under the name `"Plex Serif"`. Images are SVG, PNG, BMP, WebP, or JPEG in gray or RGB: a CMYK JPEG is refused (convert it to RGB first). The built-in fonts draw Latin, Greek and Cyrillic only: Hebrew, Arabic, Chinese, Japanese, Korean and other scripts need a font that has them (IBM Plex Sans Hebrew, IBM Plex Sans Arabic, IBM Plex Sans JP, Noto), given in `options.fonts` and named in `styles: { body: { font: "hebrew" } }`, or as a paragraph's `font`. A character the font lacks is drawn as an empty box, with no error. For many documents with the same fonts and images (a server's invoices, a batch of letters), give `prepareFont(bytes)` and `prepareImage(bytes)` in place of the bytes: a prepared font is parsed once and a prepared PNG, JPEG, BMP or WebP decoded once, not for each document, with the same PDFs. Kerning and ligatures are off unless the document says `"kerning": true` or `"ligatures": true`.
+7. **Bar charts** compare a few values, horizontal bars on a light panel, a name at the left of each and its value at its end: `{ "barChart": "Time to make 1,000 invoices", "subtitle": "seconds, lower is better", "bars": [{ "name": "A", "value": 1.2 }, { "name": "B", "value": 3.9 }], "highlight": "lowest" }`. `highlight` is `"lowest"`, `"highest"` or a bar's index (navy, bold); `reference: { value, label }` draws a dashed line across the bars (a target); `fractionDigits`, `width`, `align`; `alt` unless its title and values say it. 1 to 50 bars, never in a header or footer. Put a table of the same numbers beside it.
+   **Line charts** draw a few lines over categories, left to right, each labeled at its end (no legend): `{ "lineChart": "Sales by month", "subtitle": "thousands of dollars", "categories": ["Jan", "Feb", "Mar"], "lines": [{ "name": "Online", "values": [12.5, 13.1, null] }, { "name": "Stores", "values": [21.4, 20.8, 22.1] }], "highlight": 0 }`. A value for each category, `null` for a gap; `highlight` is a line's index (navy, bold); `markers`, `valueLabels`, `areaFilled` (true or false); `xAxisTitle`, `yAxisTitle`, `yAxisRange: [from, to]`; `width`, `height` (three quarters of the width unless given), `align`; `alt` unless its data says it. 1 to 10 lines, never in a header or footer.
+   **Donut charts** show the shares of a whole: `{ "donutChart": "Crates sold", "subtitle": "this week", "slices": [{ "name": "Apples", "value": 25 }, { "name": "Bananas", "value": 30 }], "centerText": "55 crates" }`. Values in any unit, from 0: the chart works out the percentages, so do not write them. `hole` is the hole's share of the circle (0.6 unless given; `0` is a pie chart); `legend: true` puts the names under the circle, for many slices or small ones; a slice's `color` unless the chart's own; `diameter` of the circle, `align`; `alt` unless its data says it. 1 to 20 slices, never in a header or footer.
+   **Tables:** `{ "table": { "columns": [...], "header": [...], "rows": [[...]], "footer": [[...]] } }`. Every row has as many cells as the header. Column widths are shares (`6, 1, 2` or percentages), given for every column or for none; `align` per column. Totals go in `footer`. A long table breaks over pages and repeats its header.
+8. **Sizes are points** (72 to the inch); colors are `"#1a2b3c"`; the page is an object, `"page": { "size": "A4", "orientation": "landscape", "margins": [54, 54, 54, 54] }`: sizes `Letter` (the default), `Legal`, `Tabloid`, `A3`, `A4`, `A5`, or a size of its own, `[width, height]` in points: `"size": [288, 432]` is a 4 x 6 inch label; orientation `portrait` (the default) or `landscape`, margins in points `[top, right, bottom, left]` (small ones on a small page).
+9. **Look of the whole document in `styles`**, by fixed names: `body`, `heading1`…`heading6`, `list`, `table`, `link`, `header`, `footer` (`lineHeight`, `spaceAfter` only there). An element's own properties win.
+10. **Errors:** a wrong document throws `PdfjetError`, its message saying where and what: `content[2].table.rows[1]: 3 cells, and a header of 4`. Read it; do not retry the same document. Text in a script that needs shaping (Hindi, Bengali, Tamil, Khmer and others) is refused.
+11. **Cloudflare Workers:** import it the same way; Wrangler bundles the WebAssembly. **Browsers:** with a bundler, the same; without one, `await init(urlOfPdfjetWasm)` before `pdf()`.
+12. **TypeScript:** type the document, `const doc: Document = { ... }`, before passing it to `pdf()`. An object left untyped widens `"center"` to `string`, which `Document` refuses; typed, the editor checks every key and value as it is written. The types also export each part: `Element`, `Table`, `Image`, `Run`, `Options` and the rest. Node 22.18 and later run a `.ts` file as it is; on Node 20, `npx tsx`.
+13. **`DocumentBuilder`**, for code that thinks in steps: `const doc = new DocumentBuilder({ title, language })`, then `doc.heading(text, level?)`, `doc.paragraph(text, options?)`, `doc.list(items)`, `doc.table(header, { widths, align })` (returns a part: `.row(...cells)`, `.footer(...cells)`), `doc.columns(widths?)` (returns a part: `.column()` has the same methods), `doc.image(bytes, { alt })`, `doc.barcode(value, "qr", { alt })`, `doc.barChart(title, { highlight })` (returns a part: `.bar(name, value)`), `doc.lineChart(title, { categories })` (returns a part: `.line(name, values)`), `doc.donutChart(title, { legend })` (returns a part: `.slice(name, value)`), `doc.markdown(text)`, `doc.pageBreak()`, `doc.header.paragraph(...)`, `doc.footer.paragraph(...)`, `doc.add(element)`; then `await doc.pdf()`. Images, fonts (`doc.font(id, bytes)`) and attached files (`doc.attach(bytes, name)`) are given as bytes where they are used: no ids, no `options`. Text is a string, or strings and runs: `["Total: ", bold("$40")]`, with `bold`, `italic`, `link(text, url)`, `color(text, "#c00")` and `run(text, look)` imported from `@pdfjet/core`. A cell may be a number. It makes the same document as the JSON: the rules above hold.
+
+## An invoice
+
+```ts
+import { pdf, type Document } from "@pdfjet/core";
+import { writeFile } from "node:fs/promises";
+
+const invoice: Document = {
+  title: "Invoice 1042",
+  language: "en-US",
+  footer: [{ paragraph: "Acme Consulting · Page {page} of {pages}", align: "center", size: 8 }],
+  content: [
+    { columns: [
+      { width: 3, content: [{ paragraph: "Acme Consulting\n120 King Street West\nToronto ON M5H 1A1" }] },
+      { width: 2, content: [
+        { heading: "Invoice 1042", level: 1, align: "right" },
+        { paragraph: [{ text: "Due: ", bold: true }, { text: "December 31, 2026" }], align: "right" },
+      ] },
+    ] },
+    { table: {
+      columns: [{ width: 6 }, { width: 1, align: "right" }, { width: 2, align: "right" }],
+      header: ["Description", "Hours", "Amount"],
+      rows: [
+        ["Workshop: accessible PDF forms", "6", "$720.00"],
+        ["Form templates, design and review", "4", "$480.00"],
+      ],
+      footer: [["", "Total", [{ text: "$1,200.00", bold: true }]]],
+    } },
+    { barcode: "https://acme.example/pay/1042", type: "qr", alt: "Link to pay invoice 1042 online", width: 72 },
+  ],
+};
+
+await writeFile("invoice.pdf", await pdf(invoice));
+```
+
+## A report with a logo, Markdown and a table
+
+```ts
+import { pdf, type Document } from "@pdfjet/core";
+import { readFile, writeFile } from "node:fs/promises";
+
+const rows: string[][] = [];
+for (let month = 1; month <= 12; month++) {
+  rows.push([`2026-${String(month).padStart(2, "0")}`, String(100 + month * 7), `$${(2400 + month * 160).toLocaleString("en-US")}.00`]);
+}
+const report: Document = {
+  title: "Sales report 2026",
+  language: "en-CA",
+  styles: { body: { lineHeight: 1.4 }, table: { stripe: "#f5f7fa" } },
+  header: [{ paragraph: "Acme Consulting · Sales report", size: 8, color: "#666666" }],
+  footer: [{ paragraph: "Page {page} of {pages}", align: "center", size: 8 }],
+  content: [
+    { image: "logo", alt: "Acme Consulting", width: 170 },
+    { heading: "Sales report 2026", level: 1 },
+    { markdown: "Orders are counted **when paid**. See [the method](https://acme.example/method).\n\n- Revenue in Canadian dollars\n- Before tax" },
+    { table: { columns: [{ width: 2 }, { width: 1, align: "right" }, { width: 2, align: "right" }], header: ["Month", "Orders", "Revenue"], rows } },
+  ],
+};
+
+const logo = await readFile("logo.svg");
+await writeFile("report.pdf", await pdf(report, { images: { logo } }));
+```
+
+## The same, built a step at a time
+
+```ts
+import { DocumentBuilder, bold } from "@pdfjet/core";
+import { readFile, writeFile } from "node:fs/promises";
+
+const lines = [
+  { name: "Workshop: accessible PDF forms", hours: 6, rate: 120 },
+  { name: "Form templates, design and review", hours: 4, rate: 120 },
+];
+const money = (n: number) => `$${n.toFixed(2)}`;
+
+const doc = new DocumentBuilder({ title: "Invoice 1042", language: "en-US" });
+doc.footer.paragraph("Page {page} of {pages}", { align: "center", size: 8 });
+const top = doc.columns([3, 2]);
+top.column().image(await readFile("logo.svg"), { alt: "Acme Consulting", width: 170 });
+top.column().heading("Invoice 1042", 1, { align: "right" });
+const table = doc.table(["Description", "Hours", "Rate", "Amount"], { widths: [6, 1, 2, 2] });
+let total = 0;
+for (const line of lines) {
+  table.row(line.name, line.hours, money(line.rate), money(line.hours * line.rate));
+  total += line.hours * line.rate;
+}
+table.footer("", "", bold("Total"), bold(money(total)));
+await writeFile("invoice-builder.pdf", await doc.pdf());
+```
+
+## Drawing at points: a shipping label
+
+`@pdfjet/core/draw` places things at points, on pages of any size, Java-like: `PDF.create`, `new Page`, `new Font`, `drawOn(page)`, then `pdf.complete()`, which returns the bytes. Its PDFs are PDF/UA-1 and PDF/A-3a too. Point (0, 0) is the top left corner, and a `TextLine`'s y is its baseline.
+
+```ts
+import { PDF, Font, Page, TextLine, Barcode, QRCode, ErrorCorrectionLevel } from "@pdfjet/core/draw";
+import { writeFile } from "node:fs/promises";
+
+const pdf = await PDF.create({ title: "Shipping label", language: "en-US" });
+const page = new Page(pdf, [288, 432]);                 // 4 x 6 inches, in points: any [width, height]
+const bold = new Font(pdf, "Plex Sans", { weight: 700, size: 14 });
+const text = new Font(pdf, "Plex Sans", { size: 11 });
+
+new TextLine(bold, "Maple Bakery").setLocation(20, 40).drawOn(page);   // y is the baseline, from the top
+new TextLine(text, "12 King Street").setLocation(20, 58).drawOn(page);
+new Barcode(Barcode.CODE_128, "MB-1042").setFont(text).setAltDescription("Tracking number MB-1042")
+    .setLocation(20, 90).drawOn(page);
+new QRCode("https://example.com/orders/1042", ErrorCorrectionLevel.M)     // a class of its own, not a Barcode
+    .setAltDescription("The order's page").setModuleLength(3).setLocation(20, 200).drawOn(page);
+
+await writeFile("label.pdf", pdf.complete());
+```
+
+## Drawing text over pages: TextFrame
+
+Paragraphs longer than a page go in a `TextFrame`: each `drawOn(page)` draws what fits its height, and the next goes on from there while `hasMoreText()`. A footer drawn by hand is a `TextLine` with `StructElem.ARTIFACT`; a paragraph is never an artifact (refused). A `Table` over pages writes its footer itself, as a `BigTable` does: `setFooter("Page {page} of {pages}")`. For the layout of a word processor (no empty line between paragraphs, headings kept with their text), `setWordProcessorLayout(true)`; a list's item is `new Paragraph(line).setListLabel(new TextLine(font, "1."), 20)`.
+
+```ts
+import { PDF, Font, Page, TextLine, Paragraph, TextFrame, StructElem } from "@pdfjet/core/draw";
+import { writeFile } from "node:fs/promises";
+
+const pdf = await PDF.create({ title: "A long letter", language: "en-US" });
+const text = new Font(pdf, "Plex Sans", { size: 10 });
+const paragraphs = Array.from({ length: 30 }, (_, i) =>
+    new Paragraph(new TextLine(text, `Paragraph ${i + 1}. ` + "Words of the letter. ".repeat(20))));
+const frame = new TextFrame(paragraphs).setWidth(512).setParagraphGap(6);   // a gap of 6 points, not an empty line
+let n = 0;
+while (frame.hasMoreText()) {
+    const page = new Page(pdf);                                  // Letter unless a size is given
+    frame.setLocation(50, 50).setHeight(692).drawOn(page);      // goes on where the last drawOn stopped
+    new TextLine(text, `Page ${++n}`).setStructureType(StructElem.ARTIFACT).setLocation(50, 762).drawOn(page);
+}
+await writeFile("letter.pdf", pdf.complete());
+```
+
+## Stamping an existing PDF
+
+```ts
+import { PDF, Font, TextLine } from "@pdfjet/core/draw";
+import { readFile, writeFile } from "node:fs/promises";
+
+const pdf = await PDF.edit();
+const statement = pdf.read(await readFile("statement.pdf"));   // a ReadPDF, not an array of pages
+const pages = pdf.merge(statement);                             // every page, to draw on; merge(statement, 1) only page 1
+const big = new Font(pdf, "Plex Sans", { weight: 700, size: 72 });
+new TextLine(big, "PAID").setTextColor("red").setLocation(150, 200).drawOn(pages[0]);
+
+await writeFile("statement-paid.pdf", pdf.complete());          // complete() returns the bytes: no save()
+```
+
+## A refusal, read
+
+```ts
+import { pdf, PdfjetError } from "@pdfjet/core";
+import { readFile } from "node:fs/promises";
+
+// A document that comes as JSON text, from a request or a file, is checked as pdf() reads it
+const json = '{ "title": "Logo", "language": "en", "content": [{ "image": "logo" }] }';
+const logo = await readFile("logo.svg");
+try {
+  await pdf(json, { images: { logo } });
+} catch (e) {
+  if (!(e instanceof PdfjetError)) throw e;
+  console.log(e.message); // content[0]: an image needs its alt, or "decorative": true
+}
+```
+
+## More
+
+- README.md: Node, Cloudflare Workers, browsers, the document, styles, fonts, right to left
+- Editing existing PDFs (README.md, "Editing PDFs"): `const pdf = await PDF.edit()` from `@pdfjet/core/draw`, `pdf.read(bytes)`, then `pdf.merge(doc)`, `pdf.merge(doc, 3, 1, 2)` or `pdf.mergeExcept(doc, 2)` return the pages to draw on; `page.setRotation(page.getRotation() + 90)`; a PDF 1.7, not PDF/UA
+- pdfjet.schema.json: the JSON Schema of the document; index.d.ts: its TypeScript types

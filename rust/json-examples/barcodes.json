@@ -1,0 +1,15 @@
+{ "title": "Barcodes", "language": "en-US",
+  "content": [
+    { "heading": "Barcodes", "level": 1 },
+    { "paragraph": "EAN-13, 12 digits:" },
+    { "barcode": "400638133393", "type": "ean13", "alt": "EAN-13 barcode 4006381333931" },
+    { "paragraph": "UPC-A, 12 digits with the check digit:" },
+    { "barcode": "036000291452", "type": "upca", "alt": "UPC-A barcode 036000291452" },
+    { "paragraph": "Code 128, letters and digits:" },
+    { "barcode": "PDFjet-1042/2026", "type": "code128", "alt": "Code 128 barcode PDFjet-1042/2026" },
+    { "paragraph": "Code 128, digits (code set C), 200 points wide, aligned right:" },
+    { "barcode": "0123456789012345", "type": "code128", "alt": "Code 128 barcode 0123456789012345", "width": 200, "align": "right" },
+    { "columns": [
+        { "content": [ { "paragraph": "In a column, centered:" } ] },
+        { "content": [ { "barcode": "Ünïcödé Latin-1", "type": "code128", "alt": "Code 128 barcode", "align": "center" } ] } ] }
+  ] }

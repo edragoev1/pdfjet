@@ -1,0 +1,7 @@
+/target
+/npm/pdfjet.wasm
+/npm/pdfjet.schema.json
+/npm/fonts
+/npm/*.tgz
+/npm/node_modules
+/npm/package-lock.json

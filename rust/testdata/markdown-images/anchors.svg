@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200">
+  <line x1="150" y1="0" x2="150" y2="200" stroke="#ccc"/>
+  <text x="150" y="30" text-anchor="start">start</text>
+  <text x="150" y="60" text-anchor="middle">middle anchored</text>
+  <text x="150" y="90" text-anchor="end">end</text>
+  <text x="150" y="120" style="text-anchor: middle">Mixed <tspan font-weight="bold">bold</tspan> run</text>
+  <text x="150" y="150" text-anchor="end"><tspan text-anchor="start"></tspan><tspan text-anchor="middle">first with text</tspan> rest</text>
+  <g text-anchor="middle"><text x="150" y="180">from the group <tspan x="150" dy="15" text-anchor="end">new chunk</tspan></text></g>
+</svg>

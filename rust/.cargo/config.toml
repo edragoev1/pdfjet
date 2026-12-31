@@ -1,0 +1,4 @@
+# WebAssembly with SIMD, which V8 runs, and so Cloudflare's Workers: the
+# PNGs' filters and the compression faster (30 November 2026)
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300" font-family="sans-serif">
+  <text x="240" y="24" text-anchor="middle" font-size="16" font-weight="bold">Quarterly revenue (k$)</text>
+  <g stroke="#999" stroke-width="1">
+    <line x1="50" y1="260" x2="460" y2="260"/>
+    <line x1="50" y1="40" x2="50" y2="260"/>
+  </g>
+  <g font-size="10" text-anchor="end" fill="#555">
+    <text x="45" y="263">0</text><text x="45" y="208">50</text><text x="45" y="153">100</text><text x="45" y="98">150</text><text x="45" y="43">200</text>
+  </g>
+  <g fill="#4a7ab8">
+    <rect x="80" y="150" width="60" height="110"/>
+    <rect x="180" y="110" width="60" height="150"/>
+    <rect x="280" y="80" width="60" height="180"/>
+    <rect x="380" y="130" width="60" height="130"/>
+  </g>
+  <g font-size="11" text-anchor="middle">
+    <text x="110" y="276">Q1</text><text x="210" y="276">Q2</text><text x="310" y="276">Q3</text><text x="410" y="276">Q4</text>
+    <text x="110" y="145" fill="#222">100</text><text x="210" y="105">136</text><text x="310" y="75">164</text><text x="410" y="125">118</text>
+  </g>
+  <text x="15" y="150" font-size="11" text-anchor="middle" transform="rotate(-90 15 150)">Revenue</text>
+  <text x="255" y="295" font-size="11" text-anchor="middle">Quarter</text>
+</svg>

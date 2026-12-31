@@ -1,0 +1,46 @@
+# Checks the crate on every push and pull request: its formatting (cargo fmt),
+# its lints (cargo clippy, a warning fails), its tests (cargo test), and the
+# WebAssembly of @pdfjet/core, built by npm/build.sh as a release is. The
+# build makes npm/THIRD-PARTY-NOTICES.txt again from the crates built in; the
+# job fails if it is not the file in the repository, so that a crate added or
+# updated is not shipped without its license. The Rust is the one of
+# rust-toolchain.toml, the release's, which rustup installs. The fuzzing
+# (fuzz/README.md) and the npm package's own checks (npm/test.mjs,
+# types-test.mjs, check-docs.mjs, with veraPDF and tsc) are run before a
+# release, not here.
+
+name: CI
+
+on:
+    push:
+        branches: [ main ]
+        paths-ignore:
+            - "**.md"
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+# A newer push to the same branch cancels a run that is still going.
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    check:
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Rust of rust-toolchain.toml, with rustfmt and clippy
+              run: rustup toolchain install --no-self-update && rustup component add rustfmt clippy
+            - name: Formatting
+              run: cargo fmt --check
+            - name: Lints
+              run: cargo clippy --locked --all-targets -- -D warnings
+            - name: Tests
+              run: cargo test --locked
+            - name: The WebAssembly of @pdfjet/core
+              run: ./npm/build.sh
+            - name: The third-party notices are those of the crates built in
+              run: git diff --exit-code npm/THIRD-PARTY-NOTICES.txt

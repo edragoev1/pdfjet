@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="200" viewBox="0 0 900 200">
+  <polyline points="0,150 100,120 200,140 300,60 400,90 500,40 600,100 700,30 800,70 900,20" fill="none" stroke="#c00" stroke-width="2" stroke-dasharray="6 3"/>
+  <g font-size="14" text-anchor="middle" fill="#333"><text x="100" y="190">Jan</text><text x="300" y="190">Mar</text><text x="500" y="190">May</text><text x="700" y="190">Jul</text><text x="880" y="190" text-anchor="end">Sep</text></g>
+  <text x="450" y="20" text-anchor="middle" font-size="18" font-weight="bold" opacity="0.8">Scaled to the page</text>
+</svg>

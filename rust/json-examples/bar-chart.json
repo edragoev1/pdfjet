@@ -1,0 +1,19 @@
+{ "title": "Sales by region, third quarter 2026", "language": "en-US",
+  "content": [
+    { "heading": "Sales by region", "level": 1 },
+    { "paragraph": "The third quarter of 2026. West sold the most; East is below the target of $20,000." },
+    { "barChart": "Sales by region", "subtitle": "third quarter 2026, dollars", "highlight": "highest",
+      "reference": { "value": 20000, "label": "Target" },
+      "bars": [
+        { "name": "North", "value": 23507 },
+        { "name": "South", "value": 18250 },
+        { "name": "East", "value": 9800 },
+        { "name": "West", "value": 31020 }
+      ] },
+    { "table": {
+      "columns": [{ "width": 3 }, { "width": 1, "align": "right" }],
+      "header": ["Region", "Sales"],
+      "rows": [["North", "$23,507"], ["South", "$18,250"], ["East", "$9,800"], ["West", "$31,020"]],
+      "footer": [["Total", "$82,577"]] } }
+  ]
+}

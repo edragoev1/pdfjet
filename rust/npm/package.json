@@ -1,0 +1,77 @@
+{
+  "name": "@pdfjet/core",
+  "version": "9.3.3",
+  "description": "Accessible PDFs from JSON, for TypeScript and JavaScript: PDF/UA-1 and PDF/A-3a, tagged for screen readers. WebAssembly, in Node, Cloudflare Workers and browsers; the types of the whole document included.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/edragoev1/pdfjet-rust.git",
+    "directory": "npm"
+  },
+  "homepage": "https://pdfjet.com/javascript/index.html",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "workerd": "./workers.js",
+      "default": "./index.js"
+    },
+    "./pro": {
+      "types": "./index.d.ts",
+      "default": "./pro.js"
+    },
+    "./draw": {
+      "types": "./draw.d.ts",
+      "workerd": "./draw-workers.js",
+      "default": "./draw.js"
+    },
+    "./pdfjet.wasm": "./pdfjet.wasm",
+    "./pdfjet.schema.json": "./pdfjet.schema.json",
+    "./fonts/*": "./fonts/*"
+  },
+  "files": [
+    "index.js",
+    "workers.js",
+    "pro.js",
+    "core.js",
+    "builder.js",
+    "draw.js",
+    "draw-workers.js",
+    "drawing.js",
+    "draw.d.ts",
+    "index.d.ts",
+    "pdfjet.wasm",
+    "pdfjet.schema.json",
+    "fonts",
+    "LICENSE",
+    "FONTS.txt",
+    "THIRD-PARTY-NOTICES.txt",
+    "README.md",
+    "llms.txt"
+  ],
+  "keywords": [
+    "pdf",
+    "pdf-ua",
+    "pdf-a",
+    "accessible",
+    "accessibility",
+    "tagged-pdf",
+    "wasm",
+    "webassembly",
+    "invoice",
+    "json",
+    "typescript",
+    "pdf-generator",
+    "e-invoice",
+    "zugferd",
+    "factur-x",
+    "xrechnung"
+  ],
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.0"
+  }
+}

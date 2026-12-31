@@ -1,0 +1,1578 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pdfjet.com/schema/pdfjet.schema.json",
+  "title": "PDFjet document",
+  "description": "The JSON that PDFjet.wasm turns into a PDF, always PDF/UA-1 and PDF/A-3a. The design: JSON-API.md.",
+  "type": "object",
+  "required": [
+    "title",
+    "language",
+    "content"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The document's title, read first by a screen reader (PDF/UA)."
+    },
+    "language": {
+      "$ref": "#/$defs/language"
+    },
+    "ligatures": {
+      "type": "boolean",
+      "default": false,
+      "description": "The standard ligatures of every font drawn, fi, fl, ffi and the others its designer drew; copied and searched as their letters. Latin, Greek, Cyrillic and Armenian text."
+    },
+    "kerning": {
+      "type": "boolean",
+      "default": false,
+      "description": "The kerning of the fonts, the space between pairs such as AV and To as their designer set it in the font's GPOS table. Off unless true: without it the text is drawn faster, every letter at its own width."
+    },
+    "page": {
+      "$ref": "#/$defs/page"
+    },
+    "styles": {
+      "$ref": "#/$defs/styles"
+    },
+    "header": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/headerBlock"
+      }
+    },
+    "footer": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/headerBlock"
+      }
+    },
+    "content": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/block"
+      }
+    },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/attachment"
+      },
+      "description": "Files the document carries, as PDF/A-3's associated files: data behind a table, the XML of an invoice."
+    }
+  },
+  "$defs": {
+    "language": {
+      "type": "string",
+      "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
+      "description": "A BCP 47 tag: \"en\" or, better, \"en-US\"."
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "font": {
+      "type": "string",
+      "minLength": 1,
+      "description": "\"Plex Sans\" and \"Cascadia Mono\", built in; \"Plex Serif\" or the id of any font given as bytes (@pdfjet/core/fonts has Plex Serif's faces)."
+    },
+    "size": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 500
+    },
+    "weight": {
+      "description": "The weight of the font, 100 (thin) to 900 (black): 400 is regular, 600 semibold, 700 bold. Plex Sans and Cascadia Mono, built in, have every weight from 100 and 200 to 700, a weight past them their nearest; a font given has its regular and bold faces, the bold from 600 on. It sets bold (from 600) and bold sets it (700, or 400).",
+      "type": "number",
+      "minimum": 100,
+      "maximum": 900
+    },
+    "width": {
+      "description": "The width of the font, in percent of its normal width: Plex Sans, built in, from 85 (condensed) to 100. A width past them is their nearest; a font of no width axis is drawn at its own.",
+      "type": "number",
+      "minimum": 50,
+      "maximum": 200
+    },
+    "align": {
+      "enum": [
+        "left",
+        "center",
+        "right"
+      ]
+    },
+    "textAlign": {
+      "enum": [
+        "left",
+        "center",
+        "right",
+        "justify"
+      ]
+    },
+    "share": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "size": {
+          "description": "A size by its name, or [width, height] in points (72 to the inch): from 3 to 14400.",
+          "oneOf": [
+            { "enum": ["Letter", "Legal", "Tabloid", "A3", "A4", "A5"] },
+            { "type": "array", "items": { "type": "number", "minimum": 3, "maximum": 14400 }, "minItems": 2, "maxItems": 2 }
+          ]
+        },
+        "orientation": {
+          "enum": [
+            "portrait",
+            "landscape"
+          ]
+        },
+        "margins": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            }
+          ],
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "Points: top, right, bottom, left."
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "weight": {
+          "$ref": "#/$defs/weight"
+        },
+        "width": {
+          "$ref": "#/$defs/width"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "strikethrough": {
+          "type": "boolean",
+          "description": "A line through the text."
+        },
+        "font": {
+          "$ref": "#/$defs/font"
+        },
+        "size": {
+          "$ref": "#/$defs/size"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "link": {
+          "type": "string",
+          "format": "uri"
+        },
+        "language": {
+          "$ref": "#/$defs/language"
+        }
+      }
+    },
+    "runs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/run"
+      }
+    },
+    "text": {
+      "description": "A string (\\n breaks the line) or a list of runs.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/runs"
+        }
+      ]
+    },
+    "heading": {
+      "type": "object",
+      "required": [
+        "heading",
+        "level"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "heading": {
+          "$ref": "#/$defs/text"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "align": {
+          "$ref": "#/$defs/textAlign"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "weight": {
+          "$ref": "#/$defs/weight"
+        },
+        "width": {
+          "$ref": "#/$defs/width"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "strikethrough": {
+          "type": "boolean",
+          "description": "A line through the text."
+        },
+        "font": {
+          "$ref": "#/$defs/font"
+        },
+        "size": {
+          "$ref": "#/$defs/size"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "link": {
+          "type": "string",
+          "format": "uri"
+        },
+        "language": {
+          "$ref": "#/$defs/language"
+        }
+      }
+    },
+    "paragraph": {
+      "type": "object",
+      "required": [
+        "paragraph"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "paragraph": {
+          "$ref": "#/$defs/text"
+        },
+        "align": {
+          "$ref": "#/$defs/textAlign"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "weight": {
+          "$ref": "#/$defs/weight"
+        },
+        "width": {
+          "$ref": "#/$defs/width"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "strikethrough": {
+          "type": "boolean",
+          "description": "A line through the text."
+        },
+        "font": {
+          "$ref": "#/$defs/font"
+        },
+        "size": {
+          "$ref": "#/$defs/size"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "link": {
+          "type": "string",
+          "format": "uri"
+        },
+        "language": {
+          "$ref": "#/$defs/language"
+        },
+        "maxLines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "At most this many lines: the text cut with an ellipsis where it would go on."
+        }
+      }
+    },
+    "listItems": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "description": "A string, a list of runs (an array of objects), or a sub-list of the item before (an array of strings and arrays).",
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/runs"
+          },
+          {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "not": {
+                "type": "object"
+              }
+            },
+            "$ref": "#/$defs/listItems"
+          }
+        ]
+      }
+    },
+    "list": {
+      "type": "object",
+      "required": [
+        "list"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "list": {
+          "$ref": "#/$defs/listItems"
+        },
+        "numbered": {
+          "type": "boolean"
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999,
+          "description": "The first number of a numbered list: 1 unless given."
+        },
+        "itemSpace": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "The space between the items, points: the list style's, or a fifth of the text's size, unless given."
+        }
+      },
+      "if": {
+        "required": [
+          "start"
+        ]
+      },
+      "then": {
+        "required": [
+          "numbered"
+        ],
+        "properties": {
+          "numbered": {
+            "const": true
+          }
+        }
+      }
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "$ref": "#/$defs/share"
+        },
+        "align": {
+          "$ref": "#/$defs/align"
+        },
+        "background": {
+          "$ref": "#/$defs/color",
+          "description": "The column's rows' background (not the header's)."
+        }
+      }
+    },
+    "row": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "everyOrNoWidth": {
+      "description": "Every item has a width, or none has: no mixing.",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "required": [
+              "width"
+            ]
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "not": {
+              "required": [
+                "width"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "table": {
+      "type": "object",
+      "required": [
+        "table"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "table": {
+          "type": "object",
+          "required": [
+            "header",
+            "rows"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/column"
+              },
+              "$ref": "#/$defs/everyOrNoWidth"
+            },
+            "header": {
+              "$ref": "#/$defs/row"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/row"
+              }
+            },
+            "footer": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/row"
+              }
+            },
+            "large": {
+              "type": "boolean",
+              "description": "Drawn by BigTable: thousands of rows, fast and small; each cell one line of text, numbers aligned right, columns fitted to their text (or their widths' shares), set smaller down to 8 points and its last columns cut to fit the page, fields cut with an ellipsis; no footer rows."
+            },
+            "rowHeight": {
+              "description": "The least height of the rows (not the header's), points, or \"fill\": the rows share the room left on the page.",
+              "oneOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 2000
+                },
+                {
+                  "const": "fill"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "required": [
+        "image"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The id of the bytes given beside the JSON: PNG, JPEG, BMP, WebP or SVG."
+        },
+        "alt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decorative": {
+          "const": true
+        },
+        "width": {
+          "$ref": "#/$defs/size"
+        },
+        "align": {
+          "$ref": "#/$defs/align"
+        },
+        "fit": {
+          "enum": [
+            "page"
+          ],
+          "description": "As large as the room left on the page lets it be, in the middle of that room; no width or align with it."
+        },
+        "turnPage": {
+          "type": "boolean",
+          "description": "With fit: page: its page turned to landscape for a wide image, portrait for a tall one; a new page unless the image starts this one."
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "alt"
+          ]
+        },
+        {
+          "required": [
+            "decorative"
+          ]
+        }
+      ]
+    },
+    "barcode": {
+      "type": "object",
+      "required": [
+        "barcode",
+        "type",
+        "alt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "barcode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "enum": [
+            "qr",
+            "code128",
+            "ean13",
+            "upca"
+          ]
+        },
+        "alt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "errorCorrection": {
+          "enum": [
+            "L",
+            "M",
+            "Q",
+            "H"
+          ],
+          "description": "A QR code's error correction: the share of it that may be lost and still read, L 7%, M 15% (the default), Q 25%, H 30%."
+        },
+        "width": {
+          "$ref": "#/$defs/size"
+        },
+        "align": {
+          "$ref": "#/$defs/align"
+        }
+      }
+    },
+    "barChart": {
+      "description": "Horizontal bars that compare a few values: a name at the left of each bar, its value at its end, on a light panel; one Figure, described from its title and values unless alt is given. Not in a header or a footer; never broken over pages.",
+      "type": "object",
+      "required": [
+        "barChart",
+        "bars"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "barChart": {
+          "type": "string",
+          "description": "The title, drawn at the top; \"\" for none."
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Drawn small and gray under the title: the unit of the values, say."
+        },
+        "bars": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number",
+                "exclusiveMinimum": -1000000000000000.0,
+                "exclusiveMaximum": 1000000000000000.0
+              }
+            }
+          }
+        },
+        "highlight": {
+          "description": "The bar drawn navy, its name and value bold: \"lowest\", \"highest\", or its index, the first bar 0.",
+          "anyOf": [
+            {
+              "enum": [
+                "lowest",
+                "highest"
+              ]
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 49
+            }
+          ]
+        },
+        "reference": {
+          "type": "object",
+          "description": "A dashed line across the bars at a value, a target or an average, its label and value under them: \"Target 50\".",
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "number",
+              "minimum": 0,
+              "exclusiveMaximum": 1000000000000000.0
+            },
+            "label": {
+              "type": "string"
+            }
+          }
+        },
+        "fractionDigits": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "description": "The digits after the decimal point of every value; else as many as a value needs, two at most."
+        },
+        "alt": {
+          "type": "string",
+          "description": "What the chart shows, for a screen reader: else its title, subtitle and values."
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Points: the width it is in unless given."
+        },
+        "align": {
+          "$ref": "#/$defs/align"
+        }
+      }
+    },
+    "lineChart": {
+      "description": "A few lines over time, or over any categories in their order, left to right, on a light panel with a light horizontal grid; each line labeled at its right end with its name and its last value, so the chart needs no legend. One Figure, described from its data unless alt is given. Not in a header or a footer; never broken over pages.",
+      "type": "object",
+      "required": [
+        "lineChart",
+        "lines"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "lineChart": {
+          "type": "string",
+          "description": "The title, drawn at the top; \"\" for none."
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Drawn small and gray under the title: the unit of the values, say."
+        },
+        "categories": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "string"
+          },
+          "description": "The names under the plot, left to right: years, months."
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "values"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "values": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 500,
+                "description": "A value for each category, null where the line has none (a gap); no more than the categories, if given.",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "exclusiveMinimum": -1000000000000000.0,
+                      "exclusiveMaximum": 1000000000000000.0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "highlight": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9,
+          "description": "The line drawn navy, over the others, its label bold: its index, the first line 0."
+        },
+        "markers": {
+          "type": "boolean",
+          "description": "A dot at each value."
+        },
+        "valueLabels": {
+          "type": "boolean",
+          "description": "Each value written by its point, where the line leaves it room."
+        },
+        "areaFilled": {
+          "type": "boolean",
+          "description": "The area between each line and 0 filled with a tint of its color."
+        },
+        "xAxisTitle": {
+          "type": "string",
+          "description": "The title under the categories."
+        },
+        "yAxisTitle": {
+          "type": "string",
+          "description": "The title up the left side of the plot."
+        },
+        "yAxisRange": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": -1000000000000000.0,
+            "exclusiveMaximum": 1000000000000000.0
+          },
+          "description": "The range of the vertical axis, [from, to], the second more than the first; else that of the values, rounded to steps. A line is cut at the edge of the plot where a value is outside it, and the chart says how many are."
+        },
+        "alt": {
+          "type": "string",
+          "description": "What the chart shows, for a screen reader: else its title, subtitle and each line's first, last and highest value."
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 14400,
+          "description": "Points: the width it is in unless given."
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 14400,
+          "description": "Points: three quarters of its width unless given."
+        },
+        "align": {
+          "$ref": "#/$defs/align"
+        }
+      }
+    },
+    "donutChart": {
+      "description": "A donut chart, or a pie chart when hole is 0: each slice its value's share of the sum of the values, its percentage inside it and its name beside it, or in a legend under the circle. One Figure, described from its data unless alt is given. Not in a header or a footer; never broken over pages.",
+      "type": "object",
+      "required": [
+        "donutChart",
+        "slices"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "donutChart": {
+          "type": "string",
+          "description": "The title, drawn at the top; \"\" for none."
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Drawn small and gray under the title: what the whole is, say."
+        },
+        "slices": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "description": "Clockwise from the top; one value above 0 at least.",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number",
+                "minimum": 0,
+                "exclusiveMaximum": 1000000000000000.0,
+                "description": "Any unit: the percentages are the chart's to work out. A value of 0 has no slice."
+              },
+              "color": {
+                "$ref": "#/$defs/color"
+              }
+            }
+          }
+        },
+        "hole": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.9,
+          "description": "The hole's share of the circle: 0.6 unless given, 0 for a pie chart."
+        },
+        "centerText": {
+          "type": "string",
+          "description": "Written in the hole: the total, say. A pie chart does not write it."
+        },
+        "legend": {
+          "type": "boolean",
+          "description": "The names and the percentages in rows under the circle, in place of the names beside it: for many slices, or small ones."
+        },
+        "alt": {
+          "type": "string",
+          "description": "What the chart shows, for a screen reader: else its title, subtitle, the text in its hole and each slice's percentage."
+        },
+        "diameter": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 14400,
+          "description": "Points, of the circle: half the width it is in unless given; less where the names beside it have no room."
+        },
+        "align": {
+          "$ref": "#/$defs/align"
+        }
+      }
+    },
+    "markdown": {
+      "type": "object",
+      "required": [
+        "markdown"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "markdown": {
+          "type": "string"
+        }
+      }
+    },
+    "pageBreak": {
+      "type": "object",
+      "required": [
+        "pageBreak"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pageBreak": {
+          "const": true
+        },
+        "page": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The size and orientation of the pages from this one on.",
+          "properties": {
+            "size": {
+              "description": "A size by its name, or [width, height] in points (72 to the inch): from 3 to 14400.",
+              "oneOf": [
+                { "enum": ["Letter", "Legal", "Tabloid", "A3", "A4", "A5"] },
+                { "type": "array", "items": { "type": "number", "minimum": 3, "maximum": 14400 }, "minItems": 2, "maxItems": 2 }
+              ]
+            },
+            "orientation": {
+              "enum": [
+                "portrait",
+                "landscape"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "columnBlock": {
+      "description": "What a column holds, told by its key: no page break or columns; a table on one page, not large.",
+      "type": "object",
+      "anyOf": [
+        {
+          "required": [
+            "heading"
+          ]
+        },
+        {
+          "required": [
+            "paragraph"
+          ]
+        },
+        {
+          "required": [
+            "list"
+          ]
+        },
+        {
+          "required": [
+            "image"
+          ]
+        },
+        {
+          "required": [
+            "barcode"
+          ]
+        },
+        {
+          "required": [
+            "barChart"
+          ]
+        },
+        {
+          "required": [
+            "lineChart"
+          ]
+        },
+        {
+          "required": [
+            "donutChart"
+          ]
+        },
+        {
+          "required": [
+            "markdown"
+          ]
+        },
+        {
+          "required": [
+            "table"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "heading"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/heading"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "paragraph"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/paragraph"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "list"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/list"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "image"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/image"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "barcode"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/barcode"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "barChart"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/barChart"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "lineChart"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/lineChart"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "donutChart"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/donutChart"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "markdown"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/markdown"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "table"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/table"
+          }
+        }
+      ]
+    },
+    "columns": {
+      "type": "object",
+      "required": [
+        "columns"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "content"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "width": {
+                "$ref": "#/$defs/share"
+              },
+              "content": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/columnBlock"
+                }
+              }
+            }
+          },
+          "$ref": "#/$defs/everyOrNoWidth"
+        }
+      }
+    },
+    "block": {
+      "description": "One element, told by its key: heading, paragraph, list, table, image, barcode, barChart, lineChart, donutChart, markdown, pageBreak, columns.",
+      "type": "object",
+      "anyOf": [
+        {
+          "required": [
+            "heading"
+          ]
+        },
+        {
+          "required": [
+            "paragraph"
+          ]
+        },
+        {
+          "required": [
+            "list"
+          ]
+        },
+        {
+          "required": [
+            "table"
+          ]
+        },
+        {
+          "required": [
+            "image"
+          ]
+        },
+        {
+          "required": [
+            "barcode"
+          ]
+        },
+        {
+          "required": [
+            "barChart"
+          ]
+        },
+        {
+          "required": [
+            "lineChart"
+          ]
+        },
+        {
+          "required": [
+            "donutChart"
+          ]
+        },
+        {
+          "required": [
+            "markdown"
+          ]
+        },
+        {
+          "required": [
+            "pageBreak"
+          ]
+        },
+        {
+          "required": [
+            "columns"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "heading"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/heading"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "paragraph"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/paragraph"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "list"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/list"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "table"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/table"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "image"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/image"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "barcode"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/barcode"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "barChart"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/barChart"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "lineChart"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/lineChart"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "donutChart"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/donutChart"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "markdown"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/markdown"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "pageBreak"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/pageBreak"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "columns"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/columns"
+          }
+        }
+      ]
+    },
+    "headerBlock": {
+      "description": "A page's header or footer (artifacts, skipped by screen readers), told by its key.",
+      "type": "object",
+      "anyOf": [
+        {
+          "required": [
+            "paragraph"
+          ]
+        },
+        {
+          "required": [
+            "image"
+          ]
+        },
+        {
+          "required": [
+            "barcode"
+          ]
+        },
+        {
+          "required": [
+            "columns"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "paragraph"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/paragraph"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "image"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/image"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "barcode"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/barcode"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "columns"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/columns"
+          }
+        }
+      ]
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "font": {
+          "$ref": "#/$defs/font"
+        },
+        "size": {
+          "$ref": "#/$defs/size"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "weight": {
+          "$ref": "#/$defs/weight"
+        },
+        "width": {
+          "$ref": "#/$defs/width"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "lineHeight": {
+          "type": "number",
+          "minimum": 0.8,
+          "maximum": 4
+        },
+        "spaceAfter": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "tableStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "font": {
+          "$ref": "#/$defs/font"
+        },
+        "size": {
+          "$ref": "#/$defs/size"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "spaceAfter": {
+          "type": "number",
+          "minimum": 0
+        },
+        "headerBackground": {
+          "$ref": "#/$defs/color"
+        },
+        "lines": {
+          "$ref": "#/$defs/color"
+        },
+        "stripe": {
+          "$ref": "#/$defs/color"
+        },
+        "headerSize": {
+          "$ref": "#/$defs/size",
+          "description": "The header row's size, else the table's."
+        },
+        "headerAlign": {
+          "$ref": "#/$defs/align",
+          "description": "The header row's alignment, else its columns'."
+        }
+      }
+    },
+    "styles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/style"
+        },
+        "heading1": {
+          "$ref": "#/$defs/style"
+        },
+        "heading2": {
+          "$ref": "#/$defs/style"
+        },
+        "heading3": {
+          "$ref": "#/$defs/style"
+        },
+        "heading4": {
+          "$ref": "#/$defs/style"
+        },
+        "heading5": {
+          "$ref": "#/$defs/style"
+        },
+        "heading6": {
+          "$ref": "#/$defs/style"
+        },
+        "list": {
+          "$ref": "#/$defs/listStyle"
+        },
+        "table": {
+          "$ref": "#/$defs/tableStyle"
+        },
+        "link": {
+          "$ref": "#/$defs/style"
+        },
+        "header": {
+          "$ref": "#/$defs/style"
+        },
+        "footer": {
+          "$ref": "#/$defs/style"
+        },
+        "columns": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Rows of columns: the space after each.",
+          "properties": {
+            "spaceAfter": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000
+            }
+          }
+        }
+      }
+    },
+    "attachment": {
+      "type": "object",
+      "required": [
+        "file",
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The id of the bytes given beside the JSON."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Its file name, such as \"invoice.xml\": one of its own."
+        },
+        "relationship": {
+          "enum": [
+            "Source",
+            "Data",
+            "Alternative",
+            "Supplement",
+            "Unspecified"
+          ],
+          "description": "How it relates to the document (PDF/A-3): Unspecified unless given."
+        },
+        "mediaType": {
+          "type": "string",
+          "pattern": "^[^\\s/]+/[^\\s]+$",
+          "description": "Such as \"text/xml\": by the extension of the name unless given."
+        },
+        "description": {
+          "type": "string",
+          "description": "What it is: its name unless given."
+        }
+      }
+    },
+    "listStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "font": {
+          "$ref": "#/$defs/font"
+        },
+        "size": {
+          "$ref": "#/$defs/size"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "bold": {
+          "type": "boolean"
+        },
+        "weight": {
+          "$ref": "#/$defs/weight"
+        },
+        "width": {
+          "$ref": "#/$defs/width"
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "lineHeight": {
+          "type": "number",
+          "minimum": 0.8,
+          "maximum": 4
+        },
+        "spaceAfter": {
+          "type": "number",
+          "minimum": 0
+        },
+        "itemSpace": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "The space between the items of every list, points."
+        }
+      }
+    }
+  }
+}

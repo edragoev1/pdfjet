@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="170" height="36" viewBox="0 0 170 36">
+  <rect x="0" y="4" width="28" height="28" rx="6" fill="#1f3a5f"/>
+  <path d="M7 26 L14 10 L21 26 Z" fill="#ffffff"/>
+  <text x="36" y="25" font-size="18" font-weight="bold" fill="#1f3a5f">Acme</text>
+  <text x="88" y="25" font-size="12" fill="#5b6b7f">Consulting</text>
+</svg>

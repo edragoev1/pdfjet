@@ -1,0 +1,3 @@
+The ICC profile "sRGB IEC61966-2-1 black scaled", Copyright International
+Color Consortium, 2009 (https://www.color.org), unchanged, which every
+PDF/A document carries, is used under the ICC's terms for its profiles.

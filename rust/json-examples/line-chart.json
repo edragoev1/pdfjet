@@ -1,0 +1,13 @@
+{ "title": "Sales by month, 2026", "language": "en-US",
+  "content": [
+    { "heading": "Sales by month", "level": 1 },
+    { "paragraph": "Online sales passed the stores' in August, and kept growing to the end of the year." },
+    { "lineChart": "Sales by month, 2026", "subtitle": "thousands of dollars",
+      "categories": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+      "lines": [
+        { "name": "Online", "values": [12.5, 13.1, 14.8, 15.2, 17.9, 18.4, 19.6, 22.3, 23.1, 24.8, 29.5, 34.2] },
+        { "name": "Stores", "values": [21.4, 20.8, 22.1, 21.7, 22.5, 23.0, 21.2, 20.9, 21.8, 22.4, 25.1, 28.7] }
+      ],
+      "highlight": 0, "markers": true, "yAxisTitle": "Sales" }
+  ]
+}

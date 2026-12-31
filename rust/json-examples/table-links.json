@@ -1,0 +1,12 @@
+{ "title": "Links in cells", "language": "en-US",
+  "content": [
+    { "table": {
+        "columns": [ { "width": 1 }, { "width": 2 } ],
+        "header": ["Item", "Where"],
+        "rows": [
+          [ "Receipts", [ { "text": "See " }, { "text": "acme.example/receipts", "link": "https://acme.example/receipts" }, { "text": " for all." } ] ],
+          [ "Terms", [ { "text": "A long note that wraps, with " }, { "text": "a link that goes over the end of the line to the next one", "link": "https://acme.example/terms" }, { "text": " and after it." } ] ],
+          [ "French", [ { "text": "Merci beaucoup", "language": "fr-CA", "italic": true } ] ],
+          [ "Whole link", [ { "text": "acme.example", "link": "https://acme.example" } ] ]
+        ] } }
+  ] }

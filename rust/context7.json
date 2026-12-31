@@ -1,0 +1,17 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "PDFjet for JavaScript (@pdfjet/core)",
+  "description": "Accessible PDFs from JSON, in WebAssembly: every PDF tagged for screen readers (PDF/UA-1) and ready for archiving (PDF/A-3a). Headings, paragraphs, lists, tables that flow over pages, images, barcodes, bar charts, Markdown, columns, headers and footers. Node 20 or later, Bun, Deno, Cloudflare Workers and browsers; TypeScript types included. The npm package @pdfjet/core and the Rust crate pdfjet.",
+  "folders": ["npm"],
+  "excludeFolders": ["src", "tests", "testdata", "fuzz", "examples", "json-examples", "json-schema", "third-party", "fonts", "node_modules"],
+  "excludeFiles": ["THIRD-PARTY-NOTICES.txt", "FONTS.txt", "CHANGELOG.md", "LICENSE"],
+  "rules": [
+    "pdf(document, options) is async and returns a Uint8Array: const bytes = await pdf(doc). The document is one JSON object, written as an object or made by DocumentBuilder (doc.heading, doc.paragraph, doc.table(header).row(...cells), then await doc.pdf()); there is nothing to close.",
+    "title and language are required; every image and barcode needs alt (or decorative: true on an image), and every table a header.",
+    "There are no coordinates: content is a flow of elements over as many pages as they take; use columns to place elements side by side.",
+    "Images and fonts are bytes given in options by name, never paths or URLs in the JSON: { image: \"logo\", alt: \"...\" } with pdf(doc, { images: { logo: bytes } }).",
+    "The built-in fonts draw Latin, Greek and Cyrillic only; other scripts need a font that has them, given in options.fonts.",
+    "A wrong document throws PdfjetError with a message that says where and what; fix the document instead of retrying it.",
+    "E-invoices (ZUGFeRD, Factur-X, XRechnung), the Swiss QR-bill, the EPC QR code, hyphenation, digital signatures and Forms templates need PDFjet Pro's module, given to init(); the free package refuses them with a clear message."
+  ]
+}

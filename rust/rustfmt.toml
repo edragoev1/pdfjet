@@ -1,0 +1,7 @@
+# Lines up to 120 columns, as in all of PDFjet's code (7 December 2026):
+# short things on one line, tables of short items packed. Generated tables
+# are exempt, and a long string, such as an error message, stays whole on
+# its line, so that a search for its words finds it.
+max_width = 120
+use_small_heuristics = "Max"
+short_array_element_width_threshold = 40

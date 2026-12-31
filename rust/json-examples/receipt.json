@@ -1,0 +1,45 @@
+{
+  "title": "Receipt 2026-1201-0042",
+  "language": "en-CA",
+  "page": { "size": "A5", "margins": [36, 36, 36, 36] },
+
+  "styles": {
+    "body": { "size": 9.5 },
+    "heading1": { "size": 16 },
+    "table": { "size": 9.5, "headerBackground": "#f2f2f2", "lines": "#d0d0d0", "spaceAfter": 14 }
+  },
+
+  "footer": [
+    { "paragraph": "Northern Lights Café · 18 Water Street, Halifax NS · Thank you!",
+      "align": "center", "size": 7.5, "color": "#666666" }
+  ],
+
+  "content": [
+    { "heading": "Northern Lights Café", "level": 1, "align": "center" },
+    { "paragraph": "Receipt 2026-1201-0042\nDecember 1, 2026, 8:42 a.m. · Till 2", "align": "center" },
+
+    { "table": {
+        "columns": [ { "width": 6 }, { "width": 1, "align": "right" }, { "width": 2, "align": "right" } ],
+        "header": ["Item", "Qty", "Amount"],
+        "rows": [
+          ["Oat latte, large", "2", "$11.50"],
+          ["Blueberry scone", "1", "$4.25"],
+          [[ { "text": "Sourdough loaf " }, { "text": "(day-old, 30% off)", "italic": true } ], "1", "$5.60"]
+        ],
+        "footer": [
+          ["Subtotal", "", "$21.35"],
+          ["HST 15%", "", "$3.20"],
+          [[ { "text": "Total", "bold": true } ], "", [ { "text": "$24.55", "bold": true } ]]
+        ] } },
+
+    { "paragraph": "Paid by Visa ending 4421 · Approval 083517" },
+
+    { "barcode": "2026-1201-0042", "type": "code128",
+      "alt": "Barcode of the receipt number, 2026-1201-0042", "align": "center" },
+
+    { "paragraph": [
+        { "text": "Returns within 30 days with this receipt. " },
+        { "text": "northernlights.example/returns", "link": "https://northernlights.example/returns" } ],
+      "align": "center", "size": 8 }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "title": "Invoice 1042",
+  "language": "en-US",
+  "page": { "size": "Letter", "margins": [54, 54, 54, 54] },
+
+  "styles": {
+    "heading1": { "size": 22, "color": "#1f3a5f" },
+    "table": { "headerBackground": "#eef2f7", "lines": "#c8d0da", "spaceAfter": 48 },
+    "columns": { "spaceAfter": 48 }
+  },
+
+  "footer": [
+    { "paragraph": "Acme Consulting · billing@acme.example · Page {page} of {pages}",
+      "align": "center", "size": 8, "color": "#666666" }
+  ],
+
+  "content": [
+    { "columns": [
+        { "width": 3, "content": [
+            { "image": "logo", "alt": "Acme Consulting", "width": 170 },
+            { "paragraph": "120 King Street West\nToronto ON M5H 1A1\nbilling@acme.example" } ] },
+        { "width": 2, "content": [
+            { "heading": "Invoice 1042", "level": 1, "align": "right" },
+            { "paragraph": [
+                { "text": "Date: ", "bold": true }, { "text": "December 1, 2026\n" },
+                { "text": "Due: ", "bold": true }, { "text": "December 31, 2026" } ],
+              "align": "right" } ] } ] },
+
+    { "columns": [
+        { "width": 3, "content": [
+            { "heading": "Bill to", "level": 2 },
+            { "paragraph": "Northwind Traders Ltd.\n45 Harbour Road\nHalifax NS B3H 2Y9\naccounts@northwind.example" } ] },
+        { "width": 2, "content": [
+            { "heading": "Terms", "level": 2, "align": "right" },
+            { "paragraph": "Net 30, in Canadian dollars\nHST no. 12345 6789 RT0001", "align": "right" } ] } ] },
+
+    { "table": {
+        "columns": [ { "width": 6 },
+                     { "width": 1, "align": "right" },
+                     { "width": 2, "align": "right" },
+                     { "width": 2, "align": "right" } ],
+        "header": ["Description", "Hours", "Rate", "Amount"],
+        "rows": [
+          ["Workshop: accessible PDF forms", "6", "$120.00", "$720.00"],
+          ["Form templates, design and review", "4", "$120.00", "$480.00"],
+          [[ { "text": "Travel to Halifax " },
+             { "text": "(receipts attached)", "italic": true } ], "", "", "$310.50"]
+        ],
+        "footer": [
+          ["", "", "Subtotal", "$1,510.50"],
+          ["", "", "HST 13%", "$196.37"],
+          ["", "", [ { "text": "Total (CAD)", "bold": true } ],
+                   [ { "text": "$1,706.87", "bold": true } ]]
+        ] } },
+
+    { "columns": [
+        { "width": 4, "content": [
+            { "heading": "How to pay", "level": 2 },
+            { "list": [
+                "Bank transfer to Acme Consulting\naccount 1234567, transit 00012, institution 004",
+                [ { "text": "Or pay online: " },
+                  { "text": "acme.example/pay/1042", "link": "https://acme.example/pay/1042" } ]
+              ] } ] },
+        { "width": 1, "content": [
+            { "barcode": "https://acme.example/pay/1042", "type": "qr",
+              "alt": "QR code: link to pay invoice 1042 online", "width": 72, "align": "right" } ] } ] },
+
+    { "paragraph": "Thank you for your business!", "italic": true }
+  ]
+}

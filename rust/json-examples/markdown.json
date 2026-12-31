@@ -1,0 +1,15 @@
+{
+  "title": "Markdown",
+  "language": "en-US",
+  "content": [
+    {
+      "paragraph": "Before the Markdown."
+    },
+    {
+      "markdown": "# Release notes\n\nPDFjet's JSON takes **Markdown** too: *emphasis*, `code`, and [links](https://pdfjet.com).\nA hard line break\\\nafter a backslash.\n\n## What changed\n\n1. Barcodes: EAN-13, UPC-A and Code 128\n2. Links in table cells\n   - with their own language\n   - and wrapped over lines\n3. Spacing styles\n\n- [x] Done\n- [ ] Not yet\n\n> A quote, set in, tagged as a block quote.\n> It has **two** lines.\n\n---\n\n| Item | Qty | Price |\n|:-----|:---:|------:|\n| Widget | 2 | $10.00 |\n| *Gadget* | 1 | $5.50 |\n\n```\nfn main() {\n    println!(\"indented\");\n}\n```\n\n![The Acme logo](logo)\n"
+    },
+    {
+      "paragraph": "After it."
+    }
+  ]
+}

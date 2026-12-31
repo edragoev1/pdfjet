@@ -1,0 +1,560 @@
+{
+  "title": "Sales report, January to November 2026",
+  "language": "en-CA",
+  "page": {
+    "size": "Letter",
+    "margins": [
+      72,
+      54,
+      72,
+      54
+    ]
+  },
+  "styles": {
+    "body": {
+      "font": "Plex Sans",
+      "size": 10.5,
+      "lineHeight": 1.45
+    },
+    "heading1": {
+      "font": "Plex Sans",
+      "size": 24,
+      "color": "#1f3a5f"
+    },
+    "heading2": {
+      "font": "Plex Sans",
+      "color": "#1f3a5f"
+    },
+    "table": {
+      "size": 9,
+      "headerBackground": "#eef2f7",
+      "lines": "#c8d0da",
+      "stripe": "#f7f9fb"
+    },
+    "header": {
+      "size": 8,
+      "color": "#666666"
+    },
+    "footer": {
+      "size": 8,
+      "color": "#666666"
+    }
+  },
+  "header": [
+    {
+      "columns": [
+        {
+          "content": [
+            {
+              "paragraph": "Acme Consulting · Sales report"
+            }
+          ]
+        },
+        {
+          "content": [
+            {
+              "paragraph": "January to November 2026",
+              "align": "right"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "footer": [
+    {
+      "paragraph": "Page {page} of {pages}",
+      "align": "center"
+    }
+  ],
+  "content": [
+    {
+      "image": "logo",
+      "alt": "Acme Consulting",
+      "width": 170
+    },
+    {
+      "heading": "Sales report, January to November 2026",
+      "level": 1
+    },
+    {
+      "paragraph": "This report sums up the orders and the revenue of the eleven months by region. The figures are invented for this example: they show what PDFjet's JSON draws, a document of headings, paragraphs, a list, Markdown and a table that runs over several pages, its header repeated on each, tagged for screen readers as PDF/UA-1 and archived as PDF/A-3a."
+    },
+    {
+      "heading": "Highlights",
+      "level": 2
+    },
+    {
+      "list": [
+        "Ontario led every month, with a third of all orders.",
+        [
+          {
+            "text": "Revenue grew "
+          },
+          {
+            "text": "18%",
+            "bold": true
+          },
+          {
+            "text": " over the same months of 2025."
+          }
+        ],
+        "The North doubled its orders after the new courier contract in June:",
+        [
+          "Whitehorse and Yellowknife from June",
+          "Iqaluit from September"
+        ]
+      ]
+    },
+    {
+      "heading": "Method",
+      "level": 2
+    },
+    {
+      "markdown": "Orders are counted **when paid**, not when placed, so a refund in a later month lowers that month. Revenue is in *Canadian dollars*, before tax.\n\n> The numbers of November are those of the first 30 days, closed on December 1.\n\nThe figures come from the order system's export:\n\n```\norders export --from 2026-01-01 --to 2026-11-30 --by region\n```"
+    },
+    {
+      "heading": "Orders and revenue by month and region",
+      "level": 2
+    },
+    {
+      "table": {
+        "columns": [
+          {
+            "width": 2
+          },
+          {
+            "width": 3
+          },
+          {
+            "width": 2,
+            "align": "right"
+          },
+          {
+            "width": 3,
+            "align": "right"
+          }
+        ],
+        "header": [
+          "Month",
+          "Region",
+          "Orders",
+          "Revenue"
+        ],
+        "rows": [
+          [
+            "Jan 2026",
+            "Atlantic",
+            "135",
+            "$6,210.00"
+          ],
+          [
+            "Jan 2026",
+            "Quebec",
+            "399",
+            "$17,556.00"
+          ],
+          [
+            "Jan 2026",
+            "Ontario",
+            "180",
+            "$7,740.00"
+          ],
+          [
+            "Jan 2026",
+            "Prairies",
+            "252",
+            "$12,348.00"
+          ],
+          [
+            "Jan 2026",
+            "British Columbia",
+            "264",
+            "$11,616.00"
+          ],
+          [
+            "Jan 2026",
+            "North",
+            "231",
+            "$9,702.00"
+          ],
+          [
+            "Feb 2026",
+            "Atlantic",
+            "156",
+            "$6,864.00"
+          ],
+          [
+            "Feb 2026",
+            "Quebec",
+            "129",
+            "$5,676.00"
+          ],
+          [
+            "Feb 2026",
+            "Ontario",
+            "201",
+            "$8,241.00"
+          ],
+          [
+            "Feb 2026",
+            "Prairies",
+            "273",
+            "$12,831.00"
+          ],
+          [
+            "Feb 2026",
+            "British Columbia",
+            "285",
+            "$11,970.00"
+          ],
+          [
+            "Feb 2026",
+            "North",
+            "252",
+            "$12,348.00"
+          ],
+          [
+            "Mar 2026",
+            "Atlantic",
+            "177",
+            "$7,434.00"
+          ],
+          [
+            "Mar 2026",
+            "Quebec",
+            "150",
+            "$6,300.00"
+          ],
+          [
+            "Mar 2026",
+            "Ontario",
+            "222",
+            "$10,656.00"
+          ],
+          [
+            "Mar 2026",
+            "Prairies",
+            "294",
+            "$13,230.00"
+          ],
+          [
+            "Mar 2026",
+            "British Columbia",
+            "306",
+            "$14,994.00"
+          ],
+          [
+            "Mar 2026",
+            "North",
+            "273",
+            "$12,831.00"
+          ],
+          [
+            "Apr 2026",
+            "Atlantic",
+            "198",
+            "$9,702.00"
+          ],
+          [
+            "Apr 2026",
+            "Quebec",
+            "171",
+            "$8,379.00"
+          ],
+          [
+            "Apr 2026",
+            "Ontario",
+            "243",
+            "$11,178.00"
+          ],
+          [
+            "Apr 2026",
+            "Prairies",
+            "315",
+            "$13,545.00"
+          ],
+          [
+            "Apr 2026",
+            "British Columbia",
+            "327",
+            "$15,369.00"
+          ],
+          [
+            "Apr 2026",
+            "North",
+            "294",
+            "$13,230.00"
+          ],
+          [
+            "May 2026",
+            "Atlantic",
+            "219",
+            "$10,293.00"
+          ],
+          [
+            "May 2026",
+            "Quebec",
+            "192",
+            "$9,024.00"
+          ],
+          [
+            "May 2026",
+            "Ontario",
+            "264",
+            "$11,616.00"
+          ],
+          [
+            "May 2026",
+            "Prairies",
+            "336",
+            "$13,776.00"
+          ],
+          [
+            "May 2026",
+            "British Columbia",
+            "348",
+            "$15,660.00"
+          ],
+          [
+            "May 2026",
+            "North",
+            "315",
+            "$13,545.00"
+          ],
+          [
+            "Jun 2026",
+            "Atlantic",
+            "240",
+            "$10,800.00"
+          ],
+          [
+            "Jun 2026",
+            "Quebec",
+            "213",
+            "$9,585.00"
+          ],
+          [
+            "Jun 2026",
+            "Ontario",
+            "285",
+            "$11,970.00"
+          ],
+          [
+            "Jun 2026",
+            "Prairies",
+            "357",
+            "$17,136.00"
+          ],
+          [
+            "Jun 2026",
+            "British Columbia",
+            "369",
+            "$15,867.00"
+          ],
+          [
+            "Jun 2026",
+            "North",
+            "336",
+            "$13,776.00"
+          ],
+          [
+            "Jul 2026",
+            "Atlantic",
+            "261",
+            "$11,223.00"
+          ],
+          [
+            "Jul 2026",
+            "Quebec",
+            "234",
+            "$10,062.00"
+          ],
+          [
+            "Jul 2026",
+            "Ontario",
+            "306",
+            "$14,994.00"
+          ],
+          [
+            "Jul 2026",
+            "Prairies",
+            "378",
+            "$17,388.00"
+          ],
+          [
+            "Jul 2026",
+            "British Columbia",
+            "390",
+            "$15,990.00"
+          ],
+          [
+            "Jul 2026",
+            "North",
+            "357",
+            "$17,136.00"
+          ],
+          [
+            "Aug 2026",
+            "Atlantic",
+            "282",
+            "$11,562.00"
+          ],
+          [
+            "Aug 2026",
+            "Quebec",
+            "255",
+            "$10,455.00"
+          ],
+          [
+            "Aug 2026",
+            "Ontario",
+            "327",
+            "$15,369.00"
+          ],
+          [
+            "Aug 2026",
+            "Prairies",
+            "399",
+            "$17,556.00"
+          ],
+          [
+            "Aug 2026",
+            "British Columbia",
+            "120",
+            "$4,920.00"
+          ],
+          [
+            "Aug 2026",
+            "North",
+            "378",
+            "$17,388.00"
+          ],
+          [
+            "Sep 2026",
+            "Atlantic",
+            "303",
+            "$14,544.00"
+          ],
+          [
+            "Sep 2026",
+            "Quebec",
+            "276",
+            "$13,248.00"
+          ],
+          [
+            "Sep 2026",
+            "Ontario",
+            "348",
+            "$15,660.00"
+          ],
+          [
+            "Sep 2026",
+            "Prairies",
+            "129",
+            "$5,676.00"
+          ],
+          [
+            "Sep 2026",
+            "British Columbia",
+            "141",
+            "$6,768.00"
+          ],
+          [
+            "Sep 2026",
+            "North",
+            "399",
+            "$17,556.00"
+          ],
+          [
+            "Oct 2026",
+            "Atlantic",
+            "324",
+            "$14,904.00"
+          ],
+          [
+            "Oct 2026",
+            "Quebec",
+            "297",
+            "$13,662.00"
+          ],
+          [
+            "Oct 2026",
+            "Ontario",
+            "369",
+            "$15,867.00"
+          ],
+          [
+            "Oct 2026",
+            "Prairies",
+            "150",
+            "$6,300.00"
+          ],
+          [
+            "Oct 2026",
+            "British Columbia",
+            "162",
+            "$7,452.00"
+          ],
+          [
+            "Oct 2026",
+            "North",
+            "129",
+            "$5,676.00"
+          ],
+          [
+            "Nov 2026",
+            "Atlantic",
+            "345",
+            "$15,180.00"
+          ],
+          [
+            "Nov 2026",
+            "Quebec",
+            "318",
+            "$13,992.00"
+          ],
+          [
+            "Nov 2026",
+            "Ontario",
+            "390",
+            "$15,990.00"
+          ],
+          [
+            "Nov 2026",
+            "Prairies",
+            "171",
+            "$8,379.00"
+          ],
+          [
+            "Nov 2026",
+            "British Columbia",
+            "183",
+            "$8,052.00"
+          ],
+          [
+            "Nov 2026",
+            "North",
+            "150",
+            "$6,300.00"
+          ]
+        ],
+        "footer": [
+          [
+            "Total",
+            "",
+            "17,472",
+            "$782,247.00"
+          ]
+        ]
+      }
+    },
+    {
+      "heading": "Next steps",
+      "level": 2
+    },
+    {
+      "paragraph": "The December figures close on January 4, 2027, with the year's report a week after. Questions go to reports@acme.example."
+    }
+  ]
+}

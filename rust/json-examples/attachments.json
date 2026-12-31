@@ -1,0 +1,16 @@
+{
+  "title": "Sales, first quarter of 2026",
+  "language": "en-CA",
+  "attachments": [
+    { "file": "sales-2026.csv", "name": "sales-2026.csv", "relationship": "Data",
+      "description": "The figures of the table, as CSV" }
+  ],
+  "content": [
+    { "heading": "Sales, first quarter of 2026", "level": 1 },
+    { "paragraph": "The figures of this table are attached to the PDF as a CSV file, sales-2026.csv, for a spreadsheet to open: the PDF/A-3 way of carrying data with a document." },
+    { "table": {
+        "columns": [ { "width": 2 }, { "width": 1, "align": "right" }, { "width": 2, "align": "right" } ],
+        "header": ["Month", "Orders", "Revenue"],
+        "rows": [["January", "135", "$6,210.00"], ["February", "129", "$5,676.00"], ["March", "177", "$7,434.00"]] } }
+  ]
+}
