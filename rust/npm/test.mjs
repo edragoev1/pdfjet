@@ -793,8 +793,6 @@ await refused("images-let-go", invoice, {}, 'no image "logo" was given');
         const table = new draw.BigTable(doc, f1, f2, Letter.PORTRAIT)
             .setTableData(header, rows)
             .setVerticalPadding(2)
-            .setShadingColor(0xf0f0f0)
-            .rightAlignNumbers()
             .setLocation(20, 20)
             .setBottomMargin(30)
             .setFirstPage(first, 60)

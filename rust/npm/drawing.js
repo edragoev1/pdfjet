@@ -1528,14 +1528,13 @@ export class BigTable {
         this.#o.columnWidthsInPercent = percents.flat();
         return this;
     }
-    /** A column's alignment, its header's and its fields' */
+    /** A column's alignment, its header's and its fields': unless set, the right if most of its values are numbers */
     setTextAlignment(column, alignment) {
         (this.#o.alignments ??= {})[column] = alignment;
         return this;
     }
-    /** The columns of numbers aligned to the right */
+    /** The columns of numbers aligned to the right, as they are unless setTextAlignment sets them */
     rightAlignNumbers() {
-        this.#o.rightAlignNumbers = true;
         return this;
     }
     /** The fonts of the characters the header's font and the rows' do not have */
@@ -1558,7 +1557,7 @@ export class BigTable {
         this.#o.headerColor = color;
         return this;
     }
-    /** The color of every other row */
+    /** The color of every other row, the header the first on each page: 0xf0f0f0 unless set; null for none */
     setShadingColor(color) {
         this.#o.shadingColor = color;
         return this;

@@ -12,6 +12,20 @@ This is the first entry in this file; earlier releases were not tracked here.
 - **PDFjet for Rust and JavaScript is in this repository**, in `rust/`, with
   its history. A Rust program takes the crate from pdfjet-rust as before, which
   has a copy of each release; the npm package is `@pdfjet/core`, as before.
+- **BigTable aligns a column of numbers to the right by all of its values**, in
+  the five ports. Behavior change: a column is aligned to the right, with its
+  header, when most of its values are numbers, and to the left otherwise; empty
+  fields do not count. The first row alone decided before, so a column of prices
+  that began with "N/A" was on the left. `setTextAlignment` sets a column's own.
+- **Rust and JavaScript: BigTable is drawn as in the other four ports.** The
+  tables of a JSON document are drawn as before. Behavior change: every other
+  row is shaded, starting with the header, unless `set_shading_color` is given
+  `TRANSPARENT` (`setShadingColor(null)` in JavaScript). Behavior change: the
+  shading starts again on each page. Behavior change: numbers are aligned by
+  the column, as above, and not one by one. `right_align_numbers` is kept, and is no longer needed. Behavior change, Rust:
+  each page has the footer "Page 1 of 12" unless `set_footer` is given an empty
+  text; JavaScript had it. `set_on_page` takes its place. New in Rust:
+  `set_footer`, `set_footer_font_size` and `set_footer_offset`.
 
 ## v9.3.3 — 2026-12-31
 

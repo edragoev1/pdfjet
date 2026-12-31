@@ -47,21 +47,13 @@ fn main() {
     let mut table = BigTable::new(f1, f2, (612.0, 792.0));
     table.set_table_rows(strings(&data["header"]), rows);
     table.set_vertical_padding(2.0);
-    table.set_shading_color(0xf0f0f0);
-    table.right_align_numbers();
     if args.get(3).is_some_and(|a| a == "narrow") {
         table.set_column_widths_in_percent(&[12.0, 6.0, 10.0, 5.0, 8.0, 6.0, 12.0, 6.0, 8.0]);
     }
     table.set_location(20.0, 20.0);
     table.set_bottom_margin(30.0);
     table.set_first_page(first, 60.0);
-    let ascent = pdf.fonts[f2].get_ascent(8.0);
-    table.set_on_page(move |p, number, pages| {
-        let mut footer = TextLine::new(f2, 8.0, &format!("Page {number} of {pages}"));
-        footer.set_text_color(0);
-        footer.set_decoration_color(0);
-        footer.draw_as_footer(p, ascent);
-    });
+    table.set_footer("Page {page} of {pages}", Some(f2));
     table.complete(&mut pdf).unwrap();
     std::fs::write(&args[2], joined(pdf.complete().unwrap())).unwrap();
 }

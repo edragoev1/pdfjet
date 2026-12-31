@@ -1303,13 +1303,13 @@ impl<'a> Flow<'a> {
         let parent = self.containers.last().copied();
         let mut b = BigTable::new(bold, regular, self.page_size);
         b.set_table_rows(header, Vec::new());
-        b.set_column_widths(&widths)
+        b.as_in_json(true)
+            .set_column_widths(&widths)
             .set_padding(PADDING)
             .set_vertical_padding(2.0)
             .set_header_color(header_background)
             .set_border_color(lines)
             .set_fields_fit()
-            .right_align_numbers()
             .set_location(x, self.top())
             .set_bottom_margin(bottom)
             .set_first_page(first, self.y);

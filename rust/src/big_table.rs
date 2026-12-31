@@ -5,11 +5,12 @@ use crate::draw::{FontLoader, page_size};
 use crate::draw_text::{CELL_BORDER_COLOR, CELL_PADDING_SIDE, CELL_PADDING_VERTICAL};
 use crate::font::{Font, FontId, f, string_width_fb};
 use crate::otf::is_mark;
-use crate::page::{PageRef, Rgb, color_to_rgb};
+use crate::page::{PageRef, Rgb, TRANSPARENT, color_to_rgb};
 use crate::pdf::{ElemId, PageId, Pdf, PdfOptions};
 use crate::strings::{quote, trim_space};
 use crate::table::is_number;
 use crate::text_block::Alignment;
+use crate::text_line::TextLine;
 use serde_json::Value;
 
 const MARGIN: f64 = 40.0;
@@ -166,7 +167,8 @@ pub fn write_table_request(
         (0..n).map(|i| if i < t.widths.len() { t.widths[i] } else { f(100.0 / n as f64) }).collect();
     let mut b = BigTable::new(header, body, t.size);
     b.header_fields = t.header.iter().map(|s| s.to_string()).collect();
-    b.set_column_widths_in_percent(&percents)
+    b.as_in_json(false)
+        .set_column_widths_in_percent(&percents)
         .set_padding(CELL_PADDING_SIDE)
         .set_vertical_padding(CELL_PADDING_VERTICAL)
         .set_header_color(HEADER_BACKDROP)
@@ -257,12 +259,18 @@ pub struct BigTable<'a> {
     fallback2: Option<FontId>,
     // The columns' widths in points, in place of the percentages
     column_widths: Option<Vec<f64>>,
-    // The color of every other row, the second, the fourth..., or none
+    // The color of the header, unless it has one of its own, and of every
+    // other row after it, on each page, or none
     shading_color: Option<Rgb>,
-    numbers_right: bool,
     // The alignment of each column that set_text_alignment set, of its
-    // header and its rows, in place of right_align_numbers' of its numbers
+    // header and its rows, in place of number_columns'
     alignment: Vec<Option<Alignment>>,
+    // Whether most of the values of each column are numbers: the column, its
+    // header too, is aligned to the right
+    number_columns: Vec<bool>,
+    // The table of a document of PDFjet's JSON (as_in_json)
+    json: bool,
+    json_numbers_right: bool,
     // false: no vertical lines, the lines between the rows alone
     vertical_lines: bool,
     // false: no line above the header
@@ -272,10 +280,18 @@ pub struct BigTable<'a> {
     misuse: Option<String>,
     // The fields of the rows fit their columns on one line: not wrapped
     fields_fit: bool,
-    // The rows drawn, for the shading of every other one
-    row_count: usize,
+    // Whether the next row is shaded
+    shade_row: bool,
     on_page: Option<OnPage<'a>>,
+    // The footer's text, its font (None for the header's), its size (None
+    // for its font's) and its offset (None for the font's ascent)
+    footer: Option<String>,
+    footer_font: Option<FontId>,
+    footer_size: Option<f64>,
+    footer_offset: Option<f64>,
     page_count: usize,
+    // The lines and the footer of the page are drawn
+    page_finished: bool,
     f1: FontId,
     f2: FontId,
     page_size: (f64, f64),
@@ -327,17 +343,24 @@ impl<'a> BigTable<'a> {
             fallback1: None,
             fallback2: None,
             column_widths: None,
-            shading_color: None,
-            numbers_right: false,
+            shading_color: Some(color_to_rgb(0xf0f0f0)),
             alignment: Vec::new(),
+            number_columns: Vec::new(),
+            json: false,
+            json_numbers_right: false,
             vertical_lines: true,
             top_line: true,
             border_width: BORDER_WIDTH,
             misuse: None,
             fields_fit: false,
-            row_count: 0,
+            shade_row: true,
             on_page: None,
+            footer: Some("Page {page} of {pages}".into()),
+            footer_font: None,
+            footer_size: None,
+            footer_offset: None,
             page_count: 0,
+            page_finished: true,
             f1,
             f2,
             page_size,
@@ -401,10 +424,11 @@ impl<'a> BigTable<'a> {
         self
     }
 
-    /// SetShadingColor: the color of every other row of the body, from its
-    /// second row
+    /// SetShadingColor: the color of every other row, starting with the
+    /// header on each page, 0xf0f0f0 unless set; TRANSPARENT turns the
+    /// shading off
     pub fn set_shading_color(&mut self, c: i64) -> &mut Self {
-        self.shading_color = Some(color_to_rgb(c));
+        self.shading_color = (c != TRANSPARENT).then(|| color_to_rgb(c));
         self
     }
 
@@ -415,16 +439,29 @@ impl<'a> BigTable<'a> {
         self
     }
 
-    /// The fields of the body that are numbers, as Table's
-    /// right_align_numbers takes them, aligned to the right of their columns
+    /// The columns of numbers aligned to the right, as they are unless
+    /// set_text_alignment sets them: kept for the programs that call it,
+    /// from before 9.3.5, when the numbers were on the left without it
     pub fn right_align_numbers(&mut self) -> &mut Self {
-        self.numbers_right = true;
+        self
+    }
+
+    /// The table of a document of PDFjet's JSON, whose look is its own: no
+    /// shading and no footer but those the document asks for, the shading
+    /// going on from one page to the next, and each number aligned to the
+    /// right by itself when `numbers_right` is set
+    pub(crate) fn as_in_json(&mut self, numbers_right: bool) -> &mut Self {
+        self.json_numbers_right = numbers_right;
+        self.json = true;
+        self.shading_color = None;
+        self.footer = None;
         self
     }
 
     /// SetTextAlignment: the alignment of the column, of its header and its
-    /// rows, Left, Center or Right, in place of right_align_numbers' of its
-    /// numbers. A column that the table does not have is refused by
+    /// rows, Left, Center or Right. Unless set, a column most of whose
+    /// values are numbers is aligned to the right, and any other to the left;
+    /// empty fields do not count. A column that the table does not have is refused by
     /// `complete`.
     pub fn set_text_alignment(&mut self, column: usize, alignment: Alignment) -> &mut Self {
         // A column past any table's, refused by complete without the room
@@ -474,9 +511,43 @@ impl<'a> BigTable<'a> {
     /// page, its number and the count of the pages, called before the
     /// table's header is drawn on it. The rows
     /// are counted before the first is drawn, as they will be drawn, wrapped
-    /// rows and all; `complete` fails if it drew another count.
+    /// rows and all; `complete` fails if it drew another count. It takes the
+    /// place of the footer: call set_footer after it for both.
     pub fn set_on_page(&mut self, on_page: impl FnMut(&mut PageRef, usize, usize) + 'a) -> &mut Self {
         self.on_page = Some(Box::new(on_page));
+        self.footer = None;
+        self
+    }
+
+    /// SetFooter: the footer of each page, centered at its bottom, "{page}"
+    /// the number of the page and "{pages}" their count, in the font, None
+    /// for the header's; "Page {page} of {pages}" unless set, and none for
+    /// an empty text
+    pub fn set_footer(&mut self, text: &str, font: Option<FontId>) -> &mut Self {
+        self.footer = (!text.is_empty()).then(|| text.to_string());
+        self.footer_font = font;
+        self
+    }
+
+    /// SetFooterFontSize: the size of the footer's text, the size of its
+    /// font unless set
+    pub fn set_footer_font_size(&mut self, size: f64) -> &mut Self {
+        if size > 0.0 && f(size).is_finite() {
+            self.footer_size = Some(f(size));
+        } else {
+            self.misuse.get_or_insert("The size of the footer must be a number more than 0.".into());
+        }
+        self
+    }
+
+    /// SetFooterOffset: the distance from the bottom of the page to the
+    /// footer's baseline, the ascent of its font unless set
+    pub fn set_footer_offset(&mut self, offset: f64) -> &mut Self {
+        if offset >= 0.0 && f(offset).is_finite() {
+            self.footer_offset = Some(f(offset));
+        } else {
+            self.misuse.get_or_insert("The offset of the footer must be a number, 0 or more.".into());
+        }
         self
     }
 
@@ -542,9 +613,13 @@ impl<'a> BigTable<'a> {
         if given != 0 && given != columns {
             return Err(format!("The table has {columns} columns and {given} widths: give one for each column."));
         }
+        if !self.json {
+            self.number_columns = columns_of_numbers(rows, columns);
+        }
         // setVertLines, as the last of the setters that call it leaves them
         self.set_wrap_widths(pdf.fonts(), rows);
-        if self.on_page.is_some() {
+        let counted = self.on_page.is_some() || self.footer.is_some();
+        if counted {
             // The first row, which decides whether the table starts on the
             // page set_first_page set, as the drawing below decides it
             let first = rows.iter().map(AsRef::as_ref).find(|f| f.len() >= self.header_fields.len());
@@ -567,8 +642,8 @@ impl<'a> BigTable<'a> {
         if self.page_number == 0 {
             self.new_page(pdf)?; // The header of a table without rows
         }
-        self.draw_the_vertical_lines(pdf);
-        if self.on_page.is_some() && self.pages.len() != self.page_count {
+        self.finish_page(pdf);
+        if counted && self.pages.len() != self.page_count {
             return Err(format!(
                 "BigTable counted {} pages and drew {}: a row of more than one line?",
                 self.page_count,
@@ -643,6 +718,10 @@ impl<'a> BigTable<'a> {
         self.page = page;
         self.pages.push(page);
         self.page_number += 1;
+        self.page_finished = false;
+        if !self.json {
+            self.shade_row = true;
+        }
         if let Some(on_page) = self.on_page.as_mut() {
             on_page(&mut pdf.page(page), self.page_number, self.page_count);
         }
@@ -704,6 +783,25 @@ impl<'a> BigTable<'a> {
             }
         }
         true
+    }
+
+    /// The lines and the footer of the page, once its last row is drawn
+    fn finish_page<P: TablePages>(&mut self, pdf: &mut P) {
+        if self.page_finished {
+            return;
+        }
+        self.page_finished = true;
+        self.draw_the_vertical_lines(pdf);
+        let Some(text) = &self.footer else { return };
+        let text =
+            text.replace("{page}", &self.page_number.to_string()).replace("{pages}", &self.page_count.to_string());
+        let font = self.footer_font.unwrap_or(self.f1);
+        let size = self.footer_size.unwrap_or(pdf.fonts()[font].size);
+        let offset = self.footer_offset.unwrap_or_else(|| pdf.fonts()[font].get_ascent(size));
+        let mut footer = TextLine::new(font, size, &text);
+        footer.set_text_color(0);
+        footer.set_decoration_color(0);
+        footer.draw_as_footer(&mut pdf.page(self.page), offset);
     }
 
     fn draw_the_vertical_lines<P: TablePages>(&mut self, pdf: &mut P) {
@@ -898,7 +996,7 @@ impl<'a> BigTable<'a> {
         let mut count = wrapped;
         let mut limit = f(pdf.height(self.page) - self.bottom_margin);
         if count > 1 && f(self.y_text + f((count - 1) as f64 * lh)) > limit && !self.first_row_on_page {
-            self.draw_the_vertical_lines(pdf);
+            self.finish_page(pdf);
             self.new_page(pdf)?;
             limit = f(pdf.height(self.page) - self.bottom_margin);
         }
@@ -921,7 +1019,6 @@ impl<'a> BigTable<'a> {
         }
         self.draw_wrapped_fields(pdf, &lines, count, whole.as_deref(), font, "TD", false);
         self.field_lines = lines;
-        self.row_count += 1;
         self.first_row_on_page = false;
         if count > 1 {
             self.y_text = f(self.y_text + f((count - 1) as f64 * lh));
@@ -931,7 +1028,7 @@ impl<'a> BigTable<'a> {
             f(self.y_text
                 + f(f(self.descent(fonts, font) + f(2.0 * self.vertical_padding)) + self.ascent(fonts, font)));
         if self.y_text > limit {
-            self.draw_the_vertical_lines(pdf);
+            self.finish_page(pdf);
             self.start_new_page = true;
         }
         Ok(())
@@ -961,12 +1058,16 @@ impl<'a> BigTable<'a> {
         let m = self.measure_of(font);
         let mut p = pdf.page(self.page);
         // The shading carries no meaning of its own (highlightRows).
-        let highlight = if header {
+        let highlight = if header && (self.json || self.header_color.is_some()) {
+            // A header repeated in JSON's table is not one of its rows
+            if !self.json || self.page_number == 1 {
+                self.shade_row = false;
+            }
             self.header_color
-        } else if self.row_count % 2 == 1 {
-            self.shading_color
         } else {
-            None
+            let shade = self.shade_row;
+            self.shade_row = !shade;
+            self.shading_color.filter(|_| shade)
         };
         if let Some(color) = highlight {
             p.add_artifact_bmc();
@@ -1009,7 +1110,11 @@ impl<'a> BigTable<'a> {
             }
             let x_left = f(self.vert_lines[i] + self.padding);
             let set = self.alignment.get(i).copied().flatten();
-            let right = !header && self.numbers_right && lines[i].len() == 1 && is_number(&lines[i][0]);
+            let right = if self.json {
+                !header && self.json_numbers_right && lines[i].len() == 1 && is_number(&lines[i][0])
+            } else {
+                self.number_columns.get(i).is_some_and(|&n| n)
+            };
             let align = set.unwrap_or(if right { Alignment::Right } else { Alignment::Left });
             for (k, line) in lines[i].iter().enumerate() {
                 if line.is_empty() {
@@ -1044,6 +1149,29 @@ impl<'a> BigTable<'a> {
     fn measure_of(&self, font: FontId) -> Measure {
         Measure { font, fallback: if font == self.f2 { self.fallback2 } else { self.fallback1 } }
     }
+}
+
+/// countNumbers: whether most of the values of each column are numbers, as
+/// Table's right_align_numbers reads them; empty fields do not count. A field
+/// that starts with a letter is not a number, and is not read further, as a
+/// table can have a million of them.
+fn columns_of_numbers<R: AsRef<[S]>, S: AsRef<str>>(rows: &[R], columns: usize) -> Vec<bool> {
+    let mut counts = vec![(0usize, 0usize); columns];
+    let mut runes = Vec::new();
+    for fields in rows.iter().map(AsRef::as_ref).filter(|f| f.len() >= columns) {
+        for (field, (values, numbers)) in fields.iter().zip(&mut counts) {
+            let text = field.as_ref();
+            let Some(first) = text.bytes().find(|&b| b != b' ') else { continue };
+            *values += 1;
+            if first.is_ascii_alphabetic() {
+                continue;
+            }
+            runes.clear();
+            runes.extend(text.chars().map(u32::from));
+            *numbers += is_number(&runes) as usize;
+        }
+    }
+    counts.iter().map(|&(values, numbers)| numbers > values - numbers).collect()
 }
 
 fn width(fonts: &[Font], m: Measure, text: &[u32]) -> f64 {

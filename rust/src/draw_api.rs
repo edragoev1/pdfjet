@@ -1019,8 +1019,9 @@ impl Session {
         if let Some(c) = some_color("borderColor")? {
             table.set_border_color(c);
         }
-        if let Some(c) = some_color("shadingColor")? {
-            table.set_shading_color(c);
+        // Given as null or transparent, no shading; not given, the table's own
+        if op.get("shadingColor").is_some() {
+            table.set_shading_color(color(op, "shadingColor", TRANSPARENT)?);
         }
         if op.get("borderWidth").is_some() {
             table.set_border_width(num(op, "borderWidth", 0.0)?);
@@ -1030,9 +1031,6 @@ impl Session {
         }
         if let Some(v) = op.get("topLine").filter(|v| !v.is_null()) {
             table.set_top_line(v.as_bool().ok_or("topLine: true or false")?);
-        }
-        if flag(op, "rightAlignNumbers")? {
-            table.right_align_numbers();
         }
         if let Some(Value::Object(columns)) = op.get("alignments") {
             for (column, a) in columns {
@@ -1061,29 +1059,27 @@ impl Session {
             }
             table.set_first_page(id, num(op, "firstPageY", 0.0)?);
         }
-        // The footer drawn on each page as it is made, "{page}" and
-        // "{pages}" its number and their count (Java's setFooter)
-        if let Some(footer) = op.get("footer").filter(|v| !v.is_null()) {
-            let text = footer.get("text").and_then(Value::as_str).ok_or("footer.text: a string")?.to_string();
-            let font = match footer.get("font") {
-                None | Some(Value::Null) => f1,
-                Some(v) => v
-                    .as_u64()
-                    .map(|n| n as usize)
-                    .filter(|&n| n < count)
-                    .ok_or("footer.font: not a font of this PDF")?,
-            };
-            let size = num(footer, "size", s1)?;
-            let ascent = self.pdf.fonts[font].get_ascent(size);
-            let offset = num(footer, "offset", ascent)?;
-            let color = color(footer, "color", 0)?;
-            table.set_on_page(move |p, number, pages| {
-                let text = text.replace("{page}", &number.to_string()).replace("{pages}", &pages.to_string());
-                let mut line = TextLine::new(font, size, &text);
-                line.set_text_color(color);
-                line.set_decoration_color(color);
-                line.draw_as_footer(p, offset);
-            });
+        // The footer of each page, "{page}" and "{pages}" its number and
+        // their count; none given, none drawn
+        match op.get("footer").filter(|v| !v.is_null()) {
+            None => {
+                table.set_footer("", None);
+            }
+            Some(footer) => {
+                let text = footer.get("text").and_then(Value::as_str).ok_or("footer.text: a string")?;
+                let font = match footer.get("font") {
+                    None | Some(Value::Null) => f1,
+                    Some(v) => v
+                        .as_u64()
+                        .map(|n| n as usize)
+                        .filter(|&n| n < count)
+                        .ok_or("footer.font: not a font of this PDF")?,
+                };
+                table.set_footer(text, Some(font)).set_footer_font_size(num(footer, "size", s1)?);
+                if footer.get("offset").is_some_and(|v| !v.is_null()) {
+                    table.set_footer_offset(num(footer, "offset", 0.0)?);
+                }
+            }
         }
         table.complete(&mut self.pdf)?;
         let end = table.end_y(&self.pdf.fonts);

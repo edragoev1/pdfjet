@@ -50,7 +50,12 @@ fn line_count(content: &str) -> usize {
 
 #[test]
 fn a_column_is_aligned_as_set_in_its_header_and_its_rows() {
-    let left = text_xs(&table(|_| {}).unwrap());
+    let left = text_xs(
+        &table(|t| {
+            t.set_text_alignment(1, Alignment::Left);
+        })
+        .unwrap(),
+    );
     let right = text_xs(
         &table(|t| {
             t.set_text_alignment(1, Alignment::Right);
@@ -82,23 +87,95 @@ fn a_column_is_aligned_as_set_in_its_header_and_its_rows() {
 }
 
 #[test]
-fn right_align_numbers_is_the_default_of_a_column_not_set() {
-    let numbers = text_xs(
-        &table(|t| {
-            t.right_align_numbers();
-        })
-        .unwrap(),
-    );
+fn a_column_most_of_whose_values_are_numbers_is_aligned_to_the_right() {
+    let xs = text_xs(&table(|_| {}).unwrap());
+    // The numbers and their headers end at the right of their columns
+    assert!(xs[4] > 253.0 && xs[1] > 253.0 && xs[5] > 353.0, "{xs:?}");
+    assert_eq!((xs[0], xs[3], xs[6]), (52.0, 52.0, 52.0));
     let set = text_xs(
         &table(|t| {
-            t.right_align_numbers().set_text_alignment(2, Alignment::Left);
+            t.set_text_alignment(2, Alignment::Left);
         })
         .unwrap(),
     );
-    // The quantities stay to the right; the totals are to the left, as set
-    assert_eq!(numbers[4], set[4]);
-    assert_eq!(set[5], 352.0);
-    assert!(numbers[5] > set[5]);
+    assert_eq!((xs[4], set[5]), (set[4], 352.0));
+    // Most of the values decide: a price of N/A or none at all leaves the
+    // prices on the right, and 500, a model of a car, is with the models.
+    // Half of them are not most.
+    let xs = text_xs(
+        &table(|t| {
+            let rows = [["N/A", "Panda", "7"], ["", "500", "A"], ["12.50", "Tipo", ""], ["(3)", "", " "]];
+            t.set_table_rows(
+                HEADER.iter().map(|s| s.to_string()).collect(),
+                rows.iter().map(|r| r.iter().map(|s| s.to_string()).collect()).collect(),
+            );
+        })
+        .unwrap(),
+    );
+    assert!(xs[0] > 52.0 && xs[3] > 52.0, "{xs:?}");
+    assert_eq!((xs[1], xs[2]), (252.0, 352.0));
+}
+
+/// The pages' contents of a table of `rows` rows
+fn pages(rows: usize, setup: impl FnOnce(&mut BigTable)) -> Vec<String> {
+    let (mut pdf, font) = pdf();
+    pdf.set_title("Rows");
+    let mut table = BigTable::new(font, font, (612.0, 200.0));
+    let row = |i: usize| vec![format!("row {i}"), i.to_string(), "1".to_string()];
+    table.set_table_rows(HEADER.iter().map(|s| s.to_string()).collect(), (0..rows).map(row).collect());
+    setup(&mut table);
+    table.complete(&mut pdf).unwrap();
+    drop(table);
+    // Each page is written as the next begins: its content is read back from
+    // the finished PDF, the streams that draw text
+    let bytes = pdfjet::pdf::joined(pdf.complete().unwrap());
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    text.split("endstream").filter(|s| s.contains(" Td\n")).map(str::to_string).collect()
+}
+
+#[test]
+fn the_shading_starts_again_on_each_page_and_can_be_turned_off() {
+    // The y of the shaded rows of each page: the same on all, the header first
+    let shaded = |content: &str| -> Vec<String> {
+        content.lines().filter(|l| l.ends_with(" re")).map(|l| l.split(' ').nth(1).unwrap().to_string()).collect()
+    };
+    let drawn = pages(60, |_| {});
+    assert!(drawn.len() > 3);
+    let first = shaded(&drawn[0]);
+    assert!(first.len() > 3, "{first:?}");
+    for page in &drawn[..drawn.len() - 1] {
+        assert_eq!(shaded(page), first);
+    }
+    let none = pages(60, |t| {
+        t.set_shading_color(pdfjet::page::TRANSPARENT);
+    });
+    assert!(none.iter().all(|p| shaded(p).is_empty()));
+}
+
+#[test]
+fn the_footer_is_on_every_page_unless_it_is_left_out() {
+    let footers = |pages: Vec<String>| pages.iter().filter(|p| p.contains("/Subtype /Footer")).count();
+    let n = pages(60, |_| {}).len();
+    assert_eq!(footers(pages(60, |_| {})), n);
+    assert_eq!(
+        footers(pages(60, |t| {
+            t.set_footer("", None);
+        })),
+        0
+    );
+    // A drawing of the program's own takes its place
+    assert_eq!(
+        footers(pages(60, |t| {
+            t.set_on_page(|_, _, _| {});
+        })),
+        0
+    );
+    assert!(
+        table(|t| {
+            t.set_footer_font_size(0.0);
+        })
+        .is_err()
+    );
 }
 
 #[test]

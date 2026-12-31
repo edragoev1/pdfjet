@@ -248,8 +248,9 @@ func (bt *BigTable) SetTopLine(topLine bool) *BigTable {
 }
 
 // SetTextAlignment sets the text alignment of the column, which is one of the
-// columns of the table. Call it after SetTableData, which makes the columns: a
-// column that the table does not have is recorded on the PDF as misuse, and
+// columns of the table. Unless it is set, a column most of whose values are
+// numbers is aligned to the right, and any other to the left; empty fields do
+// not count. Call it after SetTableData, which makes the columns: a column that the table does not have is recorded on the PDF as misuse, and
 // the alignment is left as it was.
 func (bt *BigTable) SetTextAlignment(column int, alignment alignment.Alignment) *BigTable {
 	if column < 0 || column >= len(bt.alignment) {
@@ -762,12 +763,27 @@ func (bt *BigTable) drawTheVerticalLines() {
 	bt.page.SetPenColorRGB(original)
 }
 
-// getAlignment right-aligns a number, as Table.RightAlignNumbers aligns it.
-func (bt *BigTable) getAlignment(str string) alignment.Alignment {
-	if isNumber(str) {
-		return alignment.Right
+// countNumbers counts, in each column, the fields that have text and the
+// numbers among them, as Table.RightAlignNumbers reads a number: a column most
+// of whose values are numbers is aligned to the right, and any other to the
+// left. A field that starts with a letter is not a number, and is not read
+// further, as a table can have a million of them.
+func (bt *BigTable) countNumbers(fields []string, values, numbers []int) {
+	for i := 0; i < bt.numberOfColumns; i++ {
+		text := fields[bt.columns[i]]
+		start := 0
+		for start < len(text) && text[start] == ' ' {
+			start++
+		}
+		if start == len(text) {
+			continue
+		}
+		values[i]++
+		ch := text[start]
+		if !(ch >= 'A' && ch <= 'Z') && !(ch >= 'a' && ch <= 'z') && isNumber(text) {
+			numbers[i]++
+		}
 	}
-	return alignment.Left
 }
 
 // newDataScanner returns a scanner of the lines of the data file, which is
@@ -903,20 +919,26 @@ func (bt *BigTable) setTableRows(header []string, rows iter.Seq[[]string], check
 
 	bt.measure(header, true)
 	rowNumber := 0
+	values := make([]int, bt.numberOfColumns)
+	numbers := make([]int, bt.numberOfColumns)
 	for fields := range rows {
 		if len(fields) < bt.fieldsNeeded {
 			continue
 		}
-		if rowNumber == 0 { // Determine alignment from first data row
+		if rowNumber == 0 {
 			bt.firstRow = append([]string(nil), fields...)
-			for i := 0; i < bt.numberOfColumns; i++ {
-				bt.alignment[i] = bt.getAlignment(fields[bt.columns[i]])
-			}
 		}
 		bt.measure(fields, false)
+		bt.countNumbers(fields, values, numbers)
 		rowNumber++
 	}
 	bt.dataRows = rowNumber
+	for i := range bt.alignment {
+		bt.alignment[i] = alignment.Left
+		if numbers[i] > values[i]-numbers[i] {
+			bt.alignment[i] = alignment.Right
+		}
+	}
 
 	bt.setVertLines()
 	return bt

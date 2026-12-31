@@ -404,6 +404,27 @@ import Testing
                 "the row runs into the next column")
     }
 
+    // Most of the values of a column decide its alignment, empty ones aside: a
+    // price of N/A or none leaves the prices on the right, and 500, a model of
+    // a car, is with the models. Half of them are not most.
+    @Test func aColumnMostOfWhoseValuesAreNumbersIsAlignedToTheRight() throws {
+        let pdf = TestSupport.newPDF()
+        let font = try Font(pdf, CoreFont.HELVETICA)
+        let table = BigTable(pdf, font, font, Letter.PORTRAIT).setNumberOfColumns(3)
+        table.setTableData(["Price", "Model", "Half"],
+                [["N/A", "Panda", "7"], ["", "500", "A"], ["12.50", "Tipo", ""], ["(3)", "", " "]])
+        table.setColumnWidths(200, 100, 100)
+        table.setLocation(50, 50)
+        table.setFooter(nil, nil)
+        try table.complete()
+
+        let positions = textPositions(table.getPages()[0])
+        TestSupport.expectNear(248, positions[0].0 + font.stringWidth("Price"))
+        TestSupport.expectNear(248, positions[3].0 + font.stringWidth("N/A"))
+        TestSupport.expectNear(252, positions[1].0)
+        TestSupport.expectNear(352, positions[2].0)
+    }
+
     // A column set to CENTER has its text centered between the paddings, in
     // the header and the rows, wrapped or not: the middle of each text is the
     // middle of the column. Only RIGHT was looked at, so a centered column was

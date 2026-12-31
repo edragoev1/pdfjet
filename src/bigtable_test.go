@@ -811,6 +811,31 @@ func TestBigTableThePagesAreCountedAsTheyAreDrawn(t *testing.T) {
 	}
 }
 
+// Most of the values of a column decide its alignment, empty ones aside: a
+// price of N/A or none leaves the prices on the right, and 500, a model of
+// a car, is with the models. Half of them are not most.
+func TestBigTableAColumnMostOfWhoseValuesAreNumbersIsAlignedToTheRight(t *testing.T) {
+	doc := testNewDoc()
+	font := testHelvetica(doc.pdf)
+	table := NewBigTable(doc.pdf, font, font, letter.Portrait()).SetNumberOfColumns(3)
+	table.SetTableRows([]string{"Price", "Model", "Half"}, slices.Values([][]string{
+		{"N/A", "Panda", "7"}, {"", "500", "A"}, {"12.50", "Tipo", ""}, {"(3)", "", " "}}))
+	table.SetColumnWidths(200, 100, 100)
+	table.SetLocation(50, 50)
+	table.SetFooter("", nil)
+	if err := table.Complete(); err != nil {
+		t.Fatal(err)
+	}
+	positions := testTextPositions(table.GetPages()[0])
+	end := func(k int, text string) float32 {
+		return float32(positions[k][0]) + font.StringWidth(font.size, text)
+	}
+	testNear(t, "the end of Price", 248, end(0, "Price"), testDelta)
+	testNear(t, "the end of N/A", 248, end(3, "N/A"), testDelta)
+	testNear(t, "Model", 252, float32(positions[1][0]), testDelta)
+	testNear(t, "Half", 352, float32(positions[2][0]), testDelta)
+}
+
 // A column set to Center has its text centered between the paddings, in the
 // header and the rows, wrapped or not: the middle of each text is the middle
 // of the column. Only Right was looked at, so a centered column was drawn on

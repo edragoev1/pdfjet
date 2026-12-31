@@ -248,7 +248,9 @@ public class BigTable {
 
     /**
      * Sets the text alignment in the specified column, which is one of the
-     * columns of the table. Call it after setTableData, which makes the
+     * columns of the table. Unless it is set, a column most of whose values
+     * are numbers is aligned to the right, and any other to the left; empty
+     * fields do not count. Call it after setTableData, which makes the
      * columns: a column that the table does not have is refused.
      *
      * @param column the column.
@@ -827,9 +829,27 @@ public class BigTable {
         page.addEMC();
     }
 
-    // A number is right-aligned, as Table.rightAlignNumbers aligns it.
-    private Alignment getAlignment(String str) {
-        return Table.isNumber(str) ? Alignment.RIGHT : Alignment.LEFT;
+    // Counts, in each column, the fields that have text and the numbers among
+    // them, as Table.rightAlignNumbers reads a number: a column most of whose
+    // values are numbers is aligned to the right, and any other to the left. A
+    // field that starts with a letter is not a number, and is not read further,
+    // as a table can have a million of them.
+    private void countNumbers(String[] fields, int[] values, int[] numbers) {
+        for (int i = 0; i < this.numberOfColumns; i++) {
+            String text = fields[columns[i]];
+            int start = 0;
+            while (start < text.length() && text.charAt(start) == ' ') {
+                start++;
+            }
+            if (start == text.length()) {
+                continue;
+            }
+            values[i]++;
+            char ch = text.charAt(start);
+            if (!(ch >= 'A' && ch <= 'Z') && !(ch >= 'a' && ch <= 'z') && Table.isNumber(text)) {
+                numbers[i]++;
+            }
+        }
     }
 
     /**
@@ -906,6 +926,8 @@ public class BigTable {
 
         measure(header, true);
         int rowNumber = 0;
+        int[] values = new int[this.numberOfColumns];
+        int[] numbers = new int[this.numberOfColumns];
         Iterator<String[]> iterator = rows.iterator();
         try {
             while (iterator.hasNext()) {
@@ -913,19 +935,20 @@ public class BigTable {
                 if (fields.length < this.fieldsNeeded) {
                     continue;
                 }
-                if (rowNumber == 0) {    // Determine alignment from first data row
+                if (rowNumber == 0) {
                     firstRow = fields.clone();
-                    for (int i = 0; i < this.numberOfColumns; i++) {
-                        alignment[i] = getAlignment(fields[columns[i]]);
-                    }
                 }
                 measure(fields, false);
+                countNumbers(fields, values, numbers);
                 rowNumber++;
             }
         } finally {
             close(iterator);
         }
         this.dataRows = rowNumber;
+        for (int i = 0; i < this.numberOfColumns; i++) {
+            alignment[i] = (numbers[i] > values[i] - numbers[i]) ? Alignment.RIGHT : Alignment.LEFT;
+        }
 
         setVertLines();
         return this;

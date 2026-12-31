@@ -535,9 +535,9 @@ export declare class BigTable {
     setLocation(x: number, y: number): this;
     setColumnWidths(...widths: number[]): this;
     setColumnWidthsInPercent(...percents: number[]): this;
-    /** A column's alignment, its header's and its fields', the first column 0 */
+    /** A column's alignment, its header's and its fields', the first column 0: unless set, the right if most of its values are numbers */
     setTextAlignment(column: number, alignment: AlignmentValue): this;
-    /** The columns of numbers aligned to the right */
+    /** The columns of numbers aligned to the right, as they are unless setTextAlignment sets them */
     rightAlignNumbers(): this;
     /** The fonts of the characters the header's font and the rows' do not have */
     setFallbackFonts(header: Font | null, rows: Font | null): this;
@@ -545,8 +545,8 @@ export declare class BigTable {
     setVerticalPadding(padding: number): this;
     /** The backdrop of the header */
     setHeaderColor(color: ColorValue): this;
-    /** The color of every other row */
-    setShadingColor(color: ColorValue): this;
+    /** The color of every other row, the header the first on each page: 0xf0f0f0 unless set; null for none */
+    setShadingColor(color: ColorValue | null): this;
     setBorderColor(color: ColorValue): this;
     setBorderWidth(width: number): this;
     setVerticalLines(on: boolean): this;

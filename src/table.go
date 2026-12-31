@@ -327,13 +327,18 @@ func isNumber(text string) bool {
 	if len(str) >= 2 && str[0] == '(' && str[len(str)-1] == ')' {
 		str = str[1 : len(str)-1]
 	}
-	var buf strings.Builder
-	for _, ch := range str {
-		if ch != '.' && ch != ',' && ch != '\'' {
-			buf.WriteRune(ch)
+	// Copied only when there is something to leave out: a BigTable reads a
+	// million fields
+	if strings.ContainsAny(str, ".,'") {
+		var buf strings.Builder
+		for _, ch := range str {
+			if ch != '.' && ch != ',' && ch != '\'' {
+				buf.WriteRune(ch)
+			}
 		}
+		str = buf.String()
 	}
-	number := trimSpace(buf.String())
+	number := trimSpace(str)
 	i := 0
 	if i < len(number) && (number[i] == '+' || number[i] == '-') {
 		i++

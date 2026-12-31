@@ -790,9 +790,27 @@ namespace PDFjet.NET {
             page.AddEMC();
         }
 
-        // A number is right-aligned, as Table.RightAlignNumbers aligns it.
-        private Alignment GetAlignment(string str) {
-            return Table.IsNumber(str) ? Alignment.RIGHT : Alignment.LEFT;
+        // Counts, in each column, the fields that have text and the numbers
+        // among them, as Table.RightAlignNumbers reads a number: a column most
+        // of whose values are numbers is aligned to the right, and any other to
+        // the left. A field that starts with a letter is not a number, and is
+        // not read further, as a table can have a million of them.
+        private void CountNumbers(string[] fields, int[] values, int[] numbers) {
+            for (int i = 0; i < this.numberOfColumns; i++) {
+                string text = fields[columns[i]];
+                int start = 0;
+                while (start < text.Length && text[start] == ' ') {
+                    start++;
+                }
+                if (start == text.Length) {
+                    continue;
+                }
+                values[i]++;
+                char ch = text[start];
+                if (!(ch >= 'A' && ch <= 'Z') && !(ch >= 'a' && ch <= 'z') && Table.IsNumber(text)) {
+                    numbers[i]++;
+                }
+            }
         }
 
         /// <summary>
@@ -848,20 +866,23 @@ namespace PDFjet.NET {
 
             Measure(header, true);
             int rowNumber = 0;
+            int[] values = new int[this.numberOfColumns];
+            int[] numbers = new int[this.numberOfColumns];
             foreach (string[] fields in rows) {
                 if (fields.Length < this.fieldsNeeded) {
                     continue;
                 }
-                if (rowNumber == 0) {   // Determine alignment from first data row
+                if (rowNumber == 0) {
                     firstRow = (string[]) fields.Clone();
-                    for (int i = 0; i < this.numberOfColumns; i++) {
-                        alignment[i] = GetAlignment(fields[columns[i]]);
-                    }
                 }
                 Measure(fields, false);
+                CountNumbers(fields, values, numbers);
                 rowNumber++;
             }
             this.dataRows = rowNumber;
+            for (int i = 0; i < this.numberOfColumns; i++) {
+                alignment[i] = (numbers[i] > values[i] - numbers[i]) ? Alignment.RIGHT : Alignment.LEFT;
+            }
 
             SetVertLines();
             return this;

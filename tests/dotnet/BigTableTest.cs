@@ -437,6 +437,32 @@ public sealed class BigTableTest : IDisposable {
                 "the row runs into the next column");
     }
 
+    // Most of the values of a column decide its alignment, empty ones aside: a
+    // price of N/A or none leaves the prices on the right, and 500, a model of
+    // a car, is with the models. Half of them are not most.
+    [Fact]
+    public void AColumnMostOfWhoseValuesAreNumbersIsAlignedToTheRight() {
+        PDF pdf = TestSupport.NewPDF();
+        Font font = new Font(pdf, CoreFont.HELVETICA);
+        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).SetNumberOfColumns(3);
+        List<string[]> rows = new List<string[]>();
+        rows.Add(new string[] {"N/A", "Panda", "7"});
+        rows.Add(new string[] {"", "500", "A"});
+        rows.Add(new string[] {"12.50", "Tipo", ""});
+        rows.Add(new string[] {"(3)", "", " "});
+        table.SetTableData(new string[] {"Price", "Model", "Half"}, rows);
+        table.SetColumnWidths(200f, 100f, 100f);
+        table.SetLocation(50f, 50f);
+        table.SetFooter(null, null);
+        table.Complete();
+
+        List<float[]> positions = TextPositions(table.GetPages()[0]);
+        TestSupport.AssertNear(248f, positions[0][0] + font.StringWidth("Price"), 0.01f);
+        TestSupport.AssertNear(248f, positions[3][0] + font.StringWidth("N/A"), 0.01f);
+        TestSupport.AssertNear(252f, positions[1][0], 0.01f);
+        TestSupport.AssertNear(352f, positions[2][0], 0.01f);
+    }
+
     // A column set to CENTER has its text centered between the paddings, in
     // the header and the rows, wrapped or not: the middle of each text is the
     // middle of the column. Only RIGHT was looked at, so a centered column was

@@ -743,9 +743,23 @@ public class BigTable {
         page!.addEMC()
     }
 
-    // A number is right-aligned, as Table.rightAlignNumbers aligns it.
-    private func getAlignment(_ str: String) -> Alignment {
-        return Table.isNumber(str) ? Alignment.RIGHT : Alignment.LEFT
+    // Counts, in each column, the fields that have text and the numbers among
+    // them, as Table.rightAlignNumbers reads a number: a column most of whose
+    // values are numbers is aligned to the right, and any other to the left. A
+    // field that starts with a letter is not a number, and is not read further,
+    // as a table can have a million of them.
+    private func countNumbers(_ fields: [String], _ values: inout [Int], _ numbers: inout [Int]) {
+        for i in 0..<numberOfColumns {
+            let text = fields[columns[i]]
+            guard let ch = text.utf8.first(where: { $0 != 0x20 }) else {
+                continue
+            }
+            values[i] += 1
+            let letter = (ch >= 0x41 && ch <= 0x5A) || (ch >= 0x61 && ch <= 0x7A)
+            if !letter && Table.isNumber(text) {
+                numbers[i] += 1
+            }
+        }
     }
 
     ///
@@ -838,20 +852,23 @@ public class BigTable {
 
         measure(header, true)
         var rowNumber = 0
+        var values = [Int](repeating: 0, count: numberOfColumns)
+        var numbers = [Int](repeating: 0, count: numberOfColumns)
         for fields in IteratorSequence(rows()) {
             if fields.count < fieldsNeeded {
                 continue
             }
-            if rowNumber == 0 {     // Determine alignment from first data row
+            if rowNumber == 0 {
                 firstRow = fields
-                for i in 0..<numberOfColumns {
-                    alignment[i] = getAlignment(fields[columns[i]])
-                }
             }
             measure(fields, false)
+            countNumbers(fields, &values, &numbers)
             rowNumber += 1
         }
         self.dataRows = rowNumber
+        for i in 0..<numberOfColumns {
+            alignment[i] = (numbers[i] > values[i] - numbers[i]) ? Alignment.RIGHT : Alignment.LEFT
+        }
 
         setVertLines()
         return self

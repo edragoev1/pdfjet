@@ -487,6 +487,32 @@ class BigTableTest {
                         + f2.stringWidth("wwww") + " > " + positions.get(3)[0]);
     }
 
+    // Most of the values of a column decide its alignment, empty ones aside: a
+    // price of N/A or none leaves the prices on the right, and 500, a model of
+    // a car, is with the models. Half of them are not most.
+    @Test
+    void aColumnMostOfWhoseValuesAreNumbersIsAlignedToTheRight() throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = new Font(pdf, CoreFont.HELVETICA);
+        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).setNumberOfColumns(3);
+        List<String[]> rows = new ArrayList<String[]>();
+        rows.add(new String[] {"N/A", "Panda", "7"});
+        rows.add(new String[] {"", "500", "A"});
+        rows.add(new String[] {"12.50", "Tipo", ""});
+        rows.add(new String[] {"(3)", "", " "});
+        table.setTableData(new String[] {"Price", "Model", "Half"}, rows);
+        table.setColumnWidths(200f, 100f, 100f);
+        table.setLocation(50f, 50f);
+        table.setFooter(null, null);
+        table.complete();
+
+        List<float[]> positions = textPositions(table.getPages().get(0));
+        assertEquals(248f, positions.get(0)[0] + font.stringWidth("Price"), 0.01f);
+        assertEquals(248f, positions.get(3)[0] + font.stringWidth("N/A"), 0.01f);
+        assertEquals(252f, positions.get(1)[0], 0.01f);
+        assertEquals(352f, positions.get(2)[0], 0.01f);
+    }
+
     // A column set to CENTER has its text centered between the paddings, in
     // the header and the rows, wrapped or not: the middle of each text is the
     // middle of the column. Only RIGHT was looked at, so a centered column was
