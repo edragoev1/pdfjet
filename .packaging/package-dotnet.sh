@@ -275,7 +275,8 @@ zip_sorted "$CORE_ZIP" "$CORE_NAME"
 cd "$NAME"
 PRO_TAR=$PWD/../pro.tar
 mkdir pro-src
-git -C "$REPO" archive -o "$PRO_TAR" HEAD net PDFjet.csproj
+git -C "$REPO" archive -o "$PRO_TAR" HEAD net PDFjet.csproj \
+    resources/fonts/Arimo resources/fonts/Tinos resources/fonts/Cousine resources/fonts/PDFjetSymbols
 tar -x -C pro-src -f "$PRO_TAR"
 git -C "$PRO" archive -o "$PRO_TAR" HEAD net/pdfjet/Sign net/pdfjet/Invoice \
     net/pdfjet/Hyphenation net/pdfjet/Template src/hyphenation/patterns \
