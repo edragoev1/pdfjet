@@ -368,15 +368,15 @@ public class TextBlockShapedTest {
         }
     }
 
-    // A fallback font the text engine cannot read, as a core font, is left out
-    // of the shaping: Hindi with a Latin core fallback is drawn
+    // A fallback font the text engine cannot read, as a CJK font, is left out
+    // of the shaping: Hindi with such a fallback is drawn
     [Fact]
     public void AFallbackFontWithoutAFileIsLeftOut() {
         PDF pdf = new PDF(new MemoryStream());
         Font font = new Font(pdf, TestSupport.RepoPath(DEVANAGARI));
         CountingShaper shaper = new CountingShaper(font);
         Page page = new Page(pdf, Letter.PORTRAIT);
-        new TextBlock(font, "कख").SetFallbackFont(new Font(pdf, CoreFont.SYMBOL)).SetShaper(shaper)
+        new TextBlock(font, "कख").SetFallbackFont(new Font(pdf, CJKFont.ADOBE_MING_STD_LIGHT)).SetShaper(shaper)
                 .SetWidth(200f).DrawOn(page);
         Assert.Single(shaper.files);
         Assert.Equal(2, Count(TestSupport.Content(page), " cm /Fm"));

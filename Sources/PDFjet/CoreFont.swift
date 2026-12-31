@@ -6,7 +6,8 @@
  */
 import Foundation
 
-/// The metrics of the 14 standard PDF fonts.
+/// The 14 standard PDF fonts: their names, and the measures up and down of the
+/// fonts they are drawn in.
 public class CoreFont {
     /// Courier.
     public static let COURIER = 1
@@ -44,7 +45,6 @@ public class CoreFont {
     var bBoxURy: Int16?
     var underlinePosition: Int16?
     var underlineThickness: Int16?
-    var metrics: [[Int16]]?     // Of Symbol and ZapfDingbats alone, which are not embedded
 
     /// Loads the metrics of the specified standard font, for example CoreFont.HELVETICA.
     /// - Throws: PDFjetError when the number is not one of the fourteen core fonts.
@@ -153,7 +153,6 @@ public class CoreFont {
             self.bBoxURy = Symbol.bBoxURy
             self.underlinePosition = Symbol.underlinePosition
             self.underlineThickness = Symbol.underlineThickness
-            self.metrics = Symbol.metrics
         } else if coreFont == CoreFont.ZAPF_DINGBATS {
             self.name = ZapfDingbats.name
             self.bBoxLLx = ZapfDingbats.bBoxLLx
@@ -162,7 +161,6 @@ public class CoreFont {
             self.bBoxURy = ZapfDingbats.bBoxURy
             self.underlinePosition = ZapfDingbats.underlinePosition
             self.underlineThickness = ZapfDingbats.underlineThickness
-            self.metrics = ZapfDingbats.metrics
         } else {
             throw PDFjetError(message:
                     "Invalid core font number: \(coreFont). Use a constant of the CoreFont class.")

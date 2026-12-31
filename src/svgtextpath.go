@@ -249,7 +249,7 @@ type svgCurveKey struct {
 // the start of the path or past its end is not drawn.
 func (run *svgTextRun) placeLetters() {
 	run.letters = make([]svgLetter, 0)
-	clusters := svgClusters(run.drawn())
+	clusters := svgClusters(run.text)
 	along := float64(run.px)
 	turnCos, turnSin := 1.0, 0.0
 	if run.turn != 0.0 {
@@ -339,7 +339,7 @@ func (run *svgTextRun) corners(above, below float32) [][2]float32 {
 // each of its letters placed one by one.
 func (image *SVGImage) textPieces(text *svgText, run *svgTextRun, page *Page) []svgTextPiece {
 	if run.letters == nil {
-		return []svgTextPiece{{run.drawn(), image.textMatrix(text.matrix, float64(run.px), float64(run.py), page)}}
+		return []svgTextPiece{{run.text, image.textMatrix(text.matrix, float64(run.px), float64(run.py), page)}}
 	}
 	pieces := make([]svgTextPiece, len(run.letters))
 	for i := range run.letters {

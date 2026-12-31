@@ -1050,22 +1050,7 @@ public final class PDFobj {
             _ objects: inout [PDFobj]) throws -> Font {
         let coreFont = try CoreFont(coreFont)
         let font = try Font(&objects, coreFont)
-        if font.isCoreFont {
-            let obj = PDFobj()
-            obj.dict.append("<<")
-            obj.dict.append("/Type")
-            obj.dict.append("/Font")
-            obj.dict.append("/Subtype")
-            obj.dict.append("/Type1")
-            obj.dict.append("/BaseFont")
-            obj.dict.append("/" + font.name)
-            obj.dict.append(">>")
-            obj.number = objects.count + 1
-            font.objNumber = obj.number     // For a form of an SVG image that draws with it
-            objects.append(obj)
-        } else {
-            font.referenced = true
-        }
+        font.referenced = true
         ownResources()
         font.fontID = coreFont.name!.replacingOccurrences(of: "-", with: "_").uppercased()
         addNamedFont(font, objects, true)

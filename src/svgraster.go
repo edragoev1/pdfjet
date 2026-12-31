@@ -800,7 +800,7 @@ func (r *svgRaster) drawText(plane *svgDrawnPlane, path *svgPath) {
 	m := text.matrix
 	scale := math.Sqrt(math.Abs(float64(m[0]*m[3]) - float64(m[1]*m[2])))
 	for _, run := range text.runs {
-		if run.drawn() == "" || !(run.fontSize > 0.0) || run.invisible {
+		if run.text == "" || !(run.fontSize > 0.0) || run.invisible {
 			continue
 		}
 		r.fillLines(plane, path, run, svgUnderline|svgOverline)
@@ -903,7 +903,7 @@ const svgGlyphCost = 2000
 // from it to the space of the image.
 func (r *svgRaster) eachGlyph(text *svgText, run *svgTextRun, draw func(operations []*svgPathOp, m [6]float64)) {
 	program := run.font.program
-	if run.font.isCoreFont || run.font.isCJK || program == nil {
+	if run.font.isCJK || program == nil {
 		return
 	}
 	outline, err := program.outlines()
@@ -913,7 +913,7 @@ func (r *svgRaster) eachGlyph(text *svgText, run *svgTextRun, draw func(operatio
 	letters := run.letters
 	if letters == nil {
 		x := run.px
-		clusters := svgClusters(run.drawn())
+		clusters := svgClusters(run.text)
 		letters = make([]svgLetter, len(clusters))
 		for i, cluster := range clusters {
 			letters[i] = svgLetter{text: cluster, x: float64(x), y: float64(run.py), cos: 1.0, stretch: 1.0}
@@ -927,7 +927,7 @@ func (r *svgRaster) eachGlyph(text *svgText, run *svgTextRun, draw func(operatio
 		along := 0.0
 		codePoints, gids := make([]rune, 0, 1), make([]int, 0, 1)
 		marked := false
-		for _, c := range letter.text {
+		for _, c := range run.font.charsOf(letter.text) {
 			if isJoinerOrRLM(c) || c == 0xFEFF || isIgnorable(c) {
 				continue
 			}

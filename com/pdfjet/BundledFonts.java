@@ -18,7 +18,8 @@ import java.util.Map;
  * to Bold, and Cascadia Mono, from Light to Bold, as .otf, upright
  * and italic, and Arimo, Tinos and Cousine, Regular and Bold, upright and
  * italic, as wide as Helvetica, Times and Courier, for every European
- * language, in Latin, Greek and Cyrillic; and, in
+ * language, in Latin, Greek and Cyrillic, and PDFjetSymbols, the characters of
+ * Symbol and ZapfDingbats; and, in
  * resources/fonts/world, IBM Plex Sans Arabic, Hebrew and Thai, Thin to Bold,
  * IBM Plex Sans JP, KR, SC and TC, Regular, SemiBold and Bold, and Noto Sans
  * of the scripts TextBlock shapes, Regular and Bold, as .otf.

@@ -1155,25 +1155,8 @@ public class PDFobj {
     public Font addResource(int coreFont, List<PDFobj> objects) {
         CoreFont standard = new CoreFont(coreFont);
         String file = CoreFontFiles.of(standard);
-        Font font;
-        if (file != null) {
-            font = new Font(objects, standard, file);
-            font.referenced = true;
-        } else {
-            font = new Font(standard);
-            PDFobj obj = new PDFobj();
-            obj.dict.add("<<");
-            obj.dict.add("/Type");
-            obj.dict.add("/Font");
-            obj.dict.add("/Subtype");
-            obj.dict.add("/Type1");
-            obj.dict.add("/BaseFont");
-            obj.dict.add("/" + font.name);
-            obj.dict.add(">>");
-            obj.number = objects.size() + 1;
-            font.objNumber = obj.number;    // For a form of an SVG image that draws with it
-            objects.add(obj);
-        }
+        Font font = new Font(objects, standard, file);
+        font.referenced = true;
         ownResources();
         font.fontID = standard.name.replace('-', '_').toUpperCase(Locale.ROOT);
         addNamedFont(font, objects, true);

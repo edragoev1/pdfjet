@@ -152,7 +152,7 @@ class SVGFilterDraw {
                 operations = new ArrayList<PathOp>();
                 width = 0.0;
                 for (SVGText.Run run : path.text.runs) {
-                    if (run.font == null || run.drawn().isEmpty() || !(run.fontSize > 0f)) {
+                    if (run.font == null || run.text.isEmpty() || !(run.fontSize > 0f)) {
                         continue;
                     }
                     float ascent = run.font.getAscent(run.fontSize);

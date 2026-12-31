@@ -48,8 +48,8 @@ import (
 // What it costs: a stamp draws with the methods of this type -- MoveTo,
 // LineTo, CurveTo, DrawRect, FillRect and DrawText -- and holds no
 // drawable of its own, so it has no images, no annotations, no tables and no
-// barcodes. Its text needs a font that is embedded in the document: a core
-// font and a CJK font are refused, since a stamp has no map from their
+// barcodes. Its text needs a font that is embedded in the document: a CJK
+// font is refused, since a stamp has no map from their
 // characters to their glyphs. It has to be completed before it is drawn, and
 // completed once. On fewer than four pages it is the larger of the two, since
 // its XObject costs about 300 bytes of its own.
@@ -348,8 +348,8 @@ func (s *Stamp) DrawText(font *Font, fontSize, x, y float32, text string) *Stamp
 		s.pdf.fail("Stamp text needs a font and a text.")
 		return s
 	}
-	if font.isCoreFont || font.isCJK {
-		s.pdf.fail("A stamp draws text with an embedded font, not a core or CJK font.")
+	if font.isCJK {
+		s.pdf.fail("A stamp draws text with an embedded font, not a CJK font.")
 		return s
 	}
 	if font.pdf != nil && font.pdf != s.pdf {
@@ -573,7 +573,7 @@ func (s *Stamp) drawEncodedText(font *Font, str string) {
 	if traceText != nil {
 		traceText(s, font, str)
 	}
-	runes := []rune(str)
+	runes := []rune(font.charsOf(str))
 	for i, codePoint := range runes {
 		if notDrawnByStamp(font, codePoint) {
 			continue

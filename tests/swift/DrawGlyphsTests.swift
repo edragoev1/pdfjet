@@ -241,12 +241,12 @@ import Testing
         func check(_ draw: (Page, Font, Font, Int) -> Void) throws {
             let memory = MemoryPDF()
             let plex = try TestSupport.plexSans(memory.pdf)
-            let core = try Font(memory.pdf, CoreFont.SYMBOL)
+            let cjk = TestSupport.cjkFont(memory.pdf, CJKFont.ADOBE_MING_STD_LIGHT)
             let page = Page(memory.pdf, Letter.PORTRAIT)
-            draw(page, plex, core, plex.unicodeToGID[0x41])
+            draw(page, plex, cjk, plex.unicodeToGID[0x41])
             #expect(memory.pdf.error != nil)
         }
-        try check { page, _, core, _ in page.drawGlyphs(core, [1], [0, 0], "A", nil) }
+        try check { page, _, cjk, _ in page.drawGlyphs(cjk, [1], [0, 0], "A", nil) }
         try check { page, plex, _, a in page.drawGlyphs(plex, [a], [0], "A", nil) }
         try check { page, plex, _, _ in page.drawGlyphs(plex, [plex.advanceWidth.count], [0, 0], "A", nil) }
         try check { page, plex, _, _ in page.drawGlyphs(plex, [-1], [0, 0], "A", nil) }

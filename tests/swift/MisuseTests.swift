@@ -255,8 +255,8 @@ import Testing
 
     @Test func stampTextAddsItsFont() throws {
         let pdf = TestSupport.newPDF()
-        Stamp(pdf).setSize(100, 50).drawText(try Font(pdf, CoreFont.SYMBOL), 12, 5, 20, "Paid")
-        #expect(pdf.error == "A stamp draws text with an embedded font, not a core or CJK font.")
+        Stamp(pdf).setSize(100, 50).drawText(TestSupport.cjkFont(pdf, CJKFont.ADOBE_MING_STD_LIGHT), 12, 5, 20, "Paid")
+        #expect(pdf.error == "A stamp draws text with an embedded font, not a CJK font.")
 
         let memory = MemoryPDF()
         let font = try Font(memory.pdf, TestSupport.open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"))

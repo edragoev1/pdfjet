@@ -8,7 +8,8 @@
 // Bold, and Cascadia Mono, from Light to Bold, as .otf, upright and
 // italic, and Arimo, Tinos and Cousine, Regular and Bold, upright and italic,
 // as wide as Helvetica, Times and Courier, for every European language, in
-// Latin, Greek and Cyrillic. All are under the SIL Open Font License 1.1.
+// Latin, Greek and Cyrillic, and PDFjetSymbols, the characters of Symbol and
+// ZapfDingbats. All are under the SIL Open Font License 1.1.
 //
 // Go builds the files a package embeds into every program that imports it,
 // uncompressed, so this package embeds the European fonts alone, about 10 MB.

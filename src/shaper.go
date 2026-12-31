@@ -125,7 +125,7 @@ func shapeText(shaper Shaper, fonts []*Font, size float32, language, text string
 
 // shapingFonts returns the fonts text is shaped in: the font, and the
 // fallback font for the characters the font has not, when it has a file the
-// text engine can read; a fallback without one, as a core font, is left out,
+// text engine can read; a fallback without one, as a CJK font, is left out,
 // so that a Latin fallback does not fail Hindi text.
 func shapingFonts(font, fallback *Font) []*Font {
 	fonts := []*Font{font}

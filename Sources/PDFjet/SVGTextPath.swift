@@ -223,7 +223,7 @@ extension SVGText.Run {
     /// path or past its end is not drawn.
     func placeLetters() {
         var placed = [SVGLetter]()
-        let clusters = SVGText.clusters(drawn())
+        let clusters = SVGText.clusters(text)
         placed.reserveCapacity(clusters.count)
         var along = Double(px)
         let down = Double(py)
@@ -387,7 +387,7 @@ extension SVGImage {
     /// its letters placed one by one.
     func textPieces(_ text: SVGText, _ run: SVGText.Run, _ page: Page) -> [SVGTextPiece] {
         guard let letters = run.letters else {
-            return [SVGTextPiece(text: run.drawn(),
+            return [SVGTextPiece(text: run.text,
                     matrix: textMatrix(text.matrix, Double(run.px), Double(run.py), page))]
         }
         return letters.map { letter in

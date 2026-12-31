@@ -538,7 +538,7 @@ class SVGText {
                 }
                 length += Double(run.width)
                 if !fitted {
-                    count += SVGText.clusters(run.drawn()).count
+                    count += SVGText.clusters(run.text).count
                 }
                 drawn = true
                 last = k - 1
@@ -711,10 +711,10 @@ extension SVGText.Run {
     // Returns the width of the run, with the spacing of its characters.
     func measured() -> Float {
         if !isSpaced() {
-            return font!.stringWidth(fontSize, drawn())
+            return font!.stringWidth(fontSize, text)
         }
         var width = 0.0
-        let clusters = SVGText.clusters(drawn())
+        let clusters = SVGText.clusters(text)
         for i in clusters.indices {
             width += spaced(clusters, i)
         }
@@ -808,13 +808,4 @@ extension SVGText.Run {
         return operations
     }
 
-    // Returns the characters of the run as its font draws them: a core font, which
-    // has no minus sign, draws the hyphen-minus for it, as the numbers of a chart
-    // are written with it.
-    func drawn() -> String {
-        if !font!.isCoreFont {
-            return text
-        }
-        return SVGState.string(text.unicodeScalars.map { $0 == "\u{2212}" ? "-" : $0 })
-    }
 }   // End of SVGText.swift

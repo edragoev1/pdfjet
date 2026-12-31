@@ -1037,26 +1037,8 @@ public class PDFobj {
     /// <summary>Adds a core font to the resources of this page and returns the font.</summary>
     public Font AddResource(int coreFont, List<PDFobj> objects) {
         CoreFont standard = new CoreFont(coreFont);
-        String file = CoreFontFiles.FileOf(standard.name);
-        Font font;
-        if (file != null) {
-            font = new Font(objects, standard);
-            font.referenced = true;
-        } else {
-            font = new Font(standard);
-            PDFobj obj = new PDFobj();
-            obj.dict.Add("<<");
-            obj.dict.Add("/Type");
-            obj.dict.Add("/Font");
-            obj.dict.Add("/Subtype");
-            obj.dict.Add("/Type1");
-            obj.dict.Add("/BaseFont");
-            obj.dict.Add("/" + font.name);
-            obj.dict.Add(">>");
-            obj.number = objects.Count + 1;
-            font.objNumber = obj.number;    // For a form of an SVG image that draws with it
-            objects.Add(obj);
-        }
+        Font font = new Font(objects, standard);
+        font.referenced = true;
         OwnResources();
         font.fontID = standard.name.Replace('-', '_').ToUpperInvariant();
         AddNamedFont(font, objects, true);

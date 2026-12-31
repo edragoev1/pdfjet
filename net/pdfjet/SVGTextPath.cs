@@ -344,7 +344,7 @@ public partial class SVGImage {
     // its letters placed one by one.
     private List<SVGTextPiece> TextPieces(SVGText text, SVGText.Run run, Page page) {
         if (run.letters == null) {
-            return new List<SVGTextPiece> {new SVGTextPiece(SVGText.Text(run),
+            return new List<SVGTextPiece> {new SVGTextPiece(run.text,
                     TextMatrix(text.matrix, (double) run.px, (double) run.py, page))};
         }
         List<SVGTextPiece> pieces = new List<SVGTextPiece>(run.letters.Count);

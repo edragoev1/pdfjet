@@ -3992,7 +3992,7 @@ func (image *SVGImage) drawText(text *svgText, clips []*svgPath, page *Page) {
 	m := text.matrix
 	scale := math.Sqrt(math.Abs(float64(m[0]*m[3]) - float64(m[1]*m[2])))
 	for _, run := range text.runs {
-		if run.drawn() == "" || !(run.fontSize > 0.0) {
+		if run.text == "" || !(run.fontSize > 0.0) {
 			continue
 		}
 		image.drawLines(text, run, svgUnderline|svgOverline, clips, page)

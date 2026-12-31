@@ -13,19 +13,21 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The fonts Helvetica, Times and Courier are drawn in. PDF 2.0 deprecates the
+ * The fonts the 14 standard fonts are drawn in. PDF 2.0 deprecates the
  * standard fonts that are named and not embedded, and PDF/A and PDF/UA refuse
  * them. Arimo, Tinos and Cousine have the widths of the three for the letters,
  * the digits and nearly all signs of Western European text, so that the lines
- * of a program that names a standard font break where they did.
+ * of a program that names a standard font break where they did. The two fonts of
+ * PDFjetSymbols are made of the glyphs of Noto fonts, by
+ * util/make-symbol-fonts.py, and have the characters of Symbol and ZapfDingbats
+ * with their widths.
  */
 final class CoreFontFiles {
     private CoreFontFiles() {
     }
 
     // The files of the fonts PDFjet carries, Family/File, that the standard
-    // fonts are drawn in, by the names of the standard fonts. Symbol and
-    // ZapfDingbats have none.
+    // fonts are drawn in, by the names of the standard fonts.
     private static final Map<String, String> FILES = files();
 
     private static Map<String, String> files() {
@@ -42,11 +44,44 @@ final class CoreFontFiles {
         files.put("Courier-Bold", "Cousine/Cousine-Bold.otf");
         files.put("Courier-Oblique", "Cousine/Cousine-Italic.otf");
         files.put("Courier-BoldOblique", "Cousine/Cousine-BoldItalic.otf");
+        files.put("Symbol", "PDFjetSymbols/PDFjetSymbols-Regular.otf");
+        files.put("ZapfDingbats", "PDFjetSymbols/PDFjetSymbols-Dingbats.otf");
         return files;
     }
 
-    // Returns the file of the font the standard font is drawn in, or null for
-    // Symbol and ZapfDingbats.
+    // The characters of the codes 32 to 255 of Symbol and ZapfDingbats (ISO
+    // 32000-1, D.5 and D.6), a space for a code that has none. Symbol has the
+    // straight phi, U+03D5, at "f" and the curly one at "j", and the signs of
+    // copyright, registration and trademark twice, with serifs and without,
+    // which are one glyph here.
+    static final String SYMBOL_CODES = ""
+            + " !∀#∃%&∋()∗+,−./0123456789:;<=>?"
+            + "≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_"
+            + "‾αβχδεϕγηιφκλμνοπθρστυϖωξψζ{|}∼ "
+            + "                                "
+            + "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵"
+            + "ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓"
+            + "◊⟨®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪ ⟩∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭ ";
+
+    static final String DINGBAT_CODES = ""
+            + " ✁✂✃✄☎✆✇✈✉☛☞✌✍✎✏✐✑✒✓✔✕✖✗✘✙✚✛✜✝✞✟"
+            + "✠✡✢✣✤✥✦✧★✩✪✫✬✭✮✯✰✱✲✳✴✵✶✷✸✹✺✻✼✽✾✿"
+            + "❀❁❂❃❄❅❆❇❈❉❊❋●❍■❏❐❑❒▲▼◆❖◗❘❙❚❛❜❝❞ "
+            + "❨❩❪❫❬❭❮❯❰❱❲❳❴❵                  "
+            + " ❡❢❣❤❥❦❧♣♦♥♠①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺❻❼❽❾❿"
+            + "➀➁➂➃➄➅➆➇➈➉➊➋➌➍➎➏➐➑➒➓➔→↔↕➘➙➚➛➜➝➞➟"
+            + "➠➡➢➣➤➥➦➧➨➩➪➫➬➭➮➯ ➱➲➳➴➵➶➷➸➹➺➻➼➽➾ ";
+
+    // Returns the characters of the codes of the standard font, or null for a
+    // font whose text is written in characters.
+    static String codesOf(CoreFont coreFont) {
+        if (coreFont.name.equals("Symbol")) {
+            return SYMBOL_CODES;
+        }
+        return coreFont.name.equals("ZapfDingbats") ? DINGBAT_CODES : null;
+    }
+
+    // Returns the file of the font the standard font is drawn in.
     static String of(CoreFont coreFont) {
         return FILES.get(coreFont.name);
     }

@@ -29,8 +29,8 @@ namespace PDFjet.NET {
 /// carries the European fonts; the others are in the assembly
 /// PDFjet.Fonts.World of the NuGet package of that name, loaded by its name
 /// when one of them is asked for, without a reference to it. The PDFjet.dll
-/// of the releases on GitHub carries Arimo, Tinos and Cousine alone, and is
-/// small, its package having the others in resources/fonts.
+/// of the releases on GitHub carries Arimo, Tinos, Cousine and PDFjetSymbols
+/// alone, and is small, its package having the others in resources/fonts.
 /// </summary>
 internal static class BundledFonts {
     // Where the fonts are: the folder resources/fonts of the working

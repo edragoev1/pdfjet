@@ -46,24 +46,18 @@ of it. The check fails on a font when the port:
   anchors of the first letter of a ligature), or a mark on a mark with a
   different offset (the first lookup that has the pair) than GPOS has.
 
-A core font fails when the port reads a different name, bounding box or
-underline from its AFM file; an ascent or descent other than the top and the
-bottom of that bounding box, which PDFjet uses in place of the AFM's Ascender
-and Descender; draws a character with another code than WinAnsiEncoding
-gives it (Symbol and ZapfDingbats: the code of the character itself), but
-for U+007F, a control that PDFjet draws as a space where WinAnsiEncoding has
-a bullet; gives it another width than the AFM gives the glyph
-WinAnsiEncoding has at that code; or kerns a pair of characters by another amount than the AFM's KPX
-lines, or kerns a pair they do not have. A KPX pair of a glyph WinAnsi does
-not have, like Lcaron, cannot be drawn and is counted, not failed, and so is
-a code of Symbol or ZapfDingbats that has no glyph, as the AFM gives it no
-width.
+A standard font, which is drawn in a font PDFjet carries, fails when its name,
+its underline, or its ascent and descent, the top and the bottom of its bounding
+box, are not those of its AFM file; when the character of a code of its encoding,
+WinAnsiEncoding or that of Symbol or ZapfDingbats, has no glyph; or when that
+character is not as wide as the AFM says, but for those of OTHER_WIDTHS, whose
+widths in Arimo and Tinos are others. A code listed there that is as wide fails
+too.
 
 Some differences are counted and not failed, because they are how PDFjet is
 made: the characters past the BMP that a PDFjet font does not read, outside
 the range of OS/2 or past the first 65,536; the
-kerning of an OpenType font, which PDFjet does not do (SetKernPairs kerns the
-core fonts only); and the typographic metrics a font asks for with
+kerning of an OpenType font; and the typographic metrics a font asks for with
 USE_TYPO_METRICS, as PDFjet uses hhea. The differences that are understood
 are in known-differences.txt, one per line, as "font field: reason", and are
 counted rather than failed too. A difference listed there that is gone fails
@@ -111,6 +105,17 @@ FETCHED = ['roboto/Roboto[wdth,wght].ttf', 'inter/Inter-Regular.ttf', 'dejavu/De
 # The names PDFBox gives in WinAnsiEncoding.java for the glyphs that ISO
 # 32000, Annex D, puts at 240 and 255 octal: the space and the hyphen, which
 # are the names the AFM files have.
+# Codes of WinAnsiEncoding that are drawn for no character: the soft hyphen is
+# not drawn, and the others are controls.
+NO_CHARACTER = {127, 129, 141, 143, 144, 157, 173}
+# Codes whose characters are not as wide in the fonts the standard fonts are drawn
+# in: the florin, macron, plus-minus, micro, middle dot and division signs, and
+# the trademark sign without serifs of Symbol, which is the one with them.
+OTHER_WIDTHS = {
+    'Helvetica': (131, 175, 177, 181, 183, 247), 'Helvetica-Bold': (131, 175, 177, 181, 183, 247),
+    'Helvetica-Oblique': (131, 175, 177, 181, 183, 247), 'Helvetica-BoldOblique': (131, 175, 177, 181, 183, 247),
+    'Times-Roman': (175, 177, 181, 183, 247), 'Times-Bold': (175, 177, 181, 183, 247),
+    'Times-Italic': (175, 177, 181, 247), 'Times-BoldItalic': (175, 177, 247), 'Symbol': (228,)}
 AFM_NAME = {'nbspace': 'space', 'sfthyphen': 'hyphen'}
 
 
@@ -433,88 +438,31 @@ def check_core_font(args):
         return [(key, [f'load: {port["error"]}'], {})]
     problems = []
     bbox = list(afm.FontBBox)
-    expected = {'name': afm.FontName, 'bbox': bbox, 'unitsPerEm': 1000,
-                'underlinePosition': afm.UnderlinePosition,
-                'underlineThickness': afm.UnderlineThickness,
-                'ascent': bbox[3], 'descent': bbox[1], 'firstChar': 32, 'lastChar': 255}
+    expected = {'name': afm.FontName, 'underlinePosition': afm.UnderlinePosition,
+                'underlineThickness': afm.UnderlineThickness, 'ascent': bbox[3], 'descent': bbox[1]}
     for field, value in expected.items():
         if port[field] != value:
             problems.append(f'{field}: {port[field]}, the AFM {value}')
 
+    # The glyph at each code: of the built-in encoding of Symbol and
+    # ZapfDingbats, and of WinAnsiEncoding.
     symbolic = name in ('Symbol', 'ZapfDingbats')
-    # The glyph at each code, and the character drawn with each code.
     if symbolic:
-        # The codes of the built-in encoding that have no glyph draw
-        # nothing: the AFM gives them no width to compare.
         glyph_at = {c: glyph for glyph, (c, _, _) in afm._chars.items() if 32 <= c <= 255}
-        char_of = {c: c for c in range(32, 256)}
     else:
-        glyph_at = {c: win_ansi[c] for c in range(32, 256)}
-        char_of = {}
-        for c in range(32, 256):
-            try:
-                char_of[c] = ord(bytes([c]).decode('cp1252'))
-            except UnicodeDecodeError:
-                pass  # 129, 141, 143, 144 and 157 have no character.
-        # U+007F, a control, is drawn as a space: 127 draws a bullet, which
-        # the widths of the core fonts do not have.
-        del char_of[127]
-    port_chars = {int(c): u for c, u in port['coreChars'].items()}
-    if port_chars != char_of:
-        wrong = sorted(c for c in set(port_chars) | set(char_of) if port_chars.get(c) != char_of.get(c))
-        c = wrong[0]
-        problems.append(f'codes: {len(wrong)} codes are drawn for other characters, the first {c}: '
-                        f'{port_chars.get(c)}, WinAnsiEncoding {char_of.get(c)}')
-
-    def width_of(code):
-        glyph = glyph_at.get(code)
-        return afm[glyph][1] if glyph in afm._chars else None
-
-    wrong = []
-    for c, u in char_of.items():
-        if c in glyph_at and port['coreWidths'].get(str(c)) != width_of(c):
-            wrong.append(c)
-    if wrong:
-        c = wrong[0]
-        problems.append(f'widths: {len(wrong)} codes, the first {c} ({glyph_at.get(c)}): '
-                        f'{port["coreWidths"].get(str(c))}, the AFM {width_of(c)}')
-    code_of = {u: c for c, u in char_of.items()}
-    wrong = [(u, w) for u, _, w in port['advances'] if int(u) in code_of and int(u) not in NOT_DRAWN and
-             code_of[int(u)] in glyph_at and abs(w - width_of(code_of[int(u)])) > TOLERANCE]
-    if wrong:
-        u, w = wrong[0]
-        problems.append(f'StringWidth: {len(wrong)} characters, the first U+{int(u):04X}: {w:g}, '
-                        f'the AFM {width_of(code_of[int(u)])}')
-
-    # The kerning of each pair of codes that the AFM gives.
-    codes_of = {}
-    for c, glyph in glyph_at.items():
-        if c in char_of:
-            codes_of.setdefault(glyph, []).append(c)
-    pairs = {}
-    unusable = 0
-    for (left, right), value in afm._kerning.items():
-        if left not in codes_of or right not in codes_of:
-            unusable += 1
-            continue
-        for c1 in codes_of[left]:
-            for c2 in codes_of[right]:
-                pairs[(c1, c2)] = value
-    table = {(c1, c2): k for c1, c2, k in port.get('corePairs', []) if c1 in char_of and c2 in char_of}
-    kerned = {(code_of[u1], code_of[u2]): k for u1, u2, k in port.get('coreKerning', [])}
-    # StringWidth kerns no pair of a character it does not draw, as the soft
-    # hyphen, whose code WinAnsi has as a hyphen.
-    drawn_pairs = {p: v for p, v in pairs.items()
-                   if int(char_of[p[0]]) not in NOT_DRAWN and int(char_of[p[1]]) not in NOT_DRAWN}
-    for what, got, want in [('kerning table', table, pairs), ('kerning', kerned, drawn_pairs)]:
-        wrong = sorted(p for p in set(got) | set(want) if got.get(p) != want.get(p))
-        if wrong:
-            c1, c2 = wrong[0]
-            problems.append(f'{what}: {len(wrong)} pairs of codes differ, the first {c1} {c2} '
-                            f'({glyph_at.get(c1)} {glyph_at.get(c2)}): {got.get((c1, c2))}, '
-                            f'the AFM {want.get((c1, c2))}')
-    info = {'unusable pairs': unusable, 'pairs': len(afm._kerning),
-            'no glyph': sum(1 for c in char_of if c not in glyph_at)}
+        glyph_at = {c: win_ansi[c] for c in range(32, 256) if c not in NO_CHARACTER}
+    widths = {int(c): w for c, w in port['coreWidths'].items()}
+    if set(widths) != set(glyph_at):
+        problems.append(f'codes: {sorted(set(widths) ^ set(glyph_at))}')
+    # The fonts that text is drawn in have 2048 units per em, and their widths
+    # are those of the AFM, of 1000, but for rounding.
+    tolerance = TOLERANCE if symbolic else 1
+    wrong = [f'{c} ({glyph_at[c]}) {widths[c]:g}, the AFM {afm[glyph_at[c]][1]}'
+             for c in sorted(set(widths) & set(glyph_at))
+             if abs(widths[c] - afm[glyph_at[c]][1]) > tolerance]
+    if set(w.split()[0] for w in wrong) != set(str(c) for c in OTHER_WIDTHS.get(name, ())):
+        problems.append(f'widths: {len(wrong)} codes: {"; ".join(wrong)}')
+    info = {'other widths': len(wrong)}
     return [(key, problems, info)]
 
 
@@ -594,11 +542,8 @@ def main():
                     notes['fonts whose kerning PDFjet does not apply'] += 1
                 if info.get('useTypoMetrics'):
                     notes['fonts that ask for typographic metrics other than hhea'] += 1
-                if info.get('no glyph'):
-                    notes['codes of Symbol and ZapfDingbats that have no glyph'] += info['no glyph']
-                if info.get('unusable pairs'):
-                    notes['core kerning pairs of glyphs WinAnsi does not have'] += info['unusable pairs']
-                    notes['core kerning pairs'] += info['pairs']
+                if info.get('other widths'):
+                    notes['characters of the standard fonts of another width'] += info['other widths']
                 left = []
                 for problem in problems:
                     field = problem.split(':')[0]

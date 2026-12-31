@@ -13,7 +13,7 @@ import Testing
 /// which the library has.
 @Suite struct BundledFontsTests {
     private static let structs = [
-        "Arimo", "Tinos", "Cousine",
+        "Arimo", "Tinos", "Cousine", "PDFjetSymbols",
         "IBMPlexMath", "IBMPlexMono", "IBMPlexSans", "IBMPlexSansArabic", "IBMPlexSansHebrew",
         "IBMPlexSansJP", "IBMPlexSansKR", "IBMPlexSansSC", "IBMPlexSansTC", "IBMPlexSansThai",
         "IBMPlexSerif", "JetBrainsMono", "CascadiaMono", "SourceSerif4", "NotoSans",
@@ -73,7 +73,7 @@ import Testing
                 carried.insert("fonts/" + family + "/" + font)
             }
         }
-        #expect(carried.count == 109)
+        #expect(carried.count == 111)
         var named = Set<String>()
         for name in BundledFontsTests.structs {
             let found = try constants(name)
@@ -133,13 +133,13 @@ import Testing
         #expect(!onDisk.path.contains("PDFjet_PDFjetFonts"), "\(onDisk.path)")
         // With no such folder, as in an app, the bundle
         let missing = "no-such-folder/resources/fonts/"
-        // Arimo, Tinos and Cousine are in folders of their own there, each
+        // Arimo, Tinos, Cousine and PDFjetSymbols are in folders of their own there, each
         // with its license
-        for font in [Arimo.Regular, Tinos.BoldItalic, Cousine.Italic] {
+        for font in [Arimo.Regular, Tinos.BoldItalic, Cousine.Italic, PDFjetSymbols.Dingbats] {
             let url = try #require(BundledFonts.url(font, missing), "\(font)")
             #expect(url.path.hasPrefix(bundle.bundleURL.path), "\(url.path)")
             let license = url.deletingLastPathComponent().appendingPathComponent("license.txt")
-            let family = font.split(separator: "/")[1]
+            let family = (font == PDFjetSymbols.Dingbats) ? "Noto" : font.split(separator: "/")[1]
             #expect(try String(contentsOf: license, encoding: .utf8).contains("The \(family) Project Authors"))
         }
         let inBundle = try #require(BundledFonts.url(IBMPlexSans.Regular, missing))
@@ -149,7 +149,7 @@ import Testing
         // The fonts and their licenses: the European families alone,
         // without the Go port's files
         let files = try FileManager.default.subpathsOfDirectory(atPath: bundle.bundleURL.path)
-        #expect(files.filter { $0.hasSuffix(".ttf") || $0.hasSuffix(".otf") }.count == 50)
+        #expect(files.filter { $0.hasSuffix(".ttf") || $0.hasSuffix(".otf") }.count == 52)
         #expect(!files.contains { $0.contains("IBMPlexSansJP") || $0.contains("IBMPlexSansArabic") })
         #expect(!files.contains { $0.hasSuffix(".go") }, "\(files.filter { $0.hasSuffix(".go") })")
         for license in ["license.txt", "LICENSE"] {

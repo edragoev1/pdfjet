@@ -11,7 +11,8 @@ import Foundation
 /// and Cascadia Mono, from Light to Bold, as .otf, upright and
 /// italic, and Arimo, Tinos and Cousine, Regular and Bold, upright and italic,
 /// as wide as Helvetica, Times and Courier, for every European language, in
-/// Latin, Greek and Cyrillic; and, in
+/// Latin, Greek and Cyrillic, and PDFjetSymbols, the characters of Symbol and
+/// ZapfDingbats; and, in
 /// resources/fonts/world, IBM Plex Sans Arabic, Devanagari, Hebrew and Thai, Thin to
 /// Bold, and IBM Plex Sans JP, KR, SC and TC, Regular, SemiBold and Bold, as
 /// .otf. All are under the SIL Open Font License 1.1. A path to one of them,
@@ -218,8 +219,8 @@ enum BundledFonts {
             return URL(fileURLWithPath: file)
         }
         // The bundle has the files of the family folders side by side, as
-        // .process puts them, each font's name its own, and Arimo, Tinos and
-        // Cousine in folders of their own, as .copy puts them
+        // .process puts them, each font's name its own, and Arimo, Tinos,
+        // Cousine and PDFjetSymbols in folders of their own, as .copy puts them
         guard let bundle = (worldFamilyOf(name) != nil) ? worldBundle : bundle,
                 let slash = name.firstIndex(of: "/") else {
             return nil

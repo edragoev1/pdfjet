@@ -2900,12 +2900,12 @@ final public class PDF {
                 && (title == null || title.trim().isEmpty())) {
             fail(new IllegalStateException("A PDF/UA document needs a title: use setTitle."));
         }
-        // PDF/A and PDF/UA ask for every font to be embedded, which Symbol,
-        // ZapfDingbats and the deprecated CJK fonts are not: such a document was
-        // written as what it was not (review of 11 October 2026, #6).
+        // PDF/A and PDF/UA ask for every font to be embedded, which the
+        // deprecated CJK fonts are not: such a document was written as what it
+        // was not (review of 11 October 2026, #6).
         if (compliance != Compliance.PDF_1_7) {
             for (Font font : fonts) {
-                if (font.isCoreFont || font.isCJK) {
+                if (font.isCJK) {
                     fail(new IllegalStateException("The font " + font.name
                             + " is not embedded, which a document of " + compliance
                             + " needs: use a font that is, such as IBM Plex Sans."));

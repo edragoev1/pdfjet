@@ -28,8 +28,8 @@ const background = 0xf1f4f8
 // An embedded font travels with the document, so the text looks the same in
 // every viewer, every character of the font can be drawn, and the document can
 // be PDF/UA and PDF/A. Helvetica, Times and Courier are embedded too, drawn in
-// Arimo, Tinos and Cousine: see Example_05. Only Symbol and ZapfDingbats are not,
-// and PDF/UA and PDF/A do not allow them.
+// Arimo, Tinos and Cousine: see Example_05; and so are Symbol and
+// ZapfDingbats, drawn in PDFjetSymbols, which is made of glyphs of Noto fonts.
 func Example06() {
 	pdf, err := pdfjet.NewPDFFile("Example_06.pdf")
 	if err != nil {
@@ -57,9 +57,9 @@ func Example06() {
 			"fonts, Sans, Serif and Mono, with Arabic, Hebrew, Thai, Japanese, Korean and "+
 			"Chinese, in their weights.\n\n"+
 			"PDFjet embeds every font it carries, also for Helvetica, Times and Courier: they are "+
-			"drawn in Arimo, Tinos and Cousine, whose letters are as wide. Of the standard fonts of "+
-			"PDF only Symbol and ZapfDingbats are not embedded: the viewer draws them with its own "+
-			"version of the font, and PDF/UA and PDF/A do not allow them. The boxes below are the "+
+			"drawn in Arimo, Tinos and Cousine, whose letters are as wide. Symbol and "+
+			"ZapfDingbats are embedded too, drawn in PDFjetSymbols, which is made of glyphs of "+
+			"Noto fonts, with the widths of the two. The boxes below are the "+
 			"same words in five weights of IBM Plex Sans.")
 	about.SetLineSpacing(1.4)
 	about.SetLocation(50.0, 90.0)

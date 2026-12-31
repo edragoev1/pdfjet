@@ -48,8 +48,8 @@ pdf.Complete();
 ```
 
 The standard fonts Helvetica, Times and Courier are drawn in Arimo, Tinos and
-Cousine, embedded in the document. The `PDFjet.dll` of this package carries
-the three, and IBM Plex Sans and Serif and Cascadia Mono, for Latin, Greek and Cyrillic, under the SIL Open Font
+Cousine, and Symbol and ZapfDingbats in PDFjetSymbols, embedded in the
+document. The `PDFjet.dll` of this package carries the four, and IBM Plex Sans and Serif and Cascadia Mono, for Latin, Greek and Cyrillic, under the SIL Open Font
 License, with their licenses in the package: their constants, such as
 `IBMPlexSans.Regular`, work out of the box, with nothing else to download.
 The fonts of the other scripts, IBM Plex Sans JP, KR, SC and TC and IBM
@@ -62,7 +62,7 @@ The fonts make its `PDFjet.dll` larger, about 11 MB, and the package about
 14 MB, as it has one for .NET 8 and one for .NET Framework 4.8. Want a much
 smaller DLL? The `PDFjet.dll` of the
 [releases on GitHub](https://github.com/edragoev1/pdfjet/releases) is
-about 4 MB, with Arimo, Tinos and Cousine: it reads the other fonts from the folder `resources/fonts`, which its
+about 4 MB, with Arimo, Tinos, Cousine and PDFjetSymbols: it reads the other fonts from the folder `resources/fonts`, which its
 package has as files; keep that folder next to your program, or only the
 fonts you use.
 

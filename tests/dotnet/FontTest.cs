@@ -440,7 +440,7 @@ public class FontTest {
 
     // Returns the characters the ToUnicode maps of the objects give their
     // glyphs, each in hexadecimal, as 06F1.
-    private static HashSet<string> ToUnicodeValues(List<PDFobj> objects) {
+    internal static HashSet<string> ToUnicodeValues(List<PDFobj> objects) {
         HashSet<string> values = new HashSet<string>();
         Regex entry = new Regex("<[0-9A-Fa-f]{4}> <([0-9A-Fa-f]+)>");
         foreach (PDFobj obj in objects) {

@@ -9,7 +9,8 @@ using System.Globalization;
 using PDFjet.NET.CoreFonts;
 
 namespace PDFjet.NET {
-/// <summary>The metrics of the 14 standard PDF fonts.</summary>
+/// <summary>The 14 standard PDF fonts: their names, and the measures up and down of the
+/// fonts they are drawn in.</summary>
 public class CoreFont {
     /// <summary>Courier.</summary>
     public static readonly int COURIER = 1;
@@ -47,7 +48,6 @@ public class CoreFont {
     internal int bBoxURy;
     internal int underlinePosition;
     internal int underlineThickness;
-    internal int[][] metrics;           // Of Symbol and ZapfDingbats, null for the others
 
     /// <summary>Loads the metrics of the specified standard font, for example CoreFont.HELVETICA.</summary>
     public CoreFont(int coreFont) {
@@ -180,7 +180,6 @@ public class CoreFont {
             this.bBoxURy = Symbol.bBoxURy;
             this.underlinePosition = Symbol.underlinePosition;
             this.underlineThickness = Symbol.underlineThickness;
-            this.metrics = Symbol.metrics;
             break;
 
             case 14: // CoreFont.ZAPF_DINGBATS:
@@ -191,7 +190,6 @@ public class CoreFont {
             this.bBoxURy = ZapfDingbats.bBoxURy;
             this.underlinePosition = ZapfDingbats.underlinePosition;
             this.underlineThickness = ZapfDingbats.underlineThickness;
-            this.metrics = ZapfDingbats.metrics;
             break;
 
             default:

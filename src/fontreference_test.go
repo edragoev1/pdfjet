@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"runtime"
 	"strconv"
@@ -114,14 +113,8 @@ type fontReference struct {
 	BaseAnchors []map[string][]int `json:"baseAnchors"`
 	MarkToMark  map[string][2]int  `json:"markToMark"`
 
-	// A core font: the width of each code of its encoding, the kerning pairs
-	// of its table as [code1, code2, kerning], the character that each code
-	// is drawn for, and the kerning StringWidth gives each pair of those
-	// characters, as [char1, char2, kerning].
-	CoreWidths  map[string]int `json:"coreWidths,omitempty"`
-	CorePairs   [][3]int       `json:"corePairs,omitempty"`
-	CoreChars   map[string]int `json:"coreChars,omitempty"`
-	CoreKerning [][3]int       `json:"coreKerning,omitempty"`
+	// A standard font: the width of the character of each code of its encoding.
+	CoreWidths map[string]float64 `json:"coreWidths,omitempty"`
 }
 
 var fontReferenceCoreFonts = map[string]func() *corefont.CoreFont{
@@ -231,55 +224,34 @@ func fontReferenceByGlyph(anchors map[int][]int) map[string][]int {
 	return byGlyph
 }
 
+// fontReferenceOfCoreFont says what a standard font is drawn with: the measures
+// up and down of the font, and the width of the character of each code.
 func fontReferenceOfCoreFont(ref *fontReference, font *Font) {
-	ref.Name = font.name
-	ref.UnitsPerEm = font.unitsPerEm
-	ref.BBox = [4]int{int(font.bBoxLLx), int(font.bBoxLLy), int(font.bBoxURx), int(font.bBoxURy)}
+	ref.Name = font.coreName
 	ref.Ascent = int(font.fontAscent)
 	ref.Descent = int(font.fontDescent)
 	ref.UnderlinePosition = int(font.fontUnderlinePosition)
 	ref.UnderlineThickness = int(font.fontUnderlineThickness)
-	ref.FirstChar = int(font.firstChar)
-	ref.LastChar = int(font.lastChar)
-	ref.CoreWidths = map[string]int{}
-	for i, row := range font.metrics {
-		if row[0] != i+32 {
-			panic(fmt.Sprintf("the metrics of code %d are in row %d", row[0], i))
-		}
-		ref.CoreWidths[strconv.Itoa(row[0])] = row[1]
-		for j := 2; j+1 < len(row); j += 2 {
-			ref.CorePairs = append(ref.CorePairs, [3]int{row[0], row[j], row[j+1]})
-		}
-	}
-	// The character each code is drawn for: the one coreFontCode gives the
-	// code, and for the space U+0020, not the characters drawn as a space.
-	ref.CoreChars = map[string]int{}
-	var chars []rune
-	for c := rune(0x20); c <= 0xFFFF; c++ {
-		code := font.coreFontCode(c)
-		if code == 32 && c != 32 {
-			continue
-		}
-		if _, ok := ref.CoreChars[strconv.Itoa(code)]; ok {
-			panic(fmt.Sprintf("two characters have the code %d", code))
-		}
-		ref.CoreChars[strconv.Itoa(code)] = int(c)
-		chars = append(chars, c)
-	}
-	ref.Advances = [][3]float64{}
-	for _, c := range chars {
-		width := float64(font.StringWidth(1000, string(c)))
-		ref.Advances = append(ref.Advances, [3]float64{float64(c), float64(c), width})
-	}
-	font.SetKernPairs(true)
-	for _, c1 := range chars {
-		w1 := font.StringWidth(1000, string(c1))
-		for _, c2 := range chars {
-			pair := font.StringWidth(1000, string([]rune{c1, c2}))
-			if kerning := pair - w1 - font.StringWidth(1000, string(c2)); kerning != 0 {
-				ref.CoreKerning = append(ref.CoreKerning, [3]int{int(c1), int(c2), int(math.Round(float64(kerning)))})
+	// The characters of the codes 80 to 9F of WinAnsiEncoding
+	winAnsi := []rune("€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ")
+	ref.CoreWidths = map[string]float64{}
+	for code := rune(0x20); code <= 0xFF; code++ {
+		c := code
+		if font.codes == nil {
+			// The characters of WinAnsiEncoding, but for those not drawn and
+			// the codes that have none
+			if code >= 0x80 && code < 0xA0 {
+				c = winAnsi[code-0x80]
 			}
+			if isControl(c) || isIgnorable(c) || c == ' ' && code != 0x20 {
+				continue
+			}
+		} else if code != 0x20 && font.charOf(c) == ' ' {
+			continue // A code of no character
 		}
+		if !font.hasGlyph(c) {
+			panic(fmt.Sprintf("no glyph for the code %d", code))
+		}
+		ref.CoreWidths[strconv.Itoa(int(code))] = float64(font.StringWidth(1000, string(c)))
 	}
-	font.SetKernPairs(false)
 }

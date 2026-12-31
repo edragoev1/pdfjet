@@ -92,20 +92,21 @@ type Font struct {
 	ligatureTables *ligatures
 	ligaturesOn    bool
 	cff            bool
-	metrics        [][]int // Only used for core fonts.
 	// checksum tells the font program this font was read from apart from
 	// every other, so that a PDF embeds each one once.
 	checksum uint64
 
 	// Don't change the following default values!
-	size       float32
-	isCoreFont bool // Symbol or ZapfDingbats, which are not embedded
-	isCJK      bool
-	kernPairs  bool
+	size      float32
+	isCJK     bool
+	kernPairs bool
 
 	// coreName is the name of the standard font, such as Helvetica, that this
 	// font of its widths was asked for by, or "", see coreFontFiles.
 	coreName string
+	// codes are the characters of the codes of Symbol or ZapfDingbats, from the
+	// space on, or nil for any other font, see textOf of corefontfiles.go.
+	codes []rune
 
 	ascent             float32
 	descent            float32
@@ -125,7 +126,9 @@ const (
 // letters are as wide, embedded as a subset of the glyphs the document draws,
 // so that the document looks the same everywhere and can be PDF/A or PDF/UA.
 // PDFjet carries the three: new programs can name them, as Arimo.Regular of
-// NewFontFromFile. Symbol and ZapfDingbats are not embedded.
+// NewFontFromFile. Symbol and ZapfDingbats are drawn in the fonts of
+// PDFjetSymbols, embedded too, which have their characters, as wide: a text is
+// written in the codes of the two, "a" for α in Symbol, or in the characters.
 //
 // Examples:
 //
@@ -136,50 +139,7 @@ const (
 //	  - pdf: the PDF to add this font to.
 //	  - coreFont: the core font, for example corefont.Helvetica().
 func NewCoreFont(pdf *PDF, coreFont *corefont.CoreFont) *Font {
-	if file, ok := coreFontFiles[coreFont.Name]; ok {
-		return newEmbeddedCoreFont(pdf, coreFont, file)
-	}
-	font := newSymbolFont(coreFont)
-	font.pdf = pdf
-
-	pdf.newObj()
-	pdf.appendString("<<\n")
-	pdf.appendString("/Type /Font\n")
-	pdf.appendString("/Subtype /Type1\n")
-	pdf.appendString("/BaseFont /")
-	pdf.appendString(font.name)
-	pdf.appendString("\n")
-	pdf.appendString(">>\n")
-	pdf.endObj()
-
-	font.objNumber = pdf.getObjNumber()
-	pdf.fonts = append(pdf.fonts, font)
-
-	return font
-}
-
-// newSymbolFont creates the font Symbol or ZapfDingbats, not added to a PDF,
-// for PDFobj.AddCoreFontResource, and the font NewCoreFont adds.
-func newSymbolFont(coreFont *corefont.CoreFont) *Font {
-	font := new(Font)
-	font.isCoreFont = true
-	font.name = coreFont.Name
-	font.size = defaultFontSize
-	font.unitsPerEm = 1000
-	font.verticalUnits = 1000
-	font.firstChar = 32
-	font.lastChar = 255
-	font.bBoxLLx = coreFont.BBoxLLx
-	font.bBoxLLy = coreFont.BBoxLLy
-	font.bBoxURx = coreFont.BBoxURx
-	font.bBoxURy = coreFont.BBoxURy
-	font.metrics = coreFont.Metrics
-	font.fontUnderlinePosition = coreFont.UnderlinePosition
-	font.fontUnderlineThickness = coreFont.UnderlineThickness
-	font.fontAscent = coreFont.BBoxURy
-	font.fontDescent = coreFont.BBoxLLy
-	font.SetSize(font.size)
-	return font
+	return newEmbeddedCoreFont(pdf, coreFont)
 }
 
 // NewCJKFont is the constructor for CJK - Chinese, Japanese and Korean fonts.
@@ -368,7 +328,7 @@ func NewFontFromBytes(pdf *PDF, fontFile []byte) *Font {
 
 // shapingFile returns the bytes of the font file, for a shaper: those it
 // was loaded from, the TrueType font it keeps, or the file of its path read
-// again; nil for a font loaded from a reader, a core font or a CJK font.
+// again; nil for a font loaded from a reader or a CJK font.
 func (font *Font) shapingFile() ([]byte, error) {
 	if font.fontFile == nil {
 		if font.program != nil && !font.program.cff {
@@ -569,14 +529,14 @@ func (font *Font) SetLigatures(ligatures bool) *Font {
 // ligates returns true if the font is an embedded font whose ligatures are
 // on and that has ligatures, from its GSUB table.
 func (font *Font) ligates() bool {
-	return font.ligaturesOn && font.ligatureTables != nil && !font.isCoreFont && !font.isCJK &&
+	return font.ligaturesOn && font.ligatureTables != nil && !font.isCJK &&
 		len(font.ligatureTables.read().lookups) > 0
 }
 
 // kerns returns true if the font is an embedded font whose kerning is on and
 // that has pairs to kern with, from its GPOS table.
 func (font *Font) kerns() bool {
-	return font.kernPairs && font.kernTables != nil && !font.isCoreFont && !font.isCJK
+	return font.kernPairs && font.kernTables != nil && !font.isCJK
 }
 
 // glyphKerning returns how far the second glyph moves after the first, in font
@@ -633,7 +593,7 @@ type textRun struct {
 // TextBlock measured the whole line again for each word with them, five times
 // the time of a text block without (11 December 2026).
 func (font *Font) measuresByRuns() bool {
-	if font.isCoreFont || font.isCJK {
+	if font.isCJK {
 		return false
 	}
 	if !font.ligates() {
@@ -645,6 +605,7 @@ func (font *Font) measuresByRuns() bool {
 
 // run returns the run of the text, what StringWidth sums of it.
 func (font *Font) run(text string) textRun {
+	text = font.charsOf(text)
 	if glyphs, ok := font.ligatedText(text); ok {
 		return font.ligatedRun(glyphs)
 	}
@@ -788,7 +749,7 @@ func (font *Font) GetUnderlinePosition(fontSize float32) float32 {
 // count UTF-16 chars, where a character outside the Basic Multilingual Plane
 // is two.
 func (font *Font) GetFitChars(text string, width float32) int {
-	runes := []rune(text)
+	runes := []rune(font.charsOf(text))
 	// Text of no size has no width, and all of it fits in any width.
 	if font.size <= 0 {
 		if width < 0 {
@@ -826,10 +787,6 @@ func (font *Font) GetFitChars(text string, width float32) int {
 			i++
 		}
 		return i
-	}
-
-	if font.isCoreFont {
-		return font.getCoreFontFitChars(text, width)
 	}
 
 	if glyphs, ok := font.ligatedRunes(runes); ok {
@@ -882,33 +839,12 @@ func (font *Font) wider(units int, width float32) bool {
 	return float32(float32(units)*font.size)/float32(font.unitsPerEm) > width
 }
 
-func (font *Font) getCoreFontFitChars(text string, width float32) int {
-	units := 0
-	runes := []rune(text)
-	for i, c := range runes {
-		units += font.metrics[font.coreFontCode(c)-32][1]
-		if font.wider(units, width) {
-			return i
-		}
-	}
-	return len(runes)
-}
-
 // isNotDrawn returns true for a character a CJK font, which is not embedded,
 // does not draw or measure: the marks of direction, the joiners, the byte order mark and those isIgnorable returns
 // true for, the soft hyphen among them. A CJK font drew each 1 em wide
 // (review of 12 October 2026, R20).
 func isNotDrawn(c rune) bool {
 	return isIgnorable(c) || isJoinerOrRLM(c) || c == 0xFEFF
-}
-
-// coreFontCode returns the code of the character in Symbol or ZapfDingbats,
-// the character itself. A character past the codes is drawn as a space.
-func (font *Font) coreFontCode(cp rune) int {
-	if cp < 32 || cp > 255 {
-		return 32
-	}
-	return int(cp)
 }
 
 // StringWidth returns the width of the specified string when drawn on the
@@ -918,6 +854,7 @@ func (font *Font) StringWidth(fontSize float32, str string) float32 {
 	if str == "" {
 		return width
 	}
+	str = font.charsOf(str)
 
 	if font.isCJK {
 		// Every glyph of a CJK font is as wide as the font size, and the
@@ -931,12 +868,7 @@ func (font *Font) StringWidth(fontSize float32, str string) float32 {
 		return float32(float32(drawn) * fontSize)
 	}
 
-	if font.isCoreFont {
-		runes := []rune(str)
-		for _, cp := range runes {
-			width += float32(font.metrics[font.coreFontCode(cp)-32][1])
-		}
-	} else if glyphs, ok := font.ligatedText(str); ok {
+	if glyphs, ok := font.ligatedText(str); ok {
 		width = float32(font.ligatedAdvance(glyphs))
 	} else {
 		for _, c1 := range str {
@@ -995,14 +927,11 @@ func (font *Font) glyphAdvance(gid int) int {
 // hasGlyph returns true if the font has a glyph for the character, so that it
 // is not drawn with .notdef and the fallback font is not needed for it. A
 // character past the end of the glyph table of the font, like an emoji, has
-// none. A control character is drawn as a space, and a core font has the
-// characters of its encoding.
+// none. A control character is drawn as a space.
 func (font *Font) hasGlyph(c rune) bool {
+	c = font.charOf(c)
 	if isControl(c) {
 		c = 0x20
-	}
-	if font.isCoreFont {
-		return c == 32 || font.coreFontCode(c) != 32
 	}
 	return !font.isCJK && !font.lacks(c)
 }

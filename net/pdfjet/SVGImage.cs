@@ -1477,7 +1477,7 @@ public partial class SVGImage : IDrawable {
     // it.
     private void DrawText(SVGText text, List<SVGPath> clips, Page page) {
         foreach (SVGText.Run run in text.runs) {
-            if (SVGText.Text(run).Length == 0 || !(run.fontSize > 0f)) {
+            if (run.text.Length == 0 || !(run.fontSize > 0f)) {
                 continue;
             }
             DrawLines(text, run, SVGText.UNDERLINE | SVGText.OVERLINE, clips, page);

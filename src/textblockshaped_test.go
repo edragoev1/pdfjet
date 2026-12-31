@@ -16,8 +16,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/edragoev1/pdfjet/v9/src/alignment"
+	"github.com/edragoev1/pdfjet/v9/src/cjkfont"
 	"github.com/edragoev1/pdfjet/v9/src/compliance"
-	"github.com/edragoev1/pdfjet/v9/src/corefont"
 	"github.com/edragoev1/pdfjet/v9/src/letter"
 )
 
@@ -484,15 +484,15 @@ func TestShapedTextIsShapedAgainInAnotherFont(t *testing.T) {
 	}
 }
 
-// A fallback font the text engine cannot read, as a core font, is left out
-// of the shaping: Hindi with a Latin core fallback is drawn
+// A fallback font the text engine cannot read, as a CJK font, is left out
+// of the shaping: Hindi with such a fallback is drawn
 func TestAFallbackFontWithoutAFileIsLeftOut(t *testing.T) {
 	doc := testNewDoc()
 	font := NewFontFromFile(doc.pdf, testRepoPath(t, testComplexDevanagari))
 	shaper := &testCountingShaper{testLetterShaper: testLetterShaper{font}}
 	page := NewPage(doc.pdf, letter.Portrait())
 	block := NewTextBlock(font, "कख").SetShaper(shaper)
-	block.SetFallbackFont(NewCoreFont(doc.pdf, corefont.Symbol()))
+	block.SetFallbackFont(NewCJKFont(doc.pdf, cjkfont.AdobeMingStdLight))
 	block.SetWidth(200)
 	block.DrawOn(page)
 	if len(shaper.files) != 1 || strings.Count(testContent(page), " cm /Fm") != 2 {

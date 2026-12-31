@@ -237,10 +237,10 @@ public class MisuseTest {
         MemoryStream stream = new MemoryStream();
         PDF pdf = new PDF(stream);
         Font font = new Font(pdf, TestSupport.Open("fonts/IBMPlexSans/IBMPlexSans-Regular.otf"));
-        Font core = new Font(pdf, CoreFont.SYMBOL);
+        Font cjk = new Font(pdf, CJKFont.ADOBE_MING_STD_LIGHT);
         Stamp stamp = new Stamp(pdf).SetSize(100f, 50f);
-        Assert.Equal("A stamp draws text with an embedded font, not a core or CJK font.",
-                Assert.Throws<ArgumentException>(() => stamp.DrawText(core, 12f, 5f, 20f, "Paid")).Message);
+        Assert.Equal("A stamp draws text with an embedded font, not a CJK font.",
+                Assert.Throws<ArgumentException>(() => stamp.DrawText(cjk, 12f, 5f, 20f, "Paid")).Message);
         stamp.DrawText(font, 12f, 5f, 20f, "Paid");
         stamp.Complete();
         string raw = TestSupport.Latin1(stream.ToArray());

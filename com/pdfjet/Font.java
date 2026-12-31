@@ -130,8 +130,6 @@ final public class Font {
     boolean ligaturesOn = false;
     /** True if the glyph outlines are in CFF format. */
     protected boolean cff;
-    /** The character metrics of a core font. */
-    protected int[][] metrics; // Only used for core fonts.
     /**
      * A number that tells the font program this font was read from apart from
      * every other, so that a PDF embeds each one once.
@@ -141,8 +139,6 @@ final public class Font {
     // Don't change the following default values!
     /** The font size. */
     protected float size = 12.0f;
-    /** True if this is Symbol or ZapfDingbats, which are not embedded. */
-    protected boolean isCoreFont = false;
     /** True if this is a Chinese, Japanese or Korean font. */
     protected boolean isCJK = false;
     /** True if kerning pairs are applied. */
@@ -150,6 +146,9 @@ final public class Font {
     // The name of the standard font, such as Helvetica, that this font of its
     // widths was asked for by, or null, see CoreFontFiles.
     String coreName;
+    // The characters of the codes of Symbol or ZapfDingbats, from the space on,
+    // or null for any other font, see charOf.
+    private String codes;
 
     // These attributes depend on the font size.
     /** The ascent at the current font size. */
@@ -172,7 +171,9 @@ final public class Font {
      * draws, so that the document looks the same everywhere and can be PDF/A or
      * PDF/UA. PDFjet carries the three: new programs can name them, as
      * Arimo.Regular of the constructor that takes a font path. Symbol and
-     * ZapfDingbats are not embedded.
+     * ZapfDingbats are drawn in the fonts of PDFjetSymbols, embedded too, which
+     * have their characters, as wide: a text is written in the codes of the two,
+     * "a" for &alpha; in Symbol, or in the characters.
      * </p>
      *
      * <pre>
@@ -190,42 +191,19 @@ final public class Font {
      */
     public Font(PDF pdf, int coreFont) throws Exception {
         this.pdf = pdf;
-        CoreFont metrics = new CoreFont(coreFont);
-        String file = CoreFontFiles.of(metrics);
-        if (file != null) {
-            Font same = CoreFontFiles.find(pdf.fonts, metrics);
-            if (same != null) {
-                share(same);
-                pdf.fonts.add(this);
-            } else {
-                try (InputStream stream = CoreFontFiles.open(metrics, file)) {
-                    OpenTypeFont.register(pdf, this, stream);
-                }
-                this.fontPath = file;
+        CoreFont standard = new CoreFont(coreFont);
+        String file = CoreFontFiles.of(standard);
+        Font same = CoreFontFiles.find(pdf.fonts, standard);
+        if (same != null) {
+            share(same);
+            pdf.fonts.add(this);
+        } else {
+            try (InputStream stream = CoreFontFiles.open(standard, file)) {
+                OpenTypeFont.register(pdf, this, stream);
             }
-            setCoreFont(metrics);
-            return;
+            this.fontPath = file;
         }
-        setSymbolFont(metrics);
-
-        pdf.newObj();
-        pdf.append("<<\n");
-        pdf.append("/Type /Font\n");
-        pdf.append("/Subtype /Type1\n");
-        pdf.append("/BaseFont /");
-        pdf.append(this.name);
-        pdf.append('\n');
-        pdf.append(">>\n");
-        pdf.endObj();
-        objNumber = pdf.getObjNumber();
-
-        pdf.fonts.add(this);
-    }
-
-    // Creates the font Symbol or ZapfDingbats, not added to a PDF, for
-    // PDFobj.addResource.
-    Font(CoreFont coreFont) {
-        setSymbolFont(coreFont);
+        setCoreFont(standard);
     }
 
     // Creates the font of the file for the standard font, and adds it to the
@@ -245,21 +223,6 @@ final public class Font {
             this.fontPath = file;
         }
         setCoreFont(coreFont);
-    }
-
-    private void setSymbolFont(CoreFont font) {
-        this.isCoreFont = true;
-        this.name = font.name;
-        this.bBoxLLx = font.bBoxLLx;
-        this.bBoxLLy = font.bBoxLLy;
-        this.bBoxURx = font.bBoxURx;
-        this.bBoxURy = font.bBoxURy;
-        this.metrics = font.metrics;
-        this.fontUnderlinePosition = font.underlinePosition;
-        this.fontUnderlineThickness = font.underlineThickness;
-        this.fontAscent = font.bBoxURy;
-        this.fontDescent = font.bBoxLLy;
-        setSize(size);
     }
 
     // Shares what was read from the file and the font object of the PDF with
@@ -305,6 +268,7 @@ final public class Font {
     // it stay where they were.
     private void setCoreFont(CoreFont font) {
         this.coreName = font.name;
+        this.codes = CoreFontFiles.codesOf(font);
         this.verticalUnits = 1000;
         this.fontAscent = font.bBoxURy;
         this.fontDescent = font.bBoxLLy;
@@ -527,7 +491,7 @@ final public class Font {
 
     // The bytes of the font file, for a shaper: those it was loaded from,
     // the TrueType font it keeps, or the file of its path read again; null for
-    // a font loaded from a stream, a core font or a CJK font.
+    // a font loaded from a stream or a CJK font.
     byte[] fontFile() throws Exception {
         if (fontFile == null) {
             if (program != null && !program.cff) {
@@ -714,7 +678,7 @@ final public class Font {
     // Returns true if the font is an embedded font whose ligatures are on and
     // that has ligatures, from its GSUB table.
     boolean ligates() {
-        return ligaturesOn && ligatureTables != null && !isCoreFont && !isCJK
+        return ligaturesOn && ligatureTables != null && !isCJK
                 && !ligatureTables.read().lookups.isEmpty();
     }
 
@@ -746,7 +710,7 @@ final public class Font {
     // Returns true if the font is an embedded font whose kerning is on and
     // that has pairs to kern with, from its GPOS table.
     boolean kerns() {
-        return kernPairs && kernTables != null && !isCoreFont && !isCJK;
+        return kernPairs && kernTables != null && !isCJK;
     }
 
     // Returns how far the second glyph moves after the first, in font units,
@@ -813,7 +777,7 @@ final public class Font {
     // TextBlock measured the whole line again for each word with them, five
     // times the time of a text block without (11 December 2026).
     boolean measuresByRuns() {
-        if (isCoreFont || isCJK) {
+        if (isCJK) {
             return false;
         }
         if (!ligates()) {
@@ -824,6 +788,7 @@ final public class Font {
 
     // Returns the run of the text, what stringWidth sums of it.
     Run run(String text) {
+        text = charsOf(text);
         List<Ligatures.Glyph> glyphs = ligatedText(text);
         if (glyphs != null) {
             return ligatedRun(glyphs);
@@ -1063,13 +1028,8 @@ final public class Font {
             return str.codePoints().filter(cp -> !isNotDrawn(cp)).count() * fontSize;
         }
 
-        if (isCoreFont) {
-            for (int i = 0; i < str.length(); ) {
-                int cp = str.codePointAt(i);
-                width += metrics[coreFontCode(cp) - 32][1];
-                i += Character.charCount(cp);
-            }
-        } else if ((glyphs = ligatedText(str)) != null) {
+        str = charsOf(str);
+        if ((glyphs = ligatedText(str)) != null) {
             width = ligatedAdvance(glyphs);
         } else {
             for (int i = 0; i < str.length(); ) {
@@ -1128,14 +1088,11 @@ final public class Font {
     // Returns true if the font has a glyph for the character, so that it is
     // not drawn with .notdef and the fallback font is not needed for it. A
     // character past the end of the glyph table of the font, like an emoji,
-    // has none. A control character is drawn as a space, and a core font has
-    // the characters of its encoding.
+    // has none. A control character is drawn as a space.
     boolean hasGlyph(int cp) {
+        cp = charOf(cp);
         if (isControl(cp)) {
             cp = 0x20;
-        }
-        if (isCoreFont) {
-            return cp == 32 || coreFontCode(cp) != 32;
         }
         return !isCJK && !lacks(cp);
     }
@@ -1339,9 +1296,7 @@ final public class Font {
             return i;
         }
 
-        if (isCoreFont) {
-            return getCoreFontFitChars(str, width);
-        }
+        str = charsOf(str);
 
         List<Ligatures.Glyph> glyphs = ligatedText(str);
         if (glyphs != null) {
@@ -1397,19 +1352,6 @@ final public class Font {
         return (float) units * size / unitsPerEm > width;
     }
 
-    private int getCoreFontFitChars(String str, float width) {
-        long units = 0;
-        for (int i = 0; i < str.length(); ) {
-            int cp = str.codePointAt(i);
-            units += metrics[coreFontCode(cp) - 32][1];
-            if (wider(units, width)) {
-                return i;
-            }
-            i += Character.charCount(cp);
-        }
-        return str.length();
-    }
-
     // Returns true for a character a CJK font, which is not embedded, does not
     // draw or measure: the marks of direction,
     // the joiners, the byte order mark and those isIgnorable returns true for, the
@@ -1419,10 +1361,25 @@ final public class Font {
         return isIgnorable(cp) || isJoinerOrRLM(cp) || cp == 0xFEFF;
     }
 
-    // Returns the code of the character in Symbol or ZapfDingbats, the
-    // character itself. A character past the codes is drawn as a space.
-    int coreFontCode(int cp) {
-        return (cp < 32 || cp > 255) ? 32 : cp;
+    // Returns the character the font draws for the character of a text: of Symbol
+    // and ZapfDingbats, whose text is written in their codes, "a" for α, that of
+    // the code, and any other character as it is.
+    int charOf(int cp) {
+        return (codes != null && cp >= 32 && cp <= 255) ? codes.charAt(cp - 32) : cp;
+    }
+
+    // Returns the characters the font draws for the text, see charOf, each at the
+    // place of its own. A text is given to it once: a character it returns, as
+    // × of Symbol, can be a code too.
+    String charsOf(String str) {
+        if (codes == null) {
+            return str;
+        }
+        StringBuilder sb = new StringBuilder(str);
+        for (int i = 0; i < sb.length(); i++) {
+            sb.setCharAt(i, (char) charOf(sb.charAt(i)));
+        }
+        return sb.toString();
     }
 
     /**

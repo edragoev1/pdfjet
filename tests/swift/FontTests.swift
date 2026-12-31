@@ -417,7 +417,7 @@ import Testing
 
     // Returns the characters the ToUnicode maps of the objects give their
     // glyphs, each in hexadecimal, as 06F1.
-    private func toUnicodeValues(_ objects: [PDFobj]) throws -> Set<String> {
+    func toUnicodeValues(_ objects: [PDFobj]) throws -> Set<String> {
         var values = Set<String>()
         let entry = try NSRegularExpression(pattern: "<[0-9A-Fa-f]{4}> <([0-9A-Fa-f]+)>")
         for obj in objects {

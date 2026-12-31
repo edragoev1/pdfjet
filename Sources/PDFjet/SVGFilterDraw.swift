@@ -491,7 +491,7 @@ extension SVGImage {
             width = 0.0
             var corners = [PathOp]()
             for run in text.runs {
-                guard let font = run.font, !run.drawn().isEmpty, run.fontSize > 0.0 else {
+                guard let font = run.font, !run.text.isEmpty, run.fontSize > 0.0 else {
                     continue
                 }
                 for (x, y) in run.corners(font.getAscent(run.fontSize), font.getDescent(run.fontSize)) {

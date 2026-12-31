@@ -215,7 +215,7 @@ class SVGText implements Cloneable {
         // before the start of the path or past its end is not drawn.
         private void placeLetters() {
             letters = new ArrayList<SVGCurve.Letter>();
-            List<String> clusters = SVGCurve.clusters(drawn());
+            List<String> clusters = SVGCurve.clusters(text);
             double along = (double) px;
             double turnCos = 1.0;
             double turnSin = 0.0;
@@ -265,10 +265,10 @@ class SVGText implements Cloneable {
         // Returns the width of the run, with the spacing of its characters.
         private float measured() {
             if (!isSpaced()) {
-                return font.stringWidth(fontSize, drawn());
+                return font.stringWidth(fontSize, text);
             }
             double width = 0.0;
-            List<String> clusters = SVGCurve.clusters(drawn());
+            List<String> clusters = SVGCurve.clusters(text);
             for (int i = 0; i < clusters.size(); i++) {
                 width += spaced(clusters, i);
             }
@@ -303,13 +303,6 @@ class SVGText implements Cloneable {
             default:
                 return 0f;
             }
-        }
-
-        // Returns the characters of the run as its font draws them: a core font,
-        // which has no minus sign, draws the hyphen-minus for it, as the numbers of
-        // a chart are written with it.
-        String drawn() {
-            return font.isCoreFont ? text.replace('\u2212', '-') : text;
         }
 
         // Returns a line of the text-decoration of the run, one of the kinds, as a
@@ -734,7 +727,7 @@ class SVGText implements Cloneable {
                 }
                 length += (double) run.width;
                 if (!fitted) {
-                    count += SVGCurve.clusters(run.drawn()).size();
+                    count += SVGCurve.clusters(run.text).size();
                 }
                 drawn = true;
                 last = k;
@@ -897,7 +890,7 @@ class SVGText implements Cloneable {
         float x1 = 0f;
         float y1 = 0f;
         for (Run run : runs) {
-            if (run.drawn().isEmpty() || !(run.fontSize > 0f)) {
+            if (run.text.isEmpty() || !(run.fontSize > 0f)) {
                 continue;
             }
             for (float[] corner : run.corners(run.font.getAscent(run.fontSize), run.font.getDescent(run.fontSize))) {

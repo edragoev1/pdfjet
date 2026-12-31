@@ -33,8 +33,8 @@ import java.util.*;
  * What it costs: a stamp draws with the methods of this class -- moveTo,
  * lineTo, curveTo, drawRect, fillRect and drawText -- and holds no drawable
  * of its own, so it has no images, no annotations, no tables and no barcodes.
- * Its text needs a font that is embedded in the document: a core font and a
- * CJK font are refused, since a stamp has no map from their characters to
+ * Its text needs a font that is embedded in the document: a CJK font
+ * is refused, since a stamp has no map from their characters to
  * their glyphs. It has to be completed before it is drawn, and completed
  * once. On fewer than four pages it is the larger of the two, since its
  * XObject costs about 300 bytes of its own.
@@ -450,8 +450,8 @@ public class Stamp implements Drawable {
         if (font == null || text == null) {
             pdf.fail(new IllegalArgumentException("Stamp text needs a font and a text."));
         }
-        if (font.isCoreFont || font.isCJK) {
-            pdf.fail(new IllegalArgumentException("A stamp draws text with an embedded font, not a core or CJK font."));
+        if (font.isCJK) {
+            pdf.fail(new IllegalArgumentException("A stamp draws text with an embedded font, not a CJK font."));
         }
         addFont(font);
         append("BT\n");
@@ -687,6 +687,7 @@ public class Stamp implements Drawable {
      * @param str  the text to render
      */
     private void drawText(Font font, String str) {
+        str = font.charsOf(str);
         final int length = str.length();            // number of UTF‑16 code units
         int i = 0;
         while (i < length) {

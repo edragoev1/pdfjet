@@ -1682,7 +1682,7 @@ public class SVGImage implements Drawable {
     // letters when they are placed one by one.
     List<SVGText.Piece> textPieces(SVGText text, SVGText.Run run, Page page) {
         if (run.letters == null) {
-            return Collections.singletonList(new SVGText.Piece(run.drawn(),
+            return Collections.singletonList(new SVGText.Piece(run.text,
                     textMatrix(text.matrix, (double) run.px, (double) run.py, page)));
         }
         List<SVGText.Piece> pieces = new ArrayList<SVGText.Piece>(run.letters.size());
@@ -1734,7 +1734,7 @@ public class SVGImage implements Drawable {
         double[] m = text.matrix;
         double scale = Math.sqrt(Math.abs(m[0]*m[3] - m[1]*m[2]));
         for (SVGText.Run run : text.runs) {
-            if (run.drawn().isEmpty() || !(run.fontSize > 0f)) {
+            if (run.text.isEmpty() || !(run.fontSize > 0f)) {
                 continue;
             }
             drawLines(text, run, SVGText.UNDERLINE | SVGText.OVERLINE, clips, page);

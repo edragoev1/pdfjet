@@ -56,6 +56,7 @@ let package = Package(
                 .copy("Arimo"),
                 .copy("Tinos"),
                 .copy("Cousine"),
+                .copy("PDFjetSymbols"),
             ]
         ),
         .target(

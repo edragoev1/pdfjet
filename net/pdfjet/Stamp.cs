@@ -35,8 +35,8 @@ namespace PDFjet.NET {
 /// What it costs: a stamp draws with the methods of this class -- MoveTo,
 /// LineTo, CurveTo, DrawRect, FillRect and DrawText -- and holds no
 /// drawable of its own, so it has no images, no annotations, no tables and no
-/// barcodes. Its text needs a font that is embedded in the document: a core
-/// font and a CJK font are refused, since a stamp has no map from their
+/// barcodes. Its text needs a font that is embedded in the document: a CJK
+/// font is refused, since a stamp has no map from their
 /// characters to their glyphs. It has to be completed before it is drawn, and
 /// completed once. On fewer than four pages it is the larger of the two, since
 /// its XObject costs about 300 bytes of its own.
@@ -329,8 +329,8 @@ public class Stamp : IDrawable {
         if (font == null || text == null) {
             pdf.Fail(new ArgumentException("Stamp text needs a font and a text."));
         }
-        if (font.isCoreFont || font.isCJK) {
-            pdf.Fail(new ArgumentException("A stamp draws text with an embedded font, not a core or CJK font."));
+        if (font.isCJK) {
+            pdf.Fail(new ArgumentException("A stamp draws text with an embedded font, not a CJK font."));
         }
         AddFont(font);
         Append("BT\n");
@@ -536,6 +536,7 @@ public class Stamp : IDrawable {
     }
 
     private void DrawText(Font font, string str) {
+        str = font.CharsOf(str);
         int i = 0;
         while (i < str.Length) {
             // A lone surrogate is a character the font does not have, as in

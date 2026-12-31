@@ -46,7 +46,7 @@ same output come in four languages, and none of them needs a third-party library
 >
 > From 9.1.7 the jar of Maven Central, the package of NuGet, a Go program
 > and the Swift product carry IBM Plex Sans and Serif, Cascadia Mono, and
-> Arimo, Tinos and Cousine for Helvetica, Times and Courier,
+> Arimo, Tinos, Cousine and PDFjetSymbols for the 14 standard fonts,
 > embedded in the documents that use them: the jar is about 7.5 MB. The add-on
 > carries IBM Plex Sans JP, KR, SC and TC and IBM Plex Sans Arabic, Hebrew
 > and Thai, about 41 MB. Without it, a constant such as
@@ -59,7 +59,7 @@ same output come in four languages, and none of them needs a third-party library
 >
 > **Want a much smaller jar? Take PDFjet.jar from the
 > [releases on GitHub](https://github.com/edragoev1/pdfjet/releases): it is
-> 3.4 MB, with Arimo, Tinos and Cousine inside.** Its package has all the fonts as files, in `resources/fonts`,
+> 3.4 MB, with the fonts of the 14 standard fonts inside.** Its package has all the fonts as files, in `resources/fonts`,
 > those of the add-on in `resources/fonts/world`, which PDFjet reads from
 > there with the same code; keep that folder next to your program, or only
 > the fonts you use.
@@ -170,8 +170,8 @@ code runs with all three.
 Each writes a document of PDF/A-3a and PDF/UA-1, archival and accessible,
 with two lines after the PDF is made: its compliance and its title. Write
 every document people read, keep or send that way, e-invoices included;
-leave the compliance out only for a document that must be encrypted or use
-Symbol or ZapfDingbats, which PDF/A forbids.
+leave the compliance out only for a document that must be encrypted, which
+PDF/A forbids.
 
 <details open>
 <summary><b>Java</b></summary>
@@ -211,7 +211,7 @@ implementation("com.pdfjet:pdfjet-fonts-world:9.2.7")
 ```
 
 From 9.1.7 the jar of Maven Central carries IBM Plex Sans and Serif, Cascadia
-Mono, Arimo, Tinos and Cousine, so their constants in `com.pdfjet.fonts`, such as
+Mono, Arimo, Tinos, Cousine and PDFjetSymbols, so their constants in `com.pdfjet.fonts`, such as
 `IBMPlexSans.Regular`, work with nothing else to download; that jar is
 about 7.5 MB. `pdfjet-fonts-world`, about 41 MB, has IBM Plex Sans JP, KR, SC
 and TC and IBM Plex Sans Arabic, Devanagari, Hebrew and Thai, which PDFjet finds on the
@@ -219,7 +219,7 @@ classpath; without it, `IBMPlexSansJP`, `IBMPlexSansArabic` and the others
 throw an error that names it. The `PDFjet.jar` of the
 [releases on GitHub](https://github.com/edragoev1/pdfjet/releases), and the
 one `./build-java.sh` builds from this repository, is 3.4 MB: it has Arimo,
-Tinos and Cousine, for Helvetica, Times and Courier, and reads the other
+Tinos, Cousine and PDFjetSymbols, for the 14 standard fonts, and reads the other
 fonts from the folder `resources/fonts`, which its package has.
 
 ```java
@@ -267,13 +267,13 @@ dotnet add package PDFjet.Fonts.World
 ```
 
 From 9.1.7 the package of NuGet carries IBM Plex Sans and Serif, Cascadia
-Mono, Arimo, Tinos and Cousine, so their constants, such as `IBMPlexSans.Regular`, work with
+Mono, Arimo, Tinos, Cousine and PDFjetSymbols, so their constants, such as `IBMPlexSans.Regular`, work with
 nothing else to download; it is about 14 MB. `PDFjet.Fonts.World`, about 41
 MB, has IBM Plex Sans JP, KR, SC and TC and IBM Plex Sans Arabic, Hebrew
 and Thai, which PDFjet finds on its own; without it, `IBMPlexSansJP`,
 `IBMPlexSansArabic` and the others throw an error that names it. The
 `PDFjet.dll` of the [releases on GitHub](https://github.com/edragoev1/pdfjet/releases)
-is small: it has Arimo, Tinos and Cousine, for Helvetica, Times and Courier,
+is small: it has Arimo, Tinos, Cousine and PDFjetSymbols, for the 14 standard fonts,
 and reads the other fonts from the folder `resources/fonts`, which
 its package has.
 
@@ -355,7 +355,7 @@ import _ "github.com/edragoev1/pdfjet/v9/resources/fonts/world"
 ```
 
 Go builds the fonts a program embeds into the program itself, uncompressed.
-So only IBM Plex Sans and Serif, Cascadia Mono, Arimo, Tinos and Cousine are
+So only IBM Plex Sans and Serif, Cascadia Mono, Arimo, Tinos, Cousine and PDFjetSymbols are
 built in, 10 MB: a program like the one above is about 15 MB. The fonts of the other scripts,
 IBM Plex Sans JP, KR, SC and TC and IBM Plex Sans Arabic, Devanagari, Hebrew and Thai,
 are 52 MB more, built in only when the program has the line above, which
@@ -408,7 +408,7 @@ PDFjet includes every European language (Latin, Greek, Cyrillic). **For
 other scripts, add the `PDFjetFontsWorld` line above;** leave it out
 otherwise: the fonts for Chinese, Japanese, Korean, Arabic, Hebrew and
 Thai. The product `PDFjet` carries IBM Plex Sans and Serif, Cascadia Mono,
-Arimo, Tinos and Cousine, about 10 MB, so their constants, such as `IBMPlexSans.Regular`, work
+Arimo, Tinos, Cousine and PDFjetSymbols, about 10 MB, so their constants, such as `IBMPlexSans.Regular`, work
 anywhere. A Swift program is often an iPhone or Mac app, which should not
 carry the 52 MB of the fonts of the other scripts, IBM Plex Sans JP, KR, SC
 and TC and IBM Plex Sans Arabic, Devanagari, Hebrew and Thai, unless it draws in them:
@@ -706,9 +706,10 @@ the fonts it needs, for most of the world's languages, that any document may
 embed. In this order:
 
 1. **The fonts PDFjet carries** first, in `resources/fonts` and read from the
-   library itself: IBM Plex Sans and Serif, Cascadia Mono, and Arimo, Tinos and
+   library itself: IBM Plex Sans and Serif, Cascadia Mono, Arimo, Tinos and
    Cousine, whose letters are as wide as those of Arial or Helvetica, Times New
-   Roman and Courier New; and, in the
+   Roman and Courier New, and PDFjetSymbols, signs of mathematics, Greek letters,
+   check marks, stars and arrows, made of glyphs of Noto fonts; and, in the
    add-on of the other scripts, IBM Plex Sans Arabic, Devanagari, Hebrew and Thai and IBM
    Plex Sans JP, KR, SC and TC. All are under the SIL Open Font License, which
    lets any document embed them, for any use.

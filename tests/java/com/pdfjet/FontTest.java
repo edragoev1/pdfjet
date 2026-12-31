@@ -460,7 +460,7 @@ class FontTest {
 
     // Returns the characters the ToUnicode maps of the objects give their
     // glyphs, each in hexadecimal, as 06F1.
-    private static Set<String> toUnicodeValues(List<PDFobj> objects) {
+    static Set<String> toUnicodeValues(List<PDFobj> objects) {
         Set<String> values = new HashSet<String>();
         Pattern entry = Pattern.compile("<[0-9A-Fa-f]{4}> <([0-9A-Fa-f]+)>");
         for (PDFobj obj : objects) {

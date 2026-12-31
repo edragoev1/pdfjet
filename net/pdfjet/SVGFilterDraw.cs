@@ -468,7 +468,7 @@ public partial class SVGImage {
                 List<PathOp> corners = new List<PathOp>();
                 width = 0.0;
                 foreach (SVGText.Run run in path.text.runs) {
-                    if (run.font == null || SVGText.Text(run).Length == 0 || !(run.fontSize > 0f)) {
+                    if (run.font == null || run.text.Length == 0 || !(run.fontSize > 0f)) {
                         continue;   // The fonts are not known while the SVG is read
                     }
                     foreach (float[] p in run.Corners(run.font.GetAscent(run.fontSize),

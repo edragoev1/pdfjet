@@ -539,11 +539,12 @@ public class ReviewWriterTest {
         foreach (Compliance compliance in new Compliance[] {
                 Compliance.PDF_UA_1, Compliance.PDF_A_1B, Compliance.PDF_A_3A}) {
 #pragma warning restore CS0618
-            Exception problem = complete(compliance, text(pdf => new Font(pdf, CoreFont.SYMBOL)));
+            Exception problem = complete(compliance, text(pdf => new Font(pdf, CJKFont.ADOBE_MING_STD_LIGHT)));
             Assert.True(problem is InvalidOperationException
-                    && problem.Message.Contains("The font Symbol is not embedded"),
-                    compliance + ": Symbol: " + problem);
-            foreach (Func<PDF, Font> font in new Func<PDF, Font>[] {TestSupport.PlexSans, TestSupport.Helvetica}) {
+                    && problem.Message.Contains("is not embedded"),
+                    compliance + ": a CJK font: " + problem);
+            foreach (Func<PDF, Font> font in new Func<PDF, Font>[] {
+                    TestSupport.PlexSans, TestSupport.Helvetica, pdf => new Font(pdf, CoreFont.SYMBOL)}) {
                 problem = complete(compliance, text(font));
                 Assert.True(problem == null, compliance + ": an embedded font: " + problem);
             }

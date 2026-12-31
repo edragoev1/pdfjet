@@ -183,7 +183,7 @@ func (image *SVGImage) extent(paths []*svgPath, m [6]float64, strokes bool) svgB
 			corners := make([]*svgPathOp, 0)
 			width = 0.0
 			for _, run := range path.text.runs {
-				if run.font == nil || run.drawn() == "" || !(run.fontSize > 0.0) {
+				if run.font == nil || run.text == "" || !(run.fontSize > 0.0) {
 					continue
 				}
 				for _, p := range run.corners(run.font.GetAscent(run.fontSize), run.font.GetDescent(run.fontSize)) {

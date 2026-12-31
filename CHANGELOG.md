@@ -173,8 +173,9 @@ This is the first entry in this file; earlier releases were not tracked here.
   gradient on a stroke or a text used to be drawn in the mean color of its
   stops.
 
-- **Helvetica, Times and Courier are embedded: they are drawn in Arimo, Tinos
-  and Cousine, in every port.** A program that names a standard font, as
+- **The 14 standard fonts are embedded, in every port: Helvetica, Times and
+  Courier are drawn in Arimo, Tinos and Cousine, and Symbol and ZapfDingbats in
+  PDFjetSymbols.** A program that names a standard font, as
   CoreFont.HELVETICA, stays as it is, and its lines break where they did:
   the letters, the digits and nearly all signs are as wide, and the ascent, the
   descent and the underline are those of the standard font. Its document now
@@ -185,11 +186,21 @@ This is the first entry in this file; earlier releases were not tracked here.
   in the small PDFjet.jar and PDFjet.dll too, and new programs can
   name them: Arimo.Regular, Tinos.Bold, Cousine.Italic. The text of an SVG image
   that asks for Arial, Helvetica, Times or Courier is drawn in them.
+  PDFjetSymbols is two fonts of 50 KB together, made of glyphs of Noto fonts by
+  util/make-symbol-fonts.py, with every character of Symbol and ZapfDingbats at
+  its width: PDFjetSymbols.Regular and PDFjetSymbols.Dingbats. A text of the two
+  is written in their codes as before, "a" for α in Symbol, or in the characters,
+  and is copied, searched and read aloud as the characters.
   Behavior change: a document is larger by the glyphs it draws, about 6 to 8 KB
   for each font; getName gives the name of the font embedded, as
   Arimo-Regular; the signs ¯ ± µ · ÷, and ƒ in Arimo, have other widths; the
   kerning is that of the new fonts; and SVG text in Arial, Times or Courier was
-  drawn in IBM Plex and Cascadia Mono. Symbol and ZapfDingbats are not changed.
+  drawn in IBM Plex and Cascadia Mono.
+  Behavior change: the glyphs of Symbol and ZapfDingbats have other shapes; the
+  sign ™ without serifs of Symbol, code 228, is 890 wide, not 786; a character
+  that is neither a code of the font nor in it is drawn as its missing glyph, not
+  as a space; and Symbol and ZapfDingbats are drawn by a Stamp and by drawGlyphs,
+  which refused them. The field metrics of CoreFont, Metrics in Go, is removed.
 
 - **Font.setItalic is removed, in Java, C#, Go and Swift.** It slanted the
   glyphs of a regular font, in horizontal text only; PDFjet has real italics

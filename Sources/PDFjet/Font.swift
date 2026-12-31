@@ -106,19 +106,20 @@ public class Font {
     var ligatureTables: Ligatures?
     var ligaturesOn = false
     var cff: Bool = false
-    var metrics: [[Int16]]?
     // Tells the font program this font was read from apart from every other,
     // so that a PDF embeds each one once.
     var checksum: UInt64 = 0
 
     // Don't change the following default values!
     var size: Float = 12.0
-    var isCoreFont = false          // Symbol or ZapfDingbats, which are not embedded
     var isCJK = false
     var kernPairs = false
     // The name of the standard font, such as Helvetica, that this font of its
     // widths was asked for by, or "", see CoreFontFiles.
     var coreName = ""
+    // The characters of the codes of Symbol or ZapfDingbats, from the space on,
+    // or nil for any other font, see charOf.
+    private var codes: [Unicode.Scalar]?
 
     var ascent: Float = 0.0
     var descent: Float = 0.0
@@ -135,7 +136,9 @@ public class Font {
     /// draws, so that the document looks the same everywhere and can be PDF/A or
     /// PDF/UA. PDFjet carries the three: new programs can name them, as
     /// Arimo.Regular, with the constructor that takes a font path. Symbol and
-    /// ZapfDingbats are not embedded.
+    /// ZapfDingbats are drawn in the fonts of PDFjetSymbols, embedded too, which have
+    /// their characters, as wide: a text is written in the codes of the two, "a" for α
+    /// in Symbol, or in the characters.
     ///
     /// Examples:
     ///
@@ -154,34 +157,13 @@ public class Font {
         self.pdfIdentity = pdf.identity
         self.compliance = pdf.compliance
         let coreFont = try CoreFont(coreFont)
-        if let file = CoreFontFiles.files[coreFont.name!] {
-            try embedCoreFont(pdf, coreFont, file)
-            return
-        }
-        setSymbolFont(coreFont)
-
-        pdf.newObj()
-        pdf.append("<<\n")
-        pdf.append("/Type /Font\n")
-        pdf.append("/Subtype /Type1\n")
-        pdf.append("/BaseFont /")
-        pdf.append(self.name)
-        pdf.append("\n")
-        pdf.append(">>\n")
-        pdf.endObj()
-        self.objNumber = pdf.getObjNumber()
-
-        pdf.fonts.append(self)
+        try embedCoreFont(pdf, coreFont, CoreFontFiles.files[coreFont.name!]!)
     }
 
     // Creates the font of a core font for the objects of an existing PDF: the
-    // font Helvetica, Times or Courier is drawn in, embedded once for all its
-    // pages, or Symbol or ZapfDingbats, whose object the caller adds.
+    // font it is drawn in, embedded once for all its pages.
     init(_ objects: inout [PDFobj], _ coreFont: CoreFont) throws {
-        guard let file = CoreFontFiles.files[coreFont.name!] else {
-            setSymbolFont(coreFont)
-            return
-        }
+        let file = CoreFontFiles.files[coreFont.name!]!
         if let font = objects.lazy.compactMap({ $0.fontObjects?.font }).first(where: {
             $0.coreName == coreFont.name!
         }) {
@@ -193,9 +175,11 @@ public class Font {
         setCoreFont(coreFont)
     }
 
-    // Creates the font Symbol, of no PDF, for a cell that is not in a table.
+    // Creates a font of no PDF, which has no glyphs, for a cell that is not in a
+    // table, with the measures of Symbol up and down.
     init() {
-        setSymbolFont(try! CoreFont(CoreFont.SYMBOL)) // The number is valid.
+        self.advanceWidth = [0]
+        setCoreFont(try! CoreFont(CoreFont.SYMBOL)) // The number is valid.
     }
 
     // Makes this the font of the file for the standard font, and adds it to
@@ -254,29 +238,13 @@ public class Font {
     // stay where they were, and the default size.
     private func setCoreFont(_ coreFont: CoreFont) {
         self.coreName = coreFont.name!
+        self.codes = CoreFontFiles.codes[coreFont.name!]
         self.verticalUnits = 1000
         self.fontAscent = coreFont.bBoxURy!
         self.fontDescent = coreFont.bBoxLLy!
         self.fontLineGap = 0    // The standard fonts have none
         self.fontUnderlinePosition = coreFont.underlinePosition!
         self.fontUnderlineThickness = coreFont.underlineThickness!
-        setSize(size)
-    }
-
-    // Makes this the font Symbol or ZapfDingbats: its name, its box, its
-    // metrics and its other measures.
-    private func setSymbolFont(_ coreFont: CoreFont) {
-        self.isCoreFont = true
-        self.name = coreFont.name!
-        self.bBoxLLx = coreFont.bBoxLLx!
-        self.bBoxLLy = coreFont.bBoxLLy!
-        self.bBoxURx = coreFont.bBoxURx!
-        self.bBoxURy = coreFont.bBoxURy!
-        self.metrics = coreFont.metrics
-        self.fontUnderlinePosition = coreFont.underlinePosition!
-        self.fontUnderlineThickness = coreFont.underlineThickness!
-        self.fontAscent = coreFont.bBoxURy!
-        self.fontDescent = coreFont.bBoxLLy!
         setSize(size)
     }
 
@@ -485,7 +453,7 @@ public class Font {
 
     // The bytes of the font file, for a shaper: those it was loaded from,
     // the TrueType font it keeps, or the file of its path read again; nil for
-    // a font loaded from a stream, a core font or a CJK font.
+    // a font loaded from a stream or a CJK font.
     func shapingFile() throws -> [UInt8]? {
         if fontFile == nil {
             if let program = program, !program.cff {
@@ -646,14 +614,14 @@ public class Font {
     // Returns true if the font is an embedded font whose ligatures are on and
     // that has ligatures, from its GSUB table.
     func ligates() -> Bool {
-        return ligaturesOn && ligatureTables != nil && !isCoreFont && !isCJK &&
+        return ligaturesOn && ligatureTables != nil && !isCJK &&
                 !ligatureTables!.readTables().lookups.isEmpty
     }
 
     // Returns true if the font is an embedded font whose kerning is on and
     // that has pairs to kern with, from its GPOS table.
     func kerns() -> Bool {
-        return kernPairs && kernTables != nil && !isCoreFont && !isCJK
+        return kernPairs && kernTables != nil && !isCJK
     }
 
     // Returns how far the second glyph moves after the first, in font units,
@@ -711,7 +679,7 @@ public class Font {
     // TextBlock measured the whole line again for each word with them, five
     // times the time of a text block without (11 December 2026).
     func measuresByRuns() -> Bool {
-        if isCoreFont || isCJK {
+        if isCJK {
             return false
         }
         if !ligates() {
@@ -722,6 +690,7 @@ public class Font {
 
     // Returns the run of the text, what stringWidth sums of it.
     func run(_ text: String) -> Run {
+        let text = charsOf(text)
         if let glyphs = ligatedText(text) {
             return ligatedRun(glyphs)
         }
@@ -970,11 +939,8 @@ public class Font {
 
         // The characters are gone through as they are, with no array of them
         // made for each string that is measured.
-        if self.isCoreFont {
-            for scalar in str!.unicodeScalars {
-                width += Int(metrics![coreFontCode(scalar.value) - 32][1])
-            }
-        } else if let glyphs = ligatedText(str!) {
+        let str: String? = charsOf(str!)
+        if let glyphs = ligatedText(str!) {
             width = ligatedAdvance(glyphs)
         } else {
             // The font's tables read once, not for each character, the
@@ -1054,12 +1020,11 @@ public class Font {
     // Returns true if the font has a glyph for the character, so that it is
     // not drawn with .notdef and the fallback font is not needed for it. A
     // character past the end of the glyph table of the font, like an emoji,
-    // has none. A control character is drawn as a space, and a core font has
-    // the characters of its encoding.
+    // has none. A control character is drawn as a space.
     func hasGlyph(_ codePoint: Int) -> Bool {
-        let codePoint = Font.isControl(codePoint) ? 0x20 : codePoint
-        if isCoreFont {
-            return codePoint == 32 || coreFontCode(UInt32(codePoint)) != 32
+        var codePoint = charOf(codePoint)
+        if Font.isControl(codePoint) {
+            codePoint = 0x20
         }
         return !isCJK && !lacks(codePoint)
     }
@@ -1249,9 +1214,7 @@ public class Font {
             }
             return i
         }
-        if isCoreFont {
-            return getCoreFontFitChars(str, width)
-        }
+        let str = charsOf(str)
         if ligates() {
             let scalars = Array(str.unicodeScalars)
             if let glyphs = ligatedScalars(scalars) {
@@ -1319,21 +1282,6 @@ public class Font {
         return i
     }
 
-    private func getCoreFontFitChars(
-            _ str: String,
-            _ width: Float) -> Int {
-        var units = 0
-        var i = 0
-        for scalar in str.unicodeScalars {
-            units += Int(metrics![coreFontCode(scalar.value) - 32][1])
-            if wider(units, width) {
-                break
-            }
-            i += 1
-        }
-        return i
-    }
-
     // Returns true for a character a CJK font does not draw or measure: the
     // marks of direction, the joiners, the byte order mark and those
     // isIgnorable returns true for, the soft hyphen among them. It drew each
@@ -1342,10 +1290,25 @@ public class Font {
         return Font.isIgnorable(Int(value)) || Font.isJoinerOrRLM(value) || value == 0xFEFF
     }
 
-    /// Returns the code of the character in Symbol or ZapfDingbats, the
-    /// character itself. A character past the codes is drawn as a space.
-    func coreFontCode(_ scalar: UInt32) -> Int {
-        return (scalar < 32 || scalar > 255) ? 32 : Int(scalar)
+    // Returns the character the font draws for the character of a text: of Symbol
+    // and ZapfDingbats, whose text is written in their codes, "a" for α, that of
+    // the code, and any other character as it is.
+    func charOf(_ codePoint: Int) -> Int {
+        guard let codes = codes, codePoint >= 32, codePoint <= 255 else {
+            return codePoint
+        }
+        return Int(codes[codePoint - 32].value)
+    }
+
+    // Returns the characters the font draws for the text, see charOf. A text is
+    // given to it once: a character it returns, as × of Symbol, can be a code too.
+    func charsOf(_ text: String) -> String {
+        guard let codes = codes else {
+            return text
+        }
+        return SVGState.string(text.unicodeScalars.map {
+            ($0.value >= 32 && $0.value <= 255) ? codes[Int($0.value) - 32] : $0
+        })
     }
 
     ///

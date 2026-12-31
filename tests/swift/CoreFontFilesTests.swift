@@ -8,8 +8,7 @@ import Foundation
 import Testing
 @testable import PDFjet
 
-/// The standard fonts Helvetica, Times and Courier, drawn in Arimo, Tinos and
-/// Cousine, embedded.
+/// The standard fonts, drawn in Arimo, Tinos, Cousine and PDFjetSymbols, embedded.
 @Suite struct CoreFontFilesTests {
     // The twelve standard fonts of text, with the font each is drawn in and the
     // sum of the widths of the characters U+0020 to U+007E in the standard
@@ -126,13 +125,58 @@ import Testing
                 let dict = (fonts == "5 0 R" ? objects[4] : pageObj).dict.joined(separator: " ")
                 #expect(count(dict, "/\(id)_2 \(font.objNumber) 0 R") == 1, "\(dict)")
                 #expect(count(dict, "/\(id) 4 0 R") == 1, "\(dict)")
-                // Helvetica again is the same font, with the same name
+                // The font again is the same font, with the same name
                 let again = try page.addResource(coreFont, &objects)
-                if coreFont == CoreFont.HELVETICA {
-                    #expect(again.fontID == font.fontID && again.objNumber == font.objNumber)
-                } else {
-                    #expect(again.fontID == "SYMBOL_3")
-                }
+                #expect(again.fontID == font.fontID && again.objNumber == font.objNumber)
+            }
+        }
+    }
+
+    // Symbol and ZapfDingbats are drawn in the fonts of PDFjetSymbols: the codes a
+    // text of them is written in give the glyphs of the characters, as wide as in
+    // the Adobe Font Metrics files, and so do the characters, and both copy as them.
+    @Test func symbolAndZapfDingbatsAreDrawnInEmbeddedFonts() throws {
+        let symbolWidth = [631, 549, 549, 250, 549, 549, 250, 713, 603, 713].reduce(0, +)
+        let dingbatsWidth = [755, 846, 278, 390, 788, 788, 918].reduce(0, +)
+        let texts: [(font: Int, name: String, text: String, characters: String, width: Int)] = [
+            (CoreFont.SYMBOL, "PDFjetSymbols-Regular", "abc \u{b4}\u{b8}\u{d7}\u{d8}\u{ad}\u{e5}", "αβχ ×÷⋅¬↑∑", symbolWidth),
+            // × ÷ ¬ are codes of other characters
+            (CoreFont.SYMBOL, "PDFjetSymbols-Regular", "αβχ ⋅↑∑", "αβχ ⋅↑∑", symbolWidth - 549 - 549 - 713),
+            (CoreFont.ZAPF_DINGBATS, "PDFjetSymbols-Dingbats", "34 \u{80}\u{ad}\u{ac}\u{fe}", "✓✔ ❨②①➾", dingbatsWidth),
+            (CoreFont.ZAPF_DINGBATS, "PDFjetSymbols-Dingbats", "✓✔ ❨②①➾", "✓✔ ❨②①➾", dingbatsWidth),
+        ]
+        for c in texts {
+            let core = try CoreFont(c.font)
+            let memory = MemoryPDF(Compliance.PDF_A_3A_UA_1)
+            memory.pdf.setTitle("Test")
+            let font = try Font(memory.pdf, c.font)
+            #expect(font.getName() == c.name)
+            TestSupport.expectNear(Float(c.width), font.stringWidth(1000, c.text), 0.01, "\(c.text)")
+            #expect(font.getAscent(1000) == Float(core.bBoxURy!))
+            #expect(font.getDescent(1000) == -Float(core.bBoxLLy!))
+            #expect(font.getFitChars(c.text, font.stringWidth(c.text)) == c.text.unicodeScalars.count)
+            let page = Page(memory.pdf, Letter.PORTRAIT)
+            TextLine(font, c.text).setLocation(50, 50).drawOn(page)
+            try Stamp(memory.pdf).setSize(100, 50).drawText(font, 12, 5, 20, c.text).complete()
+            let content = TestSupport.content(page)
+            #expect(!content.contains("/ActualText") && !content.contains("<0000"), "\(content)")
+            try memory.pdf.complete()
+            let values = try FontTests().toUnicodeValues(TestSupport.read(memory.bytes))
+            for scalar in c.characters.unicodeScalars {
+                #expect(values.contains(String(format: "%04X", scalar.value)), "\(c.text) does not copy as \(scalar)")
+            }
+            #expect(!TestSupport.latin1(memory.bytes).contains("/Type1\n"), "a font is not embedded")
+        }
+    }
+
+    // Every code of the two fonts has a character that the font has.
+    @Test func everyCodeOfSymbolAndZapfDingbatsHasAGlyph() throws {
+        for coreFont in [CoreFont.SYMBOL, CoreFont.ZAPF_DINGBATS] {
+            let font = try Font(MemoryPDF().pdf, coreFont)
+            let codes = try #require(CoreFontFiles.codes[CoreFont(coreFont).name!])
+            #expect(codes.count == 224)
+            for (i, scalar) in codes.enumerated() {
+                #expect(!font.lacks(Int(scalar.value)) && font.hasGlyph(32 + i), "the code \(32 + i)")
             }
         }
     }

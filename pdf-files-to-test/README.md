@@ -44,7 +44,7 @@ first. PAC 2026.1.2 installs per user, in
 **Only files that embed all their fonts go here.** PDF/UA asks for every font
 to be embedded (Matterhorn 31-001), so a file with one that is not fails for
 that alone, and says nothing about its tagging. Leave out such files, such as
-those that draw with Symbol or ZapfDingbats, or with the
+those that draw with the
 Adobe CID fonts of Chinese, Japanese and Korean, which a reader supplies.
 
 Check before copying files here: `pdffonts FILE.pdf` shows `no` under `emb`
@@ -64,7 +64,7 @@ and SC, as no example uses the Adobe CJK fonts, and Example_05 IBM Plex
 Sans, in place of its kerning in Helvetica; Example_50 kept Helvetica until
 30 October 2026, and now embeds IBM Plex Sans. On 7 October Example_05, 07 (PDF/A-3a and PDF/UA-1), 34 (PDF/A-1a) and 44
 became tagged, so that Acrobat does not offer to make them accessible.
-Helvetica, Times and Courier are embedded since, drawn in Arimo, Tinos and Cousine.
+The 14 standard fonts are embedded since, drawn in Arimo, Tinos, Cousine and PDFjetSymbols.
 
 ## Known PAC warnings, left as they are
 

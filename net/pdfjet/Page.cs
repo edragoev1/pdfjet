@@ -844,15 +844,9 @@ public class Page {
 
         if (highlightColors == null) {
             SetBrushColor(textColor);
-            if (font.isCoreFont) {
-                Append("[<");
-                DrawASCIIString(font, str);
-                Append(">] TJ\n");
-            } else {
-                Append("<");
-                DrawUnicodeString(font, str);
-                Append("> Tj\n");
-            }
+            Append("<");
+            DrawUnicodeString(font, str);
+            Append("> Tj\n");
         } else {
             DrawColoredString(font, str, textColor, highlightColors);
         }
@@ -887,15 +881,9 @@ public class Page {
             Append(' ');
         }
         Append("Tm\n");
-        if (font.isCoreFont) {
-            Append("[<");
-            DrawASCIIString(font, str);
-            Append(">] TJ\n");
-        } else {
-            Append("<");
-            DrawUnicodeString(font, str);
-            Append("> Tj\n");
-        }
+        Append("<");
+        DrawUnicodeString(font, str);
+        Append("> Tj\n");
     }
 
     // Begins a text object whose glyphs clip what is drawn after it, by the
@@ -922,23 +910,11 @@ public class Page {
         Append("ET\n");
     }
 
-    private void AppendByteAsHex(int b) {
-        Span<byte> digits = stackalloc byte[2];
-        digits[0] = HEX[(b >> 4) & 0xF];
-        digits[1] = HEX[b & 0xF];
-        buf.Write(digits);
-    }
-
-    private void DrawASCIIString(Font font, String str) {
-        for (int i = 0; i < str.Length; i += Util.CharCount(str, i)) {
-            AppendByteAsHex(font.CoreFontCode(Util.CodePointAt(str, i)));
-        }
-    }
-
     internal void DrawUnicodeString(Font font, String str) {
         if (str == null || str.Length == 0) {
             return;
         }
+        str = font.CharsOf(str);
         if (font.Kerns()) {
             if (!kernChain || kernFont != font) {
                 kernPrevious = -1;
@@ -3353,15 +3329,9 @@ public class Page {
             } else {
                 SetBrushColor(color);
             }
-            if (font.isCoreFont) {
-                Append("[<");
-                DrawASCIIString(font, str);
-                Append(">] TJ\n");
-            } else {
-                Append("<");
-                DrawUnicodeString(font, str);
-                Append("> Tj\n");
-            }
+            Append("<");
+            DrawUnicodeString(font, str);
+            Append("> Tj\n");
             buf.Length = 0;
         }
     }
@@ -3656,7 +3626,7 @@ public class Page {
     /// some 2,000 times.
     /// The glyph numbers must be those of the font file the engine shaped
     /// with, loaded as this font: a TrueType font, or an OpenType font of CFF
-    /// outlines; not a core font or a CJK font.
+    /// outlines; not a CJK font.
     /// </remarks>
     /// <param name="font">the font, loaded from the font file the engine shaped with.</param>
     /// <param name="glyphs">the glyph numbers, in the order they are drawn.</param>
@@ -3702,7 +3672,7 @@ public class Page {
             pdf.Fail(new ArgumentException("The font belongs to another PDF."));
             return false;
         }
-        if (font.isCoreFont || font.isCJK || font.program == null) {
+        if (font.isCJK || font.program == null) {
             pdf.Fail(new ArgumentException(
                     "DrawGlyphs needs a font loaded from the font file the glyphs were shaped with."));
             return false;
@@ -4084,15 +4054,9 @@ public class Page {
         Append("BT\n");
         SetTextLocation(x, y);
         SetTextFont(font, font.size);
-        if (font.isCoreFont) {
-            Append("[<");
-            DrawASCIIString(font, str);
-            Append(">] TJ\n");
-        } else {
-            Append("<");
-            DrawUnicodeString(font, str);
-            Append("> Tj\n");
-        }
+        Append("<");
+        DrawUnicodeString(font, str);
+        Append("> Tj\n");
         Append("ET\n");
     }
 
@@ -4386,30 +4350,18 @@ public class Page {
                 DrawTextBlockLine(font, fallbackFont, fontSize, fallbackFontSize, textLine.text, color,
                         highlightColors);
             } else if (highlightColors == null) {
-                if (font.isCoreFont) {
-                    Append("[<");
-                    DrawASCIIString(font, textLine.text);
-                    Append(">] TJ\n");
-                } else {
-                    Append("<");
-                    DrawUnicodeString(font, textLine.text);
-                    Append("> Tj\n");
-                }
+                Append("<");
+                DrawUnicodeString(font, textLine.text);
+                Append("> Tj\n");
             } else {
                 DrawColoredString(font, textLine.text, color, highlightColors);
             }
             if (textLine.trailingSpace) {
                 // The space the line was wrapped at, drawn after it: no ink, and
                 // the next line is placed with its own matrix, so nothing moves.
-                if (font.isCoreFont) {
-                    Append("[<");
-                    DrawASCIIString(font, Single.space);
-                    Append(">] TJ\n");
-                } else {
-                    Append("<");
-                    DrawUnicodeString(font, Single.space);
-                    Append("> Tj\n");
-                }
+                Append("<");
+                DrawUnicodeString(font, Single.space);
+                Append("> Tj\n");
             }
             yText += leading;
         }
@@ -4489,10 +4441,6 @@ public class Page {
         }
         if (highlightColors != null) {
             DrawColoredString(font, str, color, highlightColors);
-        } else if (font.isCoreFont) {
-            Append("[<");
-            DrawASCIIString(font, str);
-            Append(">] TJ\n");
         } else {
             Append("<");
             DrawUnicodeString(font, str);

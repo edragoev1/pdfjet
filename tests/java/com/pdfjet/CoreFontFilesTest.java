@@ -186,9 +186,67 @@ class CoreFontFilesTest {
                 String dict = String.join(" ", indirect ? fonts.dict : pageObj.dict);
                 assertEquals(1, count(dict, "/" + id + "_2 " + font.objNumber + " 0 R"), dict);
                 assertEquals(1, count(dict, "/" + id + " 1 0 R"), dict);
-                // Helvetica again is the same font, with the same name
+                // The font again is the same font, with the same name
                 Font again = page.addResource(coreFont, objects);
-                assertEquals(coreFont == CoreFont.HELVETICA ? id + "_2" : id + "_3", again.fontID);
+                assertEquals(id + "_2", again.fontID);
+            }
+        }
+    }
+
+    // Symbol and ZapfDingbats are drawn in the fonts of PDFjetSymbols: the codes a
+    // text of them is written in give the glyphs of the characters, as wide as in
+    // the Adobe Font Metrics files, and so do the characters, and both copy as them.
+    @Test
+    void symbolAndZapfDingbatsAreDrawnInEmbeddedFonts() throws Exception {
+        String[][] texts = {
+            // The font, the text and its characters: × ÷ ¬ are codes of other characters
+            {"PDFjetSymbols-Regular", "abc \u00b4\u00b8\u00d7\u00d8\u00ad\u00e5", "αβχ ×÷⋅¬↑∑"},
+            {"PDFjetSymbols-Regular", "αβχ ⋅↑∑", "αβχ ⋅↑∑"},
+            {"PDFjetSymbols-Dingbats", "34 \u0080\u00ad\u00ac\u00fe", "✓✔ ❨②①➾"},
+            {"PDFjetSymbols-Dingbats", "✓✔ ❨②①➾", "✓✔ ❨②①➾"},
+        };
+        float[] widths = {
+            631 + 549 + 549 + 250 + 549 + 549 + 250 + 713 + 603 + 713,
+            631 + 549 + 549 + 250 + 250 + 603 + 713,
+            755 + 846 + 278 + 390 + 788 + 788 + 918,
+            755 + 846 + 278 + 390 + 788 + 788 + 918,
+        };
+        for (int i = 0; i < texts.length; i++) {
+            String text = texts[i][1];
+            CoreFont coreFont = new CoreFont((i < 2) ? CoreFont.SYMBOL : CoreFont.ZAPF_DINGBATS);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            PDF pdf = new PDF(bos, Compliance.PDF_A_3A_UA_1).setTitle("Test");
+            pdf.objectStreamsOff = true;
+            Font font = new Font(pdf, (i < 2) ? CoreFont.SYMBOL : CoreFont.ZAPF_DINGBATS);
+            assertEquals(texts[i][0], font.getName());
+            assertEquals(widths[i], font.stringWidth(1000f, text), 0.01f, text);
+            assertEquals(coreFont.bBoxURy, font.getAscent(1000f), 0f, text);
+            assertEquals(-coreFont.bBoxLLy, font.getDescent(1000f), 0f, text);
+            assertEquals(text.length(), font.getFitChars(text, font.stringWidth(text)), text);
+            Page page = new Page(pdf, Letter.PORTRAIT);
+            new TextLine(font, text).setLocation(50f, 50f).drawOn(page);
+            new Stamp(pdf).setSize(100f, 50f).drawText(font, 12f, 5f, 20f, text).complete();
+            String content = TestSupport.content(page);
+            assertFalse(content.contains("/ActualText") || content.contains("<0000"), content);
+            pdf.complete();
+            Set<String> values = FontTest.toUnicodeValues(TestSupport.read(bos.toByteArray()));
+            for (char c : texts[i][2].toCharArray()) {
+                assertTrue(values.contains(String.format("%04X", (int) c)), text + " does not copy as " + c);
+            }
+            assertFalse(TestSupport.latin1(bos.toByteArray()).contains("/Type1\n"), "a font is not embedded");
+        }
+    }
+
+    // Every code of the two fonts has a character that the font has.
+    @Test
+    void everyCodeOfSymbolAndZapfDingbatsHasAGlyph() throws Exception {
+        for (int coreFont : new int[] {CoreFont.SYMBOL, CoreFont.ZAPF_DINGBATS}) {
+            Font font = new Font(new PDF(new ByteArrayOutputStream()), coreFont);
+            String codes = CoreFontFiles.codesOf(new CoreFont(coreFont));
+            assertEquals(224, codes.length());
+            for (int i = 0; i < codes.length(); i++) {
+                assertFalse(font.lacks(codes.charAt(i)), coreFont + ": the code " + (32 + i));
+                assertTrue(font.hasGlyph(32 + i), coreFont + ": the code " + (32 + i));
             }
         }
     }

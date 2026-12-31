@@ -3,7 +3,7 @@
 # package for Java clients: PDFjet.jar, the Javadoc reference, the examples
 # with the PDFs they create, the files they read (resources/data, images,
 # PngSuite), the fonts PDFjet carries (resources/fonts, which PDFjet.jar reads
-# from there: the jar of the package has only Arimo, Tinos and Cousine, that of
+# from there: the jar of the package has only the fonts of the standard fonts, that of
 # Maven Central carries them all),
 # and scripts that build and run the examples against PDFjet.jar.
 # The library sources and the font tools in util are not in the package.
@@ -158,9 +158,9 @@ javac -O -encoding utf-8 $RELEASE -Xlint -Xlint:-options -Werror \
     com/pdfjet/fonts/*.java \
     com/pdfjet/encryption/*.java \
     -d out/library
-# The fonts that Helvetica, Times and Courier are drawn in, so that a program that
-# names them needs PDFjet.jar alone
-for family in Arimo Tinos Cousine; do
+# The fonts that the standard fonts are drawn in, so that a program that names
+# them needs PDFjet.jar alone
+for family in Arimo Tinos Cousine PDFjetSymbols; do
     mkdir -p out/library/com/pdfjet/fonts/$family
     cp resources/fonts/$family/*.otf resources/fonts/$family/license.txt out/library/com/pdfjet/fonts/$family/
 done

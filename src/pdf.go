@@ -2591,12 +2591,11 @@ func (pdf *PDF) complete() error {
 		strings.TrimSpace(pdf.title) == "" {
 		return pdf.fail("A PDF/UA document needs a title: use SetTitle.")
 	}
-	// PDF/A and PDF/UA ask for every font to be embedded, which Symbol,
-	// ZapfDingbats and the deprecated CJK fonts are not: such a document was written as
-	// what it was not (review of 11 October 2026, #6)
+	// PDF/A and PDF/UA ask for every font to be embedded, which the deprecated
+	// CJK fonts are not: such a document was written as what it was not (review of 11 October 2026, #6)
 	if pdf.compliance != compliance.PDF_1_7 {
 		for _, font := range pdf.fonts {
-			if font.isCoreFont || font.isCJK {
+			if font.isCJK {
 				return pdf.fail("The font " + font.name + " is not embedded, which a document of " +
 					pdf.compliance.String() + " needs: use a font that is, such as IBM Plex Sans.")
 			}

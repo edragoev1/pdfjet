@@ -909,7 +909,7 @@ class SVGRaster {
         double[] m = text.matrix;
         double scale = Math.sqrt(Math.abs(m[0]*m[3] - m[1]*m[2]));
         for (SVGText.Run run : text.runs) {
-            if (run.drawn().isEmpty() || !(run.fontSize > 0f) || run.invisible) {
+            if (run.text.isEmpty() || !(run.fontSize > 0f) || run.invisible) {
                 continue;
             }
             fillLines(plane, path, run, SVGText.UNDERLINE | SVGText.OVERLINE);
@@ -987,7 +987,7 @@ class SVGRaster {
                     false, clips, paint);
         }
         Font font = run.font;
-        if (font.isCoreFont || font.isCJK || font.program == null) {
+        if (font.isCJK || font.program == null) {
             return;
         }
         GlyphOutline outline;
@@ -999,7 +999,7 @@ class SVGRaster {
         List<SVGCurve.Letter> letters = run.letters;
         if (letters == null) {
             float x = run.px;
-            List<String> clusters = SVGCurve.clusters(run.drawn());
+            List<String> clusters = SVGCurve.clusters(run.text);
             letters = new ArrayList<SVGCurve.Letter>(clusters.size());
             for (int i = 0; i < clusters.size(); i++) {
                 SVGCurve.Letter letter = new SVGCurve.Letter();
@@ -1015,12 +1015,13 @@ class SVGRaster {
         for (SVGCurve.Letter letter : letters) {
             double[] at = SVGState.multiply(text.matrix, letter.matrix());
             double along = 0.0;
-            int[] codePoints = new int[letter.text.length()];
+            String str = font.charsOf(letter.text);
+            int[] codePoints = new int[str.length()];
             int[] gids = new int[codePoints.length];
             int count = 0;
             boolean marked = false;
-            for (int i = 0; i < letter.text.length(); ) {
-                int c = letter.text.codePointAt(i);
+            for (int i = 0; i < str.length(); ) {
+                int c = str.codePointAt(i);
                 i += Character.charCount(c);
                 if (Font.isJoinerOrRLM(c) || c == 0xFEFF || Font.isIgnorable(c)) {
                     continue;

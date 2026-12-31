@@ -447,7 +447,7 @@ func (text *svgText) fitRuns(fit *svgTextFit, all map[*svgTextFit]*svgTextFitted
 			}
 			length += float64(run.width)
 			if !fitted {
-				count += len(svgClusters(run.drawn()))
+				count += len(svgClusters(run.text))
 			}
 			drawn = true
 			last = k
@@ -503,10 +503,10 @@ func (run *svgTextRun) isSpaced() bool {
 // measured returns the width of the run, with the spacing of its characters.
 func (run *svgTextRun) measured() float32 {
 	if !run.isSpaced() {
-		return run.font.StringWidth(run.fontSize, run.drawn())
+		return run.font.StringWidth(run.fontSize, run.text)
 	}
 	width := 0.0
-	clusters := svgClusters(run.drawn())
+	clusters := svgClusters(run.text)
 	for i := range clusters {
 		width += run.spaced(clusters, i)
 	}
@@ -647,16 +647,6 @@ func (text *svgText) anchor(from, to int) {
 	}
 }
 
-// drawn returns the characters of the run as its font draws them: a core
-// font, which has no minus sign, draws the hyphen-minus for it, as the
-// numbers of a chart are written with it.
-func (run *svgTextRun) drawn() string {
-	if run.font.isCoreFont {
-		return strings.ReplaceAll(run.text, "−", "-")
-	}
-	return run.text
-}
-
 // gradient returns how a run of the text is drawn in the gradient: the color
 // and the alpha, those given unless the gradient is one color, and the gradient
 // itself, or nil when it is one color or cannot be drawn. The bounding box of a
@@ -695,7 +685,7 @@ func (text *svgText) bounds() []*svgPathOp {
 	first := true
 	var x0, y0, x1, y1 float32
 	for _, run := range text.runs {
-		if run.drawn() == "" || !(run.fontSize > 0.0) {
+		if run.text == "" || !(run.fontSize > 0.0) {
 			continue
 		}
 		for _, corner := range run.corners(run.font.GetAscent(run.fontSize), run.font.GetDescent(run.fontSize)) {

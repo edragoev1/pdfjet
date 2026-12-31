@@ -8,7 +8,8 @@ import Foundation
 
 /// The fonts PDFjet carries for every European language, in Latin, Greek
 /// and Cyrillic, IBM Plex Sans and Serif, Cascadia Mono, and Arimo, Tinos and
-/// Cousine, as wide as Helvetica, Times and Courier, the folders of
+/// Cousine, as wide as Helvetica, Times and Courier, and PDFjetSymbols, the
+/// characters of Symbol and ZapfDingbats, the folders of
 /// resources/fonts, each family in a folder of its name with its license:
 /// the resources of this module, which SwiftPM copies as they are, so that
 /// the one copy of them in the repository serves Java, C#, Go and Swift
@@ -17,7 +18,7 @@ import Foundation
 /// scripts, about 54 MB, are in the module PDFjetFontsWorld, of
 /// resources/fonts/world, the product an app adds when it draws in them. The
 /// bundle has the files of the family folders side by side, as .process puts
-/// them, and the license of IBM Plex once, and Arimo, Tinos and Cousine in
+/// them, and the license of IBM Plex once, and Arimo, Tinos, Cousine and PDFjetSymbols in
 /// folders of their own, as .copy puts them, each with its license.
 public enum PDFjetFonts {
     /// The resource bundle of the fonts.

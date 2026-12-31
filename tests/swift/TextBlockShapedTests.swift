@@ -397,14 +397,14 @@ import Testing
         #expect(shaper.calls == 5)
     }
 
-    // A fallback font the text engine cannot read, as a core font, is left out
-    // of the shaping: Hindi with a Latin core fallback is drawn
+    // A fallback font the text engine cannot read, as a CJK font, is left out
+    // of the shaping: Hindi with such a fallback is drawn
     @Test func aFallbackFontWithoutAFileIsLeftOut() throws {
         let memory = MemoryPDF()
         let font = try Font(memory.pdf, TextBlockShapedTests.devanagari)
         let shaper = CountingShaper(font)
         let page = Page(memory.pdf, Letter.PORTRAIT)
-        TextBlock(font, "कख").setFallbackFont(try Font(memory.pdf, CoreFont.SYMBOL)).setShaper(shaper)
+        TextBlock(font, "कख").setFallbackFont(TestSupport.cjkFont(memory.pdf, CJKFont.ADOBE_MING_STD_LIGHT)).setShaper(shaper)
                 .setWidth(200).drawOn(page)
         #expect(shaper.files.count == 1)
         #expect(count(TestSupport.content(page), " cm /Fm") == 2)

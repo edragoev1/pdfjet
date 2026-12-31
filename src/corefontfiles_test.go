@@ -154,11 +154,81 @@ func TestAStandardFontIsAddedToAPageThatHasOneOfItsName(t *testing.T) {
 				strings.Count(dict, "/"+id+" 4 0 R") != 1 {
 				t.Errorf("%s: %q", id, dict)
 			}
-			// Helvetica again is the same font, with the same name
+			// The font again is the same font, with the same name
 			again := page.AddCoreFontResource(coreFont, &objects)
-			if coreFont.Name == "Helvetica" && (again.fontID != font.fontID || again.objNumber != font.objNumber) ||
-				coreFont.Name == "Symbol" && again.fontID != "SYMBOL_3" {
+			if again.fontID != font.fontID || again.objNumber != font.objNumber {
 				t.Errorf("%s: again %s", id, again.fontID)
+			}
+		}
+	}
+}
+
+// Symbol and ZapfDingbats are drawn in the fonts of PDFjetSymbols: the codes a
+// text of them is written in give the glyphs of the characters, as wide as in the
+// Adobe Font Metrics files, and so do the characters, and both copy as them.
+func TestSymbolAndZapfDingbatsAreDrawnInEmbeddedFonts(t *testing.T) {
+	for _, c := range []struct {
+		font       *corefont.CoreFont
+		name       string
+		codes      string // As a program writes them
+		characters string // What they are
+		width      float32
+	}{
+		{corefont.Symbol(), "PDFjetSymbols-Regular", "abc \u00b4\u00b8\u00d7\u00d8\u00ad\u00e5", "αβχ ×÷⋅¬↑∑",
+			631 + 549 + 549 + 250 + 549 + 549 + 250 + 713 + 603 + 713},
+		{corefont.ZapfDingbats(), "PDFjetSymbols-Dingbats", "34 \u0080\u00ad\u00ac\u00fe", "✓✔ ❨②①➾",
+			755 + 846 + 278 + 390 + 788 + 788 + 918},
+	} {
+		for _, text := range []string{c.codes, c.characters} {
+			if text == c.characters && c.font.Name == "Symbol" {
+				// × ÷ ¬ are codes of other characters
+				text = "αβχ ⋅↑∑"
+				c.width -= 549 + 549 + 713
+				c.characters = text
+			}
+			doc := testNewDoc()
+			doc.pdf.SetCompliance(compliance.PDF_A_3A_UA_1).SetTitle("Test")
+			font := NewCoreFont(doc.pdf, c.font)
+			if font.GetName() != c.name {
+				t.Errorf("%s is drawn in %s", c.font.Name, font.GetName())
+			}
+			testNear(t, c.font.Name+": the width", c.width, font.StringWidth(1000, text), 0.01)
+			testNear(t, c.font.Name+": the ascent", float32(c.font.BBoxURy), font.GetAscent(1000), 0)
+			testNear(t, c.font.Name+": the descent", float32(-c.font.BBoxLLy), font.GetDescent(1000), 0)
+			count := len([]rune(text))
+			if n := font.GetFitChars(text, font.StringWidth(font.size, text)); n != count {
+				t.Errorf("%s: %d of %d characters fit", c.font.Name, n, count)
+			}
+			page := NewPage(doc.pdf, letter.Portrait())
+			NewTextLine(font, text).SetLocation(50, 50).DrawOn(page)
+			NewStamp(doc.pdf).SetSize(100, 50).DrawText(font, 12, 5, 20, text).Complete()
+			if content := testContent(page); strings.Contains(content, "/ActualText") || strings.Contains(content, "<0000") {
+				t.Errorf("%s: content %q", c.font.Name, content)
+			}
+			raw := doc.complete()
+			values := testToUnicodeValues(testRead(t, raw))
+			for _, char := range c.characters {
+				if !values[strings.ToUpper(unicodeHex(char))] {
+					t.Errorf("%s: %q does not copy as %q", c.font.Name, text, char)
+				}
+			}
+			if strings.Contains(string(raw), "/Type1\n") {
+				t.Errorf("%s is not embedded", c.font.Name)
+			}
+		}
+	}
+}
+
+// Every code of the two fonts has a character that the font has.
+func TestEveryCodeOfSymbolAndZapfDingbatsHasAGlyph(t *testing.T) {
+	for _, coreFont := range []*corefont.CoreFont{corefont.Symbol(), corefont.ZapfDingbats()} {
+		font := NewCoreFont(testNewDoc().pdf, coreFont)
+		if len(font.codes) != 224 {
+			t.Fatalf("%s: %d codes, not 224", coreFont.Name, len(font.codes))
+		}
+		for i, c := range font.codes {
+			if font.lacks(c) || !font.hasGlyph(rune(32+i)) {
+				t.Errorf("%s: no glyph for the code %d", coreFont.Name, 32+i)
 			}
 		}
 	}

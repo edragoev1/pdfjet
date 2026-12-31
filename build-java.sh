@@ -31,9 +31,9 @@ javac -O -encoding utf-8 $RELEASE -Xlint -Xlint:-options -Werror \
     com/pdfjet/fonts/*.java \
     com/pdfjet/encryption/*.java \
     -d out/production
-# The fonts that Helvetica, Times and Courier are drawn in, so that a program that
-# names them needs PDFjet.jar alone
-for family in Arimo Tinos Cousine; do
+# The fonts that the standard fonts are drawn in, so that a program that names
+# them needs PDFjet.jar alone
+for family in Arimo Tinos Cousine PDFjetSymbols; do
     mkdir -p out/production/com/pdfjet/fonts/$family
     cp resources/fonts/$family/*.otf resources/fonts/$family/license.txt out/production/com/pdfjet/fonts/$family/
 done

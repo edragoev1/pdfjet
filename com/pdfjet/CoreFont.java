@@ -7,7 +7,8 @@
 package com.pdfjet;
 
 /**
- * The metrics of the 14 standard PDF fonts.
+ * The 14 standard PDF fonts: their names, and the measures up and down of the
+ * fonts they are drawn in.
  */
 public class CoreFont {
     /** Courier. */
@@ -53,8 +54,6 @@ public class CoreFont {
     protected int underlinePosition;
     /** The thickness of the underline. */
     protected int underlineThickness;
-    /** The character widths of Symbol and ZapfDingbats; null for the fonts drawn in Arimo, Tinos and Cousine. */
-    protected int[][] metrics;
 
     /**
      * Loads the metrics of the specified standard font.
@@ -191,7 +190,6 @@ public class CoreFont {
             this.bBoxURy = Symbol.bBoxURy;
             this.underlinePosition = Symbol.underlinePosition;
             this.underlineThickness = Symbol.underlineThickness;
-            this.metrics = Symbol.metrics;
             break;
 
             case 14: // CoreFont.ZAPF_DINGBATS:
@@ -202,7 +200,6 @@ public class CoreFont {
             this.bBoxURy = ZapfDingbats.bBoxURy;
             this.underlinePosition = ZapfDingbats.underlinePosition;
             this.underlineThickness = ZapfDingbats.underlineThickness;
-            this.metrics = ZapfDingbats.metrics;
             break;
 
             default:

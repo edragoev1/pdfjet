@@ -283,3 +283,7 @@ java: public final class com.pdfjet.Font :: public com.pdfjet.Font setItalic(boo
 go: pdfjet func (font *Font) SetItalic(skew15 bool) *Font
 dotnet: PDFjet.NET.Font :: Method PDFjet.NET.Font SetItalic(Boolean)
 swift: Font.setItalic(_:) :: @discardableResult func setItalic(_ skew15: Bool) -> Font
+
+# 9.3.3: the widths of the core fonts, which are those of the embedded fonts the
+# 14 standard fonts are drawn in now (30 December 2026; in CHANGELOG.md)
+go: corefont CoreFont.Metrics [][]int

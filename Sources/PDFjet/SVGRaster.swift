@@ -1054,7 +1054,7 @@ final class SVGRaster {
     private func drawText(_ plane: SVGDrawnPlane, _ path: SVGPath) {
         let text = path.text!
         for run in text.runs {
-            if run.drawn().isEmpty || !(run.fontSize > 0.0) || run.invisible {
+            if run.text.isEmpty || !(run.fontSize > 0.0) || run.invisible {
                 continue
             }
             fillLines(plane, path, run, SVGText.UNDERLINE | SVGText.OVERLINE)
@@ -1143,13 +1143,13 @@ final class SVGRaster {
     @inline(never)
     private func eachGlyph(_ text: SVGText, _ run: SVGText.Run, _ draw: ([PathOp], [Double]) -> Void) {
         let font = run.font!
-        guard !font.isCoreFont && !font.isCJK, let outline = try? font.program?.outlines() else {
+        guard !font.isCJK, let outline = try? font.program?.outlines() else {
             return
         }
         var letters = run.letters ?? []
         if run.letters == nil {
             var x = run.px
-            let clusters = SVGText.clusters(run.drawn())
+            let clusters = SVGText.clusters(run.text)
             for (i, cluster) in clusters.enumerated() {
                 letters.append(SVGLetter(text: cluster, x: Double(x), y: Double(run.py)))
                 x += run.advance(clusters, i)
@@ -1163,7 +1163,7 @@ final class SVGRaster {
             var codePoints = [Int]()
             var gids = [Int]()
             var marked = false
-            for ch in letter.text.unicodeScalars {
+            for ch in font.charsOf(letter.text).unicodeScalars {
                 let c = Int(ch.value)
                 if Font.isJoinerOrRLM(ch.value) || c == 0xFEFF || Font.isIgnorable(c) {
                     continue

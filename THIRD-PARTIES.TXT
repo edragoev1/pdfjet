@@ -172,12 +172,15 @@ resources/fonts/world, IBM Plex
 Sans Arabic, Sans Hebrew, Sans Thai, Sans JP, Sans KR, Sans SC and Sans TC,
 and Noto Sans Bengali, Devanagari, Gujarati, Gurmukhi, Kannada, Khmer, Lao,
 Malayalam, Myanmar, Oriya, Sinhala, Tamil and Telugu (Copyright Google Inc.
-and the Noto Project Authors).
+and the Noto Project Authors). It includes, modified, glyphs of Noto Serif, Noto
+Sans Math, Noto Sans Symbols and Noto Sans Symbols 2 (Copyright 2022 The Noto
+Project Authors), in the two fonts of resources/fonts/PDFjetSymbols, which
+util/make-symbol-fonts.py makes of them, scaled and with other widths.
 A font path names one of them, and the text of SVG images is drawn in them.
 They are licensed under the SIL Open Font License, Version 1.1, whose text,
 with the copyright of each, is beside each family, and goes with them
 wherever they are carried: IBM Plex Sans and Serif, Cascadia Mono, Arimo,
-Tinos and Cousine in the
+Tinos, Cousine and PDFjetSymbols in the
 Maven jar com.pdfjet:pdfjet, in the PDFjet.dll of the NuGet package PDFjet,
 built into Go programs and in the Swift product PDFjet; the fonts of
 resources/fonts/world in the Maven jar com.pdfjet:pdfjet-fonts-world, in

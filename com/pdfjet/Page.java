@@ -585,14 +585,6 @@ final public class Page {
             count = FastFloat.write(f, buf, count);
         }
 
-        // Writes the value as two hexadecimal digits.
-        void writeHex2(int value) {
-            reserve(count + 2);
-            buf[count] = HEX[(value >> 4) & 0xF];
-            buf[count + 1] = HEX[value & 0xF];
-            count += 2;
-        }
-
         // Writes the value as four hexadecimal digits. This runs for every
         // character of every string drawn, so it is written out straight.
         void writeHex4(int value) {
@@ -651,11 +643,6 @@ final public class Page {
 
         @Override
         void writeFloat(float f) {
-            fail();
-        }
-
-        @Override
-        void writeHex2(int value) {
             fail();
         }
 
@@ -901,18 +888,11 @@ final public class Page {
         append("ET\n");
     }
 
-    // Shows the string in the font: in a TJ array for Symbol and ZapfDingbats,
-    // or with Tj for an embedded font.
+    // Shows the string in the font.
     private void showText(Font font, String str) {
-        if (font.isCoreFont) {
-            append("[<");
-            drawASCIIString(font, str);
-            append(">] TJ\n");
-        } else {
-            append("<");
-            drawUnicodeString(font, str);
-            append("> Tj\n");
-        }
+        append("<");
+        drawUnicodeString(font, str);
+        append("> Tj\n");
     }
 
     // Draws the strings of an SVG image with their text matrices, in the brush
@@ -970,18 +950,6 @@ final public class Page {
         append("ET\n");
     }
 
-    private void appendByteAsHex(int b) {
-        ((ContentBuffer) buf).writeHex2(b);
-    }
-
-    private void drawASCIIString(Font font, String str) {
-        for (int i = 0; i < str.length(); ) {
-            int cp = str.codePointAt(i);
-            appendByteAsHex(font.coreFontCode(cp));
-            i += Character.charCount(cp);
-        }
-    }
-
     /**
      * Appends the string to the page content as hexadecimal glyph codes for the font.
      *
@@ -992,6 +960,7 @@ final public class Page {
         if (str == null || str.isEmpty()) {
             return;
         }
+        str = font.charsOf(str);
         // A string of PDF/A is 32767 bytes at most, and a glyph two of them: a
         // TextLine of 16384 characters failed veraPDF (review of 12 October
         // 2026, W1)
@@ -3766,7 +3735,7 @@ final public class Page {
      * some 2,000 times.
      * The glyph numbers must be those of the font file the engine shaped with,
      * loaded as this font: a TrueType font, or an OpenType font of CFF
-     * outlines; not a core font or a CJK font.
+     * outlines; not a CJK font.
      *
      * @param font the font, loaded from the font file the engine shaped with.
      * @param glyphs the glyph numbers, in the order they are drawn.
@@ -3815,7 +3784,7 @@ final public class Page {
             pdf.fail(new IllegalArgumentException("The font belongs to another PDF."));
             return false;
         }
-        if (font.isCoreFont || font.isCJK || font.program == null) {
+        if (font.isCJK || font.program == null) {
             pdf.fail(new IllegalArgumentException(
                     "drawGlyphs needs a font loaded from the font file the glyphs were shaped with."));
             return false;
@@ -4794,14 +4763,8 @@ final public class Page {
         }
         if (highlightColors != null) {
             drawColoredString(font, str, color, highlightColors);
-        } else if (font.isCoreFont) {
-            append("[<");
-            drawASCIIString(font, str);
-            append(">] TJ\n");
         } else {
-            append("<");
-            drawUnicodeString(font, str);
-            append("> Tj\n");
+            showText(font, str);
         }
     }
 

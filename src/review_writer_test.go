@@ -553,11 +553,12 @@ func TestWriterACompliantDocumentRefusesWhatItCannotBe(t *testing.T) {
 		}
 	}
 	for _, level := range []compliance.Compliance{compliance.PDF_UA_1, compliance.PDF_A_1B, compliance.PDF_A_3A} {
-		err := complete(level, text(func(pdf *PDF) *Font { return NewCoreFont(pdf, corefont.Symbol()) }))
-		if err == nil || !strings.Contains(err.Error(), "The font Symbol is not embedded") {
-			t.Errorf("%v: Symbol: %v", level, err)
+		err := complete(level, text(func(pdf *PDF) *Font { return NewCJKFont(pdf, cjkfont.AdobeMingStdLight) }))
+		if err == nil || !strings.Contains(err.Error(), "is not embedded") {
+			t.Errorf("%v: a CJK font: %v", level, err)
 		}
-		for _, font := range []func(pdf *PDF) *Font{testPlexSans, testHelvetica} {
+		for _, font := range []func(pdf *PDF) *Font{testPlexSans, testHelvetica,
+			func(pdf *PDF) *Font { return NewCoreFont(pdf, corefont.Symbol()) }} {
 			if err := complete(level, text(font)); err != nil {
 				t.Errorf("%v: an embedded font: %v", level, err)
 			}

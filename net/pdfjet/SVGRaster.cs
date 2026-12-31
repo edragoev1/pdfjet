@@ -976,7 +976,7 @@ internal sealed partial class SVGRaster {
         double[] m = text.matrix;
         double size = Math.Sqrt(Math.Abs(m[0]*m[3] - m[1]*m[2]));
         foreach (SVGText.Run run in text.runs) {
-            if (SVGText.Text(run).Length == 0 || !(run.fontSize > 0f) || run.invisible) {
+            if (run.text.Length == 0 || !(run.fontSize > 0f) || run.invisible) {
                 continue;
             }
             FillLines(plane, path, run, SVGText.UNDERLINE | SVGText.OVERLINE);
@@ -1070,7 +1070,7 @@ internal sealed partial class SVGRaster {
                     false, clips, outer, paint);
         }
         Font font = run.font;
-        if (font.isCoreFont || font.isCJK || font.program == null) {
+        if (font.isCJK || font.program == null) {
             return;
         }
         GlyphOutline outline;
@@ -1082,7 +1082,7 @@ internal sealed partial class SVGRaster {
         List<SVGLetter> letters = run.letters;
         if (letters == null) {
             float x = run.px;
-            List<String> clusters = SVGText.Run.Clusters(SVGText.Text(run));
+            List<String> clusters = SVGText.Run.Clusters(run.text);
             letters = new List<SVGLetter>(clusters.Count);
             for (int i = 0; i < clusters.Count; i++) {
                 SVGLetter letter = new SVGLetter();
@@ -1098,7 +1098,7 @@ internal sealed partial class SVGRaster {
         foreach (SVGLetter letter in letters) {
             double[] at = SVGState.Multiply(text.matrix, letter.Matrix());
             double along = 0.0;
-            String str = letter.text;
+            String str = font.CharsOf(letter.text);
             int[] codePoints = new int[str.Length];
             int[] gids = new int[str.Length];
             int count = 0;

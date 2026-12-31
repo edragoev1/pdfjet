@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/edragoev1/pdfjet/v9/src/cjkfont"
 	"github.com/edragoev1/pdfjet/v9/src/compliance"
-	"github.com/edragoev1/pdfjet/v9/src/corefont"
 	"github.com/edragoev1/pdfjet/v9/src/letter"
 	"github.com/edragoev1/pdfjet/v9/src/structelem"
 )
@@ -324,26 +324,26 @@ func TestDrawGlyphsAttachTextIsRefusedInPDFA1AndPDFA2(t *testing.T) {
 }
 
 func TestDrawGlyphsMisuseIsReported(t *testing.T) {
-	check := func(name string, draw func(page *Page, plex, core *Font, a int)) {
+	check := func(name string, draw func(page *Page, plex, cjk *Font, a int)) {
 		doc := testNewDoc()
 		plex := testPlexSans(doc.pdf)
-		core := NewCoreFont(doc.pdf, corefont.Symbol())
+		cjk := NewCJKFont(doc.pdf, cjkfont.AdobeMingStdLight)
 		page := NewPage(doc.pdf, letter.Portrait())
-		draw(page, plex, core, plex.unicodeToGID.get('A'))
+		draw(page, plex, cjk, plex.unicodeToGID.get('A'))
 		if doc.pdf.err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
-	check("core font", func(page *Page, plex, core *Font, a int) {
-		page.DrawGlyphs(core, []int{1}, []float32{0, 0}, "A", "")
+	check("CJK font", func(page *Page, plex, cjk *Font, a int) {
+		page.DrawGlyphs(cjk, []int{1}, []float32{0, 0}, "A", "")
 	})
-	check("positions", func(page *Page, plex, core *Font, a int) {
+	check("positions", func(page *Page, plex, cjk *Font, a int) {
 		page.DrawGlyphs(plex, []int{a}, []float32{0}, "A", "")
 	})
-	check("glyph number", func(page *Page, plex, core *Font, a int) {
+	check("glyph number", func(page *Page, plex, cjk *Font, a int) {
 		page.DrawGlyphs(plex, []int{len(plex.advanceWidth)}, []float32{0, 0}, "A", "")
 	})
-	check("negative glyph number", func(page *Page, plex, core *Font, a int) {
+	check("negative glyph number", func(page *Page, plex, cjk *Font, a int) {
 		page.DrawGlyphs(plex, []int{-1}, []float32{0, 0}, "A", "")
 	})
 }

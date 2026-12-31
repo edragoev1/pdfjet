@@ -81,7 +81,7 @@ put `net48/PDFjet.dll` (with its four DLLs) in `lib/net48/` and `PDFjet.dll` in
 PDFjet carries IBM Plex Sans and Serif and Cascadia Mono,
 from Light or Thin to Bold, upright and italic, and Arimo, Tinos and
 Cousine, Regular and Bold, upright and italic, for every European
-language; and IBM Plex Sans Arabic, Devanagari, Hebrew and Thai and IBM Plex Sans JP,
+language, and PDFjetSymbols, signs and dingbats; and IBM Plex Sans Arabic, Devanagari, Hebrew and Thai and IBM Plex Sans JP,
 KR, SC and TC, for Arabic, Hebrew, Thai, Chinese, Japanese and Korean. They
 are in `resources/fonts` of this package, each family with its license,
 those of the other scripts in `resources/fonts/world`. Their
@@ -90,13 +90,13 @@ constants, such as `IBMPlexSans.Regular`, are paths like
 file of that path if there is one, else the font from the folder
 `resources/fonts` of the working directory, else from `PDFjet.dll` itself.
 The `PDFjet.dll` of this package is small, about 4 MB, and carries only
-Arimo, Tinos and Cousine: for the others, keep `resources/fonts` next to your program, or only the fonts you
+Arimo, Tinos, Cousine and PDFjetSymbols: for the others, keep `resources/fonts` next to your program, or only the fonts you
 use. The `PDFjet.dll` of the NuGet package `PDFjet` carries the European
 fonts inside, about 11 MB, and needs no folder; the others are the NuGet
 package `PDFjet.Fonts.World`, which a program adds next to it. A font can
-also be read from any `.otf` or `.ttf` file by its path. The standard
-PDF fonts Helvetica, Times and Courier, such as `CoreFont.HELVETICA`, are drawn
-in Arimo, Tinos and Cousine, and need no files.
+also be read from any `.otf` or `.ttf` file by its path. The
+14 standard PDF fonts, such as `CoreFont.HELVETICA`, are drawn in
+Arimo, Tinos and Cousine, and Symbol and ZapfDingbats in PDFjetSymbols, and need no files.
 
 Every font is embedded as a subset, only the glyphs a document draws: a page
 of English embeds a few dozen KB of IBM Plex Sans, and a page of Chinese a

@@ -137,7 +137,7 @@ internal class SVGText {
         // before the start of the path or past its end is not drawn.
         internal void PlaceLetters() {
             letters = new List<SVGLetter>();
-            List<String> clusters = Clusters(Text(this));
+            List<String> clusters = Clusters(text);
             double along = (double) px;
             double turnCos = 1.0;
             double turnSin = 0.0;
@@ -188,10 +188,10 @@ internal class SVGText {
         // Returns the width of the run, with the spacing of its characters.
         internal float Measured() {
             if (!IsSpaced()) {
-                return font.StringWidth(fontSize, Text(this));
+                return font.StringWidth(fontSize, text);
             }
             double sum = 0.0;
-            List<String> clusters = Clusters(Text(this));
+            List<String> clusters = Clusters(text);
             for (int i = 0; i < clusters.Count; i++) {
                 sum += Spaced(clusters, i);
             }
@@ -643,7 +643,7 @@ internal class SVGText {
                 }
                 length += (double) run.width;
                 if (!fitted) {
-                    count += Run.Clusters(Text(run)).Count;
+                    count += Run.Clusters(run.text).Count;
                 }
                 drawn = true;
                 last = k;
@@ -754,13 +754,6 @@ internal class SVGText {
         }
     }
 
-    // The characters of the run as its font draws them: a core font, which
-    // has no minus sign, draws the hyphen-minus for it, as the numbers of a
-    // chart are written with it.
-    internal static String Text(Run run) {
-        return run.font.isCoreFont ? run.text.Replace('−', '-') : run.text;
-    }
-
     // Returns the gradient a run of the text is drawn in, or null when it is one
     // color or cannot be drawn, and sets the color and the alpha to those it is
     // drawn with: they stay as given unless the gradient is one color. The
@@ -803,7 +796,7 @@ internal class SVGText {
         float x1 = 0f;
         float y1 = 0f;
         foreach (Run run in runs) {
-            if (Text(run).Length == 0 || !(run.fontSize > 0f)) {
+            if (run.text.Length == 0 || !(run.fontSize > 0f)) {
                 continue;
             }
             foreach (float[] corner in run.Corners(run.font.GetAscent(run.fontSize),

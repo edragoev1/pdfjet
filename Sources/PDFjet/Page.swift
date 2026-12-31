@@ -703,15 +703,9 @@ public class Page {
 
         if highlightColors == nil {
             setBrushColor(textColor)
-            if font.isCoreFont {
-                append("[<")
-                drawASCIIString(font, text!)
-                append(">] TJ\n")
-            } else {
-                append("<")
-                drawUnicodeString(font, text!)
-                append("> Tj\n")
-            }
+            append("<")
+            drawUnicodeString(font, text!)
+            append("> Tj\n")
         } else {
             drawColoredString(font, text!, textColor, highlightColors!)
         }
@@ -746,15 +740,9 @@ public class Page {
             append(Token.space)
         }
         append("Tm\n")
-        if font.isCoreFont {
-            append("[<")
-            drawASCIIString(font, text)
-            append(">] TJ\n")
-        } else {
-            append("<")
-            drawUnicodeString(font, text)
-            append("> Tj\n")
-        }
+        append("<")
+        drawUnicodeString(font, text)
+        append("> Tj\n")
     }
 
     // Begins a text object whose glyphs clip what is drawn after it, by the
@@ -781,12 +769,6 @@ public class Page {
         append(Token.endText)
     }
 
-    private final func drawASCIIString(_ font: Font, _ text: String) {
-        for scalar in text.unicodeScalars {
-            appendTwoHexDigits(font.coreFontCode(scalar.value), &self.buf)
-        }
-    }
-
     private final func drawUnicodeString(_ font: Font, _ text: String) {
         if !ownsFont(font) {
             // Refused, and not drawn: drawing reads what the font recorded
@@ -808,7 +790,7 @@ public class Page {
                 kernFont = nil
             }
         }
-        let scalars = Array(text.unicodeScalars)
+        let scalars = Array(font.charsOf(text).unicodeScalars)
         // A string of PDF/A is 32767 bytes at most, and a glyph two of them: a
         // TextLine of 16384 characters failed veraPDF (review of 12 October
         // 2026, W1)
@@ -3044,15 +3026,9 @@ public class Page {
                 setBrushColor(textColor)
             }
 
-            if font.isCoreFont {
-                append("[<")
-                drawASCIIString(font, str)
-                append(">] TJ\n")
-            } else {
-                append("<")
-                drawUnicodeString(font, str)
-                append("> Tj\n")
-            }
+            append("<")
+            drawUnicodeString(font, str)
+            append("> Tj\n")
             str = ""
         }
     }
@@ -3335,7 +3311,7 @@ public class Page {
     /// wherever it is drawn: a page of Hindi or Khmer draws some 150 glyphs
     /// some 2,000 times. The glyph numbers must be those of the font file the
     /// engine shaped with, loaded as this font: a TrueType font, or an
-    /// OpenType font of CFF outlines; not a core font or a CJK font.
+    /// OpenType font of CFF outlines; not a CJK font.
     ///
     /// - Parameters:
     ///   - font: the font, loaded from the font file the engine shaped with.
@@ -3378,7 +3354,7 @@ public class Page {
             pdf.fail("The font belongs to another PDF.")
             return false
         }
-        guard !font.isCoreFont && !font.isCJK, let program = font.program else {
+        guard !font.isCJK, let program = font.program else {
             pdf.fail("drawGlyphs needs a font loaded from the font file the glyphs were shaped with.")
             return false
         }
@@ -3821,12 +3797,6 @@ public class Page {
         }
     }
 
-    private func appendTwoHexDigits(_ number: Int, _ buffer: inout [UInt8]) {
-        let index = (number & 0xFF) << 1
-        buffer.append(hexadecimal.digits[index])
-        buffer.append(hexadecimal.digits[index + 1])
-    }
-
     /// The hexadecimal digits.
     static let HEX: [UInt8] = [
         UInt8(ascii: "0"), UInt8(ascii: "1"), UInt8(ascii: "2"), UInt8(ascii: "3"),
@@ -4069,15 +4039,9 @@ public class Page {
         append(Token.beginText)
         setTextLocation(x, y)
         setTextFont(font, font.size)
-        if font.isCoreFont {
-            append("[<")
-            drawASCIIString(font, str)
-            append(">] TJ\n")
-        } else {
-            append("<")
-            drawUnicodeString(font, str)
-            append("> Tj\n")
-        }
+        append("<")
+        drawUnicodeString(font, str)
+        append("> Tj\n")
         append(Token.endText)
     }
 
@@ -4303,30 +4267,18 @@ public class Page {
                 drawTextBlockLine(font, fallbackFont!, fontSize, fallbackFontSize, textLine.text!, color,
                         highlightColors)
             } else if highlightColors == nil {
-                if font.isCoreFont {
-                    append("[<")
-                    drawASCIIString(font, textLine.text!)
-                    append(">] TJ\n")
-                } else {
-                    append("<")
-                    drawUnicodeString(font, textLine.text!)
-                    append("> Tj\n")
-                }
+                append("<")
+                drawUnicodeString(font, textLine.text!)
+                append("> Tj\n")
             } else {
                 drawColoredString(font, textLine.text!, color, highlightColors!)
             }
             if textLine.trailingSpace {
                 // The space the line was wrapped at, drawn after it: no ink, and
                 // the next line is placed with its own matrix, so nothing moves.
-                if font.isCoreFont {
-                    append("[<")
-                    drawASCIIString(font, Single.space)
-                    append(">] TJ\n")
-                } else {
-                    append("<")
-                    drawUnicodeString(font, Single.space)
-                    append("> Tj\n")
-                }
+                append("<")
+                drawUnicodeString(font, Single.space)
+                append("> Tj\n")
             }
             yText += leading
         }
@@ -4409,10 +4361,6 @@ public class Page {
         }
         if highlightColors != nil {
             drawColoredString(font, str, color, highlightColors!)
-        } else if font.isCoreFont {
-            append("[<")
-            drawASCIIString(font, str)
-            append(">] TJ\n")
         } else {
             append("<")
             drawUnicodeString(font, str)

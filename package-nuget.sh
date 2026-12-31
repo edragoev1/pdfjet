@@ -2,7 +2,7 @@
 # Makes the NuGet packages of a release: PDFjet, its PDFjet.dll for .NET 8 and
 # for .NET Framework 4.8, built from the tag of the release with the fonts
 # PDFjet carries for the European languages inside them, IBM Plex Sans and
-# Serif, Cascadia Mono, and Arimo, Tinos and Cousine (-p:PDFjetFonts=true),
+# Serif, Cascadia Mono, Arimo, Tinos, Cousine and PDFjetSymbols (-p:PDFjetFonts=true),
 # so that the package works out of the box (the owner, 29 October 2026), with the licenses of the
 # fonts beside them; and PDFjet.Fonts.World, the fonts of the other scripts,
 # IBM Plex Sans JP, KR, SC and TC and IBM Plex Sans Arabic, Devanagari, Hebrew and Thai,
@@ -11,7 +11,7 @@
 # loads it by its name when one of its fonts is asked for. The System.Memory
 # of the .NET Framework 4.8 PDFjet.dll is a dependency of the package rather
 # than a file in it. The PDFjet.dll of the release zips on GitHub is the same
-# library with Arimo, Tinos and Cousine alone, small, which reads
+# library with the fonts of the standard fonts alone, small, which reads
 # the other European ones from the folder resources/fonts of its package, and
 # those of the other scripts from resources/fonts/world.
 #
@@ -89,7 +89,7 @@ dotnet build "$build/PDFjet.csproj" -c release -p:TreatWarningsAsErrors=true "${
 cp "$build/bin/release/net8.0/PDFjet.dll" "$stage/lib/net8.0/"
 cp "$build/net48/bin/release/net48/PDFjet.dll" "$stage/lib/net48/"
 for dll in "$stage"/lib/*/PDFjet.dll; do
-    for font in IBMPlexSans Arimo Tinos Cousine; do
+    for font in IBMPlexSans Arimo Tinos Cousine PDFjetSymbols; do
         if ! grep -q -a "PDFjet.Fonts/$font/$font-Regular.otf" "$dll"; then
             echo "$dll does not carry $font" >&2
             exit 1

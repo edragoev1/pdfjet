@@ -469,15 +469,15 @@ class TextBlockShapedTest {
         }
     }
 
-    // A fallback font the text engine cannot read, as a core font, is left out
-    // of the shaping: Hindi with Symbol for its fallback is drawn
+    // A fallback font the text engine cannot read, as a CJK font, is left out
+    // of the shaping: Hindi with such a fallback is drawn
     @Test
     void aFallbackFontWithoutAFileIsLeftOut() throws Exception {
         PDF pdf = new PDF(new ByteArrayOutputStream());
         Font font = new Font(pdf, DEVANAGARI);
         CountingShaper shaper = new CountingShaper(font);
         Page page = new Page(pdf, Letter.PORTRAIT);
-        new TextBlock(font, "कख").setFallbackFont(new Font(pdf, CoreFont.SYMBOL)).setShaper(shaper)
+        new TextBlock(font, "कख").setFallbackFont(new Font(pdf, CJKFont.ADOBE_MING_STD_LIGHT)).setShaper(shaper)
                 .setWidth(200f).drawOn(page);
         assertEquals(1, shaper.files.length);
         assertEquals(2, count(TestSupport.content(page), " cm /Fm"));

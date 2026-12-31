@@ -31,8 +31,8 @@ import Foundation
 /// What it costs: a stamp draws with the methods of this class -- moveTo,
 /// lineTo, curveTo, drawRect, fillRect and drawText -- and holds no
 /// drawable of its own, so it has no images, no annotations, no tables and no
-/// barcodes. Its text needs a font that is embedded in the document: a core
-/// font and a CJK font are refused, since a stamp has no map from their
+/// barcodes. Its text needs a font that is embedded in the document: a CJK
+/// font is refused, since a stamp has no map from their
 /// characters to their glyphs. It has to be completed before it is drawn, and
 /// completed once. On fewer than four pages it is the larger of the two, since
 /// its XObject costs about 300 bytes of its own.
@@ -329,8 +329,8 @@ public class Stamp : Drawable {
         _ y: Float,
         _ text: String
     ) -> Stamp {
-        if font.isCoreFont || font.isCJK {
-            pdf.fail("A stamp draws text with an embedded font, not a core or CJK font.")
+        if font.isCJK {
+            pdf.fail("A stamp draws text with an embedded font, not a CJK font.")
             return self
         }
         if let identity = font.pdfIdentity, identity != pdf.identity {
@@ -546,7 +546,7 @@ public class Stamp : Drawable {
     }
 
     private func drawText(_ font: Font, _ str: String) {
-        let codePoints = str.unicodeScalars.map { Int($0.value) }
+        let codePoints = font.charsOf(str).unicodeScalars.map { Int($0.value) }
         for (i, codePoint) in codePoints.enumerated() where !Stamp.notDrawn(font, codePoint) {
             // The glyphs Page draws. The .notdef glyph of a character the font
             // does not have is drawn in a marked content span with the

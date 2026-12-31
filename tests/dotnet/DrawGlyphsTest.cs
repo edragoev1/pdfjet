@@ -258,11 +258,11 @@ public class DrawGlyphsTest {
     public void MisuseIsReported() {
         PDF pdf = new PDF(new MemoryStream());
         Font plex = TestSupport.PlexSans(pdf);
-        Font core = new Font(pdf, CoreFont.SYMBOL);
+        Font cjk = new Font(pdf, CJKFont.ADOBE_MING_STD_LIGHT);
         Page page = new Page(pdf, Letter.PORTRAIT);
         int a = plex.unicodeToGID.Get('A');
         Assert.Throws<ArgumentException>(
-                () => page.DrawGlyphs(core, new int[] {1}, new float[] {0f, 0f}, "A", null));
+                () => page.DrawGlyphs(cjk, new int[] {1}, new float[] {0f, 0f}, "A", null));
         Assert.Throws<ArgumentException>(
                 () => page.DrawGlyphs(plex, new int[] {a}, new float[] {0f}, "A", null));
         Assert.Throws<ArgumentException>(

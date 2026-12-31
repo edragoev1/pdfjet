@@ -12,7 +12,7 @@ using Xunit;
 
 namespace PDFjet.NET {
 /// <summary>
-/// Helvetica, Times and Courier are drawn in Arimo, Tinos and Cousine, embedded.
+/// The standard fonts are drawn in Arimo, Tinos, Cousine and PDFjetSymbols, embedded.
 /// </summary>
 public class CoreFontFilesTest {
     // The twelve standard fonts of text, with the font each is drawn in and the
@@ -155,10 +155,62 @@ public class CoreFontFilesTest {
                 String dict = String.Join(" ", indirect ? fonts.dict : pageObj.dict);
                 Assert.Equal(1, Count(dict, "/" + id + "_2 " + font.objNumber + " 0 R"));
                 Assert.Equal(1, Count(dict, "/" + id + " 1 0 R"));
-                // Helvetica again is the same font, with the same name
+                // The font again is the same font, with the same name
                 Font again = page.AddResource(coreFont, objects);
-                Assert.Equal(coreFont == CoreFont.HELVETICA ? id + "_2" : id + "_3", again.fontID);
+                Assert.Equal(id + "_2", again.fontID);
             }
+        }
+    }
+
+    // Symbol and ZapfDingbats are drawn in the fonts of PDFjetSymbols: the codes a
+    // text of them is written in give the glyphs of the characters, as wide as in
+    // the Adobe Font Metrics files, and so do the characters, and both copy as them.
+    // 13 is CoreFont.SYMBOL and 14 CoreFont.ZAPF_DINGBATS, which are not constants.
+    [Theory]
+    [InlineData(13, "PDFjetSymbols-Regular", "abc \u00b4\u00b8\u00d7\u00d8\u00ad\u00e5", "αβχ ×÷⋅¬↑∑",
+            631 + 549 + 549 + 250 + 549 + 549 + 250 + 713 + 603 + 713)]
+    [InlineData(13, "PDFjetSymbols-Regular", "αβχ ⋅↑∑", "αβχ ⋅↑∑",
+            631 + 549 + 549 + 250 + 250 + 603 + 713)]
+    [InlineData(14, "PDFjetSymbols-Dingbats", "34 \u0080\u00ad\u00ac\u00fe", "✓✔ ❨②①➾",
+            755 + 846 + 278 + 390 + 788 + 788 + 918)]
+    [InlineData(14, "PDFjetSymbols-Dingbats", "✓✔ ❨②①➾", "✓✔ ❨②①➾",
+            755 + 846 + 278 + 390 + 788 + 788 + 918)]
+    public void SymbolAndZapfDingbatsAreDrawnInEmbeddedFonts(
+            int coreFont, string name, string text, string characters, int width) {
+        CoreFont standard = new CoreFont(coreFont);
+        MemoryStream stream = new MemoryStream();
+        PDF pdf = new PDF(stream, Compliance.PDF_A_3A_UA_1).SetTitle("Test");
+        Font font = new Font(pdf, coreFont);
+        Assert.Equal(name, font.GetName());
+        TestSupport.AssertNear(width, font.StringWidth(1000f, text), 0.01f, text);
+        Assert.Equal((float) standard.bBoxURy, font.GetAscent(1000f));
+        Assert.Equal((float) -standard.bBoxLLy, font.GetDescent(1000f));
+        Assert.Equal(text.Length, font.GetFitChars(text, font.StringWidth(text)));
+        Page page = new Page(pdf, Letter.PORTRAIT);
+        new TextLine(font, text).SetLocation(50f, 50f).DrawOn(page);
+        new Stamp(pdf).SetSize(100f, 50f).DrawText(font, 12f, 5f, 20f, text).Complete();
+        string content = TestSupport.Content(page);
+        Assert.DoesNotContain("/ActualText", content);
+        Assert.DoesNotContain("<0000", content);
+        pdf.Complete();
+        HashSet<string> values = FontTest.ToUnicodeValues(TestSupport.Read(stream.ToArray()));
+        foreach (char c in characters) {
+            Assert.Contains(((int) c).ToString("X4"), values);
+        }
+        Assert.DoesNotContain("/Type1\n", TestSupport.Latin1(stream.ToArray()));
+    }
+
+    // Every code of the two fonts has a character that the font has.
+    [Theory]
+    [InlineData(13)]
+    [InlineData(14)]
+    public void EveryCodeOfSymbolAndZapfDingbatsHasAGlyph(int coreFont) {
+        Font font = new Font(new PDF(new MemoryStream()), coreFont);
+        string codes = CoreFontFiles.CodesOf(new CoreFont(coreFont).name);
+        Assert.Equal(224, codes.Length);
+        for (int i = 0; i < codes.Length; i++) {
+            Assert.False(font.Lacks(codes[i]), "the code " + (32 + i));
+            Assert.True(font.HasGlyph(32 + i), "the code " + (32 + i));
         }
     }
 }

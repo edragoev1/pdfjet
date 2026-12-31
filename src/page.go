@@ -728,19 +728,6 @@ var (
 	traceComplete func(pdf *PDF)
 )
 
-func (page *Page) drawASCIIString(font *Font, text string) {
-	if traceText != nil {
-		traceText(page, font, text)
-	}
-	runes := []rune(text)
-	if len(runes) == 0 {
-		return
-	}
-	for _, c := range runes {
-		page.appendByteAsHex(byte(font.coreFontCode(c)))
-	}
-}
-
 func (page *Page) drawUnicodeString(font *Font, text string) {
 	if traceText != nil {
 		traceText(page, font, text)
@@ -752,7 +739,7 @@ func (page *Page) drawUnicodeString(font *Font, text string) {
 		page.pdf.fail("The font belongs to another PDF.")
 		return
 	}
-	runes := []rune(text)
+	runes := []rune(font.charsOf(text))
 	if font.kerns() {
 		if !page.kernChain || page.kernFont != font {
 			page.kernPrevious = -1
@@ -2743,15 +2730,7 @@ func (page *Page) drawWord(font *Font, buf *strings.Builder, brush [3]float32, c
 			page.SetBrushColorRGB(brush)
 		}
 
-		if font.isCoreFont {
-			page.appendString("[<")
-			page.drawASCIIString(font, buf.String())
-			page.appendString(">] TJ\n")
-		} else {
-			page.appendString("<")
-			page.drawUnicodeString(font, buf.String())
-			page.appendString("> Tj\n")
-		}
+		page.showString(font, buf.String())
 
 		buf.Reset()
 	}
@@ -3028,7 +3007,7 @@ func (page *Page) addArtifactBDC(properties string) {
 // wherever it is drawn: a page of Hindi or Khmer draws some 150 glyphs some
 // 2,000 times. The glyph numbers must be those of the font file the engine
 // shaped with, loaded as this font: a TrueType font, or an OpenType font of
-// CFF outlines; not a core font or a CJK font.
+// CFF outlines; not a CJK font.
 func (page *Page) DrawGlyphs(font *Font, glyphs []int, positions []float32, text, language string) {
 	pdf := page.pdf
 	if !page.glyphsDrawable(font, glyphs, positions) {
@@ -3068,7 +3047,7 @@ func (page *Page) glyphsDrawable(font *Font, glyphs []int, positions []float32) 
 		pdf.fail("The font belongs to another PDF.")
 		return false
 	}
-	if font.isCoreFont || font.isCJK || font.program == nil {
+	if font.isCJK || font.program == nil {
 		pdf.fail("DrawGlyphs needs a font loaded from the font file the glyphs were shaped with.")
 		return false
 	}
@@ -3989,18 +3968,12 @@ func (page *Page) drawTextBlockLine(
 	}
 }
 
-// showString shows the string at the text position in the font: in a TJ
-// array of its character codes for a core font, or a Tj of its glyphs.
+// showString shows the string at the text position in the font, a Tj of its
+// glyphs.
 func (page *Page) showString(font *Font, str string) {
-	if font.isCoreFont {
-		page.appendString("[<")
-		page.drawASCIIString(font, str)
-		page.appendString(">] TJ\n")
-	} else {
-		page.appendString("<")
-		page.drawUnicodeString(font, str)
-		page.appendString("> Tj\n")
-	}
+	page.appendString("<")
+	page.drawUnicodeString(font, str)
+	page.appendString("> Tj\n")
 }
 
 // drawTextBlockRun draws the text at the text position in the font set last.

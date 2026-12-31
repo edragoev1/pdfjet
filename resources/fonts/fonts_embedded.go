@@ -16,6 +16,7 @@ import "embed"
 //go:embed Arimo/*.otf Arimo/license.txt
 //go:embed Tinos/*.otf Tinos/license.txt
 //go:embed Cousine/*.otf Cousine/license.txt
+//go:embed PDFjetSymbols/*.otf PDFjetSymbols/license.txt
 //go:embed CascadiaMono/*.otf CascadiaMono/LICENSE
 //go:embed IBMPlexSans/*.otf IBMPlexSans/license.txt
 //go:embed IBMPlexSerif/*.otf IBMPlexSerif/license.txt

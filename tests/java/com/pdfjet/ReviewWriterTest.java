@@ -578,9 +578,11 @@ class ReviewWriterTest {
     void aCompliantDocumentRefusesWhatItCannotBe() throws Exception {
         for (Compliance compliance : new Compliance[] {
                 Compliance.PDF_UA_1, Compliance.PDF_A_1B, Compliance.PDF_A_3A}) {
-            Exception e = complete(compliance, text(pdf -> new Font(pdf, CoreFont.SYMBOL)));
-            assertTrue(e != null && e.getMessage().contains("The font Symbol is not embedded"),
-                    compliance + ": Symbol: " + e);
+            Exception e = complete(compliance, text(pdf -> new Font(pdf, CJKFont.ADOBE_MING_STD_LIGHT)));
+            assertTrue(e != null && e.getMessage().contains("is not embedded"),
+                    compliance + ": a CJK font: " + e);
+            e = complete(compliance, text(pdf -> new Font(pdf, CoreFont.SYMBOL)));
+            assertEquals(null, e, compliance + ": Symbol");
             e = complete(compliance, text(TestSupport::plexSans));
             assertEquals(null, e, compliance + ": IBM Plex Sans");
             e = complete(compliance, text(TestSupport::helvetica));

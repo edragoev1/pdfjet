@@ -491,10 +491,11 @@ import Testing
         }
         let helvetica: (PDF) throws -> Font = { TestSupport.helvetica($0) }
         let plexSans: (PDF) throws -> Font = { try TestSupport.plexSans($0) }
+        let symbol: (PDF) throws -> Font = { try Font($0, CoreFont.SYMBOL) }
         for level in [Compliance.PDF_UA_1, Compliance.PDF_A_1B, PDF.complianceA3A] {
-            let message = try complete(level, text { try Font($0, CoreFont.SYMBOL) })
-            #expect(message.contains("The font Symbol is not embedded"), "\(level): Symbol: \(message)")
-            for font in [plexSans, helvetica] {
+            let message = try complete(level, text { TestSupport.cjkFont($0, CJKFont.ADOBE_MING_STD_LIGHT) })
+            #expect(message.contains("is not embedded"), "\(level): a CJK font: \(message)")
+            for font in [plexSans, helvetica, symbol] {
                 #expect(try complete(level, text(font)) == "", "\(level): an embedded font")
             }
         }

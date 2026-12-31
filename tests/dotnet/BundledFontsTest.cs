@@ -18,7 +18,7 @@ namespace PDFjet.NET {
 /// </summary>
 public class BundledFontsTest {
     private static readonly String[] CLASSES = {
-        "Arimo", "Tinos", "Cousine",
+        "Arimo", "Tinos", "Cousine", "PDFjetSymbols",
         "IBMPlexMath", "IBMPlexMono", "IBMPlexSans", "IBMPlexSansArabic", "IBMPlexSansHebrew",
         "IBMPlexSansJP", "IBMPlexSansKR", "IBMPlexSansSC", "IBMPlexSansTC", "IBMPlexSansThai",
         "IBMPlexSerif", "JetBrainsMono", "CascadiaMono", "SourceSerif4", "NotoSans",
@@ -53,7 +53,7 @@ public class BundledFontsTest {
                 }
             }
         }
-        Assert.Equal(109, carried.Count);
+        Assert.Equal(111, carried.Count);
         SortedSet<String> constants = new SortedSet<String>(StringComparer.Ordinal);
         foreach (String name in CLASSES) {
             Type c = typeof(Font).Assembly.GetType("PDFjet.NET." + name, true);
@@ -129,7 +129,7 @@ public class BundledFontsTest {
         // TextBlock shapes, two each, with a license each; and ICU's four
         // dictionaries, with their license
         Assert.Equal(12 + 21 + 26 + 20 + 4 + 1, worldFiles.Count);
-        Assert.Equal(56, files.Count);
+        Assert.Equal(59, files.Count);
 #if PDFJET_FONTS
         // The fonts and their licenses, Family/File, and nothing else
         Assert.Equal(files, resources);
@@ -170,11 +170,12 @@ public class BundledFontsTest {
         Assert.Null(BundledFonts.Open("fonts/IBMPlexSerif/IBMPlexSerif-Bold.ttf", "no-such-folder/"));
 #else
         // The small library, as built from the repository and for GitHub, has
-        // the fonts of Helvetica, Times and Courier alone, with their licenses
+        // the fonts of the standard fonts alone, with their licenses
         files.RemoveWhere(name => !name.StartsWith("Arimo/", StringComparison.Ordinal)
                 && !name.StartsWith("Tinos/", StringComparison.Ordinal)
-                && !name.StartsWith("Cousine/", StringComparison.Ordinal));
-        Assert.Equal(15, files.Count);
+                && !name.StartsWith("Cousine/", StringComparison.Ordinal)
+                && !name.StartsWith("PDFjetSymbols/", StringComparison.Ordinal));
+        Assert.Equal(18, files.Count);
         Assert.Equal(files, resources);
         using (Stream stream = BundledFonts.Open(Arimo.Regular, "no-such-folder/")) {
             Assert.NotNull(stream);

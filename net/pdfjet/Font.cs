@@ -89,19 +89,20 @@ public class Font {
     internal Ligatures ligatureTables;
     internal bool ligaturesOn;
     internal bool cff;
-    internal int[][] metrics;           // Only used for core fonts.
     // Tells the font program this font was read from apart from every other,
     // so that a PDF embeds each one once.
     internal ulong checksum;
 
     // Don't change the following default values!
     internal float size = 12.0f;
-    internal bool isCoreFont = false;   // Symbol or ZapfDingbats, which are not embedded
     internal bool isCJK = false;
     internal bool kernPairs = false;
     // The name of the standard font, such as Helvetica, that this font of its
     // widths was asked for by, or null, see CoreFontFiles.
     internal String coreName;
+    // The characters of the codes of Symbol or ZapfDingbats, from the space on,
+    // or null for any other font, see CharOf.
+    private String codes;
 
     internal float ascent;
     internal float descent;
@@ -117,7 +118,9 @@ public class Font {
     /// whose letters are as wide, embedded as a subset of the glyphs the
     /// document draws, so that the document looks the same everywhere and can
     /// be PDF/A or PDF/UA. PDFjet carries the three: new programs can name them,
-    /// as Arimo.Regular. Symbol and ZapfDingbats are not embedded.
+    /// as Arimo.Regular. Symbol and ZapfDingbats are drawn in the fonts of
+    /// PDFjetSymbols, embedded too, which have their characters, as wide: a text is
+    /// written in the codes of the two, "a" for α in Symbol, or in the characters.
     ///
     /// <code>
     /// Examples:
@@ -132,39 +135,21 @@ public class Font {
     public Font(PDF pdf, int coreFont) {
         CoreFont standard = new CoreFont(coreFont);
         this.pdf = pdf;
-        String file = CoreFontFiles.FileOf(standard.name);
-        if (file != null) {
-            foreach (Font f in pdf.fonts) {
-                if (f.coreName == standard.name && f.program != null) {
-                    ShareCoreFont(f);
-                    break;
-                }
+        foreach (Font f in pdf.fonts) {
+            if (f.coreName == standard.name && f.program != null) {
+                ShareCoreFont(f);
+                break;
             }
-            if (program != null) {
-                pdf.fonts.Add(this);
-            } else {
-                using (Stream inputStream = CoreFontFiles.Open(standard.name)) {
-                    OpenTypeFont.Register(pdf, this, inputStream);
-                }
-                this.fontPath = file;
-            }
-            SetCoreFont(standard);
-            return;
         }
-        SetSymbolFont(standard);
-
-        pdf.NewObj();
-        pdf.Append("<<\n");
-        pdf.Append("/Type /Font\n");
-        pdf.Append("/Subtype /Type1\n");
-        pdf.Append("/BaseFont /");
-        pdf.Append(this.name);
-        pdf.Append('\n');
-        pdf.Append(">>\n");
-        pdf.EndObj();
-        objNumber = pdf.GetObjNumber();
-
-        pdf.fonts.Add(this);
+        if (program != null) {
+            pdf.fonts.Add(this);
+        } else {
+            using (Stream inputStream = CoreFontFiles.Open(standard.name)) {
+                OpenTypeFont.Register(pdf, this, inputStream);
+            }
+            this.fontPath = CoreFontFiles.FileOf(standard.name);
+        }
+        SetCoreFont(standard);
     }
 
     // The font a standard font of text is drawn in, added to the objects of an
@@ -183,27 +168,6 @@ public class Font {
             this.fontPath = CoreFontFiles.FileOf(standard.name);
         }
         SetCoreFont(standard);
-    }
-
-    // The font Symbol or ZapfDingbats, not added to a PDF, for PDFobj.
-    internal Font(CoreFont standard) {
-        SetSymbolFont(standard);
-    }
-
-    // Makes this the font Symbol or ZapfDingbats.
-    private void SetSymbolFont(CoreFont font) {
-        this.isCoreFont = true;
-        this.name = font.name;
-        this.bBoxLLx = font.bBoxLLx;
-        this.bBoxLLy = font.bBoxLLy;
-        this.bBoxURx = font.bBoxURx;
-        this.bBoxURy = font.bBoxURy;
-        this.metrics = font.metrics;
-        this.fontUnderlinePosition = font.underlinePosition;
-        this.fontUnderlineThickness = font.underlineThickness;
-        this.fontAscent = font.bBoxURy;
-        this.fontDescent = font.bBoxLLy;
-        SetSize(size);
     }
 
     // Gives this new font what was read from the file of another font of the
@@ -249,6 +213,7 @@ public class Font {
     // stay where they were, and the default size.
     private void SetCoreFont(CoreFont font) {
         this.coreName = font.name;
+        this.codes = CoreFontFiles.CodesOf(font.name);
         this.verticalUnits = 1000;
         this.fontAscent = font.bBoxURy;
         this.fontDescent = font.bBoxLLy;
@@ -455,7 +420,7 @@ public class Font {
 
     // The bytes of the font file, for a shaper: those it was loaded from,
     // the TrueType font it keeps, or the file of its path read again; null for
-    // a font loaded from a stream, a core font or a CJK font.
+    // a font loaded from a stream or a CJK font.
     internal byte[] FontFile() {
         if (fontFile == null) {
             if (program != null && !program.cff) {
@@ -610,14 +575,14 @@ public class Font {
     // Returns true if the font is an embedded font whose ligatures are on and
     // that has ligatures, from its GSUB table.
     internal bool Ligates() {
-        return ligaturesOn && ligatureTables != null && !isCoreFont && !isCJK &&
+        return ligaturesOn && ligatureTables != null && !isCJK &&
                 ligatureTables.Read().lookups.Count > 0;
     }
 
     // Returns true if the font is an embedded font whose kerning is on and
     // that has pairs to kern with, from its GPOS table.
     internal bool Kerns() {
-        return kernPairs && kernTables != null && !isCoreFont && !isCJK;
+        return kernPairs && kernTables != null && !isCJK;
     }
 
     // Returns how far the second glyph moves after the first, in font units,
@@ -821,7 +786,7 @@ public class Font {
     // measured the whole line again for each word with them, five times the
     // time of a text block without (11 December 2026).
     internal bool MeasuresByRuns() {
-        if (isCoreFont || isCJK) {
+        if (isCJK) {
             return false;
         }
         if (!Ligates()) {
@@ -833,6 +798,7 @@ public class Font {
 
     // Returns the run of the text, what StringWidth sums of it.
     internal Run TextRun(String str) {
+        str = CharsOf(str);
         if (LigatedText(str, out LigatedGlyph[] glyphs)) {
             return LigatedRun(glyphs);
         }
@@ -1059,13 +1025,8 @@ public class Font {
             return count * fontSize;
         }
 
-        if (isCoreFont) {
-            for (int i = 0; i < str.Length; ) {
-                int cp = Util.CodePointAt(str, i);
-                i += (cp > 0xFFFF) ? 2 : 1;
-                width += metrics[CoreFontCode(cp) - 32][1];
-            }
-        } else if (LigatedText(str, out LigatedGlyph[] glyphs)) {
+        str = CharsOf(str);
+        if (LigatedText(str, out LigatedGlyph[] glyphs)) {
             width = LigatedAdvance(glyphs);
         } else {
             for (int i = 0; i < str.Length; ) {
@@ -1125,14 +1086,11 @@ public class Font {
     // Returns true if the font has a glyph for the character, so that it is
     // not drawn with .notdef and the fallback font is not needed for it. A
     // character past the end of the glyph table of the font, like an emoji,
-    // has none. A control character is drawn as a space, and a core font has
-    // the characters of its encoding.
+    // has none. A control character is drawn as a space.
     internal bool HasGlyph(int codePoint) {
+        codePoint = CharOf(codePoint);
         if (IsControl(codePoint)) {
             codePoint = 0x20;
-        }
-        if (isCoreFont) {
-            return codePoint == 32 || CoreFontCode(codePoint) != 32;
         }
         return !isCJK && !Lacks(codePoint);
     }
@@ -1300,9 +1258,7 @@ public class Font {
             }
             return k;
         }
-        if (isCoreFont) {
-            return GetCoreFontFitChars(str, width);
-        }
+        str = CharsOf(str);
         if (LigatedText(str, out LigatedGlyph[] glyphs)) {
             // A ligature fits whole or not at all, with the characters not
             // drawn after it
@@ -1351,20 +1307,6 @@ public class Font {
         return (float) units * size / unitsPerEm > width;
     }
 
-    private int GetCoreFontFitChars(String str, float width) {
-        long units = 0;
-        int i = 0;
-        while (i < str.Length) {
-            int cp = Util.CodePointAt(str, i);
-            units += metrics[CoreFontCode(cp) - 32][1];
-            if (Wider(units, width)) {
-                return i;
-            }
-            i += (cp > 0xFFFF) ? 2 : 1;
-        }
-        return i;
-    }
-
     // Returns true for a character a CJK font does not draw or measure: the
     // marks of direction, the joiners, the byte order mark and those
     // IsIgnorable returns true for, the soft hyphen among them. It drew each
@@ -1373,10 +1315,25 @@ public class Font {
         return IsIgnorable(cp) || IsJoinerOrRLM(cp) || cp == 0xFEFF;
     }
 
-    // Returns the code of the character in Symbol or ZapfDingbats, the
-    // character itself. A character past the codes is drawn as a space.
-    internal int CoreFontCode(int cp) {
-        return (cp < 32 || cp > 255) ? 32 : cp;
+    // Returns the character the font draws for the character of a text: of Symbol
+    // and ZapfDingbats, whose text is written in their codes, "a" for α, that of
+    // the code, and any other character as it is.
+    internal int CharOf(int cp) {
+        return (codes != null && cp >= 32 && cp <= 255) ? codes[cp - 32] : cp;
+    }
+
+    // Returns the characters the font draws for the text, see CharOf, each at the
+    // place of its own. A text is given to it once: a character it returns, as ×
+    // of Symbol, can be a code too.
+    internal String CharsOf(String str) {
+        if (codes == null) {
+            return str;
+        }
+        char[] chars = str.ToCharArray();
+        for (int i = 0; i < chars.Length; i++) {
+            chars[i] = (char) CharOf(chars[i]);
+        }
+        return new String(chars);
     }
 
     // Returns true for the right-to-left and left-to-right marks and the zero

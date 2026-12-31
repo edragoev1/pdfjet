@@ -2233,11 +2233,11 @@ public final class PDF {
             fail(message)
             throw PDFjetError(message: message)
         }
-        // PDF/A and PDF/UA ask for every font to be embedded, which Symbol,
-        // ZapfDingbats and the deprecated CJK fonts are not: such a document was
+        // PDF/A and PDF/UA ask for every font to be embedded, which the
+        // deprecated CJK fonts are not: such a document was
         // written as what it was not (review of 11 October 2026, #6)
         if compliance != Compliance.PDF_1_7 {
-            for font in fonts where font.isCoreFont || font.isCJK {
+            for font in fonts where font.isCJK {
                 let message = "The font " + font.name + " is not embedded, which a document of "
                         + "\(compliance) needs: use a font that is, such as IBM Plex Sans."
                 fail(message)

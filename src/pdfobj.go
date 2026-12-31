@@ -1082,25 +1082,8 @@ func (obj *PDFobj) ownResources() {
 
 // AddCoreFontResource adds a core font to the resources of this page and returns it.
 func (obj *PDFobj) AddCoreFontResource(coreFont *corefont.CoreFont, objects *[]*PDFobj) *Font {
-	var font *Font
-	if file, ok := coreFontFiles[coreFont.Name]; ok {
-		font = newEmbeddedCoreFontForObjects(objects, coreFont, file)
-		font.referenced = true
-	} else {
-		font = newSymbolFont(coreFont)
-		obj2 := newPDFobj()
-		obj2.dict = append(obj2.dict, "<<")
-		obj2.dict = append(obj2.dict, "/Type")
-		obj2.dict = append(obj2.dict, "/Font")
-		obj2.dict = append(obj2.dict, "/Subtype")
-		obj2.dict = append(obj2.dict, "/Type1")
-		obj2.dict = append(obj2.dict, "/BaseFont")
-		obj2.dict = append(obj2.dict, "/"+font.name)
-		obj2.dict = append(obj2.dict, ">>")
-		obj2.number = len(*objects) + 1
-		font.objNumber = obj2.number // For a form of an SVG image that draws with it
-		*objects = append(*objects, obj2)
-	}
+	font := newEmbeddedCoreFontForObjects(objects, coreFont)
+	font.referenced = true
 	obj.ownResources()
 	font.fontID = strings.ToUpper(strings.ReplaceAll(coreFont.Name, "-", "_"))
 	obj.addNamedFont(font, objects, true)
