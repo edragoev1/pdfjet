@@ -13,7 +13,7 @@ and Swift.
   BigTable for tables of any length, text blocks, charts, Markdown to PDF.
 - **Barcodes:** EAN-13, UPC-A, Code 39, Code 128, QR, Data Matrix and
   PDF417.
-- **Images:** PNG, JPEG and BMP, and SVG drawn as vector graphics.
+- **Images:** PNG, JPEG, BMP and WebP, and SVG drawn as vector graphics.
 - **Existing PDFs:** read, merged and split; AES-256 encryption with
   passwords and permissions.
 - **Fast:** a 500-page document with an embedded font in under 100 ms.

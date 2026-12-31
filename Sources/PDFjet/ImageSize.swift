@@ -39,7 +39,7 @@ public final class ImageSize {
         self.height = turned ? w : h
     }
 
-    /// Reads the size of the PNG, JPEG or BMP file at the path.
+    /// Reads the size of the PNG, JPEG, BMP or WebP file at the path.
     public static func read(_ filePath: String) throws -> ImageSize {
         guard FileManager.default.fileExists(atPath: filePath),
                 let stream = InputStream(fileAtPath: filePath) else {
@@ -48,7 +48,7 @@ public final class ImageSize {
         return try read(stream)
     }
 
-    /// Reads the size of the PNG, JPEG or BMP image of the stream from its
+    /// Reads the size of the PNG, JPEG, BMP or WebP image of the stream from its
     /// header, or throws why Image would refuse the image, as far as its
     /// header shows. A JPEG is read to its frame header, a BMP to its pixels
     /// per metre, and a PNG to its end, a chunk at a time, its image data
@@ -61,7 +61,7 @@ public final class ImageSize {
             return try read(StreamReader(stream))
         } catch {
             // A stream that cannot be read, as one of a missing file, was
-            // "not a PNG, JPEG or BMP file" (review of 17 October 2026)
+            // "not a PNG, JPEG, BMP or WebP file" (review of 17 October 2026)
             if stream.streamStatus == .error {
                 throw stream.streamError ?? PDFjetError(message: "Cannot read the stream.")
             }
@@ -70,12 +70,12 @@ public final class ImageSize {
     }
 
     private static func read(_ reader: StreamReader) throws -> ImageSize {
-        let head = reader.upTo(4)
+        let head = reader.upTo(WebPImage.headerLength)
         reader.unread(head)
         // Four bytes at least, as the other ports peek at them, before the
         // type is decided
         if head.count < 4 {
-            throw PDFjetError(message: "The image is not a PNG, JPEG or BMP file.")
+            throw PDFjetError(message: "The image is not a PNG, JPEG, BMP or WebP file.")
         }
         if head[0] == 0x89 && head[1] == 0x50 && head[2] == 0x4E && head[3] == 0x47 {
             let png = try PNGImage.readSize({ n in
@@ -101,7 +101,11 @@ public final class ImageSize {
             return ImageSize(bmp.getWidth(), bmp.getHeight(),
                     bmp.getPhysicalWidth(), bmp.getPhysicalHeight(), turned: false)
         }
-        throw PDFjetError(message: "The image is not a PNG, JPEG or BMP file.")
+        if WebPImage.isWebP(head) {
+            let webp = try WebPImage(head, headerOnly: true)
+            return ImageSize(webp.getWidth(), webp.getHeight(), 0.0, 0.0, turned: false)
+        }
+        throw PDFjetError(message: "The image is not a PNG, JPEG, BMP or WebP file.")
     }
 
     /// The width the image is drawn at, in points, as Image's getWidth before it is scaled.

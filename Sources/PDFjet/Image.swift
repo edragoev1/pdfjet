@@ -9,7 +9,7 @@ import Foundation
 ///
 /// Used to create image objects and draw them on a page.
 /// The image type can be one of the following:
-/// ImageType.JPG, ImageType.PNG or ImageType.BMP
+/// ImageType.JPG, ImageType.PNG, ImageType.BMP or ImageType.WEBP
 ///
 /// Please see Example_32 and Example_14.
 ///
@@ -83,7 +83,7 @@ public class Image : Drawable {
     }
 
     ///
-    /// Creates an image from the bytes of a PNG, JPEG or BMP file already in
+    /// Creates an image from the bytes of a PNG, JPEG, BMP or WebP file already in
     /// memory, without reading them from a stream. The image is written to
     /// the PDF before the initializer returns.
     ///
@@ -934,7 +934,7 @@ public class Image : Drawable {
             obj.dict.append("/Filter")
             obj.dict.append("/DCTDecode")
         } else if imageType == ImageType.PNG ||
-                imageType == ImageType.BMP {
+                imageType == ImageType.BMP || imageType == ImageType.WEBP {
             obj.dict.append("/Filter")
             obj.dict.append("/FlateDecode")
             if !alpha.isEmpty {
@@ -1032,6 +1032,9 @@ public class Image : Drawable {
         if bytes.count >= 2 && bytes[0] == 0x42 && bytes[1] == 0x4D {
             return ImageType.BMP
         }
-        throw ImageError.format("The image is not a PNG, JPEG or BMP file.")
+        if WebPImage.isWebP(bytes) {
+            return ImageType.WEBP
+        }
+        throw ImageError.format("The image is not a PNG, JPEG, BMP or WebP file.")
     }
 }   // End of Image.swift

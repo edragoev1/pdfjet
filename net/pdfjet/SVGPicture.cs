@@ -11,7 +11,7 @@ using System.Text;
 
 namespace PDFjet.NET {
 /// <summary>
-/// The picture of an image element: a PNG, JPEG or BMP file in the SVG itself,
+/// The picture of an image element: a PNG, JPEG, BMP or WebP file in the SVG itself,
 /// and the matrix from the unit square, its corner the upper left one, to where
 /// it is in the image.
 /// </summary>
@@ -19,7 +19,7 @@ internal sealed class SVGPicture {
     internal readonly ImageData data;
     internal double[] matrix;
 
-    // The most pixels of the PNG and BMP pictures of an SVG file, each counted
+    // The most pixels of the PNG, BMP and WebP pictures of an SVG file, each counted
     // once: a few kilobytes of a PNG can hold millions of one color. A JPEG is
     // not decoded.
     internal const long MAX_PIXELS = 50000000;
@@ -29,7 +29,7 @@ internal sealed class SVGPicture {
         this.matrix = matrix;
     }
 
-    // Returns the pixels a PNG or a BMP says it has, 0 for a JPEG, or -1 for
+    // Returns the pixels a PNG, a BMP or a WebP says it has, 0 for a JPEG, or -1 for
     // another file.
     internal static long PixelsOf(byte[] buf) {
         if (buf.Length < 26) {
@@ -47,6 +47,14 @@ internal sealed class SVGPicture {
             long width = buf[18] | (buf[19] << 8) | (buf[20] << 16) | (buf[21] << 24);
             long height = buf[22] | (buf[23] << 8) | (buf[24] << 16) | (buf[25] << 24);
             return Pixels(Math.Abs(width), Math.Abs(height));   // Below 0 from the top down
+        }
+        if (WebPImage.IsWebP(buf, buf.Length)) {
+            try {
+                WebPImage webp = new WebPImage(buf, true);
+                return Pixels(webp.GetWidth(), webp.GetHeight());
+            } catch (Exception) {
+                return -1;
+            }
         }
         return (buf[0] == 0xFF && buf[1] == 0xD8) ? 0 : -1;
     }
@@ -161,7 +169,7 @@ internal sealed partial class SVGReader {
     // Returns the picture of the href of an image element, read once however
     // many elements have it, or null for one that is not drawn: a file or an
     // address outside the SVG, which PDFjet does not open, or data that is not a
-    // PNG, JPEG or BMP file it can read. It is smooth when it is larger than its
+    // PNG, JPEG, BMP or WebP file it can read. It is smooth when it is larger than its
     // pixels, as it is unless its image-rendering says otherwise.
     private ImageData ReadPicture(String href, bool smooth) {
         Dictionary<String, ImageData> pictures = smooth ? smoothPictures : pixelatedPictures;

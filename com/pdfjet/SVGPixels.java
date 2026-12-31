@@ -1134,7 +1134,7 @@ class SVGPixels {
         r.outerClips = outer;
     }
 
-    // Returns the pixels of a PNG or a BMP, read once, or null for a JPEG, which is
+    // Returns the pixels of a PNG, a BMP or a WebP, read once, or null for a JPEG, which is
     // not decoded, and for one that cannot be read.
     static Samples samplesOf(SVGRaster r, ImageData data) {
         SVGImage image = r.image;

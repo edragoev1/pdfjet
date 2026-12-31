@@ -9,6 +9,18 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **WebP images, in every port.** `Image`, `ImageData` and `ImageSize` read a WebP
+  file as they read a PNG, a JPEG or a BMP, and an SVG draws one that is in the
+  file itself: lossy, lossless, and with alpha, which becomes a soft mask. The
+  reader is PDFjet's own, written from RFC 9649 and the text of RFC 6386; it
+  computes in integers alone, and the ports give the same pixels. Of an animation
+  the first frame is drawn, where it is on its canvas. A color profile and the
+  metadata, an Exif orientation among it, are passed over, and an image has no
+  size of its own but its pixels. An image is 268,435,456 bytes of red, green and
+  blue at most, as the others are, and a lossy one is embedded without loss, so it
+  is larger in the PDF than in its file: a photo is smaller as a JPEG.
+  Behavior change: the message for a file that is none of them is "The image is
+  not a PNG, JPEG, BMP or WebP file."
 - **SVG: much more of SVG 1.1 and SVG 2 is drawn, as browsers draw it, in every
   port.** What is new:
   - Filters: every step of SVG, with feTurbulence, feDiffuseLighting,

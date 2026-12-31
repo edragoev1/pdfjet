@@ -54,8 +54,8 @@ someone else is untrusted input, and PDFjet is written on that footing.
 ### The limits it holds to
 
 - **256 MB** is the most anything decompresses to, whether it is Flate, LZW
-  or run length. A small stream cannot expand without bound. A BMP image
-  larger than that is refused before it is decoded rather than after.
+  or run length. A small stream cannot expand without bound. A BMP or
+  a WebP image larger than that is refused before it is decoded rather than after.
 - **64 KB** is the most of the text of a font's name records that is kept,
   for each platform, as its copyright, license and other information.
 - **32 levels** is as deep as the blocks of a Markdown text may nest. Deeper
@@ -86,7 +86,7 @@ someone else is untrusted input, and PDFjet is written on that footing.
 
 - **Fuzzing.** The Go port carries 24 fuzz targets — the PDF reader, the
   decompressor, OpenType fonts, their outlines and their subsetting, the
-  instances of variable fonts (.ttf and .otf), PNG, JPEG, BMP and SVG images,
+  instances of variable fonts (.ttf and .otf), PNG, JPEG, BMP, WebP and SVG images,
   the image size reader, the XML, `Markup` and `Markdown` readers, and the
   layout of text; the Rust port of the WebAssembly module has its own.
   Any input must leave them without a runtime error, in under 10 seconds, and

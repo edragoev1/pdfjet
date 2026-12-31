@@ -70,7 +70,8 @@ class ImageSizeTest {
                 collect(f, files);
             } else {
                 String name = f.getName().toLowerCase(Locale.ROOT);
-                if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".bmp")) {
+                if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
+                        || name.endsWith(".bmp") || name.endsWith(".webp")) {
                     files.add(f);
                 }
             }

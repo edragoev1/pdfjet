@@ -40,7 +40,7 @@ public sealed class ImageSize {
         this.height = turned ? w : h;
     }
 
-    /// <summary>Reads the size of the PNG, JPEG or BMP file at the path.</summary>
+    /// <summary>Reads the size of the PNG, JPEG, BMP or WebP file at the path.</summary>
     public static ImageSize Read(String filePath) {
         using (FileStream stream = new FileStream(filePath, FileMode.Open, FileAccess.Read)) {
             return Read(stream);
@@ -48,7 +48,7 @@ public sealed class ImageSize {
     }
 
     /// <summary>
-    /// Reads the size of the PNG, JPEG or BMP image of the stream from its
+    /// Reads the size of the PNG, JPEG, BMP or WebP image of the stream from its
     /// header, or throws why Image would refuse the image, as far as its
     /// header shows. A JPEG is read to its frame header, a BMP to its pixels
     /// per metre, and a PNG to its end, a chunk at a time, its image data
@@ -57,10 +57,10 @@ public sealed class ImageSize {
     /// </summary>
     public static ImageSize Read(Stream stream) {
         BufferedStream input = new BufferedStream(stream);
-        byte[] head = new byte[4];
+        byte[] head = new byte[WebPImage.HEADER_LENGTH];
         int n = 0;
-        while (n < 4) {
-            int r = input.Read(head, n, 4 - n);
+        while (n < head.Length) {
+            int r = input.Read(head, n, head.Length - n);
             if (r <= 0) {
                 break;
             }
@@ -85,7 +85,12 @@ public sealed class ImageSize {
             return new ImageSize(bmp.GetWidth(), bmp.GetHeight(),
                     bmp.GetPhysicalWidth(), bmp.GetPhysicalHeight(), false);
         }
-        throw new InvalidDataException("The image is not a PNG, JPEG or BMP file.");
+        if (WebPImage.IsWebP(head, n)) {
+            Array.Resize(ref head, n);
+            WebPImage webp = new WebPImage(head, true);
+            return new ImageSize(webp.GetWidth(), webp.GetHeight(), 0f, 0f, false);
+        }
+        throw new InvalidDataException("The image is not a PNG, JPEG, BMP or WebP file.");
     }
 
     /// <summary>The width the image is drawn at, in points, as Image's GetWidth before it is scaled.</summary>

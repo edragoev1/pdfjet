@@ -561,7 +561,7 @@ func stamps(_ pdf: PDF, _ font: Font) throws {
 
 // @snippet images
 func images(_ pdf: PDF, _ font: Font) throws {
-    let photo = try Image(pdf, "resources/images/gr-map.jpg")    // JPEG, PNG or BMP
+    let photo = try Image(pdf, "resources/images/gr-map.jpg")    // JPEG, PNG, BMP or WebP
     photo.setAltDescription("A map of Greece")
     let page = Page(pdf, Letter.PORTRAIT)
     photo.setLocation(50, 50)

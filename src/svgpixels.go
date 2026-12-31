@@ -1193,7 +1193,7 @@ type svgPictureSamples struct {
 	colors, alpha []byte
 }
 
-// samplesOf returns the pixels of a PNG or a BMP, read once, or nil for a JPEG,
+// samplesOf returns the pixels of a PNG, a BMP or a WebP, read once, or nil for a JPEG,
 // which is not decoded, and for one that cannot be read.
 func (r *svgRaster) samplesOf(data *ImageData) *svgPictureSamples {
 	if samples, read := r.image.samples[data]; read {

@@ -32,7 +32,7 @@ import (
 // Image describes an image object.
 // The image type can be one of the following:
 //
-//	imagetype.JPG, imagetype.PNG or imagetype.BMP
+//	imagetype.JPG, imagetype.PNG, imagetype.BMP or imagetype.WEBP
 //
 // Please see Example_32 and Example_14.
 type Image struct {
@@ -64,7 +64,7 @@ type Image struct {
 	actualText     string
 }
 
-// NewImageFromFile creates an image from the PNG, BMP or JPEG file at the specified path.
+// NewImageFromFile creates an image from the PNG, JPEG, BMP or WebP file at the specified path.
 // It panics if the extension is not supported or the file cannot be opened.
 func NewImageFromFile(pdf *PDF, filePath string) *Image {
 	return readFile(filePath, func(reader io.Reader) *Image {
@@ -76,13 +76,13 @@ func NewImageFromFile(pdf *PDF, filePath string) *Image {
 //   - pdf: the PDF to which we add this image.
 //   - inputStream: the input stream to read the image from.
 //
-// It panics if the file is not a PNG, JPEG or BMP file or cannot be read;
+// It panics if the file is not a PNG, JPEG, BMP or WebP file or cannot be read;
 // ReadImage returns the error instead.
 func NewImage(pdf *PDF, reader io.Reader) *Image {
 	return NewImageFromBytes(pdf, content.GetFromStream(reader))
 }
 
-// ReadImage creates an image from the PNG, JPEG or BMP file the reader reads,
+// ReadImage creates an image from the PNG, JPEG, BMP or WebP file the reader reads,
 // as NewImage does, and returns the error, rather than panic, of a file that
 // is not one of them or cannot be read, such as one cut short, as the
 // constructors of Java, C# and Swift throw it. NewImage, which returns no
@@ -110,7 +110,7 @@ func panicError(r any) error {
 	return fmt.Errorf("%v", r)
 }
 
-// NewImageFromBytes creates an image from the bytes of a PNG, JPEG or BMP file
+// NewImageFromBytes creates an image from the bytes of a PNG, JPEG, BMP or WebP file
 // already in memory, without copying them as a reader would. The image is
 // written to the PDF before the function returns, so the bytes can be reused
 // after it.
@@ -769,7 +769,7 @@ func (image *Image) addImageToPDF(
 	switch imageType {
 	case imagetype.JPG:
 		pdf.appendString("/Filter /DCTDecode\n")
-	case imagetype.PNG, imagetype.BMP:
+	case imagetype.PNG, imagetype.BMP, imagetype.WEBP:
 		pdf.appendString("/Filter /FlateDecode\n")
 		if alpha != nil {
 			pdf.appendString("/SMask ")
@@ -931,7 +931,7 @@ func (image *Image) addImageToObjects(
 	case imagetype.JPG:
 		obj.dict = append(obj.dict, "/Filter")
 		obj.dict = append(obj.dict, "/DCTDecode")
-	case imagetype.PNG, imagetype.BMP:
+	case imagetype.PNG, imagetype.BMP, imagetype.WEBP:
 		obj.dict = append(obj.dict, "/Filter")
 		obj.dict = append(obj.dict, "/FlateDecode")
 		if alpha != nil {
@@ -1017,7 +1017,7 @@ func (image *Image) SetFlipUpsideDown(flipUpsideDown bool) *Image {
 }
 
 // imageTypeOf returns the type of the image from its first bytes, and panics
-// when the image is not a PNG, JPEG or BMP file.
+// when the image is not a PNG, JPEG, BMP or WebP file.
 func imageTypeOf(buf []byte) imagetype.ImageType {
 	if len(buf) >= 4 && buf[0] == 0x89 && buf[1] == 'P' && buf[2] == 'N' && buf[3] == 'G' {
 		return imagetype.PNG
@@ -1028,7 +1028,10 @@ func imageTypeOf(buf []byte) imagetype.ImageType {
 	if len(buf) >= 2 && buf[0] == 'B' && buf[1] == 'M' {
 		return imagetype.BMP
 	}
-	panic("The image is not a PNG, JPEG or BMP file.")
+	if isWebP(buf) {
+		return imagetype.WEBP
+	}
+	panic("The image is not a PNG, JPEG, BMP or WebP file.")
 }
 
 // filterValue returns the filters as the value of /Filter: a name, or an array

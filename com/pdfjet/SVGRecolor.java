@@ -544,8 +544,8 @@ class SVGRecolor {
         return (i*255 + (GRID - 1)/2)/(GRID - 1);
     }
 
-    // Returns the picture of a PNG of 16 bits, or of red, green and blue, or of a
-    // BMP, with its pixels in the new colors, and with the alpha of its
+    // Returns the picture of a PNG of 16 bits, or of red, green and blue, of a
+    // BMP or of a WebP, with its pixels in the new colors, and with the alpha of its
     // transparent color, or null for data that cannot be read.
     private ImageData pixels(ImageData data) {
         byte[][] alpha = {null};

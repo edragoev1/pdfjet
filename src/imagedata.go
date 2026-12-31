@@ -16,7 +16,7 @@ import (
 	"github.com/edragoev1/pdfjet/v9/src/internal/imagetype"
 )
 
-// ImageData is a PNG, JPEG or BMP file read once, for the images of many
+// ImageData is a PNG, JPEG, BMP or WebP file read once, for the images of many
 // PDFs: its pixels decoded and compressed as a PDF holds them, its alpha, and
 // its size. An Image made of it with NewImageFromData writes it into its PDF
 // without reading the file again, so a batch of documents with the same logo
@@ -36,7 +36,7 @@ type ImageData struct {
 	orientation int
 	// The stream of the image object: a JPEG's bytes, or the pixels compressed
 	data []byte
-	// The alpha of a PNG or a BMP, compressed, or nil
+	// The alpha of a PNG, a BMP or a WebP, compressed, or nil
 	alpha            []byte
 	colorSpace       string
 	bitsPerComponent int
@@ -56,7 +56,7 @@ type ImageData struct {
 	recolor []byte
 }
 
-// NewImageDataFromBytes reads the image from the bytes of a PNG, JPEG or BMP
+// NewImageDataFromBytes reads the image from the bytes of a PNG, JPEG, BMP or WebP
 // file, or returns the error of bytes that are not one of them or are cut
 // short. The bytes are not kept: they can be changed after it.
 func NewImageDataFromBytes(buf []byte) (data *ImageData, err error) {
@@ -68,7 +68,7 @@ func NewImageDataFromBytes(buf []byte) (data *ImageData, err error) {
 	return readImageData(buf, true), nil
 }
 
-// NewImageData reads the image from a reader of a PNG, JPEG or BMP file, or
+// NewImageData reads the image from a reader of a PNG, JPEG, BMP or WebP file, or
 // returns the error of a file that is not one of them or cannot be read.
 func NewImageData(reader io.Reader) (data *ImageData, err error) {
 	defer func() {
@@ -79,7 +79,7 @@ func NewImageData(reader io.Reader) (data *ImageData, err error) {
 	return readImageData(content.GetFromStream(reader), false), nil
 }
 
-// NewImageDataFromFile reads the image from the PNG, JPEG or BMP file at the
+// NewImageDataFromFile reads the image from the PNG, JPEG, BMP or WebP file at the
 // path, or returns the error of a file that is not one of them or cannot be
 // read.
 func NewImageDataFromFile(filePath string) (*ImageData, error) {
@@ -100,7 +100,7 @@ func (d *ImageData) GetPixelHeight() int {
 	return d.pixelHeight
 }
 
-// readImageData reads the PNG, JPEG or BMP file of the bytes, and panics with
+// readImageData reads the PNG, JPEG, BMP or WebP file of the bytes, and panics with
 // the error of one it cannot read. copy: whether a JPEG's bytes, which are
 // its stream, are copied, as bytes the caller keeps can change; bytes read
 // here, or written into a PDF at once, are taken as they are.
@@ -142,6 +142,11 @@ func readImageData(buf []byte, copy bool) *ImageData {
 		d.pixelWidth, d.pixelHeight = bmp.w, bmp.h
 		d.alpha = bmp.getAlpha()
 		d.physicalWidth, d.physicalHeight = bmp.physicalWidth, bmp.physicalHeight
+	case imagetype.WEBP:
+		webp := newWebPImage(buf)
+		d.data = webp.deflated
+		d.pixelWidth, d.pixelHeight = webp.w, webp.h
+		d.alpha = webp.deflatedAlpha
 	}
 	return d
 }

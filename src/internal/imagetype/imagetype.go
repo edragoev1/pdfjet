@@ -10,10 +10,11 @@ package imagetype
 type ImageType int
 
 // Used to specify the image type.
-// Supported types: imagetype.JPG, imagetype.PNG and imagetype.BMP
+// Supported types: imagetype.JPG, imagetype.PNG, imagetype.BMP and imagetype.WEBP
 // See the Image class for more information.
 const (
 	JPG ImageType = iota
 	PNG
 	BMP
+	WEBP
 )

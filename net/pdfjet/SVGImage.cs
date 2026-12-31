@@ -59,7 +59,7 @@ namespace PDFjet.NET {
 /// fills or strokes as a tiling pattern of the PDF, with its units, transform,
 /// viewBox and what it takes by href; the stroke of a text is drawn in the mean
 /// color of the pattern in PDF/A-1, and tiles of less than a tenth of a point are
-/// not drawn. An image element draws the PNG, JPEG, BMP or SVG picture that is in
+/// not drawn. An image element draws the PNG, JPEG, BMP, WebP or SVG picture that is in
 /// the file itself, a data URL: PDFjet does not open the files and addresses an
 /// SVG names. A picture with transparency is refused in PDF/A-1, as an Image is.
 /// An opacity fades what an element draws as one group too, the fill and the
@@ -86,7 +86,7 @@ namespace PDFjet.NET {
 /// throws for a file that nests what it draws more than 48 deep, or that draws
 /// more than 4,000,000 path operations again, by use elements, markers, clip
 /// paths and masks, or reads more than 20,000,000 characters of attributes again
-/// for them, or whose PNG and BMP pictures have more than 50,000,000 pixels.
+/// for them, or whose PNG, BMP and WebP pictures have more than 50,000,000 pixels.
 /// </para>
 /// </summary>
 public partial class SVGImage : IDrawable {

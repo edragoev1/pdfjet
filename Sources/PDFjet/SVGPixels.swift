@@ -1366,7 +1366,7 @@ extension SVGRaster {
         }
     }
 
-    // Returns the pixels of a PNG or a BMP, read once, or nil for a JPEG, which is not
+    // Returns the pixels of a PNG, a BMP or a WebP, read once, or nil for a JPEG, which is not
     // decoded, and for one that cannot be read.
     @inline(never)
     func samplesOf(_ picture: SVGPictureData) -> SVGPictureSamples? {

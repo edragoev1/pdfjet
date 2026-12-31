@@ -13,7 +13,7 @@ import com.pdfjet.fonts.*;
 /**
  * Example_32.java
  *
- * Draws the image formats PDFjet reads: a JPEG, a PNG and a BMP at their own
+ * Draws images of the formats PDFjet reads: a JPEG, a PNG and a BMP at their own
  * sizes, a CMYK JPEG whose inks are stored inverted, then a PNG of each color
  * type and bit depth the format has, the two ways a PNG carries transparency,
  * and a PNG that asks to be drawn at 300 dots per inch. The images of the grid

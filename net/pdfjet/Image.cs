@@ -12,7 +12,7 @@ using System.Collections.Generic;
 namespace PDFjet.NET {
 /// <summary>
 /// Used to create image objects and draw them on a page.
-/// The image type can be one of the following: ImageType.JPG, ImageType.PNG or ImageType.BMP
+/// The image type can be one of the following: ImageType.JPG, ImageType.PNG, ImageType.BMP or ImageType.WEBP
 ///
 /// Please see Example_32 and Example_14.
 /// </summary>
@@ -71,7 +71,7 @@ public class Image : IDrawable {
     }
 
     /// <summary>
-    /// Creates an image from the bytes of a PNG, JPEG or BMP file already in
+    /// Creates an image from the bytes of a PNG, JPEG, BMP or WebP file already in
     /// memory, without copying them as a stream would. The image is written
     /// to the PDF before the constructor returns, so the bytes can be reused
     /// after it.
@@ -812,7 +812,8 @@ public class Image : IDrawable {
         pdf.Append("/Subtype /Image\n");
         if (imageType == ImageType.JPG) {
             pdf.Append("/Filter /DCTDecode\n");
-        } else if (imageType == ImageType.PNG || imageType == ImageType.BMP) {
+        } else if (imageType == ImageType.PNG || imageType == ImageType.BMP ||
+                imageType == ImageType.WEBP) {
             pdf.Append("/Filter /FlateDecode\n");
             if (alpha != null) {
                 pdf.Append("/SMask ");
@@ -968,7 +969,8 @@ public class Image : IDrawable {
         if (imageType == ImageType.JPG) {
             obj.dict.Add("/Filter");
             obj.dict.Add("/DCTDecode");
-        } else if (imageType == ImageType.PNG || imageType == ImageType.BMP) {
+        } else if (imageType == ImageType.PNG || imageType == ImageType.BMP ||
+                imageType == ImageType.WEBP) {
             obj.dict.Add("/Filter");
             obj.dict.Add("/FlateDecode");
             if (alpha != null) {
@@ -1055,7 +1057,10 @@ public class Image : IDrawable {
         if (bytes.Length >= 2 && bytes[0] == (byte) 'B' && bytes[1] == (byte) 'M') {
             return ImageType.BMP;
         }
-        throw new InvalidDataException("The image is not a PNG, JPEG or BMP file.");
+        if (WebPImage.IsWebP(bytes, bytes.Length)) {
+            return ImageType.WEBP;
+        }
+        throw new InvalidDataException("The image is not a PNG, JPEG, BMP or WebP file.");
     }
 }   // End of Image.cs
 }   // End of namespace PDFjet.NET

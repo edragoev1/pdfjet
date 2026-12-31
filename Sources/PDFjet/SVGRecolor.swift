@@ -572,8 +572,8 @@ final class SVGRecoloring {
         return SVGRaster.deflated(samples)
     }
 
-    // Returns the pixels of a PNG of 16 bits, or of red, green and blue, or of a
-    // BMP, in the new colors, and gives the copy the alpha of its transparent color,
+    // Returns the pixels of a PNG of 16 bits, or of red, green and blue, of a
+    // BMP or of a WebP, in the new colors, and gives the copy the alpha of its transparent color,
     // or returns nil for data that cannot be read.
     func pixels(_ data: ImageData, _ copied: inout ImageData) -> [UInt8]? {
         let w = data.pixelWidth

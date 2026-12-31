@@ -12,7 +12,7 @@ import java.util.*;
 /**
  * Used to create image objects and draw them on a page.
  * The image type can be one of the following:
- *     ImageType.JPG, ImageType.PNG or ImageType.BMP
+ *     ImageType.JPG, ImageType.PNG, ImageType.BMP or ImageType.WEBP
  *
  * Please see Example_32 and Example_14.
  */
@@ -85,14 +85,14 @@ final public class Image implements Drawable {
     }
 
     /**
-     * Creates an image from the bytes of a PNG, JPEG or BMP file already in
+     * Creates an image from the bytes of a PNG, JPEG, BMP or WebP file already in
      * memory, without copying them as a stream would. The image is written
      * to the PDF before the constructor returns, so the bytes can be reused
      * after it.
      *
      * @param pdf the PDF to which we add this image.
      * @param bytes the bytes of the image file.
-     * @throws Exception  If the bytes are not a PNG, JPEG or BMP file
+     * @throws Exception  If the bytes are not a PNG, JPEG, BMP or WebP file
      */
     public Image(PDF pdf, byte[] bytes) throws Exception {
         this.pdf = pdf;
@@ -132,7 +132,7 @@ final public class Image implements Drawable {
         decode(bytes, null, objects);
     }
 
-    // Decodes the JPEG, PNG or BMP file and adds the image: to the objects
+    // Decodes the JPEG, PNG, BMP or WebP file and adds the image: to the objects
     // of an existing PDF when there are objects, or else to the pdf. The
     // bytes are written at once, so they are not copied.
     private void decode(byte[] bytes, PDF pdf, List<PDFobj> objects) throws Exception {
@@ -850,7 +850,8 @@ final public class Image implements Drawable {
         pdf.append("/Subtype /Image\n");
         if (imageType == ImageType.JPG) {
             pdf.append("/Filter /DCTDecode\n");
-        } else if (imageType == ImageType.PNG || imageType == ImageType.BMP) {
+        } else if (imageType == ImageType.PNG || imageType == ImageType.BMP ||
+                imageType == ImageType.WEBP) {
             pdf.append("/Filter /FlateDecode\n");
             if (alpha != null) {
                 pdf.append("/SMask ");
@@ -1009,7 +1010,8 @@ final public class Image implements Drawable {
         if (imageType == ImageType.JPG) {
             obj.dict.add("/Filter");
             obj.dict.add("/DCTDecode");
-        } else if (imageType == ImageType.PNG || imageType == ImageType.BMP) {
+        } else if (imageType == ImageType.PNG || imageType == ImageType.BMP ||
+                imageType == ImageType.WEBP) {
             obj.dict.add("/Filter");
             obj.dict.add("/FlateDecode");
             if (alpha != null) {
@@ -1124,6 +1126,9 @@ final public class Image implements Drawable {
         if (bytes.length >= 2 && bytes[0] == 'B' && bytes[1] == 'M') {
             return ImageType.BMP;
         }
-        throw new Exception("The image is not a PNG, JPEG or BMP file.");
+        if (WebPImage.isWebP(bytes, bytes.length)) {
+            return ImageType.WEBP;
+        }
+        throw new Exception("The image is not a PNG, JPEG, BMP or WebP file.");
     }
 }   // End of Image.java

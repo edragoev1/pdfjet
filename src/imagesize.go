@@ -35,7 +35,7 @@ type ImageSize struct {
 	pixelHeight int
 }
 
-// ReadImageSizeFromFile reads the size of the PNG, JPEG or BMP file at the
+// ReadImageSizeFromFile reads the size of the PNG, JPEG, BMP or WebP file at the
 // path, as ReadImageSize does.
 func ReadImageSizeFromFile(filePath string) (*ImageSize, error) {
 	file, err := os.Open(filePath)
@@ -46,16 +46,16 @@ func ReadImageSizeFromFile(filePath string) (*ImageSize, error) {
 	return ReadImageSize(file)
 }
 
-// ReadImageSize reads the size of the PNG, JPEG or BMP image of the reader
+// ReadImageSize reads the size of the PNG, JPEG, BMP or WebP image of the reader
 // from its header, or returns why NewImage would refuse the image, as far as
 // its header shows. A JPEG is read to its frame header, a BMP to its pixels
 // per metre, and a PNG to its end, a chunk at a time, its image data checked
 // and passed over, as a pHYs chunk may come after it.
 func ReadImageSize(reader io.Reader) (*ImageSize, error) {
 	r := bufio.NewReader(reader)
-	head, err := r.Peek(4)
-	if err != nil {
-		return nil, errors.New("The image is not a PNG, JPEG or BMP file.")
+	head, _ := r.Peek(webpHeaderLength) // Fewer of a shorter file
+	if len(head) < 4 {
+		return nil, errors.New("The image is not a PNG, JPEG, BMP or WebP file.")
 	}
 	switch {
 	case head[0] == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G':
@@ -64,8 +64,10 @@ func ReadImageSize(reader io.Reader) (*ImageSize, error) {
 		return readJPGSize(r)
 	case head[0] == 'B' && head[1] == 'M':
 		return readBMPSize(r)
+	case isWebP(head):
+		return readWebPSize(head)
 	}
-	return nil, errors.New("The image is not a PNG, JPEG or BMP file.")
+	return nil, errors.New("The image is not a PNG, JPEG, BMP or WebP file.")
 }
 
 // GetWidth returns the width the image is drawn at, in points, as Image's

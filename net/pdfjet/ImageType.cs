@@ -8,7 +8,7 @@
 namespace PDFjet.NET {
 /// <summary>
 /// Used to specify the image type of an image.
-/// Supported types: ImageType.JPG, ImageType.PNG and ImageType.BMP
+/// Supported types: ImageType.JPG, ImageType.PNG, ImageType.BMP and ImageType.WEBP
 /// See the Image class for more information.
 /// </summary>
 internal enum ImageType {
@@ -17,6 +17,8 @@ internal enum ImageType {
     /// <summary>PNG image.</summary>
     PNG,
     /// <summary>BMP image.</summary>
-    BMP
+    BMP,
+    /// <summary>WebP image.</summary>
+    WEBP
 }
 }   // End of namespace PDFjet.NET

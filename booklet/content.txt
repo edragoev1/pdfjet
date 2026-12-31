@@ -26,7 +26,7 @@ PDFjet comes in four languages, Java, C#, Go and Swift, with the same API and th
 - Text lines, text blocks, columns and frames that wrap and flow text, and tables that break across pages and repeat their header rows.
 - Bar, line, scatter and donut charts.
 - Barcodes: Code 128, Code 39, UPC-A, EAN-13, QR codes, Data Matrix and PDF417.
-- PNG, JPEG and BMP images, and SVG drawn as vector graphics.
+- PNG, JPEG, BMP and WebP images, and SVG drawn as vector graphics.
 - Links, bookmarks, annotations, attached files, layers and forms.
 - PDF/UA for accessibility, and PDF/A-1, 2 and 3 for archiving, each with one setting, and PDF/A-3a and PDF/UA-1 in one document.
 - AES-256 encryption with passwords and permissions.
@@ -305,8 +305,8 @@ A Stamp is a drawing written to the PDF once, with its fonts, and drawn at any l
 
 # Images
 
-@snippet images JPEG, PNG and BMP images
-An Image reads a JPEG, a PNG or a BMP file, and is written to the PDF once, however many times it is drawn. scaleBy, resizeWidth and resizeHeight set the size it is drawn at, and setRotation turns it. Every PNG color type and bit depth is read, with transparency, and CMYK JPEGs too. setAltDescription describes the image for screen readers.
+@snippet images JPEG, PNG, BMP and WebP images
+An Image reads a JPEG, a PNG, a BMP or a WebP file, and is written to the PDF once, however many times it is drawn. scaleBy, resizeWidth and resizeHeight set the size it is drawn at, and setRotation turns it. Every PNG color type and bit depth is read, with transparency, and CMYK JPEGs too. setAltDescription describes the image for screen readers.
 
 @snippet svg-images SVG images
 An SVGImage reads the paths of an SVG file and draws them as vector graphics, which stay sharp at any size: icons, logos and maps. For a logo, prefer SVG to PNG: a PNG with transparency is decoded and compressed again for every document, where an SVG is a few paths, so a letter with a 2 KB SVG logo takes a seventh of the time and a third of the size of the same letter with a PNG logo, and prints sharp. Keep photos in JPEG, which is written as it is.

@@ -9,6 +9,7 @@ package com.pdfjet;
 import java.io.BufferedInputStream;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.util.Arrays;
 
 /**
  * The size an image is drawn at, and its pixels, read from the header of its
@@ -49,7 +50,7 @@ public final class ImageSize {
     }
 
     /**
-     * Reads the size of the PNG, JPEG or BMP file at the path.
+     * Reads the size of the PNG, JPEG, BMP or WebP file at the path.
      *
      * @param filePath the path of the image file.
      * @return the size of the image.
@@ -62,7 +63,7 @@ public final class ImageSize {
     }
 
     /**
-     * Reads the size of the PNG, JPEG or BMP image of the stream from its
+     * Reads the size of the PNG, JPEG, BMP or WebP image of the stream from its
      * header, or throws why Image would refuse the image, as far as its header
      * shows. A JPEG is read to its frame header, a BMP to its pixels per
      * metre, and a PNG to its end, a chunk at a time, its image data checked
@@ -75,11 +76,11 @@ public final class ImageSize {
      */
     public static ImageSize read(InputStream inputStream) throws Exception {
         BufferedInputStream in = new BufferedInputStream(inputStream);
-        in.mark(4);
-        byte[] head = new byte[4];
+        in.mark(WebPImage.HEADER_LENGTH);
+        byte[] head = new byte[WebPImage.HEADER_LENGTH];
         int n = 0;
-        while (n < 4) {
-            int r = in.read(head, n, 4 - n);
+        while (n < head.length) {
+            int r = in.read(head, n, head.length - n);
             if (r < 0) {
                 break;
             }
@@ -103,7 +104,11 @@ public final class ImageSize {
             return new ImageSize(bmp.getWidth(), bmp.getHeight(),
                     bmp.getPhysicalWidth(), bmp.getPhysicalHeight());
         }
-        throw new Exception("The image is not a PNG, JPEG or BMP file.");
+        if (WebPImage.isWebP(head, n)) {
+            WebPImage webp = new WebPImage(Arrays.copyOf(head, n), true);
+            return new ImageSize(webp.getWidth(), webp.getHeight(), 0f, 0f);
+        }
+        throw new Exception("The image is not a PNG, JPEG, BMP or WebP file.");
     }
 
     /**

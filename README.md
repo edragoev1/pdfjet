@@ -138,7 +138,7 @@ same output come in four languages, and none of them needs a third-party library
   page of Khmer. Khmer, Lao and Burmese, written without spaces
   between words, break between their words by ICU's dictionaries, which
   come with the world fonts: with every engine.
-- **Images.** PNG, JPEG and BMP, and SVG drawn as vector graphics. For
+- **Images.** PNG, JPEG, BMP and WebP, and SVG drawn as vector graphics. For
   logos, icons and drawings, use SVG: it stays sharp at any size and in
   print, and it is far smaller and faster than a PNG with transparency,
   which is decoded and compressed again for every document. A letter with
@@ -547,7 +547,7 @@ Each port has unit tests with the same cases and the same expected values, so
 a difference between the ports fails a test. They cover the numbers written in
 content streams, the stream filters, page sizes, fonts, text lines, text
 blocks, text boxes, cells and tables, right to left text, the page graphics
-state, shapes, charts, SVG, PNG and BMP images, bookmarks, layers, writing and
+state, shapes, charts, SVG, PNG, BMP and WebP images, bookmarks, layers, writing and
 reading back PDFs, encryption with passwords and permissions, and the
 barcodes. A test for a known bug is skipped, with the TODO.md item as its
 reason.
@@ -1037,11 +1037,11 @@ pageNumbers...)` in Go and `merge(objects, pageNumbers)` with an array in Swift.
 
 The libraries read PDFs, images and fonts that can come from anywhere, so the
 sizes in them are checked before they are used, in the four ports. A stream of
-a PDF, a font stream, or the samples of a PNG or BMP image may decode to at
-most 256 MiB, and a larger one fails with an error instead of taking the
+a PDF, a font stream, or the samples of a PNG, BMP or WebP image may decode to
+at most 256 MiB, and a larger one fails with an error instead of taking the
 memory: a few kilobytes of Flate, LZW or RunLength data can decode to
-gigabytes. The size, bit depth, color type and palette of a PNG or BMP image
-are checked before any buffer is allocated for the image, a PNG chunk is read
+gigabytes. The size, bit depth, color type and palette of a PNG or BMP image,
+and the size of a WebP image, are checked before any buffer is allocated for the image, a PNG chunk is read
 as far as the file has it, so a length that the file does not have fails at
 its end, and the rows of a PNG image are decoded up to the size of the image.
 A PDF that the libraries write can be up to 9,999,999,999 bytes long, the

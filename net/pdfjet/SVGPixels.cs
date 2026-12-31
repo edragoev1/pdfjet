@@ -434,7 +434,7 @@ internal sealed partial class SVGRaster {
         }
     }
 
-    // Returns the pixels of a PNG or a BMP, read once, or null for a JPEG, which is
+    // Returns the pixels of a PNG, a BMP or a WebP, read once, or null for a JPEG, which is
     // not decoded, and for one that cannot be read.
     private SVGPictureSamples SamplesOf(ImageData data) {
         if (image.samples == null) {

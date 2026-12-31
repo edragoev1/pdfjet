@@ -2097,7 +2097,7 @@ class SVGReader {
     // Returns the picture of the href of an image element, read once however many
     // elements have it, or null for one that is not drawn: a file or an address
     // outside the SVG, which PDFjet does not open, or data that is not a PNG,
-    // JPEG or BMP file it can read.
+    // JPEG, BMP or WebP file it can read.
     ImageData readPicture(String href, boolean smooth) {
         SVGPicture.Key key = new SVGPicture.Key(href, smooth);
         if (pictures.containsKey(key)) {
