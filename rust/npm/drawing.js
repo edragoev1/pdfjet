@@ -867,6 +867,120 @@ export class Line {
     }
 }
 
+// A check box or a radio button on the page, or measured when the page is null
+function drawButton(page, what, o) {
+    const { font, ...op } = o;
+    if (page !== null) own(page, what, font);
+    const { x, y } = call(font.pdf, { ...op, font: font.id, page: page === null ? null : page.id });
+    return [x, y];
+}
+
+/** What is in a CheckBox */
+export const Mark = Object.freeze({ UNCHECK: "", CHECK: "check", X: "x" });
+
+/**
+ * A check box and its label printed on the page, as Java's: new CheckBox(font, "Java").check(Mark.CHECK). The
+ * label is 12 points unless setFontSize sets another size. It is drawn, not a field that a reader fills in
+ */
+export class CheckBox {
+    #o;
+    constructor(font, label = "") {
+        this.#o = { op: "checkBox", font: fontOf(font, "CheckBox"), label, size: 12, x: 0, y: 0 };
+    }
+    /** The top left corner of the box */
+    setLocation(x, y) {
+        this.#o.x = x;
+        this.#o.y = y;
+        return this;
+    }
+    setFontSize(size) {
+        this.#o.size = size;
+        return this;
+    }
+    setBorderColor(color) {
+        this.#o.borderColor = color;
+        return this;
+    }
+    setCheckmarkColor(color) {
+        this.#o.checkmarkColor = color;
+        return this;
+    }
+    /** What is in the box: Mark.CHECK, Mark.X or, unless set, Mark.UNCHECK */
+    check(mark) {
+        this.#o.mark = mark;
+        return this;
+    }
+    /** Makes the label, in blue, a link to the address */
+    setURIAction(uri) {
+        this.#o.uri = uri;
+        return this;
+    }
+    /** What a screen reader says of it */
+    setAltDescription(text) {
+        this.#o.altDescription = text;
+        return this;
+    }
+    /** What a screen reader reads in place of the label */
+    setActualText(text) {
+        this.#o.actualText = text;
+        return this;
+    }
+    /**
+     * Drawn: where it ends, [x, y], with room after the label for the next one. drawOn(null) measures it
+     * without drawing it
+     */
+    drawOn(page) {
+        return drawButton(page, "CheckBox", this.#o);
+    }
+}
+
+/**
+ * A radio button and its label printed on the page, as Java's: new RadioButton(font, "Yes").select(true). It is
+ * drawn, not a field that a reader fills in
+ */
+export class RadioButton {
+    #o;
+    constructor(font, label = "") {
+        this.#o = { op: "radioButton", font: fontOf(font, "RadioButton"), label, size: font.getSize(), x: 0, y: 0 };
+    }
+    /** The top left corner of the button */
+    setLocation(x, y) {
+        this.#o.x = x;
+        this.#o.y = y;
+        return this;
+    }
+    setFontSize(size) {
+        this.#o.size = size;
+        return this;
+    }
+    select(selected = true) {
+        this.#o.selected = selected;
+        return this;
+    }
+    /** Makes the label, in blue, a link to the address */
+    setURIAction(uri) {
+        this.#o.uri = uri;
+        return this;
+    }
+    /** What a screen reader says of it */
+    setAltDescription(text) {
+        this.#o.altDescription = text;
+        return this;
+    }
+    /** What a screen reader reads in place of the label */
+    setActualText(text) {
+        this.#o.actualText = text;
+        return this;
+    }
+    /**
+     * Drawn: where it ends, [x, y], with room after the label for the next one. drawOn(null) measures it
+     * without drawing it
+     */
+    drawOn(page) {
+        return drawButton(page, "RadioButton", this.#o);
+    }
+}
+
 /** An image of the PDF, a PNG, a JPEG, a BMP or a WebP, read once however often it is drawn */
 export class Image {
     #pdf;

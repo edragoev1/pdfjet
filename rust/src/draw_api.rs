@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::barcode::{BAR_HEIGHT, Kind, digits_size, draw_linear, linear, linear_height};
 use crate::big_table::BigTable;
 use crate::builtin_faces::{NORMAL_WIDTH, face_name};
+use crate::check_box::{CheckBox, Mark};
 use crate::color_names::color_of;
 use crate::editor::Edits;
 use crate::font::{FontId, f};
@@ -23,6 +24,7 @@ use crate::paragraph::{Paragraph, ParagraphAlignment};
 use crate::path::{Path, dash_pattern};
 use crate::pdf::{Compliance, Pdf, PdfOptions, Pieces};
 use crate::qrcode::{LEVEL_H, LEVEL_L, LEVEL_M, LEVEL_Q, draw_qr_code_in, qr_modules};
+use crate::radio_button::RadioButton;
 use crate::rect::draw_rect_on;
 use crate::svg::draw_svg_on;
 use crate::svg_image::{SvgImage, decode_svg};
@@ -384,6 +386,8 @@ impl Session {
             }
             "bigTable" => self.big_table(op),
             "barcode" => self.barcode(op),
+            "checkBox" => self.check_box(op),
+            "radioButton" => self.radio_button(op),
             "path" => self.path(op),
             "svg" => self.svg(op),
             "table" => self.table(op),
@@ -498,6 +502,55 @@ impl Session {
         let (x, y) = (f(x), f(y));
         let (_, right) = draw_linear(&mut self.pdf.page(page), &code, x, y, module, h, digits, ink, alt);
         Ok(json!({"x": right, "y": f(y + height)}))
+    }
+
+    /// A check box, as Java's CheckBox: its label, in a font and size, x and
+    /// y, the mark "check" or "x", the colors of the box and of the mark
+    /// (black unless given), and what is said of it. With no page it is
+    /// measured, not drawn. Returns where it ends
+    fn check_box(&mut self, op: &Value) -> Result<Value, String> {
+        let mut b = CheckBox::new(self.font_of(op)?, num(op, "size", 12.0)?, text(op, "label")?);
+        b.set_location(num(op, "x", 0.0)?, num(op, "y", 0.0)?);
+        b.check(match text(op, "mark")? {
+            "" => Mark::Uncheck,
+            "check" => Mark::Check,
+            "x" => Mark::X,
+            _ => return Err("mark: check or x".into()),
+        });
+        b.set_border_color(color(op, "borderColor", 0)?);
+        b.set_checkmark_color(color(op, "checkmarkColor", 0)?);
+        b.set_uri_action(text(op, "uri")?);
+        b.set_alt_description(text(op, "altDescription")?);
+        b.set_actual_text(text(op, "actualText")?);
+        let (x, y) = match self.page_or_measure(op)? {
+            Some(page) => b.draw_on(&mut self.pdf.page(page)),
+            None => b.end(&self.pdf.fonts),
+        };
+        Ok(json!({"x": x, "y": y}))
+    }
+
+    /// A radio button, as Java's RadioButton: as a check box, "selected" or
+    /// not, in black
+    fn radio_button(&mut self, op: &Value) -> Result<Value, String> {
+        let mut b = RadioButton::new(self.font_of(op)?, num(op, "size", 12.0)?, text(op, "label")?);
+        b.set_location(num(op, "x", 0.0)?, num(op, "y", 0.0)?);
+        b.select(flag(op, "selected")?);
+        b.set_uri_action(text(op, "uri")?);
+        b.set_alt_description(text(op, "altDescription")?);
+        b.set_actual_text(text(op, "actualText")?);
+        let (x, y) = match self.page_or_measure(op)? {
+            Some(page) => b.draw_on(&mut self.pdf.page(page)),
+            None => b.end(&self.pdf.fonts),
+        };
+        Ok(json!({"x": x, "y": y}))
+    }
+
+    /// The page to draw on, or None to measure
+    fn page_or_measure(&self, op: &Value) -> Result<Option<usize>, String> {
+        match op.get("page") {
+            None | Some(Value::Null) => Ok(None),
+            Some(_) => self.page_of(op).map(Some),
+        }
     }
 
     /// A path, as Java's Path: points, each [x, y] or [x, y, "c" | "v" |

@@ -22,6 +22,8 @@ This is the first entry in this file; earlier releases were not tracked here.
   others of `Pdf`, and the options of `PDF.create`, as in the other ports. In
   Rust, `Pdf::detached_page` draws on a page kept until the others are drawn,
   and `Table::set_text_color_in_column` colors the text of a column.
+- **Rust and JavaScript: check boxes and radio buttons**, `CheckBox` and
+  `RadioButton`, printed on the page with their labels, as in the other ports.
 - **BigTable wraps a field too long for its column**, in the five ports.
   Behavior change: it was cut short, ending in " ...", unless `setWrapText`
   was called; now `setWrapText(false)` cuts it. A table whose fields all fit

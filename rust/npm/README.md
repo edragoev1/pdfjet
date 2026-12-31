@@ -172,7 +172,7 @@ await writeFile(`invoice-${order.number}.pdf`, await doc.pdf());
 When the page is yours to lay out, `@pdfjet/core/draw` draws on it with
 typed classes, as PDFjet does in Java and .NET: a `TextLine` at a point, a
 `TextBlock` in a width, a `Table`, a `BigTable` of thousands of rows, a
-barcode, a path, a PNG, JPEG, BMP, WebP or SVG image. You give each place; the PDF is
+`CheckBox` or a `RadioButton` to print (not a field to fill in), a barcode, a path, a PNG, JPEG, BMP, WebP or SVG image. You give each place; the PDF is
 still tagged for screen readers and PDF/A-3a, so an image or a barcode needs
 its alternate description, and is refused without one.
 

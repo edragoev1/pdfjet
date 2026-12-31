@@ -969,6 +969,39 @@ await refused("images-let-go", invoice, {}, 'no image "logo" was given');
             : fail(name, "not the native engine's PDF");
         verapdf(name, file);
     }
+    {
+        // Check boxes and radio buttons, as examples/buttons_draw.rs draws
+        // them with the engine's own: the same PDF
+        const name = "draw: check boxes and radio buttons";
+        const { CheckBox, RadioButton, Mark } = draw;
+        const doc = await PDF.create({ title: "Buttons" });
+        const font = new Font(doc, "Plex Sans", { size: 11 });
+        const page = new Page(doc, Letter.PORTRAIT);
+        const boxes = [
+            new CheckBox(font, "Java").setLocation(50, 50).check(Mark.CHECK).setCheckmarkColor("blue"),
+            new CheckBox(font, "Go").setLocation(50, 75).check(Mark.X).setBorderColor(0x4d4d4d).setFontSize(18),
+            new CheckBox(font, "pdfjet.com").setLocation(50, 110).setURIAction("https://pdfjet.com")
+                .setAltDescription("The site").setActualText("The site"),
+            new CheckBox(font).setLocation(50, 135),
+            new RadioButton(font, "Yes").setLocation(50, 160).select(),
+            new RadioButton(font, "No").setLocation(50, 185),
+        ];
+        const measured = boxes.map((box) => box.drawOn(null));
+        const drawn = boxes.map((box) => box.drawOn(page));
+        JSON.stringify(measured) === JSON.stringify(drawn) && drawn.every(([x, y]) => x > 50 && y > 50)
+            ? pass(`${name}: drawOn(null) measures them`)
+            : fail(`${name}: measured`, JSON.stringify([measured, drawn]));
+        const file = path.join(work, "buttons.pdf");
+        fs.writeFileSync(file, doc.complete());
+        const native = path.join(work, "buttons-native.pdf");
+        execFileSync("cargo", ["run", "-q", "--release", "--example", "buttons_draw", native], {
+            cwd: path.join(here, ".."),
+        });
+        same(fs.readFileSync(file)) === same(fs.readFileSync(native))
+            ? pass(`${name}: the native engine's PDF`)
+            : fail(name, "not the native engine's PDF");
+        verapdf(name, file);
+    }
     const qb = await PDF.create({ title: "t" });
     {
         // Paths, as examples/path_draw.rs draws them with the engine's Path:
@@ -1202,6 +1235,9 @@ await refused("images-let-go", invoice, {}, 'no image "logo" was given');
         bars(draw.Barcode.EAN_13, "0123456789019").drawOn(new Page(qb));
     }, "the check digit of 0123456789019 is 2");
     refusedDraw("a UPC-A of letters", () => bars(draw.Barcode.UPC_A, "abc").drawOn(new Page(qb)), "11 digits");
+    refusedDraw("a check box's mark that is not one", () => {
+        new draw.CheckBox(new Font(qb, "Plex Sans"), "x").check("y").drawOn(new Page(qb));
+    }, "mark: check or x");
     refusedDraw("a QR code's error correction that is not one", () => {
         new draw.QRCode("x", "X").setAltDescription("x").drawOn(new Page(qb));
     }, "errorCorrection: L, M, Q or H");

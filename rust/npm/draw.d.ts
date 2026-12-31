@@ -306,6 +306,59 @@ export declare class Rect {
     drawOn(page: Page): XY;
 }
 
+/** What is in a CheckBox */
+export declare const Mark: { readonly UNCHECK: ""; readonly CHECK: "check"; readonly X: "x" };
+export type MarkValue = "" | "check" | "x";
+
+/**
+ * A check box and its label printed on the page, as Java's: new CheckBox(font, "Java").check(Mark.CHECK). The
+ * label is 12 points unless setFontSize sets another size. It is drawn, not a field that a reader fills in
+ */
+export declare class CheckBox {
+    constructor(font: Font, label?: string);
+    /** The top left corner of the box */
+    setLocation(x: number, y: number): this;
+    setFontSize(size: number): this;
+    setBorderColor(color: ColorValue): this;
+    setCheckmarkColor(color: ColorValue): this;
+    /** What is in the box: Mark.CHECK, Mark.X or, unless set, Mark.UNCHECK */
+    check(mark: MarkValue): this;
+    /** Makes the label, in blue, a link to the address */
+    setURIAction(uri: string): this;
+    /** What a screen reader says of it */
+    setAltDescription(text: string): this;
+    /** What a screen reader reads in place of the label */
+    setActualText(text: string): this;
+    /**
+     * Drawn: where it ends, [x, y], with room after the label for the next one. drawOn(null) measures it
+     * without drawing it
+     */
+    drawOn(page: Page | null): XY;
+}
+
+/**
+ * A radio button and its label printed on the page, as Java's: new RadioButton(font, "Yes").select(true). It is
+ * drawn, not a field that a reader fills in
+ */
+export declare class RadioButton {
+    constructor(font: Font, label?: string);
+    /** The top left corner of the button */
+    setLocation(x: number, y: number): this;
+    setFontSize(size: number): this;
+    select(selected?: boolean): this;
+    /** Makes the label, in blue, a link to the address */
+    setURIAction(uri: string): this;
+    /** What a screen reader says of it */
+    setAltDescription(text: string): this;
+    /** What a screen reader reads in place of the label */
+    setActualText(text: string): this;
+    /**
+     * Drawn: where it ends, [x, y], with room after the label for the next one. drawOn(null) measures it
+     * without drawing it
+     */
+    drawOn(page: Page | null): XY;
+}
+
 /** A straight line, 0.5 points wide and black unless set */
 export declare class Line {
     constructor(x1?: number, y1?: number, x2?: number, y2?: number);

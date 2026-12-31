@@ -28,6 +28,7 @@ pub mod bytes;
 pub mod cff_subset;
 pub mod characters;
 pub mod chart_scale;
+pub mod check_box;
 pub mod color_names;
 #[cfg(feature = "encryption")]
 pub mod crypto;
@@ -68,6 +69,7 @@ pub mod pdf;
 pub mod pdf_obj;
 pub mod pdf_reader;
 pub mod qrcode;
+pub mod radio_button;
 pub mod rect;
 pub mod request;
 #[cfg(feature = "encryption")]

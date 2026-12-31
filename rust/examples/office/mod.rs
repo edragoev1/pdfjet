@@ -3,6 +3,8 @@
 //! "Page 1 of 2" at the foot. The fonts are read from the repository's folder.
 #![allow(dead_code, clippy::too_many_arguments)]
 
+pub mod form;
+
 use pdfjet::font::f;
 use pdfjet::page::{BUTT, Page, PageRef};
 use pdfjet::pdf::{Compliance, Pdf, PdfOptions, joined};

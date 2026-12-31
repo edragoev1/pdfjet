@@ -834,7 +834,7 @@ impl PageRef<'_> {
         self.s("> Tj\nET\n");
     }
 
-    fn draw_string(&mut self, font: FontId, size: f64, text: &[u32], x: f64, y: f64, brush: Rgb) {
+    pub(crate) fn draw_string(&mut self, font: FontId, size: f64, text: &[u32], x: f64, y: f64, brush: Rgb) {
         if text.is_empty() {
             return;
         }
