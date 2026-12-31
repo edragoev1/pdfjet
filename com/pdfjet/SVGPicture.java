@@ -6,17 +6,18 @@
  */
 package com.pdfjet;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
 /**
- * The picture of an image element: a PNG, JPEG or BMP file in the SVG itself,
+ * The picture of an image element: a PNG, JPEG, BMP or WebP file in the SVG itself,
  * and the matrix from the unit square, its corner the upper left one, to where
  * it is in the image.
  */
 class SVGPicture {
-    // The most pixels of the PNG and BMP pictures of an SVG file, each counted
+    // The most pixels of the PNG, BMP and WebP pictures of an SVG file, each counted
     // once: a few kilobytes of a PNG can hold millions of one color. A JPEG is
     // not decoded.
     static final long MAX_PIXELS = 50000000;
@@ -68,12 +69,20 @@ class SVGPicture {
 
         // Reads the size of the file, once however often it is drawn.
         private void measure() {
-            Map<String, String> given = SVGReader.attributes(reader.document, null);
+            List<String> order = new ArrayList<String>();
+            Map<String, String> given = SVGReader.attributes(reader.document, order);
+            SVGState state;
+            try {
+                state = SVGReader.elementState(
+                        new SVGState(), reader.colorMap, reader.rules, reader.document, given, order);
+            } catch (IllegalArgumentException e) {
+                return;     // Drawing it says so
+            }
             String width = SVGReader.attribute(given, "width");
             String height = SVGReader.attribute(given, "height");
             sized = !givenLength(width).isEmpty() || !givenLength(height).isEmpty();
-            double w = SVGReader.viewportLength(width, 0.0, 0.0);
-            double h = SVGReader.viewportLength(height, 0.0, 0.0);
+            double w = SVGReader.viewportLength(state, width, 0.0, 0.0);
+            double h = SVGReader.viewportLength(state, height, 0.0, 0.0);
             double[] box = SVGState.parseNumbers(SVGReader.attribute(given, "viewBox"));
             if (box != null && box.length == 4 && box[2] > 0.0 && box[3] > 0.0) {
                 if (!(w > 0.0) && !(h > 0.0)) {
@@ -137,7 +146,7 @@ class SVGPicture {
         return (w > 0.0 && h > 0.0) ? new double[] {w, h} : null;
     }
 
-    // Returns the pixels a PNG or a BMP says it has, 0 for a JPEG, or -1 for
+    // Returns the pixels a PNG, a BMP or a WebP says it has, 0 for a JPEG, or -1 for
     // another file.
     static long pixelsOf(byte[] buf) {
         if (buf.length < 26) {
@@ -153,6 +162,14 @@ class SVGPicture {
             // The height is below 0 from the top down
             return pixels(Math.abs((long) Integer.reverseBytes(bigEndian(buf, 18))),
                     Math.abs((long) Integer.reverseBytes(bigEndian(buf, 22))));
+        }
+        if (WebPImage.isWebP(buf, buf.length)) {
+            try {
+                WebPImage webp = new WebPImage(buf, true);
+                return pixels(webp.getWidth(), webp.getHeight());
+            } catch (Exception e) {
+                return -1;
+            }
         }
         return ((buf[0] & 0xFF) == 0xFF && (buf[1] & 0xFF) == 0xD8) ? 0 : -1;
     }

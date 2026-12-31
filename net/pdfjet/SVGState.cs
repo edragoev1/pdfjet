@@ -1229,6 +1229,11 @@ internal class SVGState {
     // whole, and an em, an ex and a rem are of the font size. Returns false for
     // one it cannot read, or that is not finite as a float.
     internal bool Length(String value, double whole, out double length) {
+        return Length(value, whole, fontSize, out length);
+    }
+
+    // Reads a length for a font size.
+    internal static bool Length(String value, double whole, float fontSize, out double length) {
         length = 0.0;
         value = Trim(value);
         double unit;
@@ -1265,17 +1270,16 @@ internal class SVGState {
         return true;
     }
 
+    // Returns true when the length is in the units of a font size.
+    internal static bool IsInFontUnits(String value) {
+        value = Trim(value);
+        return value.EndsWith("em", StringComparison.Ordinal) || value.EndsWith("ex", StringComparison.Ordinal);
+    }
+
     // Reads an x, a y, a width or a height of a viewport as
-    // SVGReader.ViewportLength does, or in the units of the font size of the
-    // element.
+    // SVGReader.ViewportLength does, for the font size of the element.
     internal double ViewportLength(String value, double whole, double given) {
-        String text = Trim(value);
-        if (text.EndsWith("em", StringComparison.Ordinal) || text.EndsWith("ex", StringComparison.Ordinal)) {
-            double length;
-            Length(text, whole, out length);
-            return length;
-        }
-        return SVGReader.ViewportLength(value, whole, given);
+        return SVGReader.ViewportLength(value, whole, given, fontSize);
     }
 
     // Returns the transform of the element about its transform-origin.
@@ -1457,6 +1461,13 @@ internal class SVGState {
         return true;
     }
 
+    // Returns a sine, a cosine or a tangent to 14 decimals: the last bits are not
+    // the same in every language and on every computer, and may say whether what a
+    // transform makes flat has a size at all.
+    internal static double Steady(double value) {
+        return Math.Floor(value*1e14 + 0.5) / 1e14;
+    }
+
     // Returns the transform that is n, then m.
     internal static double[] Multiply(double[] m, double[] n) {
         return new double[] {
@@ -1538,8 +1549,8 @@ internal class SVGState {
             case "rotate/1":
             case "rotate/3":
                 double angle = Turn(args[0]);
-                double cos = Math.Cos(angle);
-                double sin = Math.Sin(angle);
+                double cos = Steady(Math.Cos(angle));
+                double sin = Steady(Math.Sin(angle));
                 double[] m = {cos, sin, -sin, cos, 0.0, 0.0};
                 if (args.Count == 3) {
                     m = Multiply(new double[] {1.0, 0.0, 0.0, 1.0, args[1], args[2]},
@@ -1554,15 +1565,16 @@ internal class SVGState {
                     return null;    // A skew of 90 degrees flattens everything: not a transform
                 }
                 if (name.Equals("skewX")) {
-                    return new double[] {1.0, 0.0, Math.Tan(Turn(args[0])), 1.0, 0.0, 0.0};
+                    return new double[] {1.0, 0.0, Steady(Math.Tan(Turn(args[0]))), 1.0, 0.0, 0.0};
                 } else if (name.Equals("skewY")) {
-                    return new double[] {1.0, Math.Tan(Turn(args[0])), 0.0, 1.0, 0.0, 0.0};
+                    return new double[] {1.0, Steady(Math.Tan(Turn(args[0]))), 0.0, 1.0, 0.0, 0.0};
                 } else if (!ofCSS) {
                     return null;
                 } else if (args.Count == 1) {
-                    return new double[] {1.0, 0.0, Math.Tan(Turn(args[0])), 1.0, 0.0, 0.0};
+                    return new double[] {1.0, 0.0, Steady(Math.Tan(Turn(args[0]))), 1.0, 0.0, 0.0};
                 }
-                return new double[] {1.0, Math.Tan(Turn(args[1])), Math.Tan(Turn(args[0])), 1.0, 0.0, 0.0};
+                return new double[] {1.0, Steady(Math.Tan(Turn(args[1]))),
+                        Steady(Math.Tan(Turn(args[0]))), 1.0, 0.0, 0.0};
             default:
                 return null;
         }

@@ -514,8 +514,8 @@ internal sealed class SVGRecoloring {
         to[at + 2] = (byte) c;
     }
 
-    // Returns the pixels of a PNG of 16 bits, or of red, green and blue, or of a
-    // BMP, in the new colors, and sets the alpha of its transparent color, or
+    // Returns the pixels of a PNG of 16 bits, or of red, green and blue, of a
+    // BMP or of a WebP, in the new colors, and sets the alpha of its transparent color, or
     // null for none; or returns null for data that cannot be read.
     internal byte[] Pixels(ImageData data, out byte[] alpha) {
         alpha = null;

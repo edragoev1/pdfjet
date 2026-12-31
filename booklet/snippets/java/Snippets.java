@@ -575,7 +575,7 @@ public class Snippets {
 
     // @snippet images
     static void images(PDF pdf, Font font) throws Exception {
-        Image photo = new Image(pdf, "resources/images/gr-map.jpg");    // JPEG, PNG or BMP
+        Image photo = new Image(pdf, "resources/images/gr-map.jpg");    // JPEG, PNG, BMP or WebP
         photo.setAltDescription("A map of Greece");
         Page page = new Page(pdf, Letter.PORTRAIT);
         photo.setLocation(50f, 50f);

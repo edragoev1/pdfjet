@@ -9,7 +9,7 @@ package com.pdfjet;
 import java.io.*;
 
 /**
- * A PNG, JPEG or BMP file read once, for the images of many PDFs: its pixels
+ * A PNG, JPEG, BMP or WebP file read once, for the images of many PDFs: its pixels
  * decoded and compressed as a PDF holds them, its alpha, and its size. An
  * Image made of it with {@link Image#Image(PDF, ImageData)} writes it into its
  * PDF without reading the file again, so a batch of documents with the same
@@ -30,7 +30,7 @@ public final class ImageData {
     final int orientation;
     // The stream of the image object: a JPEG's bytes, or the pixels compressed
     final byte[] data;
-    // The alpha of a PNG or a BMP, compressed, or null
+    // The alpha of a PNG, a BMP or a WebP, compressed, or null
     final byte[] alpha;
     final String colorSpace;
     final int bitsPerComponent;
@@ -51,33 +51,33 @@ public final class ImageData {
     boolean interpolated = false;
 
     /**
-     * Reads the image from the bytes of a PNG, JPEG or BMP file. The bytes are
+     * Reads the image from the bytes of a PNG, JPEG, BMP or WebP file. The bytes are
      * not kept: they can be changed after it.
      *
      * @param bytes the bytes of the image file.
-     * @throws Exception  If the bytes are not a PNG, JPEG or BMP file
+     * @throws Exception  If the bytes are not a PNG, JPEG, BMP or WebP file
      */
     public ImageData(byte[] bytes) throws Exception {
         this(bytes, true);
     }
 
     /**
-     * Reads the image from a stream of a PNG, JPEG or BMP file.
+     * Reads the image from a stream of a PNG, JPEG, BMP or WebP file.
      *
      * @param inputStream the stream to read the image from.
      * @throws Exception  If an input or output exception occurred, or the
-     *     stream is not a PNG, JPEG or BMP file
+     *     stream is not a PNG, JPEG, BMP or WebP file
      */
     public ImageData(InputStream inputStream) throws Exception {
         this(Content.getFromStream(inputStream), false);
     }
 
     /**
-     * Reads the image from a PNG, JPEG or BMP file.
+     * Reads the image from a PNG, JPEG, BMP or WebP file.
      *
      * @param filePath the path of the image file.
      * @throws Exception  If an input or output exception occurred, or the
-     *     file is not a PNG, JPEG or BMP file
+     *     file is not a PNG, JPEG, BMP or WebP file
      */
     public ImageData(String filePath) throws Exception {
         this(readFile(filePath), false);
@@ -190,6 +190,14 @@ public final class ImageData {
             bits = png.getBitsPerComponent();
             physicalWidth = png.getPhysicalWidth();
             physicalHeight = png.getPhysicalHeight();
+        } else if (type == ImageType.WEBP) {
+            WebPImage webp = new WebPImage(bytes, false);
+            data = webp.getData();
+            pixelWidth = webp.getWidth();
+            pixelHeight = webp.getHeight();
+            a = webp.getAlpha();
+            physicalWidth = 0f;
+            physicalHeight = 0f;
         } else {
             BMPImage bmp = new BMPImage(new ByteArrayInputStream(bytes));
             data = bmp.getData();

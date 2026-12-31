@@ -337,7 +337,7 @@ class SVGImageTest {
         String[] svgs = {
             "<svg viewBox=\"0 0 100 50\"><path d=\"M10 10 L90 40\"/></svg>",
             "<svg width=\"100%\" height=\"100%\" viewBox=\"0 0 100 50\"><path d=\"M10 10 L90 40\"/></svg>",
-            "<svg width=\"10em\" height=\"5em\" viewBox=\"0 0 100 50\"><path d=\"M10 10 L90 40\"/></svg>",
+            "<svg width=\"10vw\" height=\"5vw\" viewBox=\"0 0 100 50\"><path d=\"M10 10 L90 40\"/></svg>",
         };
         for (String svg : svgs) {
             assertEquals(100f, image(svg).getWidth(), 0f, svg);

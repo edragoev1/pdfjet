@@ -569,7 +569,7 @@ public class Snippets {
 
     // @snippet images
     static void Images(PDF pdf, Font font) {
-        Image photo = new Image(pdf, "resources/images/gr-map.jpg");    // JPEG, PNG or BMP
+        Image photo = new Image(pdf, "resources/images/gr-map.jpg");    // JPEG, PNG, BMP or WebP
         photo.SetAltDescription("A map of Greece");
         Page page = new Page(pdf, Letter.PORTRAIT);
         photo.SetLocation(50f, 50f);

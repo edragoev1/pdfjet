@@ -39,7 +39,7 @@ var pngKinds = [][4]string{
 		"A black cube with the word NeXT on it in colored letters, and transparent pixels around it from the tRNS chunk of its palette, over a yellow square.", "yes"},
 }
 
-// Example32 draws the image formats PDFjet reads: a JPEG, a PNG and a BMP at their own
+// Example32 draws images of the formats PDFjet reads: a JPEG, a PNG and a BMP at their own
 // sizes, a CMYK JPEG whose inks are stored inverted, then a PNG of each color
 // type and bit depth the format has, the two ways a PNG carries transparency,
 // and a PNG that asks to be drawn at 300 dots per inch. The images of the grid

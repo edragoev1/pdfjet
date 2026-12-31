@@ -59,7 +59,7 @@ namespace PDFjet.NET {
 /// fills or strokes as a tiling pattern of the PDF, with its units, transform,
 /// viewBox and what it takes by href; the stroke of a text is drawn in the mean
 /// color of the pattern in PDF/A-1, and tiles of less than a tenth of a point are
-/// not drawn. An image element draws the PNG, JPEG, BMP or SVG picture that is in
+/// not drawn. An image element draws the PNG, JPEG, BMP, WebP or SVG picture that is in
 /// the file itself, a data URL: PDFjet does not open the files and addresses an
 /// SVG names. A picture with transparency is refused in PDF/A-1, as an Image is.
 /// An opacity fades what an element draws as one group too, the fill and the
@@ -86,7 +86,7 @@ namespace PDFjet.NET {
 /// throws for a file that nests what it draws more than 48 deep, or that draws
 /// more than 4,000,000 path operations again, by use elements, markers, clip
 /// paths and masks, or reads more than 20,000,000 characters of attributes again
-/// for them, or whose PNG and BMP pictures have more than 50,000,000 pixels.
+/// for them, or whose PNG, BMP and WebP pictures have more than 50,000,000 pixels.
 /// </para>
 /// </summary>
 public partial class SVGImage : IDrawable {
@@ -177,8 +177,8 @@ public partial class SVGImage : IDrawable {
     internal void ReadSize(Dictionary<String, String> attributes, SVGState state) {
         String width = SVGReader.Attribute(attributes, "width");
         String height = SVGReader.Attribute(attributes, "height");
-        w = ParseLength(width);
-        h = ParseLength(height);
+        w = RootLength(state, width);
+        h = RootLength(state, height);
         // viewbox in lower case when there is no viewBox, as an HTML page's
         // parser reads an inline svg, whose files keep it
         if (!attributes.TryGetValue("viewBox", out viewBox)) {
@@ -509,6 +509,17 @@ public partial class SVGImage : IDrawable {
             return 0f;
         }
         return number*scale;
+    }
+
+    // Returns ParseLength of a length that may be in the units of the font size of
+    // the svg element.
+    private static float RootLength(SVGState state, String value) {
+        if (SVGState.IsInFontUnits(value)) {
+            double length;
+            state.Length(value, 0.0, out length);
+            return (float) length;
+        }
+        return ParseLength(value);
     }
 
     private void ProcessPaths(List<SVGPath> paths) {
@@ -1204,7 +1215,10 @@ public partial class SVGImage : IDrawable {
             }
             flats++;
             page.SaveGraphicsState();
+            int around = outerClips;
+            outerClips = 0;     // It is none of the clip paths of what a filter draws
             Clip(new List<SVGPath> {path.flat}, page);
+            outerClips = around;
             DrawFilterOrGroup(path, page);
             page.RestoreGraphicsState();
             flats--;

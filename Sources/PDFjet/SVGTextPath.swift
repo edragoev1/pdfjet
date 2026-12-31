@@ -231,8 +231,8 @@ extension SVGText.Run {
         var turnSin = 0.0
         if turn != 0.0 {
             let radians = turn * Double.pi / 180.0
-            turnSin = Foundation.sin(radians)
-            turnCos = Foundation.cos(radians)
+            turnSin = SVGState.steady(Foundation.sin(radians))
+            turnCos = SVGState.steady(Foundation.cos(radians))
         }
         for (i, cluster) in clusters.enumerated() {
             let width = font!.stringWidth(fontSize, cluster)

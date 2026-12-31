@@ -16,6 +16,7 @@ namespace PDFjet.NET {
 internal sealed class SVGPattern {
     internal XMLNode node = null;
     internal bool userSpace = false;        // patternUnits="userSpaceOnUse"
+    internal float fontSize = 0f;           // Of the pattern element, when its x, y, width or height is in its units
     internal bool contentInBox = false;     // patternContentUnits="objectBoundingBox"
     internal String x = "";
     internal String y = "";
@@ -56,10 +57,10 @@ internal sealed class SVGPattern {
         double tileW;
         double tileH;
         if (userSpace) {
-            tileX = SVGReader.ViewportLength(x, viewport[0], 0.0);
-            tileY = SVGReader.ViewportLength(y, viewport[1], 0.0);
-            tileW = SVGReader.ViewportLength(w, viewport[0], 0.0);
-            tileH = SVGReader.ViewportLength(h, viewport[1], 0.0);
+            tileX = SVGReader.ViewportLength(x, viewport[0], 0.0, fontSize);
+            tileY = SVGReader.ViewportLength(y, viewport[1], 0.0, fontSize);
+            tileW = SVGReader.ViewportLength(w, viewport[0], 0.0, fontSize);
+            tileH = SVGReader.ViewportLength(h, viewport[1], 0.0, fontSize);
         } else {
             tileX = bx + SVGGradient.Fraction(x, 0.0)*bw;
             tileY = by + SVGGradient.Fraction(y, 0.0)*bh;
@@ -161,6 +162,25 @@ internal sealed class SVGPatternFill {
         return (SVGPatternFill) MemberwiseClone();
     }
 
+    // Returns true when the other has the same tile in the same place, as the runs of
+    // a text have.
+    internal bool IsAt(SVGPatternFill other) {
+        if (tile != other.tile) {
+            return false;
+        }
+        for (int i = 0; i < 4; i++) {
+            if (cell[i] != other.cell[i]) {
+                return false;
+            }
+        }
+        for (int i = 0; i < 6; i++) {
+            if (matrix[i] != other.matrix[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Returns how much larger the content is in the image than in its user space.
     internal double Scale() {
         double[] m = matrix;
@@ -230,6 +250,7 @@ internal sealed partial class SVGReader {
             p.y = Attribute(given, "y");
             p.w = Attribute(given, "width");
             p.h = Attribute(given, "height");
+            p.fontSize = FontSizeOf(entry.Value, p.x, p.y, p.w, p.h);
             p.userSpace = SVGState.Trim(Attribute(given, "patternUnits")).Equals("userSpaceOnUse");
             p.contentInBox = SVGState.Trim(Attribute(given, "patternContentUnits")).Equals("objectBoundingBox");
             p.aspect = Attribute(given, "preserveAspectRatio");

@@ -7,7 +7,7 @@
 import Foundation
 
 ///
-/// A PNG, JPEG or BMP file read once, for the images of many PDFs: its pixels
+/// A PNG, JPEG, BMP or WebP file read once, for the images of many PDFs: its pixels
 /// decoded and compressed as a PDF holds them, its alpha, and its size. An
 /// Image made of it with `Image(pdf, imageData)` writes it into its PDF
 /// without reading the file again, so a batch of documents with the same logo
@@ -28,7 +28,7 @@ public struct ImageData: Sendable {
     let orientation: Int
     // The stream of the image object: a JPEG's bytes, or the pixels compressed
     var data: [UInt8]
-    // The alpha of a PNG or a BMP, compressed, or empty
+    // The alpha of a PNG, a BMP or a WebP, compressed, or empty
     var alpha: [UInt8]
     // The color space, or nil for a JPEG of no color space, which is not drawn
     var colorSpace: String?
@@ -50,7 +50,7 @@ public struct ImageData: Sendable {
     var recolor: [UInt8]?
 
     ///
-    /// Reads the image from the bytes of a PNG, JPEG or BMP file.
+    /// Reads the image from the bytes of a PNG, JPEG, BMP or WebP file.
     ///
     /// - Parameter bytes: the bytes of the image file.
     ///
@@ -94,6 +94,14 @@ public struct ImageData: Sendable {
             bits = pngBits
             physicalWidth = png.getPhysicalWidth()
             physicalHeight = png.getPhysicalHeight()
+        } else if imageType == ImageType.WEBP {
+            let webp = try WebPImage(bytes)
+            data = webp.getData()
+            pixelWidth = webp.getWidth()
+            pixelHeight = webp.getHeight()
+            a = webp.getAlpha()
+            physicalWidth = 0.0
+            physicalHeight = 0.0
         } else {
             let bmp = try BMPImage(InputStream(data: Data(bytes)))
             data = bmp.getData()
@@ -133,7 +141,7 @@ public struct ImageData: Sendable {
     }
 
     ///
-    /// Reads the image from a stream of a PNG, JPEG or BMP file.
+    /// Reads the image from a stream of a PNG, JPEG, BMP or WebP file.
     ///
     /// - Parameter stream: the stream to read the image from.
     ///
@@ -142,7 +150,7 @@ public struct ImageData: Sendable {
     }
 
     ///
-    /// Reads the image from a PNG, JPEG or BMP file.
+    /// Reads the image from a PNG, JPEG, BMP or WebP file.
     ///
     /// - Parameter filePath: the path of the image file.
     ///

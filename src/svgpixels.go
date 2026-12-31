@@ -30,6 +30,7 @@ import (
 type svgPixelStep struct {
 	box      [4]string // Its x, y, width and height, "" for one not given
 	given    bool      // One of them is
+	fontSize float32   // Of the element, when one of them is in its units
 	region   *svgFilter
 	matrix   *[20]float64     // Of feColorMatrix
 	transfer *[4]*svgTransfer // Of feComponentTransfer, nil for a channel that stays
@@ -124,6 +125,10 @@ func (r *svgReader) readPixelStep(node *xmlparser.XMLNode, step *svgFilterStep) 
 	for i, name := range [4]string{"x", "y", "width", "height"} {
 		p.box[i] = strings.TrimSpace(svgShort(svgAttribute(node, name)))
 		p.given = p.given || p.box[i] != ""
+	}
+	var err error
+	if p.fontSize, err = r.fontSizeOf(node, p.box[:]...); err != nil {
+		return nil, err
 	}
 	switch step.name {
 	case "feColorMatrix":
@@ -563,7 +568,7 @@ func (f *svgPixelFilter) boxOf(step *svgFilterStep) (box, whole svgBox) {
 				given[i] += f.bounds[k]
 			}
 		} else {
-			given[i] = svgViewportLength(value, view[k], 0.0)
+			given[i] = svgViewportLength(value, view[k], 0.0, step.pixels.fontSize)
 		}
 	}
 	if !(given[2] > 0.0 && given[3] > 0.0) {
@@ -1059,8 +1064,9 @@ func (f *svgPixelFilter) convolve(out, in *svgDrawnPlane, c *svgConvolution) {
 				}
 			}
 			alpha := float64(in.channels[0][at]) / svgOne
+			bias := float64(c.bias * alpha) // None where there is nothing
 			if !c.keepsAlpha {
-				alpha = math.Max(0.0, math.Min(1.0, sums[0]+c.bias))
+				alpha = math.Max(0.0, math.Min(1.0, sums[0]+bias))
 			}
 			out.channels[0][at] = uint16(svgFixed(alpha))
 			for k := 1; k < 4; k++ {
@@ -1068,7 +1074,7 @@ func (f *svgPixelFilter) convolve(out, in *svgDrawnPlane, c *svgConvolution) {
 					value := math.Max(0.0, math.Min(1.0, sums[k]+c.bias))
 					out.channels[k][at] = uint16(svgFixed(float64(value * alpha)))
 				} else {
-					out.channels[k][at] = uint16(svgFixed(math.Min(alpha, sums[k]+float64(c.bias*alpha))))
+					out.channels[k][at] = uint16(svgFixed(math.Min(alpha, sums[k]+bias)))
 				}
 			}
 		}
@@ -1187,7 +1193,7 @@ type svgPictureSamples struct {
 	colors, alpha []byte
 }
 
-// samplesOf returns the pixels of a PNG or a BMP, read once, or nil for a JPEG,
+// samplesOf returns the pixels of a PNG, a BMP or a WebP, read once, or nil for a JPEG,
 // which is not decoded, and for one that cannot be read.
 func (r *svgRaster) samplesOf(data *ImageData) *svgPictureSamples {
 	if samples, read := r.image.samples[data]; read {

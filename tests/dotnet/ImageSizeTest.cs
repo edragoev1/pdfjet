@@ -59,7 +59,7 @@ public class ImageSizeTest {
             }
             foreach (String f in Directory.GetFiles(root, "*", SearchOption.AllDirectories)) {
                 String ext = System.IO.Path.GetExtension(f).ToLowerInvariant();
-                if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp") {
+                if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".webp") {
                     files.Add(f);
                 }
             }

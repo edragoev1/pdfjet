@@ -168,7 +168,7 @@ public class SVGImage : Drawable {
      * fills or strokes as a tiling pattern of the PDF, with its units, transform,
      * viewBox and what it takes by href; the stroke of a text is drawn in the mean
      * color of the pattern in PDF/A-1, and tiles of less than a tenth of a point are
-     * not drawn. An <image> draws the PNG, JPEG, BMP or SVG picture that is in the
+     * not drawn. An <image> draws the PNG, JPEG, BMP, WebP or SVG picture that is in the
      * file itself, a data URL: PDFjet does not open the files and addresses an SVG
      * names. A picture with transparency is refused in PDF/A-1, as an Image is. An
      * opacity fades what an element draws as one group too, the fill and the stroke
@@ -194,8 +194,8 @@ public class SVGImage : Drawable {
      * blend modes, and PDF/A-1 has none. It throws an error for a file that nests
      * what it draws more than 48 deep, or that draws more than 4,000,000 path
      * operations again, by use elements, markers, clip paths and masks, or reads
-     * more than 20,000,000 characters of attributes again for them, or whose PNG and
-     * BMP pictures have more than 50,000,000 pixels.
+     * more than 20,000,000 characters of attributes again for them, or whose PNG,
+     * BMP and WebP pictures have more than 50,000,000 pixels.
      *
      * - Parameter stream: the input stream.
      */
@@ -237,9 +237,9 @@ public class SVGImage : Drawable {
     }
 
     // Takes the size and the viewBox of the svg element of the document.
-    func setSize(_ values: [String: String]) {
-        w = SVGImage.size(values["width"] ?? "")
-        h = SVGImage.size(values["height"] ?? "")
+    func setSize(_ values: [String: String], _ state: SVGState) {
+        w = SVGImage.size(values["width"] ?? "", state)
+        h = SVGImage.size(values["height"] ?? "", state)
         // viewbox in lower case when there is no viewBox, as an HTML page's parser
         // reads an inline svg, whose files keep it
         viewBox = values["viewBox"] ?? values["viewbox"] ?? ""
@@ -250,8 +250,11 @@ public class SVGImage : Drawable {
 
     // Returns the width or the height of the svg element in points, and 0 for a
     // length that PDFjet cannot read, a percentage among them, which leaves the
-    // size to the viewBox.
-    private static func size(_ value: String) -> Float {
+    // size to the viewBox. One in the units of the font size is of that of the state.
+    private static func size(_ value: String, _ state: SVGState) -> Float {
+        if SVGReader.isInFontUnits(value) {
+            return Float(state.length(value, 0.0).0)
+        }
         let (text, scale) = SVGState.unitOf(value, SVGImage.units)
         guard let number = SVGState.parseFloat(text), number.isFinite else {
             return 0.0
@@ -989,7 +992,10 @@ public class SVGImage : Drawable {
         }
         flats += 1
         page.saveGraphicsState()
+        let outer = outerClips
+        outerClips = 0      // It is none of the clip paths of what a filter draws
         clip([flat], page)
+        outerClips = outer
         drawContent(path, page)
         page.restoreGraphicsState()
         flats -= 1

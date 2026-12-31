@@ -52,7 +52,7 @@ func TestImageSizeIsTheSizeNewImageDrawsAt(t *testing.T) {
 		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err == nil && !d.IsDir() {
 				switch strings.ToLower(filepath.Ext(path)) {
-				case ".png", ".jpg", ".jpeg", ".bmp":
+				case ".png", ".jpg", ".jpeg", ".bmp", ".webp":
 					paths = append(paths, path)
 				}
 			}

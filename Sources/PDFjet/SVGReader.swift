@@ -31,6 +31,9 @@ final class SVGReader {
     var reusing = Set<ObjectIdentifier>()
     var drawing = Set<ObjectIdentifier>()   // The element being drawn and those it is in
     var blended = false     // Whether something in the element being read is blended with what is outside it
+    var embeddedRoot = false    // The svg element of a file in an image element is about to be drawn
+    private var unmoved: PDFjetXMLNode?     // The element being measured, which is drawn without its transform
+    private var boxes = [BoxKey: SVGBox]()  // The bounding boxes of elements, see boxOf
     var measuring = 0       // How many of the elements being drawn are in need of their bounding box
     var unpainted = [SVGPath]()     // What is in those and is not painted, but is in their bounding boxes
     // The states of the elements that are not drawn, and of those they are in, once
@@ -210,6 +213,15 @@ final class SVGReader {
         }
         let alpha = Int((Double(state.colorAlpha)*255.0).rounded())
         return "#" + SVGReader.hex(Int(state.color), 6) + SVGReader.hex(alpha, 2)
+    }
+
+    // Returns the value of another property of the element with its variables read, or
+    // "" for one of a variable that has none.
+    func valueOf(_ node: PDFjetXMLNode, _ value: String) throws -> String {
+        if !SVGStyleSheet.hasVariable(value) {
+            return value
+        }
+        return SVGState.trimSpace(try rules.value(value, try inherited(node).variables) ?? "")
     }
 
     private static func isCurrentColor(_ value: String) -> Bool {
@@ -444,7 +456,7 @@ final class SVGReader {
         let parent = stack[stack.count - 1]
         let state = try elementState(parent, node, &values, order)
         if state.originInBox && state.transform != SVGState.identity {
-            moveInBox(state, parent, name, values)
+            try moveInBox(state, parent, node, name, values, used)
         }
         if SVGReader.templates.contains(name) && !used {
             state.hidden = true
@@ -484,20 +496,36 @@ final class SVGReader {
     }
 
     // Gives the state the transform of the element about its transform-origin, which
-    // is in the bounding box of the shape, not in the viewport.
+    // is in the bounding box of the shape, or of what is in a group, not in the viewport.
     @inline(never)
-    private func moveInBox(_ state: SVGState, _ parent: SVGState, _ name: String, _ values: [String: String]) {
-        guard let (x0, y0, x1, y1) = SVGGradient.bounds(SVGReader.shapeOperations(name, values, state)) else {
-            return
+    private func moveInBox(_ state: SVGState, _ parent: SVGState, _ node: PDFjetXMLNode, _ name: String,
+            _ values: [String: String], _ used: Bool) throws {
+        if let (x0, y0, x1, y1) = SVGGradient.bounds(SVGReader.shapeOperations(name, values, state)) {
+            SVGReader.moveInBox(state, parent, SVGBox(x0, y0, x1, y1))
+        } else if SVGReader.containers.contains(name) && name != "svg" || name == "use" || name == "switch"
+                || name == "image" {
+            if node === unmoved {
+                state.transform = SVGState.identity
+                state.matrix = parent.matrix
+                return
+            }
+            let box = try boxOf(node, used)
+            if !box.isEmpty {
+                SVGReader.moveInBox(state, parent, box)
+            }
         }
+    }
+
+    @inline(never)
+    private static func moveInBox(_ state: SVGState, _ parent: SVGState, _ box: SVGBox) {
         if state.origin.isEmpty {
             state.origin = "0 0"
         }
         let moved = state.copy()
-        moved.viewport = [x1 - x0, y1 - y0]
-        let m = SVGState.multiply(SVGState.multiply(parent.matrix, [1.0, 0.0, 0.0, 1.0, x0, y0]),
+        moved.viewport = [box.x1 - box.x0, box.y1 - box.y0]
+        let m = SVGState.multiply(SVGState.multiply(parent.matrix, [1.0, 0.0, 0.0, 1.0, box.x0, box.y0]),
                 moved.transformed())
-        state.matrix = SVGState.multiply(m, [1.0, 0.0, 0.0, 1.0, -x0, -y0])
+        state.matrix = SVGState.multiply(m, [1.0, 0.0, 0.0, 1.0, -box.x0, -box.y0])
     }
 
     // Sets the viewport of the element, when it has one of its own.
@@ -510,7 +538,7 @@ final class SVGReader {
         marker = nil
         if name == "svg" && root {
             root = false
-            image.setSize(values)
+            image.setSize(values, state)
             state.viewport = [Double(image.w), Double(image.h)]
             if image.inUnits {
                 state.viewport = [Double(image.w / SVGImage.pixel), Double(image.h / SVGImage.pixel)]
@@ -520,6 +548,10 @@ final class SVGReader {
             }
             try enterRoot(state)
         } else if name == "svg" || name == "symbol" && used {
+            if embeddedRoot {
+                embeddedRoot = false
+                try enterEmbeddedRoot(state)
+            }
             try enterViewport(state, values, size)
         } else if let viewport = viewport {
             if state.overflow.isEmpty {
@@ -655,6 +687,25 @@ final class SVGReader {
         "mix-blend-mode", "isolation", "marker", "mask-mode", "background", "background-color", "transform-box",
     ]
 
+    // Returns true when the value of a property that is an attribute too is one to use
+    // for it: a length that can be read, and auto for the sizes that have it. The
+    // attribute stays for any other, such as a calc(). An svg element in another has the
+    // sizes of its attributes alone, as in a browser, and that of the file those of its
+    // style unless they are of the page around it.
+    private func givesGeometry(_ state: SVGState, _ name: String, _ value: String, _ node: PDFjetXMLNode) -> Bool {
+        let value = SVGState.trimSpace(value)
+        let size = name == "width" || name == "height"
+        if node.getLocalName() == "svg"
+                && (node !== document || !size || value == "auto" || SVGState.hasSuffix(value, "%")) {
+            return false
+        }
+        if value == "auto" {
+            return size || name == "rx" || name == "ry"
+        }
+        let (length, ok) = state.length(value, 100.0)
+        return ok && (length >= 0.0 || name == "x" || name == "cx" || name == "y" || name == "cy")
+    }
+
     // Returns the state of an element whose parent has the given one: its
     // presentation attributes, in their order, then the rules of the style
     // sheet for it, the least specific first, then its style attribute, and its
@@ -707,12 +758,15 @@ final class SVGReader {
                 if geometry && SVGReader.geometry.contains(declaration.name) {
                     // Its size and place, which are properties too, win over the attributes
                     if let value = try rules.value(declaration.value, state.variables),
-                            let given = (declaration.name == "d") ? SVGReader.pathOf(value) : value {
+                            let given = (declaration.name == "d") ? SVGReader.pathOf(value) : value,
+                            declaration.name == "d" || givesGeometry(state, declaration.name, value, node) {
                         attributes[declaration.name] = given
                     }
                     continue
                 }
+                let fontSize = state.fontSize
                 try set(state, parent, declaration.name, declaration.value)
+                state.fontSize = fontSize   // A font may be before the font-size that was read first
             }
         }
         state.hidden = state.hidden || state.undisplayed
@@ -763,25 +817,21 @@ final class SVGReader {
 
     // Sets a property of the state of an element, its variables read.
     private func set(_ state: SVGState, _ parent: SVGState, _ name: String, _ text: String) throws {
-        guard let value = try rules.value(text, state.variables) else {
-            if SVGStyleSheet.hasVariable(text) {
-                _ = state.copyProperty(parent, name)    // As if it were not given at all
-            }
+        let value = try rules.value(text, state.variables)
+        if value == nil && !SVGStyleSheet.hasVariable(text) {
             return
         }
-        switch SVGState.trimSpace(value) {
-        case "inherit", "unset":
-            if state.copyProperty(parent, name) {
-                return
-            }
-        case "initial":
-            if state.copyProperty(SVGState(), name) {
-                return
-            }
-        default:
-            break
+        var keyword = SVGState.trimSpace(value ?? "unset")  // As if it were not given at all
+        if keyword == "unset" {     // The opacity and the baseline-shift are not inherited
+            keyword = (name == "opacity" || name == "baseline-shift") ? "initial" : "inherit"
         }
-        state.setProperty(name, value)
+        if keyword == "inherit" && state.copyProperty(parent, name)
+                || keyword == "initial" && state.copyProperty(SVGState(), name) {
+            return
+        }
+        if let value = value {
+            state.setProperty(name, value)
+        }
     }
 
     // How far the control points of the cubic curve that draws a quarter of a
@@ -962,6 +1012,27 @@ final class SVGReader {
         }
     }
 
+    // enterRoot for a file in an image element, whose size is that of the viewport it is
+    // in.
+    @inline(never)
+    private func enterEmbeddedRoot(_ state: SVGState) throws {
+        let around = stack[stack.count - 1]
+        if state.transform != SVGState.identity && state.origin.isEmpty {
+            state.origin = "50% 50%"
+            state.matrix = SVGState.multiply(around.matrix, state.transformed())
+        }
+        if state.backgroundAlpha == 0.0 || state.hidden {
+            return
+        }
+        let behind = SVGState()
+        behind.matrix = around.matrix
+        behind.fill = state.background
+        behind.fillAlpha = state.backgroundAlpha
+        behind.clips = around.clips
+        behind.choices = around.choices
+        try addPath(behind, SVGBox(0.0, 0.0, around.viewport[0], around.viewport[1]).operations(SVGState.identity))
+    }
+
     // Adds a path with markers, in the order of its paint-order: its fill, its stroke
     // and the markers.
     @inline(never)
@@ -996,6 +1067,53 @@ final class SVGReader {
             state.fillCurrent = false
         }
         return state
+    }
+
+    // What the bounding box of an element is of: the element, and what the sizes in it
+    // depend on where it is used.
+    private struct BoxKey: Hashable {
+        let node: ObjectIdentifier
+        let used: Bool      // A template is drawn, which is not where it stands
+        let width: String
+        let height: String
+        let viewport: [Double]
+        let fontSize: Float
+    }
+
+    // Returns the bounding box of what an element draws, in the user space it is in, by
+    // drawing it once more without its transform, once for each place it has other sizes
+    // in. The size of a text is not known yet, so it is in none.
+    @inline(never)
+    private func boxOf(_ node: PDFjetXMLNode, _ used: Bool) throws -> SVGBox {
+        let id = ObjectIdentifier(node)
+        let parent = stack[stack.count - 1]
+        let key = BoxKey(node: id, used: used, width: used ? useSize.0 : "", height: used ? useSize.1 : "",
+                viewport: parent.viewport, fontSize: parent.fontSize)
+        if let box = boxes[key] {
+            return box
+        }
+        guard let inverse = SVGRaster.finiteInverse(parent.matrix) else {
+            return SVGBox.none
+        }
+        let before = image.paths.count
+        let within = blended
+        let around = unpainted.count
+        let (size, viewport, measured) = (useSize, marker, unmoved)
+        unmoved = node
+        measuring += 1
+        drawing.remove(id)
+        try draw(node, used)
+        drawing.insert(id)
+        measuring -= 1
+        (useSize, marker, unmoved) = (size, viewport, measured)
+        blended = within
+        let left = min(around, unpainted.count)
+        var box = image.extent(image.paths[before...], inverse, false)
+        box = box.with(image.extent(unpainted[left...], inverse, false))
+        image.paths.removeSubrange(before...)
+        unpainted.removeSubrange(left...)
+        boxes[key] = box
+        return box
     }
 
     // Finds the bounding box of the use whose gradient or pattern the state paints
@@ -1730,10 +1848,13 @@ final class SVGReader {
 
     // Reads an x, a y, a width or a height of a viewport, which may be a
     // percentage of the size of the one it is in, the given one if it has none.
-    static func viewportLength(_ value: String, _ whole: Double, _ given: Double) -> Double {
+    static func viewportLength(_ value: String, _ whole: Double, _ given: Double, _ fontSize: Float) -> Double {
         let value = SVGState.trimSpace(value)
         if value.isEmpty {
             return given
+        }
+        if isInFontUnits(value) {
+            return SVGState.length(value, whole, fontSize).0
         }
         if SVGState.hasSuffix(value, "%") {
             guard let number = SVGState.parseDouble(SVGState.string(value.utf8.dropLast())),
@@ -1743,6 +1864,18 @@ final class SVGReader {
             return number*whole / 100.0
         }
         return SVGState.parseCoordinate(value)
+    }
+
+    // Returns true for a length in the units of a font size.
+    static func isInFontUnits(_ value: String) -> Bool {
+        let value = SVGState.trimSpace(value)
+        return SVGState.hasSuffix(value, "em") || SVGState.hasSuffix(value, "ex")
+    }
+
+    // Returns the font size that lengths of an element that is not drawn are of, such as
+    // those of a filter, or 0 when none of them is in its units.
+    func fontSizeOf(_ node: PDFjetXMLNode, _ values: [String]) throws -> Float {
+        return values.contains(where: SVGReader.isInFontUnits) ? try inherited(node).fontSize : 0.0
     }
 
     // Returns true when subpaths of the path go round opposite ways, as those of a
@@ -1997,8 +2130,8 @@ final class SVGReader {
             angle = (start && read.reversed) ? vertex[2] + 180.0 : vertex[2]
         }
         let units = read.userSpace ? 1.0 : Double(state.strokeWidth)
-        let width = SVGMarker.size(read.width, state.viewport[0])
-        let height = SVGMarker.size(read.height, state.viewport[1])
+        let width = SVGMarker.size(read.width, state.viewport[0], read.fontSize)
+        let height = SVGMarker.size(read.height, state.viewport[1], read.fontSize)
         if width == 0.0 || height == 0.0 {
             return nil
         }
@@ -2015,13 +2148,13 @@ final class SVGReader {
             viewport = [box[0] - fit[2] / sx, box[1] - fit[3] / sy, width / sx, height / sy]
         }
         let radians = angle * SVGReader.radiansPerDegree
-        let cosine = cos(radians)
-        let sine = sin(radians)
+        let cosine = SVGState.steady(cos(radians))
+        let sine = SVGState.steady(sin(radians))
         var m = SVGState.multiply(state.matrix, [cosine, sine, -sine, cosine, vertex[0], vertex[1]])
         m = SVGState.multiply(m, [units * sx, 0.0, 0.0, units * sy, 0.0, 0.0])
         m = SVGState.multiply(m, [1.0, 0.0, 0.0, 1.0,
-                -SVGMarker.point(read.refX, "left", "right", viewport[2], state.viewport[0]),
-                -SVGMarker.point(read.refY, "top", "bottom", viewport[3], state.viewport[1])])
+                -SVGMarker.point(read.refX, "left", "right", viewport[2], state.viewport[0], read.fontSize),
+                -SVGMarker.point(read.refY, "top", "bottom", viewport[3], state.viewport[1], read.fontSize)])
         // The marker inherits from the elements it is in, not from the path.
         let base = read.around.copy()
         base.paints = state.paints
@@ -2046,6 +2179,7 @@ final class SVGReader {
         let elements = rules.withAncestors(node)
         let around = (elements.count > 1) ? try inherited(elements[elements.count - 2]) : SVGState()
         let marker = SVGMarker(node, around)
+        marker.fontSize = try fontSizeOf(node, [marker.width, marker.height, marker.refX, marker.refY])
         markers[ObjectIdentifier(node)] = marker
         return marker
     }
@@ -2266,7 +2400,7 @@ final class SVGReader {
             let (length, ok) = state.length(value, state.viewport[0])
             if ok && length > 0.0 {
                 text.fit = SVGText.Fit(length,
-                        SVGState.trimSpace(attributes["lengthAdjust"] ?? "") == "spacingAndGlyphs")
+                        SVGState.trimSpace(attributes["lengthAdjust"] ?? "") == "spacingAndGlyphs", text.fit)
             }
         }
         try countOperations(count)
@@ -2274,17 +2408,12 @@ final class SVGReader {
 }
 
 extension SVGState {
-    // SVGReader.viewportLength for a value that may be in the units of the font size of
-    // the element too.
+    // SVGReader.viewportLength for the font size of the element.
     func viewportLength(_ value: String?, _ whole: Double, _ given: Double) -> Double {
         guard let value = value else {
             return given
         }
-        let unit = SVGState.trimSpace(value)
-        if SVGState.hasSuffix(unit, "em") || SVGState.hasSuffix(unit, "ex") {
-            return length(unit, whole).0
-        }
-        return SVGReader.viewportLength(unit, whole, given)
+        return SVGReader.viewportLength(value, whole, given, fontSize)
     }
 }
 
@@ -2355,6 +2484,7 @@ final class SVGMarker {
     let aspect: String
     let refX: String
     let refY: String
+    var fontSize: Float = 0.0   // Of the marker element, when one of these is in its units
     let around: SVGState
 
     init(_ node: PDFjetXMLNode, _ around: SVGState) {
@@ -2378,7 +2508,8 @@ final class SVGMarker {
 
     // Reads the refX or the refY, which may be a word, for a part of the marker, or a
     // percentage of the viewport it is in.
-    static func point(_ value: String, _ least: String, _ most: String, _ size: Double, _ whole: Double) -> Double {
+    static func point(_ value: String, _ least: String, _ most: String, _ size: Double, _ whole: Double,
+            _ fontSize: Float) -> Double {
         switch value {
         case least:
             return 0.0
@@ -2387,16 +2518,16 @@ final class SVGMarker {
         case most:
             return size
         default:
-            return SVGReader.viewportLength(value, whole, 0.0)
+            return SVGReader.viewportLength(value, whole, 0.0, fontSize)
         }
     }
 
     // Reads the markerWidth or the markerHeight: 3 unless given.
-    static func size(_ value: String, _ whole: Double) -> Double {
+    static func size(_ value: String, _ whole: Double, _ fontSize: Float) -> Double {
         if value.isEmpty {
             return 3.0
         }
-        let size = SVGReader.viewportLength(value, whole, 0.0)
+        let size = SVGReader.viewportLength(value, whole, 0.0, fontSize)
         return (size > 0.0) ? size : 0.0
     }
 }   // End of SVGReader.swift

@@ -1170,7 +1170,8 @@ class SVGState implements Cloneable {
         return length(value, whole, this.fontSize);
     }
 
-    private static Double length(String value, double whole, float fontSize) {
+    // The same for a font size.
+    static Double length(String value, double whole, float fontSize) {
         value = trim(value);
         double unit;
         int size;
@@ -1384,6 +1385,13 @@ class SVGState implements Cloneable {
         return m[0] == 1.0 && m[1] == 0.0 && m[2] == 0.0 && m[3] == 1.0 && m[4] == 0.0 && m[5] == 0.0;
     }
 
+    // Returns a sine, a cosine or a tangent to 14 decimals: the last bits are not
+    // the same in every language and on every computer, and may say whether what a
+    // transform makes flat has a size at all.
+    static double steady(double value) {
+        return Math.floor(value*1e14 + 0.5) / 1e14;
+    }
+
     // Returns the transform that is n, then m.
     static double[] multiply(double[] m, double[] n) {
         return new double[] {
@@ -1476,8 +1484,8 @@ class SVGState implements Cloneable {
                 return null;
             }
             double angle = turn(args[0]);
-            double cos = Math.cos(angle);
-            double sin = Math.sin(angle);
+            double cos = steady(Math.cos(angle));
+            double sin = steady(Math.sin(angle));
             double[] m = {cos, sin, -sin, cos, 0, 0};
             if (count == 3) {
                 m = multiply(new double[] {1, 0, 0, 1, args[1], args[2]},
@@ -1491,11 +1499,11 @@ class SVGState implements Cloneable {
                 return null;    // A skew of 90 degrees flattens everything: not a transform
             }
             if (count == 1 && name.equals("skewY")) {
-                return new double[] {1, Math.tan(turn(args[0])), 0, 1, 0, 0};
+                return new double[] {1, steady(Math.tan(turn(args[0]))), 0, 1, 0, 0};
             } else if (count == 1) {
-                return new double[] {1, 0, Math.tan(turn(args[0])), 1, 0, 0};
+                return new double[] {1, 0, steady(Math.tan(turn(args[0]))), 1, 0, 0};
             } else if (count == 2 && name.equals("skew")) {
-                return new double[] {1, Math.tan(turn(args[1])), Math.tan(turn(args[0])), 1, 0, 0};
+                return new double[] {1, steady(Math.tan(turn(args[1]))), steady(Math.tan(turn(args[0]))), 1, 0, 0};
             }
             return null;
         default:

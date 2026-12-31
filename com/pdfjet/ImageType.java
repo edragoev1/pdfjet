@@ -8,7 +8,7 @@ package com.pdfjet;
 
 /**
  * Used to specify the image type of an image.
- * Supported types: ImageType.JPG, ImageType.PNG and ImageType.BMP
+ * Supported types: ImageType.JPG, ImageType.PNG, ImageType.BMP and ImageType.WEBP
  * See the Image class for more information.
  */
 enum ImageType {
@@ -17,5 +17,7 @@ enum ImageType {
     /** PNG image */
     PNG,
     /** Bitmap image */
-    BMP
+    BMP,
+    /** WebP image */
+    WEBP
 }

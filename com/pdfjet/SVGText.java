@@ -8,7 +8,9 @@ package com.pdfjet;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A text element of an SVG file, with its tspan elements: the runs of its
@@ -83,9 +85,31 @@ class SVGText implements Cloneable {
         final double length;
         final boolean glyphs;   // The lengthAdjust: the glyphs are stretched too
 
-        Fit(double length, boolean glyphs) {
+        final Fit outer;        // That of an element around it, or null
+
+        Fit(double length, boolean glyphs, Fit outer) {
             this.length = length;
             this.glyphs = glyphs;
+            this.outer = outer;
+        }
+    }
+
+    /**
+     * The runs that a textLength is of, and whether they are fitted to it.
+     */
+    private static final class Fitted {
+        final Fit fit;
+        final int first;
+        int end = 0;
+        int depth = 0;
+        boolean fitted = false;
+
+        Fitted(Fit fit, int first) {
+            this.fit = fit;
+            this.first = first;
+            for (Fit around = fit.outer; around != null; around = around.outer) {
+                depth++;
+            }
         }
     }
 
@@ -197,8 +221,8 @@ class SVGText implements Cloneable {
             double turnSin = 0.0;
             if (turn != 0.0) {
                 double radians = turn*Math.PI/180.0;
-                turnSin = Math.sin(radians);
-                turnCos = Math.cos(radians);
+                turnSin = SVGState.steady(Math.sin(radians));
+                turnCos = SVGState.steady(Math.cos(radians));
             }
             for (int i = 0; i < clusters.size(); i++) {
                 SVGCurve.Letter letter = new SVGCurve.Letter();
@@ -643,58 +667,118 @@ class SVGText implements Cloneable {
     }
 
     // Measures the runs in their fonts, with the spacing of their characters, and
-    // spreads or stretches those of an element with a textLength to it: n
-    // characters have n - 1 spaces between them. One whose characters start again
-    // at an x of their own is left as it is.
+    // spreads or stretches those of an element with a textLength to it, those of an
+    // element in another first.
     private void measure() {
-        for (Run run : runs) {
+        List<Fitted> fits = new ArrayList<Fitted>();
+        Map<Fit, Fitted> all = new IdentityHashMap<Fit, Fitted>();
+        for (int i = 0; i < runs.size(); i++) {
+            Run run = runs.get(i);
             run.letters = null;
             run.spacing = run.letterSpacing;
             run.stretch = 1.0;
             run.width = run.measured();
-        }
-        for (int i = 0; i < runs.size(); i++) {
-            Fit fit = runs.get(i).fit;
-            if (fit == null || i > 0 && runs.get(i - 1).fit == fit) {
-                continue;
+            for (Fit fit = run.fit; fit != null; fit = fit.outer) {
+                Fitted of = all.get(fit);
+                if (of == null) {
+                    of = new Fitted(fit, i);
+                    all.put(fit, of);
+                    fits.add(of);
+                }
+                of.end = i + 1;
             }
-            double length = 0.0;
-            int count = 0;
-            int last = -1;
-            for (int end = i; end < runs.size() && runs.get(end).fit == fit; end++) {
-                Run run = runs.get(end);
+        }
+        Collections.sort(fits, (a, b) -> Integer.compare(b.depth, a.depth));
+        for (Fitted of : fits) {
+            fitRuns(of, all);
+        }
+    }
+
+    // Returns the end of the runs from k that are one in the element: those of an
+    // element in it that are fitted to a length of their own, or 0 for a run that is
+    // in none.
+    private int endOfFitted(int k, Fit fit, Map<Fit, Fitted> all) {
+        int end = 0;
+        for (Fit inner = runs.get(k).fit; inner != fit; inner = inner.outer) {
+            Fitted of = all.get(inner);
+            if (of.fitted) {
+                end = of.end;
+            }
+        }
+        return end;
+    }
+
+    // Fits the runs of an element with a textLength to it: n characters have n - 1
+    // spaces between them, those of an element in it that are fitted to a length of
+    // their own being one. One whose characters start again at an x of their own is
+    // left as it is.
+    private void fitRuns(Fitted of, Map<Fit, Fitted> all) {
+        Fit fit = of.fit;
+        double length = 0.0;
+        int count = 0;
+        int last = -1;      // The last run with a text
+        for (int k = of.first; k < of.end;) {
+            int end = endOfFitted(k, fit, all);
+            boolean fitted = end > 0;
+            boolean drawn = false;
+            for (end = Math.max(end, k + 1); k < end; k++) {
+                Run run = runs.get(k);
                 if (run.text.isEmpty()) {
                     continue;
                 }
-                if (count > 0) {
+                if (last >= 0) {
                     if (!Double.isNaN(run.x) || !Double.isNaN(run.y)) {
-                        count = 0;
-                        break;
+                        return;
                     }
                     length += run.dx;
                 }
                 length += (double) run.width;
-                count += SVGCurve.clusters(run.drawn()).size();
-                last = end;
+                if (!fitted) {
+                    count += SVGCurve.clusters(run.drawn()).size();
+                }
+                drawn = true;
+                last = k;
             }
-            if (count == 0 || !(length > 0.0) || !fit.glyphs && count == 1) {
+            if (fitted && drawn) {
+                count++;
+            }
+        }
+        if (count == 0 || !(length > 0.0) || !fit.glyphs && count == 1) {
+            return;
+        }
+        of.fitted = true;
+        double stretch = fit.length/length;
+        double extra = (fit.length - length)/((double) (count - 1));
+        for (int k = of.first; k <= last;) {
+            int end = endOfFitted(k, fit, all);
+            if (end > 0) {      // It keeps its length, and what is after it is moved
+                double width = 0.0;
+                int latest = -1;
+                for (; k < end; k++) {
+                    if (!runs.get(k).text.isEmpty()) {
+                        width += (double) runs.get(k).width;
+                        latest = k;
+                    }
+                }
+                if (latest >= 0 && fit.glyphs) {
+                    runs.get(latest).width += (float) (width*(stretch - 1.0));
+                } else if (latest >= 0 && latest != last) {
+                    runs.get(latest).width += (float) extra;
+                }
                 continue;
             }
-            double stretch = fit.length/length;
-            double extra = (fit.length - length)/((double) (count - 1));
-            for (int k = i; k <= last; k++) {
-                Run run = runs.get(k);
-                if (fit.glyphs) {
-                    run.stretch = stretch;
-                    run.width = (float) (((double) run.width)*stretch);
-                    continue;
-                }
+            Run run = runs.get(k);
+            if (fit.glyphs) {
+                run.stretch = stretch;
+                run.width = (float) (((double) run.width)*stretch);
+            } else {
                 run.spacing += extra;
                 run.width = run.measured();
                 if (k == last) {
                     run.width -= (float) extra;
                 }
             }
+            k++;
         }
     }
 

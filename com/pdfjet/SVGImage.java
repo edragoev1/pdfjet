@@ -62,7 +62,7 @@ import java.util.function.Consumer;
  * drawn whole. A pattern fills or strokes as a tiling pattern of the PDF, with
  * its units, transform, viewBox and what it takes by href; the stroke of a text
  * is drawn in the mean color of the pattern in PDF/A-1, and tiles of less than
- * a tenth of a point are not drawn. An image draws the PNG, JPEG, BMP or SVG
+ * a tenth of a point are not drawn. An image draws the PNG, JPEG, BMP, WebP or SVG
  * picture that is in the file itself, a data URL: PDFjet does not open the
  * files and addresses an SVG names. A picture with transparency is refused in
  * PDF/A-1, as an Image is. An opacity fades what an element draws as one group
@@ -88,7 +88,7 @@ import java.util.function.Consumer;
  * modes, and PDF/A-1 has none. It throws for a file that nests what it draws
  * more than 48 deep, or that draws more than 4,000,000 path operations again,
  * by use elements, markers, clip paths and masks, or reads more than 20,000,000
- * characters of attributes again for them, or whose PNG and BMP pictures have
+ * characters of attributes again for them, or whose PNG, BMP and WebP pictures have
  * more than 50,000,000 pixels.
  */
 public class SVGImage implements Drawable {
@@ -559,6 +559,16 @@ public class SVGImage implements Drawable {
         } catch (NumberFormatException e) {
             return 0f;
         }
+    }
+
+    // The same for a length that may be in the units of the font size of the svg
+    // element.
+    static float rootLength(SVGState state, String value) {
+        if (SVGReader.isInFontUnits(value)) {
+            Double length = state.length(value, 0.0);
+            return (length == null) ? 0f : (float) (double) length;
+        }
+        return parseLength(value);
     }
 
     private void processPaths(List<SVGPath> paths) throws Exception {
@@ -1272,7 +1282,10 @@ public class SVGImage implements Drawable {
             }
             flats++;
             page.saveGraphicsState();
+            int outer = outerClips;
+            outerClips = 0;     // It is none of the clip paths of what a filter draws
             clip(Collections.singletonList(path.flat), page);
+            outerClips = outer;
             drawContent(path, page);
             page.restoreGraphicsState();
             flats--;

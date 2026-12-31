@@ -66,7 +66,7 @@ Checked 22 December 2026, against pdfjet main (9.2.10) and pdfjet-rust main
 | TextColumn, TextFlow | ✓ | ✓ | ✓ | ✓ | — (its own flow of headings and paragraphs) |
 | Table, BigTable | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Markdown | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Images: PNG, JPEG, BMP; ImageData once for many PDFs | ✓ | ✓ | ✓ | ✓ | ✓ (prepareImage) |
+| Images: PNG, JPEG, BMP, WebP; ImageData once for many PDFs | ✓ | ✓ | ✓ | ✓ | ✓ (prepareImage) |
 | SVG, with gradients | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Paths, lines, shapes, arcs | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Barcodes: QR, Code 128, EAN-13, UPC-A | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -442,7 +442,7 @@ example PDFs as its check.
   that documents use, as its Bidi covers what text needs without the whole of
   UAX #9.
 - No GIF and no TIFF images: a GIF or a TIFF is a PNG in one command of
-  any free converter, without loss. PDFjet reads PNG, JPEG, BMP and SVG,
+  any free converter, without loss. PDFjet reads PNG, JPEG, BMP, WebP and SVG,
   and Markdown for documents; not HTML.
 - No text extraction: PDFjet makes PDFs.
 - Any `.ttf` or `.otf` file can be loaded, and it is embedded as a subset.

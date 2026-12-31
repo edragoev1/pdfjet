@@ -23,8 +23,9 @@ import (
 // it: the element whose children are drawn, and where its tiles are.
 type svgPattern struct {
 	node         *xmlparser.XMLNode
-	userSpace    bool // patternUnits="userSpaceOnUse"
-	contentInBox bool // patternContentUnits="objectBoundingBox"
+	userSpace    bool    // patternUnits="userSpaceOnUse"
+	fontSize     float32 // Of the pattern element, when its x, y, width or height is in its units
+	contentInBox bool    // patternContentUnits="objectBoundingBox"
 	x, y, w, h   string
 	transform    [6]float64
 	origin       string    // Its transform-origin, or ""
@@ -116,6 +117,10 @@ func (r *svgReader) readPatterns() (map[string]*svgPattern, error) {
 			continue
 		}
 		p.x, p.y, p.w, p.h = given["x"], given["y"], given["width"], given["height"]
+		var err error
+		if p.fontSize, err = r.fontSizeOf(node, p.x, p.y, p.w, p.h); err != nil {
+			return nil, err
+		}
 		p.userSpace = strings.TrimSpace(given["patternUnits"]) == "userSpaceOnUse"
 		p.contentInBox = strings.TrimSpace(given["patternContentUnits"]) == "objectBoundingBox"
 		p.aspect = given["preserveAspectRatio"]
@@ -174,10 +179,10 @@ func (p *svgPattern) fill(matrix [6]float64, viewport [2]float64, operations []*
 	}
 	var x, y, w, h float64
 	if p.userSpace {
-		x = svgViewportLength(p.x, viewport[0], 0.0)
-		y = svgViewportLength(p.y, viewport[1], 0.0)
-		w = svgViewportLength(p.w, viewport[0], 0.0)
-		h = svgViewportLength(p.h, viewport[1], 0.0)
+		x = svgViewportLength(p.x, viewport[0], 0.0, p.fontSize)
+		y = svgViewportLength(p.y, viewport[1], 0.0, p.fontSize)
+		w = svgViewportLength(p.w, viewport[0], 0.0, p.fontSize)
+		h = svgViewportLength(p.h, viewport[1], 0.0, p.fontSize)
 	} else {
 		x = bx + float64(svgFraction(p.x, 0.0)*bw)
 		y = by + float64(svgFraction(p.y, 0.0)*bh)

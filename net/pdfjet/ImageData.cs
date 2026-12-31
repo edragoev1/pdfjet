@@ -9,7 +9,7 @@ using System.IO;
 
 namespace PDFjet.NET {
 /// <summary>
-/// A PNG, JPEG or BMP file read once, for the images of many PDFs: its pixels
+/// A PNG, JPEG, BMP or WebP file read once, for the images of many PDFs: its pixels
 /// decoded and compressed as a PDF holds them, its alpha, and its size. An
 /// Image made of it with <c>new Image(pdf, imageData)</c> writes it into its
 /// PDF without reading the file again, so a batch of documents with the same
@@ -29,7 +29,7 @@ public sealed class ImageData {
     internal readonly int orientation;
     // The stream of the image object: a JPEG's bytes, or the pixels compressed
     internal byte[] data;
-    // The alpha of a PNG or a BMP, compressed, or null
+    // The alpha of a PNG, a BMP or a WebP, compressed, or null
     internal byte[] alpha;
     // The color space, or null for a JPEG of no color space, which is not drawn
     internal String colorSpace;
@@ -51,7 +51,7 @@ public sealed class ImageData {
     internal byte[] recolor = null;
 
     /// <summary>
-    /// Reads the image from the bytes of a PNG, JPEG or BMP file. The bytes
+    /// Reads the image from the bytes of a PNG, JPEG, BMP or WebP file. The bytes
     /// are not kept: they can be changed after it.
     /// </summary>
     /// <param name="bytes">the bytes of the image file.</param>
@@ -59,14 +59,14 @@ public sealed class ImageData {
     }
 
     /// <summary>
-    /// Reads the image from a stream of a PNG, JPEG or BMP file.
+    /// Reads the image from a stream of a PNG, JPEG, BMP or WebP file.
     /// </summary>
     /// <param name="inputStream">the stream to read the image from.</param>
     public ImageData(Stream inputStream) : this(Content.GetFromStream(inputStream), false) {
     }
 
     /// <summary>
-    /// Reads the image from a PNG, JPEG or BMP file.
+    /// Reads the image from a PNG, JPEG, BMP or WebP file.
     /// </summary>
     /// <param name="filePath">the path of the image file.</param>
     public ImageData(String filePath) : this(File.ReadAllBytes(filePath), false) {
@@ -128,6 +128,12 @@ public sealed class ImageData {
                 physicalWidth = png.GetPhysicalWidth();
                 physicalHeight = png.GetPhysicalHeight();
             }
+        } else if (imageType == ImageType.WEBP) {
+            WebPImage webp = new WebPImage(bytes, false);
+            data = webp.GetData();
+            pixelWidth = webp.GetWidth();
+            pixelHeight = webp.GetHeight();
+            alpha = webp.GetAlpha();
         } else {
             using (Stream inputStream = new MemoryStream(bytes)) {
                 BMPImage bmp = new BMPImage(inputStream);

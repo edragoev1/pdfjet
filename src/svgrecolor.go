@@ -538,8 +538,8 @@ func (r *svgRecoloring) picture(data *ImageData) *ImageData {
 	return made
 }
 
-// pixels returns the pixels of a PNG of 16 bits, or of red, green and blue, or
-// of a BMP, in the new colors, and gives the copy the alpha of its transparent
+// pixels returns the pixels of a PNG of 16 bits, or of red, green and blue, a
+// BMP or a WebP, in the new colors, and gives the copy the alpha of its transparent
 // color, or returns nil for data that cannot be read.
 func (r *svgRecoloring) pixels(data, copied *ImageData) []byte {
 	w, h := data.pixelWidth, data.pixelHeight

@@ -293,10 +293,10 @@ internal sealed partial class SVGFilter {
         double down;
         if (userSpace) {
             double[] view = element.viewport;
-            left = SVGReader.ViewportLength(x, view[0], -0.1*view[0]);
-            top = SVGReader.ViewportLength(y, view[1], -0.1*view[1]);
-            across = SVGReader.ViewportLength(w, view[0], 1.2*view[0]);
-            down = SVGReader.ViewportLength(h, view[1], 1.2*view[1]);
+            left = SVGReader.ViewportLength(x, view[0], -0.1*view[0], fontSize);
+            top = SVGReader.ViewportLength(y, view[1], -0.1*view[1], fontSize);
+            across = SVGReader.ViewportLength(w, view[0], 1.2*view[0], fontSize);
+            down = SVGReader.ViewportLength(h, view[1], 1.2*view[1], fontSize);
         } else {
             if (!(width > 0.0 && height > 0.0)) {
                 return false;

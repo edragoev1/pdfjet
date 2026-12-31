@@ -15,6 +15,7 @@ import Foundation
 struct SVGPixelStep {
     var box = ["", "", "", ""]  // Its x, y, width and height, "" for one not given
     var given = false           // One of them is
+    var fontSize: Float = 0.0   // Of the element, when one of them is in its units
     var region: SVGFilter?
     var matrix: [Double]?       // Of feColorMatrix
     var transfer: [SVGTransfer?]?   // Of feComponentTransfer, nil for a channel that stays
@@ -206,6 +207,7 @@ extension SVGReader {
             p.box[i] = SVGFilter.attribute(node, name)
             p.given = p.given || !p.box[i].isEmpty
         }
+        p.fontSize = try fontSizeOf(node, p.box)
         switch step.name {
         case "feColorMatrix":
             p.matrix = step.matrix
@@ -560,7 +562,7 @@ final class SVGPixelFilter {
                     given[i] += corner[k]
                 }
             } else {
-                given[i] = SVGReader.viewportLength(value, element.viewport[k], 0.0)
+                given[i] = SVGReader.viewportLength(value, element.viewport[k], 0.0, step.pixels.fontSize)
             }
         }
         if !(given[2] > 0.0 && given[3] > 0.0) {
@@ -961,7 +963,6 @@ final class SVGPixelFilter {
         var places = [Int](repeating: -1, count: count)     // The pixels, or -1 for none
         let alphas = input.alpha
         let keepsAlpha = c.keepsAlpha
-        let bias = c.bias
         // Returns the sum of a channel at the places
         func sum(_ channel: UnsafeMutablePointer<UInt16>, _ colored: Bool, _ numbers: UnsafePointer<Double>,
                 _ places: UnsafePointer<Int>, _ shift: Int) -> Double {
@@ -1011,6 +1012,7 @@ final class SVGPixelFilter {
                         inside = false
                     }
                     var alpha = Double(alphas[at]) / 65535.0
+                    let bias = c.bias * alpha       // None where there is nothing
                     if !keepsAlpha {
                         alpha = max(0.0, min(1.0, sum(alphas, false, numbers, places, shift) + bias))
                     }
@@ -1019,9 +1021,9 @@ final class SVGPixelFilter {
                         let color = sum(input.channels[k], true, numbers, places, shift)
                         var value: Double
                         if keepsAlpha {
-                            value = max(0.0, min(1.0, color + bias))*alpha
+                            value = max(0.0, min(1.0, color + c.bias))*alpha
                         } else {
-                            value = min(alpha, color + bias*alpha)
+                            value = min(alpha, color + bias)
                         }
                         out.channels[k][at] = UInt16(truncatingIfNeeded: SVGRaster.fixed(value))
                     }
@@ -1364,7 +1366,7 @@ extension SVGRaster {
         }
     }
 
-    // Returns the pixels of a PNG or a BMP, read once, or nil for a JPEG, which is not
+    // Returns the pixels of a PNG, a BMP or a WebP, read once, or nil for a JPEG, which is not
     // decoded, and for one that cannot be read.
     @inline(never)
     func samplesOf(_ picture: SVGPictureData) -> SVGPictureSamples? {

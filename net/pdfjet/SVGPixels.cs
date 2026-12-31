@@ -19,6 +19,7 @@ namespace PDFjet.NET {
 internal sealed class SVGPixelStep {
     internal String[] box = {"", "", "", ""};   // Its x, y, width and height, "" for one not given
     internal bool given = false;                // One of them is
+    internal float fontSize = 0f;               // Of the element, when one of them is in its units
     internal SVGFilter region = null;           // The one it is of, of several filters
     internal double[] matrix = null;            // Of feColorMatrix
     internal SVGTransfer[] transfer = null;     // Of feComponentTransfer, null for a channel that stays
@@ -128,6 +129,7 @@ internal sealed partial class SVGReader {
             p.box[i] = FilterAttribute(node, names[i]);
             p.given = p.given || p.box[i].Length > 0;
         }
+        p.fontSize = FontSizeOf(node, p.box);
         switch (step.name) {
             case "feColorMatrix":
                 p.matrix = step.matrix;
@@ -432,7 +434,7 @@ internal sealed partial class SVGRaster {
         }
     }
 
-    // Returns the pixels of a PNG or a BMP, read once, or null for a JPEG, which is
+    // Returns the pixels of a PNG, a BMP or a WebP, read once, or null for a JPEG, which is
     // not decoded, and for one that cannot be read.
     private SVGPictureSamples SamplesOf(ImageData data) {
         if (image.samples == null) {
@@ -732,7 +734,7 @@ internal sealed partial class SVGPixelFilter {
                     own4[i] += (k == 0) ? bounds.x0 : bounds.y0;
                 }
             } else {
-                own4[i] = SVGReader.ViewportLength(value, element.viewport[k], 0.0);
+                own4[i] = SVGReader.ViewportLength(value, element.viewport[k], 0.0, step.pixels.fontSize);
             }
         }
         if (!(own4[2] > 0.0 && own4[3] > 0.0)) {
@@ -1254,8 +1256,9 @@ internal sealed partial class SVGPixelFilter {
                     }
                 }
                 double alpha = (double) first[0][at]/(double) ONE;
+                double bias = c.bias*alpha;     // None where there is nothing
                 if (!c.keepsAlpha) {
-                    alpha = Math.Max(0.0, Math.Min(1.0, sums[0] + c.bias));
+                    alpha = Math.Max(0.0, Math.Min(1.0, sums[0] + bias));
                 }
                 drawn[0][at] = (ushort) SVGRaster.Fixed(alpha);
                 for (int k = 1; k < 4; k++) {
@@ -1263,7 +1266,7 @@ internal sealed partial class SVGPixelFilter {
                         double value = Math.Max(0.0, Math.Min(1.0, sums[k] + c.bias));
                         drawn[k][at] = (ushort) SVGRaster.Fixed(value*alpha);
                     } else {
-                        drawn[k][at] = (ushort) SVGRaster.Fixed(Math.Min(alpha, sums[k] + c.bias*alpha));
+                        drawn[k][at] = (ushort) SVGRaster.Fixed(Math.Min(alpha, sums[k] + bias));
                     }
                 }
             }

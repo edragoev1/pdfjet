@@ -6,7 +6,7 @@
  */
 import Foundation
 
-/// The picture of an image element, but for an SVG file, which is drawn: a PNG, JPEG or BMP file in the SVG itself,
+/// The picture of an image element, but for an SVG file, which is drawn: a PNG, JPEG, BMP or WebP file in the SVG itself,
 /// and the matrix from the unit square, its corner the upper left one, to where
 /// it is in the image.
 final class SVGPicture {
@@ -18,12 +18,12 @@ final class SVGPicture {
         self.matrix = matrix
     }
 
-    // The most pixels of the PNG and BMP pictures of an SVG file, each counted
+    // The most pixels of the PNG, BMP and WebP pictures of an SVG file, each counted
     // once: a few kilobytes of a PNG can hold millions of one color. A JPEG is
     // not decoded.
     static let MAX_PIXELS: Int64 = 50000000
 
-    // Returns the pixels a PNG or a BMP says it has, 0 for a JPEG, or nil for
+    // Returns the pixels a PNG, a BMP or a WebP says it has, 0 for a JPEG, or nil for
     // another file, as a BMP of OS/2, whose header of 12 bytes has its size
     // elsewhere and which PDFjet does not read. They are 64 bits wide, as a PNG can say it is 4,000,000,000
     // by 4,000,000,000.
@@ -45,6 +45,12 @@ final class SVGPicture {
             }
             // The height is below 0 from the top down
             return product(abs(Int64(Int32(bitPattern: number(21, -1)))), abs(Int64(Int32(bitPattern: number(25, -1)))))
+        }
+        if WebPImage.isWebP(buf) {
+            guard let webp = try? WebPImage(buf, headerOnly: true) else {
+                return nil
+            }
+            return product(Int64(webp.getWidth()), Int64(webp.getHeight()))
         }
         return (buf[0] == 0xFF && buf[1] == 0xD8) ? 0 : nil
     }
@@ -226,11 +232,14 @@ final class SVGFile {
             return
         }
         var order = [String]()
-        let given = SVGReader.attributes(reader.document, &order)
+        var given = SVGReader.attributes(reader.document, &order)
+        guard let state = try? reader.elementState(SVGState(), reader.document, &given, order) else {
+            return      // Drawing it says so
+        }
         let width = given["width"] ?? ""
         let height = given["height"] ?? ""
         sized = !SVGPicture.givenLength(width).isEmpty || !SVGPicture.givenLength(height).isEmpty
-        natural = [SVGReader.viewportLength(width, 0.0, 0.0), SVGReader.viewportLength(height, 0.0, 0.0)]
+        natural = [state.viewportLength(width, 0.0, 0.0), state.viewportLength(height, 0.0, 0.0)]
         if let box = SVGState.parseNumbers(given["viewBox"] ?? ""), box.count == 4, box[2] > 0.0, box[3] > 0.0 {
             if !(natural[0] > 0.0) && !(natural[1] > 0.0) {
                 natural = [box[2], box[3]]
@@ -259,7 +268,7 @@ extension SVGReader {
     // Returns the picture of the href of an image element, read once however many
     // elements have it, or nil for one that is not drawn: a file or an address
     // outside the SVG, which PDFjet does not open, or data that is not a PNG,
-    // JPEG or BMP file it can read.
+    // JPEG, BMP or WebP file it can read.
     func readPicture(_ href: String, _ smooth: Bool) throws -> SVGPictureData? {
         let key = SVGPictureKey(href: Array(href.utf8), smooth: smooth)
         if let picture = pictures[key] {
@@ -388,6 +397,7 @@ extension SVGReader {
         inner.takeCounts(self)
         inner.reusing.insert(ObjectIdentifier(inner))
         inner.blended = false
+        inner.embeddedRoot = true
         defer {
             inner.tspans = 0
             takeCounts(inner)

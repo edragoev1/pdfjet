@@ -625,7 +625,7 @@ func stamps(pdf *pdfjet.PDF, font *pdfjet.Font) {
 
 // @snippet images
 func images(pdf *pdfjet.PDF, font *pdfjet.Font) {
-	photo := pdfjet.NewImageFromFile(pdf, "resources/images/gr-map.jpg") // JPEG, PNG or BMP
+	photo := pdfjet.NewImageFromFile(pdf, "resources/images/gr-map.jpg") // JPEG, PNG, BMP or WebP
 	photo.SetAltDescription("A map of Greece")
 	page := pdfjet.NewPage(pdf, letter.Portrait())
 	photo.SetLocation(50, 50)

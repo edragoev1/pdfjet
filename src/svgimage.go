@@ -120,8 +120,12 @@ const maxSVGAttributes = 1000
 // again by a use element or as a marker, which are not drawn inside
 // themselves.
 type svgReader struct {
-	measuring int        // How many of the elements being drawn are in need of their bounding box
-	unpainted []*svgPath // What is in those and is not painted, but is in their bounding boxes
+	// The svg element of a file in an image element is about to be drawn
+	embeddedRoot bool
+	unmoved      *xmlparser.XMLNode   // The element being measured, which is drawn without its transform
+	boxes        map[svgBoxKey]svgBox // The bounding boxes of elements, see boxOf
+	measuring    int                  // How many of the elements being drawn are in need of their bounding box
+	unpainted    []*svgPath           // What is in those and is not painted, but is in their bounding boxes
 	// The states of the elements that are not drawn, and of those they are in,
 	// once a color of theirs is read from them
 	states    map[*xmlparser.XMLNode]*svgState
@@ -222,7 +226,7 @@ var svgTemplates = map[string]bool{
 // <pattern> fills or strokes as a tiling pattern of the PDF, with its units,
 // transform, viewBox and what it takes by href; the stroke of a text is drawn
 // in the mean color of the pattern in PDF/A-1, and tiles of less than a tenth of
-// a point are not drawn. An <image> draws the PNG, JPEG, BMP or SVG picture that
+// a point are not drawn. An <image> draws the PNG, JPEG, BMP, WebP or SVG picture that
 // is in the file itself, a data URL: PDFjet does not open the files and
 // addresses an SVG names. A picture with transparency is refused in PDF/A-1, as
 // an Image is. An opacity fades what an element draws as one group too, the fill
@@ -249,7 +253,7 @@ var svgTemplates = map[string]bool{
 // for a file that nests what it draws more than 48 deep, or that draws more
 // than 4,000,000 path operations again, by use elements, markers, clip paths and
 // masks, or reads more than 20,000,000 characters of attributes again for them,
-// or whose PNG and BMP pictures have more than 50,000,000 pixels.
+// or whose PNG, BMP and WebP pictures have more than 50,000,000 pixels.
 func NewSVGImage(reader io.Reader) (*SVGImage, error) {
 	image := new(SVGImage)
 	image.scaled = 1.0
@@ -299,6 +303,7 @@ func newSVGReader(document *xmlparser.XMLNode, image *SVGImage) (*svgReader, err
 		functions: make(map[svgFunctionsKey]*svgFilter),
 		curves:    make(map[svgCurveKey]*svgCurve),
 		states:    make(map[*xmlparser.XMLNode]*svgState),
+		boxes:     make(map[svgBoxKey]svgBox),
 		markers:   make(map[*xmlparser.XMLNode]*svgMarker),
 	}
 	// The first element of an id, in the order of the document, is the one
@@ -451,6 +456,23 @@ func (r *svgReader) colorOf(node *xmlparser.XMLNode, value string) (string, erro
 		}
 	}
 	return fmt.Sprintf("#%06x%02x", state.color, int(math.Round(float64(state.colorAlpha)*255.0))), nil
+}
+
+// valueOf returns the value of another property of the element with its variables
+// read, or "" for one of a variable that has none.
+func (r *svgReader) valueOf(node *xmlparser.XMLNode, value string) (string, error) {
+	if !strings.Contains(value, "var(") {
+		return value, nil
+	}
+	state, err := r.inherited(node)
+	if err != nil {
+		return "", err
+	}
+	read, ok, err := r.rules.value(value, state.variables)
+	if !ok {
+		return "", err
+	}
+	return strings.TrimSpace(read), nil
 }
 
 // inherited returns the state of an element that is not drawn, of what those it
@@ -753,7 +775,20 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 	}
 	if state.originInBox && state.transform != svgIdentity {
 		// The transform-origin is in the bounding box of the shape, not in the viewport
-		if x0, y0, x1, y1, ok := svgBounds(shapeOperations(name, attributes, &state)); ok {
+		x0, y0, x1, y1, ok := svgBounds(shapeOperations(name, attributes, &state))
+		if !ok && (svgContainers[name] && name != "svg" || name == "use" || name == "switch" || name == "image") {
+			if node == r.unmoved {
+				state.transform = svgIdentity
+				state.matrix = r.stack[len(r.stack)-1].matrix
+			} else {
+				box, err := r.boxOf(node, used)
+				if err != nil {
+					return err
+				}
+				x0, y0, x1, y1, ok = box[0], box[1], box[2], box[3], !box.isEmpty()
+			}
+		}
+		if ok {
 			if state.origin == "" {
 				state.origin = "0 0"
 			}
@@ -801,8 +836,8 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 	r.marker = nil
 	if name == "svg" && r.root {
 		r.root = false
-		image.w = parseLength(attributes["width"])
-		image.h = parseLength(attributes["height"])
+		image.w = state.rootLength(attributes["width"])
+		image.h = state.rootLength(attributes["height"])
 		// viewbox in lower case when there is no viewBox, as an HTML
 		// page's parser reads an inline svg, whose files keep it
 		if viewBox, ok := attributes["viewBox"]; ok {
@@ -824,6 +859,12 @@ func (r *svgReader) drawElement(node *xmlparser.XMLNode, used bool, masked *svgS
 			return err
 		}
 	} else if name == "svg" || name == "symbol" && used {
+		if r.embeddedRoot {
+			r.embeddedRoot = false
+			if err := r.enterEmbeddedRoot(&state); err != nil {
+				return err
+			}
+		}
 		if err := r.enterViewport(&state, attributes, size); err != nil {
 			return err
 		}
@@ -1111,6 +1152,25 @@ func svgChosen(paths []*svgPath) []*svgPath {
 var svgGeometry = map[string]bool{"x": true, "y": true, "width": true, "height": true, "cx": true, "cy": true,
 	"r": true, "rx": true, "ry": true, "d": true}
 
+// givesGeometry reports whether the value of a property that is an attribute too
+// is one to use for it: a length that can be read, and auto for the sizes that
+// have it. The attribute stays for any other, such as a calc(). An svg element in
+// another has the sizes of its attributes alone, as in a browser, and that of the
+// file those of its style unless they are of the page around it.
+func (state *svgState) givesGeometry(name, value string, node *xmlparser.XMLNode, rules *svgStyleSheet) bool {
+	value = strings.TrimSpace(value)
+	size := name == "width" || name == "height"
+	if node.LocalName() == "svg" && (node != rules.document || !size || value == "auto" || strings.HasSuffix(value, "%")) {
+		return false
+	}
+	if value == "auto" {
+		return size || name == "rx" || name == "ry"
+	}
+	length, ok := state.length(value, 100.0)
+	place := name == "x" || name == "y" || name == "cx" || name == "cy"
+	return ok && (length >= 0.0 || place)
+}
+
 func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleSheet, node *xmlparser.XMLNode,
 	attributes map[string]string, order []string) (svgState, error) {
 	state := parent
@@ -1140,21 +1200,25 @@ func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleShe
 		text := value
 		value, ok, err := rules.value(value, state.variables)
 		if !ok {
-			if err == nil && strings.Contains(text, "var(") {
-				state.copyProperty(&parent, name) // As if it were not given at all
+			if err != nil || !strings.Contains(text, "var(") {
+				return err
 			}
-			return err
+			value = "unset" // As if it were not given at all
 		}
-		switch strings.TrimSpace(value) {
-		case "inherit", "unset":
-			if state.copyProperty(&parent, name) {
-				return nil
+		keyword := strings.TrimSpace(value)
+		if keyword == "unset" {
+			keyword = "inherit"
+			if name == "opacity" || name == "baseline-shift" { // Which are not inherited
+				keyword = "initial"
 			}
-		case "initial":
+		}
+		from := &parent
+		if keyword == "initial" {
 			first := newSVGState()
-			if state.copyProperty(&first, name) {
-				return nil
-			}
+			from = &first
+		}
+		if (keyword == "inherit" || keyword == "initial") && state.copyProperty(from, name) || !ok {
+			return nil
 		}
 		state.setProperty(colorMap, name, value)
 		return nil
@@ -1201,7 +1265,7 @@ func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleShe
 				value = strings.Trim(strings.TrimSuffix(strings.TrimSpace(path), ")"), "\"' \t\r\n")
 				ok = found
 			}
-			if ok {
+			if ok && (declaration.name == "d" || state.givesGeometry(declaration.name, value, node, rules)) {
 				attributes[declaration.name] = value
 			}
 			continue
@@ -1209,9 +1273,11 @@ func elementState(parent svgState, colorMap map[string]int32, rules *svgStyleShe
 		if declaration.name == "font-size" {
 			continue
 		}
+		fontSize := state.fontSize
 		if err := set(declaration.name, declaration.value); err != nil {
 			return state, err
 		}
+		state.fontSize = fontSize // A font may be before the font-size that was read first
 	}
 	state.hidden = state.hidden || state.undisplayed
 	if state.overflow == "inherit" {
@@ -1466,6 +1532,24 @@ func (r *svgReader) enterRoot(state *svgState) error {
 	return nil
 }
 
+// enterEmbeddedRoot is enterRoot for a file in an image element, whose size is that
+// of the viewport it is in.
+func (r *svgReader) enterEmbeddedRoot(state *svgState) error {
+	around := &r.stack[len(r.stack)-1]
+	if state.transform != svgIdentity && state.origin == "" {
+		state.origin = "50% 50%"
+		state.matrix = svgMultiply(around.matrix, state.transformed())
+	}
+	if state.backgroundAlpha == 0.0 || state.hidden {
+		return nil
+	}
+	behind := newSVGState()
+	behind.matrix = around.matrix
+	behind.fill, behind.fillAlpha = state.background, state.backgroundAlpha
+	behind.clips, behind.choices = around.clips, around.choices
+	return r.addPath(&behind, svgBox{0.0, 0.0, around.viewport[0], around.viewport[1]}.operations(svgIdentity))
+}
+
 // addMarkedPath adds a path with markers, in the order of its paint-order: its
 // fill, its stroke and the markers.
 func (r *svgReader) addMarkedPath(state *svgState, operations []*svgPathOp, vertices [][3]float64) error {
@@ -1499,6 +1583,54 @@ func (r *svgReader) addMarkedPath(state *svgState, operations []*svgPathOp, vert
 		return r.addPath(&last, operations)
 	}
 	return nil
+}
+
+// svgBoxKey is what the bounding box of an element is of: the element, and what
+// the sizes in it depend on where it is used.
+type svgBoxKey struct {
+	node     *xmlparser.XMLNode
+	used     bool // A template is drawn, which is not where it stands
+	size     [2]string
+	viewport [2]float64
+	fontSize float32
+}
+
+// boxOf returns the bounding box of what an element draws, in the user space it is
+// in, by drawing it once more without its transform, once for each place it has other sizes in.
+// The size of a text is not known yet, so it is in none.
+func (r *svgReader) boxOf(node *xmlparser.XMLNode, used bool) (svgBox, error) {
+	around := &r.stack[len(r.stack)-1]
+	key := svgBoxKey{node: node, used: used, viewport: around.viewport, fontSize: around.fontSize}
+	if used {
+		key.size = r.useSize
+	}
+	if box, read := r.boxes[key]; read {
+		return box, nil
+	}
+	inverse, ok := svgFiniteInverse(around.matrix)
+	if !ok {
+		return svgNoBox(), nil
+	}
+	image := r.image
+	before, blended, unpainted := len(image.paths), r.blended, len(r.unpainted)
+	size, marker, unmoved := r.useSize, r.marker, r.unmoved
+	r.unmoved = node
+	r.measuring++
+	delete(r.drawing, node)
+	err := r.draw(node, used)
+	r.drawing[node] = true
+	r.measuring--
+	r.useSize, r.marker, r.unmoved = size, marker, unmoved
+	r.blended = blended
+	if err != nil {
+		return svgNoBox(), err
+	}
+	box := image.extent(image.paths[before:], inverse, false)
+	box = box.with(image.extent(r.unpainted[min(unpainted, len(r.unpainted)):], inverse, false))
+	image.paths = image.paths[:before]
+	r.unpainted = r.unpainted[:min(unpainted, len(r.unpainted))]
+	r.boxes[key] = box
+	return box, nil
 }
 
 // measureContexts finds the bounding box of the use whose gradient or pattern
@@ -2343,10 +2475,14 @@ func (r *svgReader) clipToViewport(state *svgState, x, y, w, h float64) error {
 // svgViewportLength reads an x, a y, a width or a height of a viewport, which
 // may be a percentage of the size of the one it is in, the given one if it has
 // none.
-func svgViewportLength(value string, whole, given float64) float64 {
+func svgViewportLength(value string, whole, given float64, fontSize float32) float64 {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return given
+	}
+	if svgIsInFontUnits(value) {
+		length, _ := svgLength(value, whole, fontSize)
+		return length
 	}
 	if strings.HasSuffix(value, "%") {
 		number, err := parseSVGFloat(strings.TrimSuffix(value, "%"), 64)
@@ -2358,15 +2494,28 @@ func svgViewportLength(value string, whole, given float64) float64 {
 	return parseSVGCoordinate(value)
 }
 
-// viewportLength is svgViewportLength for a value that may be in the units of the
-// font size of the element too.
-func (state *svgState) viewportLength(value string, whole, given float64) float64 {
-	unit := strings.TrimSpace(value)
-	if strings.HasSuffix(unit, "em") || strings.HasSuffix(unit, "ex") {
-		length, _ := state.length(unit, whole)
-		return length
+// svgIsInFontUnits reports whether the length is in the units of a font size.
+func svgIsInFontUnits(value string) bool {
+	value = strings.TrimSpace(value)
+	return strings.HasSuffix(value, "em") || strings.HasSuffix(value, "ex")
+}
+
+// fontSizeOf returns the font size that lengths of an element that is not drawn
+// are of, such as those of a filter, or 0 when none of them is in its units.
+func (r *svgReader) fontSizeOf(node *xmlparser.XMLNode, values ...string) (float32, error) {
+	if !slices.ContainsFunc(values, svgIsInFontUnits) {
+		return 0.0, nil
 	}
-	return svgViewportLength(value, whole, given)
+	state, err := r.inherited(node)
+	if err != nil {
+		return 0.0, err
+	}
+	return state.fontSize, nil
+}
+
+// viewportLength is svgViewportLength for the font size of the element.
+func (state *svgState) viewportLength(value string, whole, given float64) float64 {
+	return svgViewportLength(value, whole, given, state.fontSize)
 }
 
 // svgVertices returns the vertices of the path, where its markers are drawn,
@@ -2543,8 +2692,8 @@ func (r *svgReader) drawMarker(id string, context *svgContext, vertex [3]float64
 	if !read.userSpace {
 		units = float64(state.strokeWidth)
 	}
-	width := svgMarkerSize(read.width, state.viewport[0])
-	height := svgMarkerSize(read.height, state.viewport[1])
+	width := svgMarkerSize(read.width, state.viewport[0], read.fontSize)
+	height := svgMarkerSize(read.height, state.viewport[1], read.fontSize)
 	if width == 0.0 || height == 0.0 {
 		return nil
 	}
@@ -2560,13 +2709,13 @@ func (r *svgReader) drawMarker(id string, context *svgContext, vertex [3]float64
 		viewport = []float64{box[0] - tx/sx, box[1] - ty/sy, width / sx, height / sy}
 	}
 	radians := svgRadians(angle)
-	cos := math.Cos(radians)
-	sin := math.Sin(radians)
+	cos := svgSteady(math.Cos(radians))
+	sin := svgSteady(math.Sin(radians))
 	m := svgMultiply(state.matrix, [6]float64{cos, sin, -sin, cos, vertex[0], vertex[1]})
 	m = svgMultiply(m, [6]float64{float64(units * sx), 0, 0, float64(units * sy), 0, 0})
 	m = svgMultiply(m, [6]float64{1, 0, 0, 1,
-		-svgMarkerPoint(read.refX, "left", "right", viewport[2], state.viewport[0]),
-		-svgMarkerPoint(read.refY, "top", "bottom", viewport[3], state.viewport[1])})
+		-svgMarkerPoint(read.refX, "left", "right", viewport[2], state.viewport[0], read.fontSize),
+		-svgMarkerPoint(read.refY, "top", "bottom", viewport[3], state.viewport[1], read.fontSize)})
 	// The marker inherits from the elements it is in, not from the path.
 	base := *read.around
 	base.paints = state.paints
@@ -2598,6 +2747,7 @@ type svgMarker struct {
 	viewBox        []float64
 	aspect         string
 	refX, refY     string
+	fontSize       float32 // Of the marker element, when one of these is in its units
 	around         *svgState
 }
 
@@ -2619,10 +2769,13 @@ func (r *svgReader) markerOf(node *xmlparser.XMLNode) (*svgMarker, error) {
 	if box, err := parseSVGNumbers(svgAttribute(node, "viewBox")); err == nil && len(box) == 4 {
 		marker.viewBox = box
 	}
+	var err error
+	if marker.fontSize, err = r.fontSizeOf(node, marker.width, marker.height, marker.refX, marker.refY); err != nil {
+		return nil, err
+	}
 	first := newSVGState()
 	marker.around = &first
 	if elements := r.rules.withAncestors(node); len(elements) > 1 {
-		var err error
 		if marker.around, err = r.inherited(elements[len(elements)-2]); err != nil {
 			return nil, err
 		}
@@ -2633,7 +2786,7 @@ func (r *svgReader) markerOf(node *xmlparser.XMLNode) (*svgMarker, error) {
 
 // svgMarkerPoint reads the refX or the refY, which may be a word, for a part of the
 // marker, or a percentage of the viewport it is in.
-func svgMarkerPoint(value, least, most string, size, whole float64) float64 {
+func svgMarkerPoint(value, least, most string, size, whole float64, fontSize float32) float64 {
 	switch value {
 	case least:
 		return 0.0
@@ -2642,15 +2795,15 @@ func svgMarkerPoint(value, least, most string, size, whole float64) float64 {
 	case most:
 		return size
 	}
-	return svgViewportLength(value, whole, 0.0)
+	return svgViewportLength(value, whole, 0.0, fontSize)
 }
 
 // svgMarkerSize reads the markerWidth or the markerHeight: 3 unless given.
-func svgMarkerSize(value string, whole float64) float64 {
+func svgMarkerSize(value string, whole float64, fontSize float32) float64 {
 	if strings.TrimSpace(value) == "" {
 		return 3.0
 	}
-	size := svgViewportLength(value, whole, 0.0)
+	size := svgViewportLength(value, whole, 0.0, fontSize)
 	if size > 0.0 {
 		return size
 	}
@@ -2914,7 +3067,7 @@ func (r *svgReader) beginText(text *svgText, state *svgState, attributes map[str
 	}
 	if value := attributes["textLength"]; value != "" {
 		if length, ok := state.length(value, state.viewport[0]); ok && length > 0.0 {
-			text.fit = &svgTextFit{length, strings.TrimSpace(attributes["lengthAdjust"]) == "spacingAndGlyphs"}
+			text.fit = &svgTextFit{length, strings.TrimSpace(attributes["lengthAdjust"]) == "spacingAndGlyphs", text.fit}
 		}
 	}
 	return r.countOperations(count)
@@ -2994,6 +3147,16 @@ func parseLength(value string) float32 {
 		return 0.0
 	}
 	return float32(float32(number) * scale)
+}
+
+// rootLength is parseLength for a length that may be in the units of the font
+// size of the svg element.
+func (state *svgState) rootLength(value string) float32 {
+	if svgIsInFontUnits(value) {
+		length, _ := state.length(value, 0.0)
+		return float32(length)
+	}
+	return parseLength(value)
 }
 
 // parseFloatLenient parses a numeric attribute value, treating an empty
@@ -3560,7 +3723,10 @@ func (image *SVGImage) drawGroup(path *svgPath, page *Page) {
 		}
 		image.flats++
 		page.SaveGraphicsState()
+		outer := image.outerClips
+		image.outerClips = 0 // It is none of the clip paths of what a filter draws
 		image.clip([]*svgPath{path.flat}, page)
+		image.outerClips = outer
 		draw()
 		page.RestoreGraphicsState()
 		image.flats--

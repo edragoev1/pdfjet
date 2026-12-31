@@ -25,6 +25,7 @@ class SVGPattern {
 
     XMLNode node = null;
     boolean userSpace = false;      // patternUnits="userSpaceOnUse"
+    private float fontSize = 0f;    // Of the pattern element, when its x, y, width or height is in its units
     boolean contentInBox = false;   // patternContentUnits="objectBoundingBox"
     double[] viewBox = null;        // Or null
     private String x;
@@ -169,6 +170,7 @@ class SVGPattern {
             p.y = value(given, "y");
             p.w = value(given, "width");
             p.h = value(given, "height");
+            p.fontSize = r.fontSizeOf(entry.getValue(), p.x, p.y, p.w, p.h);
             p.userSpace = SVGState.trim(value(given, "patternUnits")).equals("userSpaceOnUse");
             p.contentInBox = SVGState.trim(value(given, "patternContentUnits")).equals("objectBoundingBox");
             p.aspect = value(given, "preserveAspectRatio");
@@ -230,10 +232,10 @@ class SVGPattern {
         double tileW;
         double tileH;
         if (userSpace) {
-            tileX = SVGReader.viewportLength(x, viewport[0], 0.0);
-            tileY = SVGReader.viewportLength(y, viewport[1], 0.0);
-            tileW = SVGReader.viewportLength(w, viewport[0], 0.0);
-            tileH = SVGReader.viewportLength(h, viewport[1], 0.0);
+            tileX = SVGReader.viewportLength(x, viewport[0], 0.0, fontSize);
+            tileY = SVGReader.viewportLength(y, viewport[1], 0.0, fontSize);
+            tileW = SVGReader.viewportLength(w, viewport[0], 0.0, fontSize);
+            tileH = SVGReader.viewportLength(h, viewport[1], 0.0, fontSize);
         } else {
             tileX = bx + SVGGradient.fraction(x, 0.0)*bw;
             tileY = by + SVGGradient.fraction(y, 0.0)*bh;

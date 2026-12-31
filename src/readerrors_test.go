@@ -30,8 +30,8 @@ func TestReadImageReturnsTheErrorNewImagePanicsWith(t *testing.T) {
 		data []byte
 		want string
 	}{
-		{"not an image", []byte("GIF89a"), "The image is not a PNG, JPEG or BMP file."},
-		{"empty", nil, "The image is not a PNG, JPEG or BMP file."},
+		{"not an image", []byte("GIF89a"), "The image is not a PNG, JPEG, BMP or WebP file."},
+		{"empty", nil, "The image is not a PNG, JPEG, BMP or WebP file."},
 		{"a JPEG cut short", jpeg[:len(jpeg)/2], errJPEGCutShort.Error()},
 		{"a PNG cut short", png[:40], "Unexpected end of the PNG stream."},
 	} {

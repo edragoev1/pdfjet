@@ -41,7 +41,7 @@ import Testing
             }
             for case let file as String in walk {
                 let ext = (file as NSString).pathExtension.lowercased()
-                if ["png", "jpg", "jpeg", "bmp"].contains(ext) {
+                if ["png", "jpg", "jpeg", "bmp", "webp"].contains(ext) {
                     files.append(root + "/" + file)
                 }
             }
@@ -122,7 +122,7 @@ import Testing
                 _ = try ImageSize.read(InputStream(data: Data(short)))
                 Issue.record("\(short) taken")
             } catch {
-                #expect(TestSupport.message(error) == "The image is not a PNG, JPEG or BMP file.", "\(error)")
+                #expect(TestSupport.message(error) == "The image is not a PNG, JPEG, BMP or WebP file.", "\(error)")
             }
         }
     }

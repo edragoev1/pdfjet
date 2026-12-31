@@ -68,6 +68,7 @@ type svgStop struct {
 type svgGradient struct {
 	radial    bool
 	userSpace bool              // gradientUnits="userSpaceOnUse"
+	fontSize  float32           // Of its element, for a geometry in the units of it
 	geometry  map[string]string // x1, y1, x2, y2, or cx, cy, r, fx, fy, fr, as given
 	transform [6]float64
 	origin    string // Its transform-origin, or ""
@@ -178,6 +179,7 @@ func (r *svgReader) readGradients() (map[string]*svgGradient, error) {
 		if err != nil {
 			return nil, err
 		}
+		g.fontSize = state.fontSize
 		if state.linear {
 			g.stops = svgLinearStops(g.stops)
 		}
@@ -267,6 +269,9 @@ func (r *svgReader) readStops(gradient *xmlparser.XMLNode) ([]svgStop, error) {
 			} else if ok {
 				stop.opacity = 0.0
 			}
+		}
+		if stopOpacity, err = r.valueOf(node, stopOpacity); err != nil {
+			return nil, err
 		}
 		if stopOpacity != "" {
 			stop.opacity = float64(stop.opacity * math.Min(1.0, math.Max(0.0, svgFraction(stopOpacity, 1.0))))
@@ -400,6 +405,11 @@ func (g *svgGradient) fill(state *svgState, context *svgContext, operations []*s
 		}
 		if strings.HasSuffix(text, "%") {
 			return float64(svgFraction(text, 0.0) * whole)
+		}
+		if svgIsInFontUnits(text) {
+			if length, ok := svgLength(text, whole, g.fontSize); ok {
+				return length
+			}
 		}
 		length, err := parseSVGLength(text)
 		if err != nil {

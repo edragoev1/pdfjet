@@ -98,6 +98,10 @@ class SVGReader {
     final Set<XMLNode> reusing = new HashSet<XMLNode>();
     final Set<XMLNode> drawing = new HashSet<XMLNode>();    // The element being drawn and those it is in
     boolean blended = false;    // Something in the element being read is blended with what is outside it
+    private boolean embeddedRoot = false;   // The svg element of a file in an image element is about to be drawn
+    private XMLNode unmoved = null;     // The element being measured, which is drawn without its transform
+    // The bounding boxes of elements, see boxOf
+    private final Map<List<Object>, SVGBox> boxes = new HashMap<List<Object>, SVGBox>();
     private int measuring = 0;  // How many of the elements being drawn are in need of their bounding box
     // What is in those and is not painted, but is in their bounding boxes
     private List<SVGPath> unpainted = new ArrayList<SVGPath>();
@@ -278,6 +282,8 @@ class SVGReader {
             }
             if (name.equals("flood-color")) {
                 properties.put(name, colorOf(node, attribute(properties, name)));
+            } else if (properties.containsKey(name)) {
+                properties.put(name, valueOf(node, properties.get(name)));
             }
         }
         return properties;
@@ -306,6 +312,16 @@ class SVGReader {
 
     private static boolean isCurrentColor(String value) {
         return SVGState.trim(value).equalsIgnoreCase("currentColor");
+    }
+
+    // Returns the value of another property of the element with its variables read,
+    // or "" for one of a variable that has none.
+    String valueOf(XMLNode node, String value) {
+        if (!value.contains("var(")) {
+            return value;
+        }
+        String read = rules.valueOf(value, inherited(node).variables);
+        return (read == null) ? "" : SVGState.trim(read);
     }
 
     // Returns the state of an element that is not drawn, of what those it is in
@@ -540,7 +556,7 @@ class SVGReader {
         SVGState parent = stack.get(stack.size() - 1);
         SVGState state = elementState(parent, colorMap, rules, node, attributes, order);
         if (state.originInBox && !SVGState.isIdentity(state.transform)) {
-            transformInBox(state, parent, name, attributes);
+            transformInBox(node, used, state, parent, attributes);
         }
         if (TEMPLATES.contains(name) && !used) {
             state.hidden = true;
@@ -581,6 +597,10 @@ class SVGReader {
             root = false;
             readRoot(state, attributes);
         } else if (name.equals("svg") || name.equals("symbol") && used) {
+            if (embeddedRoot) {
+                embeddedRoot = false;
+                enterEmbeddedRoot(state, parent);
+            }
             enterViewport(state, attributes, size);
         } else if (viewport != null) {
             if (state.overflow == null) {
@@ -609,9 +629,23 @@ class SVGReader {
     }
 
     // Transforms the element about its transform-origin in the bounding box of the
-    // shape, not in the viewport.
-    private void transformInBox(SVGState state, SVGState parent, String name, Map<String, String> attributes) {
+    // shape, or of what is in it, not in the viewport.
+    private void transformInBox(XMLNode node, boolean used, SVGState state, SVGState parent,
+            Map<String, String> attributes) throws Exception {
+        String name = node.getLocalName();
         double[] box = SVGGradient.bounds(shapeOperations(name, attributes, state));
+        if (box == null && (CONTAINERS.contains(name) && !name.equals("svg")
+                || name.equals("use") || name.equals("switch") || name.equals("image"))) {
+            if (node == unmoved) {
+                state.transform = SVGState.IDENTITY;
+                state.matrix = parent.matrix;
+            } else {
+                SVGBox drawn = boxOf(node, used);
+                if (!drawn.isEmpty()) {
+                    box = new double[] {drawn.x0, drawn.y0, drawn.x1, drawn.y1};
+                }
+            }
+        }
         if (box == null) {
             return;
         }
@@ -636,8 +670,8 @@ class SVGReader {
     private void readRoot(SVGState state, Map<String, String> attributes) throws Exception {
         String width = attribute(attributes, "width");
         String height = attribute(attributes, "height");
-        image.w = SVGImage.parseLength(width);
-        image.h = SVGImage.parseLength(height);
+        image.w = SVGImage.rootLength(state, width);
+        image.h = SVGImage.rootLength(state, height);
         // viewbox in lower case when there is no viewBox, as an HTML
         // page's parser reads an inline svg, whose files keep it
         image.viewBox = attributes.containsKey("viewBox")
@@ -866,6 +900,27 @@ class SVGReader {
         }
     }
 
+    // Returns true when the value of a property that is an attribute too is one to
+    // use for it: a length that can be read, and auto for the sizes that have it.
+    // The attribute stays for any other, such as a calc(). An svg element in another
+    // has the sizes of its attributes alone, as in a browser, and that of the file
+    // those of its style unless they are of the page around it.
+    private static boolean givesGeometry(
+            SVGState state, String name, String value, XMLNode node, SVGStyleSheet rules) {
+        value = SVGState.trim(value);
+        boolean size = name.equals("width") || name.equals("height");
+        if (node.getLocalName().equals("svg")
+                && (node != rules.document || !size || value.equals("auto") || value.endsWith("%"))) {
+            return false;
+        }
+        boolean radius = name.equals("rx") || name.equals("ry");
+        if (value.equals("auto")) {
+            return size || radius;
+        }
+        Double length = state.length(value, 100.0);
+        return length != null && (length >= 0.0 || !radius && (name.endsWith("x") || name.endsWith("y")));
+    }
+
     // Returns the state of an element whose parent has the given one: its
     // presentation attributes, in their order, then the rules of the style
     // sheet for it, the least specific first, then its style attribute, and its
@@ -925,11 +980,14 @@ class SVGReader {
                 if (value != null && declaration.name.equals("d")) {
                     value = pathOf(value);
                 }
-                if (value != null) {
+                if (value != null && (declaration.name.equals("d")
+                        || givesGeometry(state, declaration.name, value, node, rules))) {
                     attributes.put(declaration.name, value);
                 }
             } else if (!declaration.name.equals("font-size")) {
+                float fontSize = state.fontSize;
                 set(state, parent, colorMap, rules, declaration.name, declaration.value);
+                state.fontSize = fontSize;      // A font may be before the font-size that was read first
             }
         }
         state.hidden = state.hidden || state.undisplayed;
@@ -980,15 +1038,18 @@ class SVGReader {
     private static void set(SVGState state, SVGState parent, ColorMap colorMap, SVGStyleSheet rules,
             String name, String text) {
         String value = rules.valueOf(text, state.variables);
-        if (value == null) {
-            if (rules.namesVariable(text)) {
-                state.copyProperty(parent, name);   // As if it were not given at all
-            }
+        if (value == null && !rules.namesVariable(text)) {
             return;
         }
-        String word = SVGState.trim(value);
-        if ((word.equals("inherit") || word.equals("unset")) && state.copyProperty(parent, name)
-                || word.equals("initial") && state.copyProperty(new SVGState(), name)) {
+        String keyword = (value == null) ? "unset" : SVGState.trim(value);  // As if it were not given at all
+        if (keyword.equals("unset")) {
+            keyword = "inherit";
+            if (name.equals("opacity") || name.equals("baseline-shift")) {  // Which are not inherited
+                keyword = "initial";
+            }
+        }
+        if (keyword.equals("inherit") && state.copyProperty(parent, name)
+                || keyword.equals("initial") && state.copyProperty(new SVGState(), name) || value == null) {
             return;
         }
         state.setProperty(colorMap, name, value);
@@ -1176,6 +1237,25 @@ class SVGReader {
         }
     }
 
+    // Does what enterRoot does for a file in an image element, whose size is that of
+    // the viewport it is in.
+    private void enterEmbeddedRoot(SVGState state, SVGState around) throws Exception {
+        if (!SVGState.isIdentity(state.transform) && (state.origin == null || state.origin.isEmpty())) {
+            state.origin = "50% 50%";
+            state.matrix = SVGState.multiply(around.matrix, state.transformed());
+        }
+        if (state.backgroundAlpha == 0f || state.hidden) {
+            return;
+        }
+        SVGState behind = new SVGState();
+        behind.matrix = around.matrix;
+        behind.fill = state.background;
+        behind.fillAlpha = state.backgroundAlpha;
+        behind.clips = around.clips;
+        behind.choices = around.choices;
+        addPath(behind, new SVGBox(0.0, 0.0, around.viewport[0], around.viewport[1]).operations(SVGState.IDENTITY));
+    }
+
     // Takes the fill away from the state.
     private static void removeFill(SVGState state) {
         state.fill = Color.transparent;
@@ -1222,6 +1302,47 @@ class SVGReader {
         if (state.markersAt > 0) {
             addPath(last, operations);
         }
+    }
+
+    // Returns the bounding box of what an element draws, in the user space it is in,
+    // by drawing it once more without its transform, once for each place it has other
+    // sizes in. The size of a text is not known yet, so it is in none.
+    private SVGBox boxOf(XMLNode node, boolean used) throws Exception {
+        SVGState around = stack.get(stack.size() - 1);
+        // The element, and what the sizes in it depend on where it is used. A template
+        // that is used is drawn, which is not where it stands.
+        List<Object> key = Arrays.<Object>asList(node, used, used ? useSize[0] : "", used ? useSize[1] : "",
+                around.viewport[0], around.viewport[1], around.fontSize);
+        SVGBox known = boxes.get(key);
+        if (known != null) {
+            return known;
+        }
+        double[] inverse = SVGRaster.finiteInverse(around.matrix);
+        if (inverse == null) {
+            return SVGBox.NONE;
+        }
+        int before = image.paths.size();
+        boolean outer = blended;
+        int unpaintedBefore = unpainted.size();
+        String[] size = useSize;
+        double[] viewport = marker;
+        XMLNode measured = unmoved;
+        unmoved = node;
+        measuring++;
+        drawing.remove(node);
+        draw(node, used);
+        drawing.add(node);
+        measuring--;
+        useSize = size;
+        marker = viewport;
+        unmoved = measured;
+        blended = outer;
+        SVGBox box = image.extent(from(image.paths, before), inverse, false);
+        box = box.with(image.extent(from(unpainted, unpaintedBefore), inverse, false));
+        truncate(image.paths, before);
+        truncate(unpainted, unpaintedBefore);
+        boxes.put(key, box);
+        return box;
     }
 
     // Finds the bounding box of the use whose gradient or pattern the state paints
@@ -1976,7 +2097,7 @@ class SVGReader {
     // Returns the picture of the href of an image element, read once however many
     // elements have it, or null for one that is not drawn: a file or an address
     // outside the SVG, which PDFjet does not open, or data that is not a PNG,
-    // JPEG or BMP file it can read.
+    // JPEG, BMP or WebP file it can read.
     ImageData readPicture(String href, boolean smooth) {
         SVGPicture.Key key = new SVGPicture.Key(href, smooth);
         if (pictures.containsKey(key)) {
@@ -2147,6 +2268,7 @@ class SVGReader {
         inner.pixels = pixels;
         inner.reusing.add(null);
         inner.blended = false;
+        inner.embeddedRoot = true;
         inner.draw(inner.document, false);
         inner.tspans = 0;
         counted = inner.counted;
@@ -2282,10 +2404,14 @@ class SVGReader {
 
     // Reads an x, a y, a width or a height of a viewport, which may be a
     // percentage of the size of the one it is in, the given one if it has none.
-    static double viewportLength(String value, double whole, double given) {
+    static double viewportLength(String value, double whole, double given, float fontSize) {
         value = SVGState.trim(value);
         if (value.isEmpty()) {
             return given;
+        }
+        if (isInFontUnits(value)) {
+            Double length = SVGState.length(value, whole, fontSize);
+            return (length == null) ? 0.0 : length;
         }
         if (value.endsWith("%")) {
             double number;
@@ -2302,15 +2428,26 @@ class SVGReader {
         return SVGState.parseCoordinate(value);
     }
 
-    // The same for a value that may be in the units of the font size of the
-    // element too.
+    // The same for the font size of the element.
     static double viewportLength(SVGState state, String value, double whole, double given) {
-        String unit = SVGState.trim(value);
-        if (unit.endsWith("em") || unit.endsWith("ex")) {
-            Double length = state.length(unit, whole);
-            return (length == null) ? 0.0 : length;
+        return viewportLength(value, whole, given, state.fontSize);
+    }
+
+    // Returns true when the length is in the units of a font size.
+    static boolean isInFontUnits(String value) {
+        value = SVGState.trim(value);
+        return value.endsWith("em") || value.endsWith("ex");
+    }
+
+    // Returns the font size that lengths of an element that is not drawn are of,
+    // such as those of a filter, or 0 when none of them is in its units.
+    float fontSizeOf(XMLNode node, String... values) {
+        for (String value : values) {
+            if (isInFontUnits(value)) {
+                return inherited(node).fontSize;
+            }
         }
-        return viewportLength(value, whole, given);
+        return 0f;
     }
 
     // Returns true when subpaths of the path go round opposite ways, as those of
@@ -2539,8 +2676,8 @@ class SVGReader {
             angle = (start && read.reversed) ? vertex[2] + 180.0 : vertex[2];
         }
         double units = read.userSpace ? 1.0 : (double) state.strokeWidth;
-        double width = markerSize(read.width, state.viewport[0]);
-        double height = markerSize(read.height, state.viewport[1]);
+        double width = markerSize(read.width, state.viewport[0], read.fontSize);
+        double height = markerSize(read.height, state.viewport[1], read.fontSize);
         if (width == 0.0 || height == 0.0) {
             return;
         }
@@ -2558,13 +2695,13 @@ class SVGReader {
             viewport = new double[] {box[0] - fit[2]/sx, box[1] - fit[3]/sy, width/sx, height/sy};
         }
         double radians = angle*RADIANS;
-        double cos = Math.cos(radians);
-        double sin = Math.sin(radians);
+        double cos = SVGState.steady(Math.cos(radians));
+        double sin = SVGState.steady(Math.sin(radians));
         double[] m = SVGState.multiply(state.matrix, new double[] {cos, sin, -sin, cos, vertex[0], vertex[1]});
         m = SVGState.multiply(m, new double[] {units*sx, 0, 0, units*sy, 0, 0});
         m = SVGState.multiply(m, new double[] {1, 0, 0, 1,
-                -markerPoint(read.refX, "left", "right", viewport[2], state.viewport[0]),
-                -markerPoint(read.refY, "top", "bottom", viewport[3], state.viewport[1])});
+                -markerPoint(read.refX, "left", "right", viewport[2], state.viewport[0], read.fontSize),
+                -markerPoint(read.refY, "top", "bottom", viewport[3], state.viewport[1], read.fontSize)});
         // The marker inherits from the elements it is in, not from the path.
         SVGState base = read.around.copy();
         base.paints = state.paints;
@@ -2600,6 +2737,7 @@ class SVGReader {
         String aspect;
         String refX;
         String refY;
+        float fontSize;     // Of the marker element, when one of these is in its units
         SVGState around;
     }
 
@@ -2627,6 +2765,7 @@ class SVGReader {
         if (box != null && box.length == 4) {
             marker.viewBox = box;
         }
+        marker.fontSize = fontSizeOf(node, marker.width, marker.height, marker.refX, marker.refY);
         List<XMLNode> elements = rules.withAncestors(node);
         marker.around = (elements.size() > 1) ? inherited(elements.get(elements.size() - 2)) : new SVGState();
         markers.put(node, marker);
@@ -2639,7 +2778,8 @@ class SVGReader {
 
     // Reads the refX or the refY, which may be a word, for a part of the marker,
     // or a percentage of the viewport it is in.
-    private static double markerPoint(String value, String least, String most, double size, double whole) {
+    private static double markerPoint(
+            String value, String least, String most, double size, double whole, float fontSize) {
         if (value.equals(least)) {
             return 0.0;
         } else if (value.equals("center")) {
@@ -2647,15 +2787,15 @@ class SVGReader {
         } else if (value.equals(most)) {
             return size;
         }
-        return viewportLength(value, whole, 0.0);
+        return viewportLength(value, whole, 0.0, fontSize);
     }
 
     // Reads the markerWidth or the markerHeight: 3 unless given.
-    private static double markerSize(String value, double whole) {
+    private static double markerSize(String value, double whole, float fontSize) {
         if (SVGState.trim(value).isEmpty()) {
             return 3.0;
         }
-        double size = viewportLength(value, whole, 0.0);
+        double size = viewportLength(value, whole, 0.0, fontSize);
         return (size > 0.0) ? size : 0.0;
     }
 
@@ -2873,7 +3013,7 @@ class SVGReader {
         Double length = value.isEmpty() ? null : state.length(value, state.viewport[0]);
         if (length != null && length > 0.0) {
             text.fit = new SVGText.Fit(length,
-                    SVGState.trim(attribute(attributes, "lengthAdjust")).equals("spacingAndGlyphs"));
+                    SVGState.trim(attribute(attributes, "lengthAdjust")).equals("spacingAndGlyphs"), text.fit);
         }
         countOperations(count);
     }
