@@ -45,7 +45,7 @@ public class Font {
     internal bool referenced;
 
     // Font attributes
-    internal int unitsPerEm = 1000;     // The default for core fonts.
+    internal int unitsPerEm = 1000;
     // The units per em of the ascent, the descent, the line gap and the
     // underline: those of the font, or 1000 for one asked for by the name of a
     // standard font, whose measures it has, see CoreFontFiles.
@@ -58,8 +58,8 @@ public class Font {
     internal int bBoxLLy;
     internal int bBoxURx;
     internal int bBoxURy;
-    internal int firstChar = 32;        // The default for core fonts.
-    internal int lastChar = 255;        // The default for core fonts.
+    internal int firstChar = 32;
+    internal int lastChar = 255;
     internal int capHeight;
     internal int fontUnderlinePosition;
     internal int fontUnderlineThickness;

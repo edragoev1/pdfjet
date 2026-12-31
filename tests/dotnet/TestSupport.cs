@@ -131,7 +131,7 @@ public static class TestSupport {
 
     /// <summary>
     /// Returns IBM Plex Sans, a font that is embedded, as a document of PDF/A
-    /// or PDF/UA needs: a core font is refused in one (review of
+    /// or PDF/UA needs: a CJK font that is not embedded is refused in one (review of
     /// 11 October 2026, #6).
     /// </summary>
     public static Font PlexSans(PDF pdf) {
@@ -221,7 +221,7 @@ public static class TestSupport {
     }
 
     /// <summary>
-    /// Returns the fill color set last before the text, drawn in a core font, as
+    /// Returns the fill color set last before the text, as
     /// its operator, for example "1 1 1 rg".
     /// </summary>
     public static string FillColorBefore(string content, string text) {

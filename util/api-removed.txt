@@ -287,3 +287,4 @@ swift: Font.setItalic(_:) :: @discardableResult func setItalic(_ skew15: Bool) -
 # 9.3.3: the widths of the core fonts, which are those of the embedded fonts the
 # 14 standard fonts are drawn in now (30 December 2026; in CHANGELOG.md)
 go: corefont CoreFont.Metrics [][]int
+go: corefont CoreFont.Notice string

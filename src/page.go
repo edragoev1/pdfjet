@@ -517,7 +517,7 @@ func (page *Page) removeComments(obj *PDFobj) *PDFobj {
 	return obj
 }
 
-// AddCoreFontResource adds core font to the PDF objects.
+// AddCoreFontResource adds a standard font to the PDF objects.
 func (page *Page) AddCoreFontResource(coreFont *corefont.CoreFont, objects *[]*PDFobj) *Font {
 	return page.pageObj.AddCoreFontResource(coreFont, objects)
 }

@@ -50,7 +50,7 @@ func testGlyphs(text string) string {
 }
 
 // testBarcodeFillColorBefore returns the fill color set last before the text,
-// drawn in a core font, as its operator, for example "1 1 1 rg".
+// as its operator, for example "1 1 1 rg".
 func testBarcodeFillColorBefore(content, text string) string {
 	i := strings.Index(content, "<"+testGlyphs(text)+">")
 	if i == -1 {

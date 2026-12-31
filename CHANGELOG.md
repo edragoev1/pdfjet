@@ -213,6 +213,10 @@ This is the first entry in this file; earlier releases were not tracked here.
   as a space; and Symbol and ZapfDingbats are drawn by a Stamp and by drawGlyphs,
   which refused them. The field metrics of CoreFont, Metrics in Go, is removed.
 
+- **The measures of the 14 standard fonts are in one table in each port**, in
+  place of a file for each font. The PDFs are the same. The copyright notices
+  of the files the measures come from are in THIRD-PARTIES.TXT.
+  Behavior change: in Go the field Notice of corefont.CoreFont is removed.
 - **Font.setItalic is removed, in Java, C#, Go and Swift.** It slanted the
   glyphs of a regular font, in horizontal text only; PDFjet has real italics
   of Plex Sans, Plex Serif and Cascadia Mono. Use the italic font of the

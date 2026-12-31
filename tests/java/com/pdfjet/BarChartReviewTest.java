@@ -25,7 +25,7 @@ class BarChartReviewTest {
         return TestSupport.content(page);
     }
 
-    /** Returns how many times the text is drawn in a core font. */
+    /** Returns how many times the text is drawn. */
     private static int count(String content, String text) {
         String hex = "<" + TestSupport.hex(text) + ">";
         int count = 0;

@@ -677,7 +677,7 @@ public class TextBlock : IDrawable {
     // a line in the time of its length. Its parts are parts of one word,
     // shaped as one: the letter a line ends on keeps the form it has in the
     // word. The width of a part is the sum of the widths of its characters,
-    // so it leaves out the kerning of a core font.
+    // so it leaves out the kerning.
     private sealed class ShapedWord {
         private readonly int[] chars;       // The word in visual order, shaped, as code points
         private readonly int[] order;       // The indexes of chars, in the order of the index each came from

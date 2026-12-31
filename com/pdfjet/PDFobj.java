@@ -1146,7 +1146,7 @@ public class PDFobj {
     }
 
     /**
-     * Adds core font resource object to the PDF.
+     * Adds a standard font to the resources of this page and returns the font.
      *
      * @param coreFont the core font.
      * @param objects the objects list.

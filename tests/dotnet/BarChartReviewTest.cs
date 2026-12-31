@@ -22,7 +22,7 @@ public class BarChartReviewTest {
         return TestSupport.Content(page);
     }
 
-    // Returns how many times the text is drawn in a core font.
+    // Returns how many times the text is drawn.
     private static int Count(string content, string text) {
         string hex = "<" + TestSupport.Hex(text) + ">";
         int count = 0;

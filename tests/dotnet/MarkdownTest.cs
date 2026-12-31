@@ -218,7 +218,7 @@ public class MarkdownTest {
 
     // The text of k short paragraphs, p0, p1 and so on, then the lead-in, then
     // a table of the rows, the cells of row r named r1, r2 and so on: words
-    // of no letters that the core fonts kern, so that each is drawn whole.
+    // of no letters that are kerned, so that each is drawn whole.
     private static string FillerAndTable(int k, string leadIn, int rows) {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < k; i++) {
@@ -350,7 +350,7 @@ public class MarkdownTest {
 
     [Fact]
     public void ATableGoesOnOnTheNextPageWithItsHeaderRow() {
-        // Letters of the core fonts that are kerned are drawn apart, so the
+        // Letters that are kerned are drawn apart, so the
         // header is one letter a column.
         StringBuilder text = new StringBuilder("Some text first.\n\n| N | S |\n|---:|---:|\n");
         for (int i = 1; i <= 120; i++) {
