@@ -7,6 +7,7 @@ package decompressor
 
 import (
 	"bytes"
+	"compress/flate"
 	"compress/zlib"
 	"encoding/hex"
 	"math/rand"
@@ -389,5 +390,45 @@ func TestPuffCheckRefusesAnIncompleteCodeOfOneSymbolLongerThanOneBit(t *testing.
 	raw := []byte{0x05, 0x80, 0x81, 0x08, 0x00, 0x00, 0x00, 0x80, 0xfc, 0xad, 0x0f}
 	if err := puffCheck(raw, 1); err != errPuffInvalid {
 		t.Errorf("%v, not errPuffInvalid", err)
+	}
+}
+
+// The check reads ahead of the bits it takes: a stored block after a
+// compressed one starts at the next whole byte, and codes longer than the
+// table are found bit by bit.
+func TestPuffCheckReadsStoredBlocksAfterOthersAndLongCodes(t *testing.T) {
+	// The counts of the 20 bytes are Fibonacci numbers, so the longest codes
+	// are of 15 bits
+	var data []byte
+	for i, a, b := 0, 1, 1; i < 20; i, a, b = i+1, b, a+b {
+		data = append(data, bytes.Repeat([]byte{byte(i * 11)}, a)...)
+	}
+	rand.New(rand.NewSource(1)).Shuffle(len(data), func(i, j int) { data[i], data[j] = data[j], data[i] })
+	var raw bytes.Buffer
+	for range 3 {
+		w, err := flate.NewWriter(&raw, flate.HuffmanOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(data); err != nil {
+			t.Fatal(err)
+		}
+		// Flush ends with an empty stored block
+		if err := w.Flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	whole := raw.Bytes()
+	length := 3 * len(data)
+	if err := puffCheck(whole, length); err != nil {
+		t.Error(err)
+	}
+	// The complement of the length of the last stored block is wrong
+	whole[len(whole)-1] ^= 1
+	if err := puffCheck(whole, length); err != errPuffInvalid {
+		t.Errorf("a wrong stored block: %v", err)
+	}
+	if err := puffCheck(whole, length-1); err != nil {
+		t.Errorf("a wrong stored block after the bytes: %v", err)
 	}
 }

@@ -9,6 +9,11 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **Go: PNG images are read faster**, a photo in about two thirds of the time.
+  The check of the compressed data, which refuses what zlib refuses, looks its
+  codes up in a table and counts the bytes instead of writing them. It refuses
+  the same files as before.
+
 - **Web and email addresses become links, in every port.**
   `Paragraph.linkAddresses()` finds the addresses in the text of a paragraph,
   https://pdfjet.com, www.pdfjet.com and support@pdfjet.com, and makes each a

@@ -35,10 +35,17 @@
 // has no end of block, and stops before it needs one, where the decoders of
 // the JDK, of .NET and of Swift refuse the block as they read its header
 // (found by replaying the Go fuzz corpus, 8 October 2026).
+//
+// It is altered from puff.c: the short codes are looked up in a table, several
+// bits at a time, and the output is counted, not written, as nothing that is
+// checked depends on its bytes.
 
 package decompressor
 
-import "errors"
+import (
+	"errors"
+	"math/bits"
+)
 
 const (
 	puffMaxBits   = 15
@@ -46,6 +53,7 @@ const (
 	puffMaxDCodes = 30
 	puffMaxCodes  = puffMaxLCodes + puffMaxDCodes
 	puffFixLCodes = 288
+	puffTableBits = 10 // The longest code that is looked up in a table
 )
 
 var errPuffInvalid = errors.New("invalid Deflate data")
@@ -60,19 +68,18 @@ var (
 type puffHuffman struct {
 	count  [puffMaxBits + 1]int16
 	symbol []int16
+	// For the next bits of the input, the symbol of the code they start with
+	// times 16, plus the length of the code; 0 when it is longer or invalid
+	table [1 << puffTableBits]uint16
 }
 
 type puff struct {
 	input     []byte
 	next      int
-	bitBuffer int
+	bitBuffer uint64
 	bitCount  int
-	// The last 32 KB of the output, as far back as a distance reaches, and
-	// how much was decoded: the output is not kept, only checked (the review
-	// of 9 October 2026: kept whole, it took six times the image's size)
-	window [1 << 15]byte
-	total  int
-	length int
+	total     int // How many bytes were decoded
+	length    int
 }
 
 // puffCheck decodes the raw Deflate data to its first length bytes, and
@@ -108,31 +115,33 @@ func puffCheck(raw []byte, length int) (err error) {
 	return nil
 }
 
-func (p *puff) put(value byte) {
-	if p.total == p.length {
+// put counts the next n bytes of the output.
+func (p *puff) put(n int) {
+	if n > p.length-p.total {
 		panic(errPuffEnough)
 	}
-	p.window[p.total&(len(p.window)-1)] = value
-	p.total++
+	p.total += n
 }
 
 func (p *puff) bits(need int) int {
-	value := p.bitBuffer
 	for p.bitCount < need {
 		if p.next == len(p.input) {
 			panic(errPuffOutOfInput)
 		}
-		value |= int(p.input[p.next]) << p.bitCount
+		p.bitBuffer |= uint64(p.input[p.next]) << p.bitCount
 		p.next++
 		p.bitCount += 8
 	}
-	p.bitBuffer = value >> need
+	value := int(p.bitBuffer & (1<<need - 1))
+	p.bitBuffer >>= need
 	p.bitCount -= need
-	return value & (1<<need - 1)
+	return value
 }
 
 func (p *puff) stored() {
-	// Discard the leftover bits, and the block is whole bytes
+	// Discard the leftover bits, and the block is whole bytes: those read
+	// ahead by decode are given back
+	p.next -= p.bitCount / 8
 	p.bitBuffer = 0
 	p.bitCount = 0
 	if p.next+4 > len(p.input) {
@@ -144,16 +153,27 @@ func (p *puff) stored() {
 	if n != ^complement&0xffff {
 		panic(errPuffInvalid)
 	}
-	for ; n > 0; n-- {
-		if p.next == len(p.input) {
-			panic(errPuffOutOfInput)
-		}
-		p.put(p.input[p.next])
-		p.next++
+	if n > len(p.input)-p.next {
+		p.put(len(p.input) - p.next)
+		panic(errPuffOutOfInput)
 	}
+	p.put(n)
+	p.next += n
 }
 
 func (p *puff) decode(h *puffHuffman) int {
+	for p.bitCount < puffTableBits && p.next < len(p.input) {
+		p.bitBuffer |= uint64(p.input[p.next]) << p.bitCount
+		p.next++
+		p.bitCount += 8
+	}
+	entry := h.table[p.bitBuffer&(1<<puffTableBits-1)]
+	if n := int(entry & 15); n != 0 && n <= p.bitCount {
+		p.bitBuffer >>= n
+		p.bitCount -= n
+		return int(entry >> 4)
+	}
+	// A longer code, an invalid one or the end of the input: bit by bit
 	code, first, index := 0, 0, 0
 	for n := 1; n <= puffMaxBits; n++ {
 		code |= p.bits(1)
@@ -167,6 +187,26 @@ func (p *puff) decode(h *puffHuffman) int {
 		code <<= 1
 	}
 	panic(errPuffInvalid)
+}
+
+// fillTable fills the table of the code, which puffConstruct made.
+func (h *puffHuffman) fillTable() {
+	clear(h.table[:])
+	code, index := 0, 0
+	for n := 1; n <= puffTableBits; n++ {
+		for range h.count[n] {
+			entry := uint16(h.symbol[index])<<4 | uint16(n)
+			// The first bit of a code is its highest, and that of the input
+			// is its lowest
+			start := int(bits.Reverse16(uint16(code)) >> (16 - n))
+			for at := start; at < len(h.table); at += 1 << n {
+				h.table[at] = entry
+			}
+			code++
+			index++
+		}
+		code <<= 1
+	}
 }
 
 // puffConstruct makes the canonical Huffman code of the lengths, and returns
@@ -215,13 +255,15 @@ var (
 )
 
 func (p *puff) codes(lencode, distcode *puffHuffman) {
+	lencode.fillTable()
+	distcode.fillTable()
 	for {
 		symbol := p.decode(lencode)
 		if symbol < 0 {
 			panic(errPuffInvalid)
 		}
 		if symbol < 256 {
-			p.put(byte(symbol))
+			p.put(1)
 		} else if symbol == 256 {
 			return
 		} else {
@@ -243,9 +285,7 @@ func (p *puff) codes(lencode, distcode *puffHuffman) {
 			if dist > p.total {
 				panic(errPuffInvalid)
 			}
-			for ; n > 0; n-- {
-				p.put(p.window[(p.total-dist)&(len(p.window)-1)])
-			}
+			p.put(n)
 		}
 	}
 }
