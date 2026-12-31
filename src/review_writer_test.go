@@ -482,7 +482,7 @@ func TestWriterAPDFA3FileNeedsAMediaType(t *testing.T) {
 func TestWriterTheProducerIsTheVersionOfTheLibrary(t *testing.T) {
 	doc := testNewDoc()
 	NewPage(doc.pdf, letter.Portrait())
-	if raw := string(doc.complete()); !strings.Contains(raw, "/Producer "+testWriterTextString("PDFjet 9.3.3")) {
+	if raw := string(doc.complete()); !strings.Contains(raw, "/Producer "+testWriterTextString("PDFjet 9.3.4")) {
 		t.Error("the producer")
 	}
 }

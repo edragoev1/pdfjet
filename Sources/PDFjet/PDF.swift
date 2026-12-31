@@ -163,7 +163,7 @@ public final class PDF {
     private var packed = [Int: (Int, Int)]()
     // For the tests that read the elements in the bytes of the file
     internal var objectStreamsOff = false
-    private var producer = "PDFjet 9.3.3"
+    private var producer = "PDFjet 9.3.4"
     private var title: String?
     private var author: String?
     private var subject: String?

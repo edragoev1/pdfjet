@@ -174,7 +174,7 @@ func NewPDF(w *bufio.Writer) *PDF {
 	pdf := new(PDF)
 	pdf.contentStreamsCompression = true
 	pdf.writer = w
-	pdf.producer = "PDFjet 9.3.3"
+	pdf.producer = "PDFjet 9.3.4"
 	pdf.language = "en-US"
 
 	pdf.destinations = make(map[string]*Destination)

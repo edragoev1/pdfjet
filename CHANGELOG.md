@@ -3,9 +3,15 @@
 All notable changes to PDFjet are documented in this file. PDFjet ships four
 parallel, hand-synchronized ports — Java (`com/pdfjet`), C# (`net/pdfjet`), Go
 (`src`), and Swift (`Sources/PDFjet`) — kept behaviorally identical across
-languages.
+languages. PDFjet for Rust and JavaScript (`rust`) has an API of its own.
 
 This is the first entry in this file; earlier releases were not tracked here.
+
+## v9.3.4 — customer builds, not released
+
+- **PDFjet for Rust and JavaScript is in this repository**, in `rust/`, with
+  its history. A Rust program takes the crate from pdfjet-rust as before, which
+  has a copy of each release; the npm package is `@pdfjet/core`, as before.
 
 ## v9.3.3 — 2026-12-31
 
