@@ -18,7 +18,6 @@ use crate::color_names::color_of;
 use crate::editor::Edits;
 use crate::font::{FontId, f};
 use crate::image::Image;
-use crate::markdown::detached;
 use crate::page::{BUTT, MITER_JOIN, Point, TRANSPARENT, color_to_rgb};
 use crate::paragraph::{Paragraph, ParagraphAlignment};
 use crate::path::{Path, dash_pattern};
@@ -134,7 +133,8 @@ fn highlight(op: &Value) -> Result<Option<HashMap<String, i64>>, String> {
 
 impl Session {
     /// A PDF of the options: "compliance" ("PDF_A_3A_UA_1", the default,
-    /// or "PDF_UA_1"), "title", "language" (en-US unless given); or, with
+    /// or "PDF_UA_1"), "title", "author", "subject", "keywords", "creator",
+    /// "language" (en-US unless given); or, with
     /// "edit" true, a PDF 1.7 of the pages of PDFs read (editor.rs)
     pub fn new(
         options: &Value,
@@ -150,6 +150,10 @@ impl Session {
         let mut pdf = Pdf::new(PdfOptions { compliance, create_date, uuid, ..PdfOptions::default() });
         let edits = if flag(options, "edit")? { Some(Edits::default()) } else { None };
         pdf.set_title(text(options, "title")?);
+        pdf.set_author(text(options, "author")?);
+        pdf.set_subject(text(options, "subject")?);
+        pdf.set_keywords(text(options, "keywords")?);
+        pdf.set_creator(text(options, "creator")?);
         let language = text(options, "language")?;
         pdf.set_language(if language.is_empty() { "en-US" } else { language });
         Ok(Session {
@@ -270,8 +274,7 @@ impl Session {
 
     /// The calls of a PDF that edits others: "pages" takes pages of a PDF
     /// read ("doc"; "numbers", or all of them, or all but those of
-    /// "except"), "rotation" turns a page, "info" sets the title, author,
-    /// subject and keywords
+    /// "except"), "rotation" turns a page
     fn edit(&mut self, op: &Value) -> Result<Value, String> {
         let edits = self.edits.as_mut().ok_or("a PDF made with PDF.edit() edits PDFs")?;
         let numbers = |key: &str| -> Result<Option<Vec<usize>>, String> {
@@ -314,20 +317,33 @@ impl Session {
                 }
                 Ok(json!({"rotation": edits.rotation(page)}))
             }
-            _ => {
-                for key in ["title", "author", "subject", "keywords"] {
-                    if let Some(value) = op.get(key).and_then(Value::as_str) {
-                        match key {
-                            "title" => edits.set_title(value),
-                            "author" => edits.set_author(value),
-                            "subject" => edits.set_subject(value),
-                            _ => edits.set_keywords(value),
-                        }
-                    }
-                }
-                Ok(json!({}))
+            _ => unreachable!("an op of call"),
+        }
+    }
+
+    /// What the PDF says of itself: "title", "author", "subject",
+    /// "keywords" and "creator", those given. A PDF that edits others keeps
+    /// what the first of them says of the rest
+    fn info(&mut self, op: &Value) -> Result<Value, String> {
+        for key in ["title", "author", "subject", "keywords", "creator"] {
+            if op.get(key).is_none_or(Value::is_null) {
+                continue;
+            }
+            let value = text(op, key)?;
+            match (&mut self.edits, key) {
+                (Some(edits), "title") => edits.set_title(value),
+                (Some(edits), "author") => edits.set_author(value),
+                (Some(edits), "subject") => edits.set_subject(value),
+                (Some(edits), "keywords") => edits.set_keywords(value),
+                (Some(edits), _) => edits.set_creator(value),
+                (None, "title") => self.pdf.set_title(value),
+                (None, "author") => self.pdf.set_author(value),
+                (None, "subject") => self.pdf.set_subject(value),
+                (None, "keywords") => self.pdf.set_keywords(value),
+                (None, _) => self.pdf.set_creator(value),
             }
         }
+        Ok(json!({}))
     }
 
     /// One call: "op" says which, the rest its values; the answer, JSON
@@ -358,7 +374,8 @@ impl Session {
                 };
                 Ok(json!({"page": page}))
             }
-            "pages" | "rotation" | "info" => self.edit(op),
+            "info" => self.info(op),
+            "pages" | "rotation" => self.edit(op),
             "textLine" => self.text_line(op),
             "textBlock" => self.text_block(op),
             "textFrame" => self.text_frame(op),
@@ -666,9 +683,9 @@ impl Session {
                 Some((text.to_string(), font, size, offset, color(footer, "color", 0)?))
             }
         };
-        // The page given drawn on detached, with the pages after it, and
+        // The page given drawn on with the pages after it, and
         // added back: its number, the id the table draws it with, is the
-        // one it had (table.rs, detached)
+        // one it had (table.rs)
         let first = self.pdf.pages.pop().expect("the page given");
         let mut pages = vec![first];
         let drawn = table.draw_on_pages_from(&mut self.pdf, &mut pages, 0, size);
@@ -679,7 +696,7 @@ impl Session {
                 let mut line = TextLine::new(font, size, &text);
                 line.set_text_color(color);
                 line.set_decoration_color(color);
-                line.draw_as_footer(&mut detached(&mut self.pdf, &mut pages, i), offset);
+                line.draw_as_footer(&mut self.pdf.detached_page(&mut pages, i), offset);
             }
         }
         let mut pages = pages.into_iter();

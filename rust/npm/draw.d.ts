@@ -49,6 +49,14 @@ export declare const StructElem: {
 export interface PDFOptions {
     /** The title, which screen readers announce: PDF/UA needs one */
     title: string;
+    /** Who wrote it */
+    author?: string;
+    /** What it is about */
+    subject?: string;
+    /** The words to find it by */
+    keywords?: string;
+    /** The program it was written in */
+    creator?: string;
     /** The language of the document, "en-US" unless given */
     language?: string;
     compliance?: ComplianceValue;
@@ -72,11 +80,13 @@ export declare class PDF implements Disposable {
     merge(document: ReadPDF, ...pageNumbers: number[]): Page[];
     /** The pages of a PDF read but those numbered, from 1: how pages are deleted */
     mergeExcept(document: ReadPDF, ...pageNumbers: number[]): Page[];
-    /** Of a PDF made with PDF.edit(): the title of the first PDF merged is kept unless set */
+    /** What the PDF says of itself; one made with PDF.edit() keeps what the first PDF merged says, unless set */
     setTitle(title: string): this;
     setAuthor(author: string): this;
     setSubject(subject: string): this;
     setKeywords(keywords: string): this;
+    /** The program the document was written in */
+    setCreator(creator: string): this;
     /** The PDF let go without its bytes */
     close(): void;
     [Symbol.dispose](): void;

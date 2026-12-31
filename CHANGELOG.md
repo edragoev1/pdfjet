@@ -17,6 +17,11 @@ This is the first entry in this file; earlier releases were not tracked here.
   header, when most of its values are numbers, and to the left otherwise; empty
   fields do not count. The first row alone decided before, so a column of prices
   that began with "N/A" was on the left. `setTextAlignment` sets a column's own.
+- **Rust and JavaScript: the author, subject, keywords and creator** of a new
+  PDF, in its information dictionary and its XMP metadata: `set_author` and the
+  others of `Pdf`, and the options of `PDF.create`, as in the other ports. In
+  Rust, `Pdf::detached_page` draws on a page kept until the others are drawn,
+  and `Table::set_text_color_in_column` colors the text of a column.
 - **BigTable wraps a field too long for its column**, in the five ports.
   Behavior change: it was cut short, ending in " ...", unless `setWrapText`
   was called; now `setWrapText(false)` cuts it. A table whose fields all fit

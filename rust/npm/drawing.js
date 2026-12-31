@@ -241,7 +241,7 @@ export class PDF {
         handles.set(this, drawNew(this, options));
     }
 
-    /** A new PDF: { title, language: "en-US", compliance: Compliance.PDF_A_3A_UA_1 } */
+    /** A new PDF: { title, author, subject, keywords, creator, language: "en-US", compliance: Compliance.PDF_A_3A_UA_1 } */
     static async create(options = {}) {
         await load();
         return new PDF(creating, options);
@@ -280,7 +280,7 @@ export class PDF {
         return this.#pages({ op: "pages", doc: document.doc, except: pageNumbers });
     }
 
-    /** The title of a PDF made with PDF.edit(), which keeps the title of the first PDF merged unless set */
+    /** What the PDF says of itself; one made with PDF.edit() keeps what the first PDF merged says, unless set */
     setTitle(title) {
         call(this, { op: "info", title });
         return this;
@@ -295,6 +295,11 @@ export class PDF {
     }
     setKeywords(keywords) {
         call(this, { op: "info", keywords });
+        return this;
+    }
+    /** The program the document was written in */
+    setCreator(creator) {
+        call(this, { op: "info", creator });
         return this;
     }
 

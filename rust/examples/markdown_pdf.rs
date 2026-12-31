@@ -7,7 +7,7 @@
 //!   cargo run --release --example markdown_pdf <folder> <markdown folder> <images folder>
 
 use pdfjet::font::{FontId, f, runes_of};
-use pdfjet::markdown::{Markdown, detached};
+use pdfjet::markdown::Markdown;
 use pdfjet::page::Page;
 use pdfjet::pdf::{Compliance, Pdf, PdfOptions, joined};
 use pdfjet::text_line::TextLine;
@@ -30,7 +30,7 @@ fn draw_footer(pdf: &mut Pdf, pages: &mut [Page], index: usize, font: FontId, to
     numbers.set_text_color(0x6b7280);
     let w = pdf.fonts[font].string_width(8.0, &runes_of(&text));
     numbers.set_location(f(f(width - 36.0) - w), y);
-    let mut p = detached(pdf, pages, index);
+    let mut p = pdf.detached_page(pages, index);
     link.draw_on(&mut p);
     numbers.draw_on(&mut p);
 }

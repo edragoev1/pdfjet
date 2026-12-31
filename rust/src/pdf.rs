@@ -640,6 +640,11 @@ pub struct Pdf {
     pub pages: Vec<Page>,
     prev_page: Option<PageId>,
     title: String,
+    // Empty for none, as the title
+    author: String,
+    subject: String,
+    keywords: String,
+    creator: String,
     pub language: String,
     create_date: String,
     uuid: String,
@@ -742,6 +747,10 @@ impl Pdf {
             pages: Vec::new(),
             prev_page: None,
             title: String::new(),
+            author: String::new(),
+            subject: String::new(),
+            keywords: String::new(),
+            creator: String::new(),
             language: "en-US".into(),
             create_date,
             uuid,
@@ -777,6 +786,26 @@ impl Pdf {
         self.title = clean_text(title);
     }
 
+    /// SetAuthor: who wrote the document
+    pub fn set_author(&mut self, author: &str) {
+        self.author = clean_text(author);
+    }
+
+    /// SetSubject: what the document is about
+    pub fn set_subject(&mut self, subject: &str) {
+        self.subject = clean_text(subject);
+    }
+
+    /// SetKeywords: the words to find the document by
+    pub fn set_keywords(&mut self, keywords: &str) {
+        self.keywords = clean_text(keywords);
+    }
+
+    /// SetCreator: the program the document was written in
+    pub fn set_creator(&mut self, creator: &str) {
+        self.creator = clean_text(creator);
+    }
+
     pub fn set_language(&mut self, language: &str) {
         self.core.check_language(language);
         self.language = language.into();
@@ -809,6 +838,14 @@ impl Pdf {
     /// The page and what it draws with
     pub fn page(&mut self, id: PageId) -> PageRef<'_> {
         PageRef { id, page: &mut self.pages[id], core: &mut self.core, fonts: &self.fonts }
+    }
+
+    /// A page of `pages`, detached (Page::new), and what it draws with: for
+    /// pages kept until all are drawn, as those with "Page 1 of 3" at the
+    /// foot, then added in their order, with no other page added before them
+    pub fn detached_page<'a>(&'a mut self, pages: &'a mut [Page], index: usize) -> PageRef<'a> {
+        let id = self.pages.len() + index;
+        PageRef { id, page: &mut pages[index], core: &mut self.core, fonts: &self.fonts }
     }
 
     /// NewPage: added at once; the content of the page before written
@@ -1072,11 +1109,17 @@ impl Pdf {
                 xml += "  <pdfaid:part>3</pdfaid:part>\n  <pdfaid:conformance>A</pdfaid:conformance>\n";
             }
             xml += &format!("  <pdf:Producer>{PRODUCER}</pdf:Producer>\n");
-            if !self.title.is_empty() {
-                xml += &format!(
-                    "  <dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">{}</rdf:li></rdf:Alt></dc:title>\n",
-                    escape_xml(&self.title)
-                );
+            const DEFAULT: &str = "<rdf:Alt><rdf:li xml:lang=\"x-default\">";
+            for (text, begin, end) in [
+                (&self.title, format!("<dc:title>{DEFAULT}"), "</rdf:li></rdf:Alt></dc:title>"),
+                (&self.author, "<dc:creator><rdf:Seq><rdf:li>".into(), "</rdf:li></rdf:Seq></dc:creator>"),
+                (&self.subject, format!("<dc:description>{DEFAULT}"), "</rdf:li></rdf:Alt></dc:description>"),
+                (&self.keywords, "<pdf:Keywords>".into(), "</pdf:Keywords>"),
+                (&self.creator, "<xmp:CreatorTool>".into(), "</xmp:CreatorTool>"),
+            ] {
+                if !text.is_empty() {
+                    xml += &format!("  {begin}{}{end}\n", escape_xml(text));
+                }
             }
             xml += &format!(
                 "  <xmp:CreateDate>{}</xmp:CreateDate>\n  <xapMM:DocumentID>uuid:{}</xapMM:DocumentID>\n  <xapMM:InstanceID>uuid:{}</xapMM:InstanceID>\n</rdf:Description>\n",
@@ -1324,10 +1367,18 @@ impl Pdf {
         let c = &mut self.core;
         c.new_obj();
         c.s("<<\n");
-        if !self.title.is_empty() {
-            c.s("/Title ");
-            c.text_string(&self.title);
-            c.s("\n");
+        for (key, text) in [
+            ("/Title ", &self.title),
+            ("/Author ", &self.author),
+            ("/Subject ", &self.subject),
+            ("/Keywords ", &self.keywords),
+            ("/Creator ", &self.creator),
+        ] {
+            if !text.is_empty() {
+                c.s(key);
+                c.text_string(text);
+                c.s("\n");
+            }
         }
         c.s("/Producer ");
         c.text_string(PRODUCER);

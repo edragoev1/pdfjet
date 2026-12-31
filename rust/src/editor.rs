@@ -98,6 +98,7 @@ pub struct Edits {
     author: Option<String>,
     subject: Option<String>,
     keywords: Option<String>,
+    creator: Option<String>,
 }
 
 /// A PDF made of the pages of PDFs that were read, and of new ones
@@ -463,6 +464,10 @@ impl Edits {
         self.keywords = Some(keywords.to_string());
     }
 
+    pub fn set_creator(&mut self, creator: &str) {
+        self.creator = Some(creator.to_string());
+    }
+
     /// The PDF written, in pieces (pdf::joined joins them)
     pub fn complete(self, mut pdf: Pdf) -> Result<Pieces, String> {
         if let Some(t) = pdf.core.thrown.take() {
@@ -649,7 +654,7 @@ impl Edits {
             ("/Author", &self.author),
             ("/Subject", &self.subject),
             ("/Keywords", &self.keywords),
-            ("/Creator", &None),
+            ("/Creator", &self.creator),
         ] {
             if let Some(text) = set {
                 core.s(key);
@@ -778,6 +783,10 @@ impl PdfEditor {
 
     pub fn set_keywords(&mut self, keywords: &str) {
         self.edits.set_keywords(keywords)
+    }
+
+    pub fn set_creator(&mut self, creator: &str) {
+        self.edits.set_creator(creator)
     }
 
     /// The PDF written, in pieces (pdf::joined joins them)

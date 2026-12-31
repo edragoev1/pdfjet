@@ -41,11 +41,9 @@ const MIN_WIDTH: f64 = 10.0;
 const CHECK_MARK: &str = "✓";
 const WHITE: i64 = 0xffffff;
 
-/// A detached page of `pages` and what it draws with, by the id it gets
-/// when the pages are added to the PDF in order after its own
+/// Pdf::detached_page
 pub fn detached<'a>(pdf: &'a mut Pdf, pages: &'a mut [Page], index: usize) -> PageRef<'a> {
-    let id = pdf.pages.len() + index;
-    PageRef { id, page: &mut pages[index], core: &mut pdf.core, fonts: &pdf.fonts }
+    pdf.detached_page(pages, index)
 }
 
 /// A line, its color and width, a decoration
@@ -251,7 +249,7 @@ impl Markdown {
 
     /// The page being drawn on
     fn p<'a>(pdf: &'a mut Pdf, pages: &'a mut [Page], page: Option<usize>) -> PageRef<'a> {
-        detached(pdf, pages, page.expect("a page"))
+        pdf.detached_page(pages, page.expect("a page"))
     }
 
     fn new_page(&mut self, pdf: &mut Pdf) {
@@ -804,9 +802,9 @@ impl Markdown {
             let bars = self.quote_bars.clone();
             let (bottom, top) = (self.bottom, self.margin_top);
             for bar in &bars {
-                draw_quote_bar(&mut detached(pdf, &mut self.pages, index), bar[0], bar[1], bottom);
+                draw_quote_bar(&mut pdf.detached_page(&mut self.pages, index), bar[0], bar[1], bottom);
                 for page in before..self.pages.len() - 1 {
-                    draw_quote_bar(&mut detached(pdf, &mut self.pages, page), bar[0], top, bottom);
+                    draw_quote_bar(&mut pdf.detached_page(&mut self.pages, page), bar[0], top, bottom);
                 }
             }
             let last = self.pages.len() - 1;
@@ -950,7 +948,7 @@ impl Markdown {
         let svg = image.svg.as_mut().unwrap();
         svg.set_location(x, y);
         let language = pdf.language.clone();
-        let mut p = detached(pdf, &mut self.pages, self.page.expect("a page"));
+        let mut p = pdf.detached_page(&mut self.pages, self.page.expect("a page"));
         draw_svg_with_text(&mut p, svg, &image.svg_alt, &language, regular, bold, more);
         self.y = f(self.y + height);
         self.at_top = false;

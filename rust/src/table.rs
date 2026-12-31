@@ -733,6 +733,16 @@ impl Table {
         }
     }
 
+    /// SetTextColorInColumn: the header's cell of the column too
+    pub fn set_text_color_in_column(&mut self, index: usize, color: i64) {
+        self.wrapped_cache = None;
+        for row in &mut self.data {
+            if index < row.len() {
+                row[index].set_text_color(color);
+            }
+        }
+    }
+
     pub fn set_column_widths_in_percent(&mut self, percents: &[f64]) {
         self.wrapped_cache = None;
         self.column_percents = Some(percents.iter().map(|&p| f(p)).collect());
@@ -839,7 +849,7 @@ impl Table {
                 pages.push(Page::new(size.0, size.1)?);
                 index = pages.len() - 1;
             }
-            let mut p = detached(pdf, pages, index);
+            let mut p = pdf.detached_page(pages, index);
             self.draw_page(&mut p);
             self.page_number += 1;
         }
@@ -868,7 +878,7 @@ impl Table {
         while self.rendered != -1 {
             pages.push(Page::new(size.0, size.1)?);
             let index = pages.len() - 1;
-            let mut p = detached(pdf, &mut pages, index);
+            let mut p = pdf.detached_page(&mut pages, index);
             self.draw_page(&mut p);
         }
         Ok(pages)
@@ -1293,13 +1303,6 @@ fn wrap_rows(
         }
     }
     (data2, header2)
-}
-
-/// A detached page of `pages` and what it draws with, by the id it gets
-/// when the pages are added to the PDF in order after its own
-fn detached<'a>(pdf: &'a mut Pdf, pages: &'a mut [Page], index: usize) -> PageRef<'a> {
-    let id = pdf.pages.len() + index;
-    PageRef { id, page: &mut pages[index], core: &mut pdf.core, fonts: &pdf.fonts }
 }
 
 fn runs_off(p: &mut PageRef, rows: &str, y: f64, height: f64) -> bool {

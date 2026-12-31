@@ -29,9 +29,7 @@ use crate::font::{Font, FontId, f, runes_of};
 use crate::image::{Image, read_image_with};
 use crate::line_breaking::next_character_break_at;
 use crate::line_chart::{Line, LineChart};
-use crate::markdown::{
-    CODE_BACKGROUND, QUOTE_BAR_COLOR, TASK_BOX_COLOR, detached, draw_line_shape, fill_rect, rounded_box,
-};
+use crate::markdown::{CODE_BACKGROUND, QUOTE_BAR_COLOR, TASK_BOX_COLOR, draw_line_shape, fill_rect, rounded_box};
 use crate::markdown_parser::{MAX_TABLE_COLUMNS, MarkdownBlock, MarkdownKind, MarkdownParser, MarkdownTask};
 use crate::markup::markup_runs;
 use crate::page::to_utf16_hex;
@@ -206,7 +204,7 @@ impl TablePages for FlowPages<'_> {
         &self.pdf.fonts
     }
     fn page(&mut self, id: PageId) -> PageRef<'_> {
-        detached(self.pdf, self.pages, id)
+        self.pdf.detached_page(self.pages, id)
     }
     fn new_page(&mut self, width: f64, height: f64) -> Result<PageId, String> {
         // The page before done: its content written now, compressed, not
@@ -359,7 +357,7 @@ impl<'a> Flow<'a> {
     }
 
     fn p<'b>(pdf: &'b mut Pdf, pages: &'b mut [Page], page: Option<usize>) -> PageRef<'b> {
-        detached(pdf, pages, page.expect("a page"))
+        pdf.detached_page(pages, page.expect("a page"))
     }
 
     /// A new page unless the height fits below y, or y is at the top
