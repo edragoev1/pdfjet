@@ -37,8 +37,8 @@ var sections = []section{
 		"Example_01, 02, 03, 04, 19, 20 and 21 open with no warning and no offer to repair the file.",
 		"Example_03 and 13 show their Japanese, Korean and Chinese text with no offer of the Asian font pack " +
 			"and no offer to make the file accessible: their fonts are embedded, IBM Plex Sans JP, KR and SC.",
-		"Example_05 shows the core fonts, and its Chinese, Japanese and Korean greetings in the Adobe CJK " +
-			"fonts, which are not embedded: Acrobat may offer the Asian font pack, which is what the example shows.",
+		"Example_05 shows Helvetica, Times and Courier, drawn in Arimo, Tinos and Cousine, " +
+			"and its Chinese, Japanese and Korean greetings in the Adobe CJK fonts, which are not embedded: Acrobat may offer the Asian font pack, which is what the example shows.",
 		"Example_35: the Layers panel lists Relief, Latitude and Longitude, and Capital Cities, " +
 			"and switching each off and on hides and shows it on the map of Europe.",
 		"Kerning: in each pair of lines the kerned one is a little shorter, AV, To and Wa closer, " +

@@ -16,9 +16,9 @@ import com.pdfjet.fonts.*;
  * <p>
  * An embedded font travels with the document, so the text looks the same in
  * every viewer, every character of the font can be drawn, and the document can
- * be PDF/UA and PDF/A. The fourteen core fonts, Helvetica, Times and Courier,
- * are in every viewer and make the smallest documents, but they draw only the
- * WinAnsi characters, and PDF/UA and PDF/A do not allow them.
+ * be PDF/UA and PDF/A. Helvetica, Times and Courier are embedded too, drawn in
+ * Arimo, Tinos and Cousine: see Example_05. Only Symbol and ZapfDingbats are not,
+ * and PDF/UA and PDF/A do not allow them.
  * </p>
  *
  * @see Font
@@ -53,12 +53,11 @@ public class Example_06 {
                 + "drawn, and the document can be PDF/UA and PDF/A. PDFjet comes with the IBM Plex "
                 + "fonts, Sans, Serif and Mono, with Arabic, Hebrew, Thai, Japanese, Korean and "
                 + "Chinese, in their weights.\n\n"
-                + "The fourteen core fonts, Helvetica, Times and Courier with their bold and italic, "
-                + "Symbol and ZapfDingbats, are in every viewer, so the document carries no font "
-                + "program and is the smallest it can be. But they draw only the characters of "
-                + "Windows Latin 1, the viewer draws them with its own version of the font, and "
-                + "PDF/UA and PDF/A do not allow them. The boxes below are the same words in five "
-                + "weights of IBM Plex Sans.");
+                + "PDFjet embeds every font it carries, also for Helvetica, Times and Courier: they are "
+                + "drawn in Arimo, Tinos and Cousine, whose letters are as wide. Of the standard fonts of "
+                + "PDF only Symbol and ZapfDingbats are not embedded: the viewer draws them with its own "
+                + "version of the font, and PDF/UA and PDF/A do not allow them. The boxes below are the "
+                + "same words in five weights of IBM Plex Sans.");
         about.setLineSpacing(1.4f);
         about.setLocation(50f, 90f);
         about.setWidth(512f);
