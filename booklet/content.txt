@@ -215,7 +215,7 @@ stringWidth returns the width of a text in the font at its size, which places te
 
 # Text
 
-A TextLine is a line of text in one font and color. A TextBlock wraps a text at a width. A Paragraph is a text of several text lines, in different fonts and colors, which a TextFrame or a TextColumn wraps and flows.
+A TextLine is a line of text in one font and color. A TextBlock wraps a text at a width. A Paragraph is a text of several text lines, in different fonts and colors, which a TextFrame or a TextColumn wraps and flows. Its linkAddresses() makes links of the web and email addresses in the text.
 
 @snippet text-line A line of text
 The location of a text line is the start of its baseline. It has a size, a color, underline and strikeout, a rotation in degrees, and a vertical offset for raised or lowered text. drawOn returns the x and the y of where the line ends, so that the next text can follow it.

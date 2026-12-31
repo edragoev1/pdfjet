@@ -693,6 +693,24 @@ public class TextLine implements BaselineDrawable {
         return this;
     }
 
+    // Returns true if addresses in the text can be links: it is no link already,
+    // has no alternate description of its own, and is no code of Markup.
+    boolean canHaveLinks() {
+        return text != null && Util.isEmpty(uri) && Util.isEmpty(key) && !keepSpaces
+                && (Util.isEmpty(altDescription) || altDescription.equals(text));
+    }
+
+    // Returns a part of this text line, a text line of its own with the text.
+    // The first part has the destination of the line.
+    TextLine part(String text, boolean first) {
+        TextLine part = copyWithText(text);
+        part.pieceOf = null;
+        if (!first) {
+            part.destination = null;
+        }
+        return part;
+    }
+
     // Returns a new text line with the text and every setting of this text line,
     // for a part of its text wrapped onto a line of its own. An alternate
     // description that was set is kept; otherwise the new text is its own.

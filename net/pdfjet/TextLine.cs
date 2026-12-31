@@ -556,6 +556,24 @@ public class TextLine : IBaselineDrawable {
         return new float[] {this.x, this.y};
     }
 
+    // Returns true if addresses in the text can be links: it is no link already,
+    // has no alternate description of its own, and is no code of Markup.
+    internal bool CanHaveLinks() {
+        return text != null && String.IsNullOrEmpty(uri) && String.IsNullOrEmpty(key) && !keepSpaces
+                && (String.IsNullOrEmpty(altDescription) || altDescription == text);
+    }
+
+    // Returns a part of this text line, a text line of its own with the text.
+    // The first part has the destination of the line.
+    internal TextLine Part(String text, bool first) {
+        TextLine part = CopyWithText(text);
+        part.pieceOf = null;
+        if (!first) {
+            part.destination = null;
+        }
+        return part;
+    }
+
     // Returns a new text line with the text and every setting of this text line,
     // for a part of its text wrapped onto a line of its own. An alternate
     // description that was set is kept; otherwise the new text is its own.

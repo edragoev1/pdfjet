@@ -195,6 +195,8 @@ pdf.AddPages(pages)
 
 Headings, lists, tables, quotes, code and links, tagged in a PDF/UA document (Example_19). `content.OfTextFile(path)`, of the package `github.com/edragoev1/pdfjet/v9/src/content`, reads a text file into a string.
 
+Web and email addresses in plain text become links, blue, underlined and tagged, with one call on the `Paragraph` after its text is added: `paragraph.LinkAddresses()` finds https://, http://, www. and name@example.com (Example_18).
+
 ## The main types
 
 Each type has a `New` function, `pdfjet.NewTable()`; where the other ports overload a constructor, Go has a suffix, such as `NewFontFromFile`, `NewImageFromFile`, `NewPageDetached`.

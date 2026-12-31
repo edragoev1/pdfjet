@@ -99,6 +99,64 @@ public class Paragraph {
         return self
     }
 
+    ///
+    /// Makes a link of each web and email address in the text of this paragraph,
+    /// blue and underlined: https://pdfjet.com, www.pdfjet.com, which opens as
+    /// https, and support@pdfjet.com, which opens as an email to it. An address
+    /// is a word of its own, without the punctuation around it, as the period of
+    /// a sentence. In a PDF/UA document each is tagged as a link.
+    ///
+    /// Call it after the text is added and its fonts and colors are set. A text
+    /// line with an address is replaced with text lines for the address and the
+    /// text around it. One that is a link already, that has an alternate
+    /// description of its own, or that is `code` of Markup, is left as it is.
+    ///
+    /// - Returns: this paragraph.
+    ///
+    @discardableResult
+    public func linkAddresses() -> Paragraph {
+        let before = lines
+        let joinedBefore = joined
+        lines.removeAll()
+        joined.removeAll()
+        for (i, line) in before.enumerated() {
+            let isJoined = i < joinedBefore.count && joinedBefore[i]
+            let text = Array((line.getText() ?? "").unicodeScalars)
+            let addresses = line.canHaveLinks() ? Addresses.of(text) : []
+            if addresses.isEmpty {
+                addPart(line, isJoined)
+                continue
+            }
+            var from = 0
+            for address in addresses {
+                if address.start > from {
+                    addPart(line.part(Paragraph.string(text[from..<address.start]), from == 0), isJoined || from > 0)
+                }
+                let link = line.part(Paragraph.string(text[address.start..<address.end]), address.start == 0)
+                link.setURIAction(address.uri)
+                link.setTextColor(Color.blue)
+                link.setDecorationColor(Color.blue)
+                link.setUnderline(true)
+                addPart(link, isJoined || address.start > 0)
+                from = address.end
+            }
+            if from < text.count {
+                addPart(line.part(Paragraph.string(text[from...]), false), true)
+            }
+            lines[lines.count - 1].lineBreaks = line.lineBreaks
+        }
+        return self
+    }
+
+    private func addPart(_ line: TextLine, _ isJoined: Bool) {
+        lines.append(line)
+        setJoined(lines.count - 1, isJoined)
+    }
+
+    private static func string(_ scalars: ArraySlice<Unicode.Scalar>) -> String {
+        return String(String.UnicodeScalarView(scalars))
+    }
+
     private func setJoined(_ index: Int, _ value: Bool) {
         while joined.count <= index {
             joined.append(false)

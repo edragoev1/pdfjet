@@ -9,6 +9,12 @@ This is the first entry in this file; earlier releases were not tracked here.
 
 ## Unreleased
 
+- **Web and email addresses become links, in every port.**
+  `Paragraph.linkAddresses()` finds the addresses in the text of a paragraph,
+  https://pdfjet.com, www.pdfjet.com and support@pdfjet.com, and makes each a
+  link, blue and underlined, without the punctuation around it. In a PDF/UA
+  document each is tagged as a link. The text stays where it was. Nothing
+  changes for a program that does not call it. Please see Example_18.
 - **WebP images, in every port.** `Image`, `ImageData` and `ImageSize` read a WebP
   file as they read a PNG, a JPEG or a BMP, and an SVG draws one that is in the
   file itself: lossy, lossless, and with alpha, which becomes a soft mask. The

@@ -153,6 +153,8 @@ pdf.addPages(pages);
 
 Headings, lists, tables, quotes, code and links, tagged in a PDF/UA document (Example_19).
 
+Web and email addresses in plain text become links, blue, underlined and tagged, with one call on the `Paragraph` after its text is added: `paragraph.linkAddresses()` finds https://, http://, www. and name@example.com (Example_18).
+
 ## The main classes
 
 - Document: `PDF`, `Page`, `Letter` / `A4` / `Legal` page sizes, `Compliance`, `Font`

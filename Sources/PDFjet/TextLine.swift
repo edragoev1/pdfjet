@@ -604,6 +604,24 @@ public class TextLine : BaselineDrawable {
         return self.colorMap
     }
 
+    // Returns true if addresses in the text can be links: it is no link already,
+    // has no alternate description of its own, and is no code of Markup.
+    func canHaveLinks() -> Bool {
+        return (uri ?? "").isEmpty && (key ?? "").isEmpty && !keepSpaces
+                && ((altDescription ?? "").isEmpty || altDescription == text)
+    }
+
+    // Returns a part of this text line, a text line of its own with the text.
+    // The first part has the destination of the line.
+    func part(_ text: String, _ first: Bool) -> TextLine {
+        let part = copyWithText(text)
+        part.pieceOf = nil
+        if !first {
+            part.destination = nil
+        }
+        return part
+    }
+
     // Returns a new text line with the text and every setting of this text line,
     // for a part of its text wrapped onto a line of its own. An alternate
     // description that was set is kept; otherwise the new text is its own.

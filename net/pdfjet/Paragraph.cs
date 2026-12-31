@@ -102,6 +102,60 @@ public class Paragraph {
         return this;
     }
 
+    /// <summary>
+    /// Makes a link of each web and email address in the text of this paragraph,
+    /// blue and underlined: https://pdfjet.com, www.pdfjet.com, which opens as
+    /// https, and support@pdfjet.com, which opens as an email to it. An address
+    /// is a word of its own, without the punctuation around it, as the period of
+    /// a sentence. In a PDF/UA document each is tagged as a link.
+    ///
+    /// Call it after the text is added and its fonts and colors are set. A text
+    /// line with an address is replaced with text lines for the address and the
+    /// text around it. One that is a link already, that has an alternate
+    /// description of its own, or that is code of Markup, is left as it is.
+    /// </summary>
+    /// <returns>this paragraph.</returns>
+    public Paragraph LinkAddresses() {
+        List<TextLine> before = new List<TextLine>(lines);
+        List<bool> joinedBefore = new List<bool>(joined);
+        lines.Clear();
+        joined.Clear();
+        for (int i = 0; i < before.Count; i++) {
+            TextLine line = before[i];
+            bool isJoined = i < joinedBefore.Count && joinedBefore[i];
+            List<Addresses.Address> addresses = line.CanHaveLinks()
+                    ? Addresses.In(line.GetText()) : new List<Addresses.Address>();
+            if (addresses.Count == 0) {
+                AddPart(line, isJoined);
+                continue;
+            }
+            String text = line.GetText();
+            int from = 0;
+            foreach (Addresses.Address address in addresses) {
+                if (address.start > from) {
+                    AddPart(line.Part(text.Substring(from, address.start - from), from == 0), isJoined || from > 0);
+                }
+                TextLine link = line.Part(text.Substring(address.start, address.end - address.start), address.start == 0);
+                link.SetURIAction(address.uri);
+                link.SetTextColor(Color.blue);
+                link.SetDecorationColor(Color.blue);
+                link.SetUnderline(true);
+                AddPart(link, isJoined || address.start > 0);
+                from = address.end;
+            }
+            if (from < text.Length) {
+                AddPart(line.Part(text.Substring(from), false), true);
+            }
+            lines[lines.Count - 1].lineBreaks = line.lineBreaks;
+        }
+        return this;
+    }
+
+    private void AddPart(TextLine line, bool isJoined) {
+        lines.Add(line);
+        SetJoined(lines.Count - 1, isJoined);
+    }
+
     private void SetJoined(int index, bool value) {
         while (joined.Count <= index) {
             joined.Add(false);

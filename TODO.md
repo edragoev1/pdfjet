@@ -289,11 +289,9 @@ example PDFs as its check.
      with skrifa (user_fonts.rs); a JavaScript program needs them for a
      font picker or to check a font uploaded. To decide: the library or
      Pro (it is a new feature).
-  3. **Web and email addresses made links.** Write turns an address typed
-     in the text into a link, tagged as PDF/UA asks and drawn blue and
-     underlined (links.rs): http://, https://, www. and email addresses.
-     In the library, off unless asked for, for paragraphs and Markdown.
-     To decide: the library or Pro.
+  3. DONE 31 December 2026 in Java, C#, Go and Swift: **Web and email
+     addresses made links**, Paragraph.linkAddresses (CHANGELOG, Unreleased).
+     Still to do: in Rust and @pdfjet/core.
   4. **Maybe, Pro: the accessibility check of a document.** Write's
      check.rs: an image without a description, headings out of order, a
      language's letters in another alphabet; the warnings given back, not

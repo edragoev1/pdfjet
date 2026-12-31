@@ -49,6 +49,9 @@ public class Example_18 {
                 + "As in GitHub's Markdown, _underscores_ and __two of them__ emphasize too, "
                 + "but not inside a word, as in snake_case; ~~two tildes~~ strike a word through; "
                 + "and an address is a link by itself: https://pdfjet.com"));
+        paragraphs.add(markup.paragraph(
+                "`Paragraph.linkAddresses` makes links of the web and email addresses of any "
+                + "paragraph: www.pdfjet.com, https://pdfjet.com/java and support@pdfjet.com.").linkAddresses());
 
         String[] items = {
             "`Markup.paragraph` makes one paragraph of a text.",

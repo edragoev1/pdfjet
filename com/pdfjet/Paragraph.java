@@ -123,6 +123,62 @@ public class Paragraph {
         return this;
     }
 
+    /**
+     * Makes a link of each web and email address in the text of this paragraph,
+     * blue and underlined: https://pdfjet.com, www.pdfjet.com, which opens as
+     * https, and support@pdfjet.com, which opens as an email to it. An address
+     * is a word of its own, without the punctuation around it, as the period of
+     * a sentence. In a PDF/UA document each is tagged as a link.
+     * <p>
+     * Call it after the text is added and its fonts and colors are set. A text
+     * line with an address is replaced with text lines for the address and the
+     * text around it. One that is a link already, that has an alternate
+     * description of its own, or that is <code>code</code> of Markup, is left as it is.
+     * </p>
+     *
+     * @return this paragraph.
+     */
+    public Paragraph linkAddresses() {
+        List<TextLine> before = new ArrayList<TextLine>(lines);
+        List<Boolean> joinedBefore = new ArrayList<Boolean>(joined);
+        lines.clear();
+        joined.clear();
+        for (int i = 0; i < before.size(); i++) {
+            TextLine line = before.get(i);
+            boolean isJoined = i < joinedBefore.size() && joinedBefore.get(i);
+            List<Addresses.Address> addresses = line.canHaveLinks()
+                    ? Addresses.in(line.getText()) : Collections.<Addresses.Address>emptyList();
+            if (addresses.isEmpty()) {
+                addPart(line, isJoined);
+                continue;
+            }
+            String text = line.getText();
+            int from = 0;
+            for (Addresses.Address address : addresses) {
+                if (address.start > from) {
+                    addPart(line.part(text.substring(from, address.start), from == 0), isJoined || from > 0);
+                }
+                TextLine link = line.part(text.substring(address.start, address.end), address.start == 0);
+                link.setURIAction(address.uri);
+                link.setTextColor(Color.blue);
+                link.setDecorationColor(Color.blue);
+                link.setUnderline(true);
+                addPart(link, isJoined || address.start > 0);
+                from = address.end;
+            }
+            if (from < text.length()) {
+                addPart(line.part(text.substring(from), false), true);
+            }
+            lines.get(lines.size() - 1).lineBreaks = line.lineBreaks;
+        }
+        return this;
+    }
+
+    private void addPart(TextLine line, boolean isJoined) {
+        lines.add(line);
+        setJoined(lines.size() - 1, isJoined);
+    }
+
     private void setJoined(int index, boolean value) {
         while (joined.size() <= index) {
             joined.add(false);
