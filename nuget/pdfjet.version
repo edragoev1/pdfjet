@@ -1,0 +1,6 @@
+# The version of PDFjet, PDFjet.Fonts.World and PDFjet.HarfBuzz on NuGet, when
+# a release is not published there: 9.3.3 was not. The NuGet lines of README.md
+# and llms-dotnet.txt name this version, which util/check-version.sh checks;
+# SwiftPM and go get name the release. Remove this file, or set it to the
+# release, when a release goes to NuGet again.
+9.3.1

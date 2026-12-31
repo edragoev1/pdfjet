@@ -7,7 +7,10 @@ languages.
 
 This is the first entry in this file; earlier releases were not tracked here.
 
-## v9.3.3 — not released yet
+## v9.3.3 — 2026-12-31
+
+- **9.3.3 is not on NuGet or Maven Central**, which stay at 9.3.1 and 9.2.7:
+  `PDFjet.dll` and `PDFjet.jar` are on the release on GitHub.
 
 - **Go: PNG images are read faster**, a photo in about two thirds of the time.
   The check of the compressed data, which refuses what zlib refuses, looks its

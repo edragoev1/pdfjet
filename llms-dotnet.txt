@@ -5,10 +5,12 @@
 ## Install
 
 ```bash
-dotnet add package PDFjet --version 9.3.3
+dotnet add package PDFjet --version 9.3.1
 ```
 
-Or in the project file: `<PackageReference Include="PDFjet" Version="9.3.3" />`. For Chinese, Japanese, Korean, Arabic, Hebrew and Thai, add the package `PDFjet.Fonts.World` of the same version.
+Or in the project file: `<PackageReference Include="PDFjet" Version="9.3.1" />`. For Chinese, Japanese, Korean, Arabic, Hebrew and Thai, add the package `PDFjet.Fonts.World` of the same version.
+
+PDFjet 9.3.3 is not on NuGet, which has 9.3.1. WebP images, `LinkAddresses`, `SetWordProcessorLayout`, and the fonts `Arimo`, `Tinos`, `Cousine` and `PDFjetSymbols` need 9.3.3: `PDFjet.dll` from https://github.com/edragoev1/pdfjet/releases.
 
 ```csharp
 using System.Collections.Generic;

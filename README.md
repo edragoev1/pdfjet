@@ -192,6 +192,10 @@ With Gradle:
 implementation("com.pdfjet:pdfjet:9.2.7")
 ```
 
+PDFjet 9.3.3 is not on Maven Central, which has 9.2.7. WebP images, links
+from addresses, and Arimo, Tinos, Cousine and PDFjetSymbols are in 9.3.3: take
+`PDFjet.jar` from the [releases on GitHub](https://github.com/edragoev1/pdfjet/releases).
+
 PDFjet includes every European language (Latin, Greek, Cyrillic). **For
 other scripts, add one package, `com.pdfjet:pdfjet-fonts-world`, version
 9.2.7:** the fonts for Chinese, Japanese, Korean, Arabic, Hebrew and Thai. It
@@ -249,14 +253,18 @@ PDFjet is on NuGet, as `PDFjet`, for .NET 8 or later and .NET Framework 4.8,
 strong-named. With the .NET CLI:
 
 ```bash
-dotnet add package PDFjet --version 9.3.3
+dotnet add package PDFjet --version 9.3.1
 ```
 
 Or in the project file:
 
 ```xml
-<PackageReference Include="PDFjet" Version="9.3.3" />
+<PackageReference Include="PDFjet" Version="9.3.1" />
 ```
+
+PDFjet 9.3.3 is not on NuGet, which has 9.3.1. WebP images, links from
+addresses, and Arimo, Tinos, Cousine and PDFjetSymbols are in 9.3.3: take
+`PDFjet.dll` from the [releases on GitHub](https://github.com/edragoev1/pdfjet/releases).
 
 PDFjet includes every European language (Latin, Greek, Cyrillic). **For
 other scripts, add one package, `PDFjet.Fonts.World`, the same version:**

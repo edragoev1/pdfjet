@@ -16,6 +16,8 @@ Maven:
 
 Gradle: `implementation("com.pdfjet:pdfjet:9.2.7")`. For Chinese, Japanese, Korean, Arabic, Hebrew and Thai, add `com.pdfjet:pdfjet-fonts-world`, version 9.2.7 (`implementation("com.pdfjet:pdfjet-fonts-world:9.2.7")`): it gets a new version only when its fonts change, not with every release of PDFjet.
 
+PDFjet 9.3.3 is not on Maven Central, which has 9.2.7. WebP images, `linkAddresses`, `setWordProcessorLayout`, and the fonts `Arimo`, `Tinos`, `Cousine` and `PDFjetSymbols` need 9.3.3: `PDFjet.jar` from https://github.com/edragoev1/pdfjet/releases.
+
 ```java
 import java.io.*;
 import java.util.*;
