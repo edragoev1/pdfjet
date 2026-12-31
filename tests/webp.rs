@@ -78,6 +78,44 @@ fn one_damaged_is_read_or_refused() {
     }
 }
 
+/// Files damaged at random, the same ones as in PDFjet for Go, Java, C# and
+/// Swift, are read as they read them: the sum is of the lines of all of them.
+#[test]
+fn one_damaged_at_random_is_read_as_in_the_ports() {
+    let mut random = 1u64;
+    let mut next = |n: usize| {
+        random = (random * 1103515245 + 12345) & 0x7FFFFFFF;
+        (random >> 8) as usize % n
+    };
+    let mut sum = 0u32;
+    for i in 0..2000 {
+        let name = SMALL[i % SMALL.len()];
+        let mut data = webp(name);
+        for _ in 0..1 + next(6) {
+            let at = 12 + next(data.len() - 12);
+            data[at] = if next(4) == 0 { 255 } else { next(256) as u8 };
+        }
+        if next(8) == 0 {
+            data.truncate(30 + next(data.len() - 30));
+        }
+        let small = pdfjet::webp::size_of(&data).map_or(true, |(w, h)| w * h < 1 << 20);
+        let line = if small { line(name, &data) } else { "large".into() };
+        sum = line.bytes().fold(sum, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte as u32));
+    }
+    assert_eq!(sum, 1265607542);
+}
+
+/// No writer makes data of a lossy image that starts with the byte 255.
+#[test]
+fn lossy_data_of_255_is_refused() {
+    let mut data = webp("lossy-low");
+    // The coefficients come after the header of the frame, whose length is in
+    // its first three bytes
+    let header = data[20] as usize >> 5 | (data[21] as usize) << 3 | (data[22] as usize) << 11;
+    data[30 + header] = 255;
+    assert_eq!(line("", &data), "Invalid data of the lossy WebP image.");
+}
+
 #[test]
 fn what_is_not_read_is_refused_with_a_message() {
     let canvas = |width: u32, height: u32| {

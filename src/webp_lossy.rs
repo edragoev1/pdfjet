@@ -86,8 +86,13 @@ impl<'a> Bools<'a> {
     }
 
     /// The error of a reader that went past the end of its data. A writer may
-    /// leave out the last bytes when they are 0.
+    /// leave out the last bytes when they are 0. And the error of data whose
+    /// first byte is 255: the number the data is starts below the interval's
+    /// width, which is 255.
     fn check(&self) -> R<()> {
+        if self.data.first() == Some(&255) {
+            return Err("Invalid data of the lossy WebP image.".into());
+        }
         if self.past > 8 { Err(END.into()) } else { Ok(()) }
     }
 }
@@ -225,6 +230,7 @@ impl Header {
     /// Reads the header, and finds the parts of the coefficients
     fn read<'a>(r: &mut Bools, data: &'a [u8]) -> R<(Header, Vec<Bools<'a>>)> {
         let mut h = Header { segment_chances: [255; 3], ..Header::default() };
+        r.check()?;
         r.number(2); // The color space, of which there is one, and if values can be past 255
         h.segmented = r.flag();
         if h.segmented {
