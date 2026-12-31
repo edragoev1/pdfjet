@@ -532,7 +532,7 @@ func TestBigTableAColumnIsAsWideAsTheFontOfEachRowDrawsIt(t *testing.T) {
 // on a letter page in a font wide enough that the text may not fit it.
 func testTooWideBigTable(t *testing.T, pdf *PDF, font *Font, text string) *BigTable {
 	t.Helper()
-	table := NewBigTable(pdf, font, font, letter.Portrait()).SetNumberOfColumns(1)
+	table := NewBigTable(pdf, font, font, letter.Portrait()).SetWrapText(false).SetNumberOfColumns(1)
 	table.SetTableRows([]string{"Header"}, slices.Values([][]string{{text}}))
 	table.SetLocation(0, 20)
 	table.SetFooter("", nil)
@@ -669,7 +669,7 @@ func TestBigTableCanStartOnAPageWithAHeadingAboveIt(t *testing.T) {
 func TestBigTableTheColumnsCanBeGivenWidthsInPercent(t *testing.T) {
 	doc := testNewDoc()
 	font := NewCoreFont(doc.pdf, corefont.Helvetica())
-	table := NewBigTable(doc.pdf, font, font, letter.Portrait()).SetNumberOfColumns(3)
+	table := NewBigTable(doc.pdf, font, font, letter.Portrait()).SetWrapText(false).SetNumberOfColumns(3)
 	table.SetColumnWidthsInPercent(20, 30, 50)
 	long := "A field far wider than a fifth of the width of the table"
 	table.SetTableRows([]string{"A", "B", "C"}, slices.Values([][]string{{long, "b", "c"}}))
@@ -718,7 +718,7 @@ func TestBigTableTheColumnsCanBeGivenWidthsInPoints(t *testing.T) {
 	draw := func(set func(*BigTable)) (*Font, *Page) {
 		doc := testNewDoc()
 		font := NewCoreFont(doc.pdf, corefont.Helvetica())
-		table := NewBigTable(doc.pdf, font, font, letter.Portrait()).SetNumberOfColumns(3)
+		table := NewBigTable(doc.pdf, font, font, letter.Portrait()).SetWrapText(false).SetNumberOfColumns(3)
 		set(table)
 		long := "A field far wider than sixty points"
 		table.SetTableRows([]string{"A", "B", "C"}, slices.Values([][]string{{long, "b", "c"}}))

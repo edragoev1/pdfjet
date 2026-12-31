@@ -1016,8 +1016,12 @@ impl Session {
         if let Some(c) = some_color("headerColor")? {
             table.set_header_color(c);
         }
-        if let Some(c) = some_color("borderColor")? {
-            table.set_border_color(c);
+        // Given as null or transparent, no lines; not given, the table's own
+        if op.get("borderColor").is_some() {
+            table.set_border_color(color(op, "borderColor", TRANSPARENT)?);
+        }
+        if let Some(v) = op.get("wrapText").filter(|v| !v.is_null()) {
+            table.set_wrap_text(v.as_bool().ok_or("wrapText: true or false")?);
         }
         // Given as null or transparent, no shading; not given, the table's own
         if op.get("shadingColor").is_some() {

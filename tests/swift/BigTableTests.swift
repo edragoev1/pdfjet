@@ -459,7 +459,7 @@ import Testing
     @Test func theColumnsCanBeGivenWidthsInPercent() throws {
         let pdf = TestSupport.newPDF()
         let font = try Font(pdf, CoreFont.HELVETICA)
-        let table = BigTable(pdf, font, font, Letter.PORTRAIT)
+        let table = BigTable(pdf, font, font, Letter.PORTRAIT).setWrapText(false)
         table.setNumberOfColumns(3)
         table.setColumnWidthsInPercent(20, 30, 50)
         table.setTableData(["A", "B", "C"], [["A field far wider than a fifth of the width of the table", "b", "c"]])
@@ -497,7 +497,7 @@ import Testing
         let rows = [["A field far wider than sixty points", "b", "c"]]
         let pdf = TestSupport.newPDF()
         let font = try Font(pdf, CoreFont.HELVETICA)
-        let table = BigTable(pdf, font, font, Letter.PORTRAIT)
+        let table = BigTable(pdf, font, font, Letter.PORTRAIT).setWrapText(false)
         table.setNumberOfColumns(3)
         table.setColumnWidths(60, 80, 100)
         table.setTableData(["A", "B", "C"], rows)
@@ -558,7 +558,7 @@ import Testing
     }
 
     private func tooWide(_ pdf: PDF, _ font: Font, _ text: String) throws -> BigTable {
-        let table = BigTable(pdf, font, font, Letter.PORTRAIT)
+        let table = BigTable(pdf, font, font, Letter.PORTRAIT).setWrapText(false)
         table.setNumberOfColumns(1)
         table.setTableData(["Header"], [[text]])
         table.setLocation(0, 20)

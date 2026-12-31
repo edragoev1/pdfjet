@@ -553,7 +553,7 @@ class BigTableTest {
     void theColumnsCanBeGivenWidthsInPercent() throws Exception {
         PDF pdf = TestSupport.newPDF();
         Font font = new Font(pdf, CoreFont.HELVETICA);
-        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT);
+        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).setWrapText(false);
         table.setNumberOfColumns(3);
         table.setColumnWidthsInPercent(20f, 30f, 50f);
         List<String[]> rows = new ArrayList<String[]>();
@@ -593,7 +593,7 @@ class BigTableTest {
     void theColumnsCanBeGivenWidthsInPoints() throws Exception {
         PDF pdf = TestSupport.newPDF();
         Font font = new Font(pdf, CoreFont.HELVETICA);
-        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT);
+        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).setWrapText(false);
         table.setNumberOfColumns(3);
         table.setColumnWidths(60f, 80f, 100f);
         List<String[]> rows = new ArrayList<String[]>();
@@ -658,7 +658,7 @@ class BigTableTest {
     }
 
     private static BigTable tooWide(PDF pdf, Font font, String text) throws Exception {
-        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT);
+        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).setWrapText(false);
         table.setNumberOfColumns(1);
         List<String[]> rows = new ArrayList<String[]>();
         rows.add(new String[] {text});

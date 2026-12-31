@@ -251,10 +251,32 @@ func TestBigTableWrapReadsTheRowsThreeTimes(t *testing.T) {
 	pdf := testNewPDF()
 	font := testHelvetica(pdf)
 	table := NewBigTable(pdf, font, font, letter.Portrait()).SetNumberOfColumns(3).
-		SetTableRows(testBigTableHeader, source).SetWrapText(true)
+		SetTableRows(testBigTableHeader, source).SetColumnWidths(20, 20, 20)
 	testDrawBigTable(t, table)
 	if opened != 3 {
 		t.Errorf("opened %d times", opened)
+	}
+}
+
+// A field too long for its column wraps unless SetWrapText turns it off.
+func TestBigTableWrapsUnlessTurnedOff(t *testing.T) {
+	draw := func(set func(*BigTable)) string {
+		pdf := testNewPDF()
+		font := testHelvetica(pdf)
+		table := NewBigTable(pdf, font, font, letter.Portrait()).SetNumberOfColumns(1)
+		set(table)
+		table.SetTableRows([]string{"Notes"}, slices.Values([][]string{{strings.Repeat("word ", 80)}}))
+		if err := table.Complete(); err != nil {
+			t.Fatal(err)
+		}
+		return testContent(table.GetPages()[0])
+	}
+	unset := draw(func(*BigTable) {})
+	if unset != draw(func(table *BigTable) { table.SetWrapText(true) }) {
+		t.Error("the fields do not wrap unless it is set")
+	}
+	if unset == draw(func(table *BigTable) { table.SetWrapText(false) }) {
+		t.Error("the fields are not cut when wrapping is off")
 	}
 }
 

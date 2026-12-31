@@ -285,13 +285,36 @@ class BigTableWrapTest {
         PDF pdf = TestSupport.newPDF();
         Font font = TestSupport.helvetica(pdf);
         BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).setNumberOfColumns(3)
-                .setTableData(HEADER, source).setWrapText(true);
+                .setTableData(HEADER, source).setColumnWidths(20f, 20f, 20f);
         table.setLocation(10f, 10f);
         table.complete();
         assertEquals(3, opened[0]);
     }
 
     // Wrapping turned off again draws the table as if it was never on.
+    @Test
+    void theFieldsWrapUnlessTurnedOff() throws Exception {
+        String unset = drawLong(null);
+        assertEquals(unset, drawLong(true));
+        assertFalse(unset.equals(drawLong(false)));
+    }
+
+    // A field too long for its page, setWrapText called with wrap or, for
+    // null, not at all.
+    private static String drawLong(Boolean wrap) throws Exception {
+        PDF pdf = TestSupport.newPDF();
+        Font font = TestSupport.helvetica(pdf);
+        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).setNumberOfColumns(1);
+        if (wrap != null) {
+            table.setWrapText(wrap);
+        }
+        List<String[]> rows = new ArrayList<String[]>();
+        rows.add(new String[] {repeat("word ", 80)});
+        table.setTableData(new String[] {"Notes"}, rows);
+        table.complete();
+        return TestSupport.content(table.getPages().get(0));
+    }
+
     @Test
     void wrapTurnedOffAgainIsAsNeverOn() throws Exception {
         String text = repeat("word ", 80);

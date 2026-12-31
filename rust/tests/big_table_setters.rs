@@ -238,3 +238,27 @@ fn a_column_the_table_does_not_have_and_a_negative_width_are_refused() {
         );
     }
 }
+
+#[test]
+fn a_field_too_long_wraps_unless_turned_off_and_a_transparent_border_draws_no_lines() {
+    let long = |wrap: Option<bool>| {
+        table(|t| {
+            t.set_table_rows(vec!["Notes".into()], vec![vec!["word ".repeat(80)]]).set_column_widths(&[200.0]);
+            if let Some(wrap) = wrap {
+                t.set_wrap_text(wrap);
+            }
+        })
+        .unwrap()
+    };
+    let (unset, cut) = (long(None), long(Some(false)));
+    assert_eq!(unset, long(Some(true)));
+    // The header, the one line of the row and the footer; the whole of the
+    // text is the cell's description
+    assert_eq!(text_xs(&cut).len(), 3, "{cut}");
+    assert!(cut.contains("/TD <<") && text_xs(&unset).len() > 5, "{cut}");
+    let none = table(|t| {
+        t.set_border_color(pdfjet::page::TRANSPARENT);
+    })
+    .unwrap();
+    assert_eq!(line_count(&none), 0);
+}

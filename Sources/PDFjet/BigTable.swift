@@ -7,8 +7,8 @@
 import Foundation
 
 /// A table of plain rows of any length, a statement, a list or an export: every row
-/// has one style, and a field too wide for its column is cut short, or, with
-/// setWrapText, wraps onto more lines, the row as tall as its tallest field. For
+/// has one style, and a field too wide for its column wraps onto more lines, the row as
+/// tall as its tallest field, or, with setWrapText(false), is cut short. For
 /// drawables in cells, spanned cells or page totals, use Table. The rows are read row by row from a delimited text file
 /// or from a sequence. Each page is written as soon as it is full, so the memory stays
 /// flat however many rows there are. A PDF/UA document holds no more than that
@@ -75,7 +75,8 @@ public class BigTable {
     // With setWrapText: the fields wrap within their columns, textWidths the
     // width of the text of each column, headerLines the header's lines, and
     // firstRowOnPage whether no row is drawn yet on the page.
-    private var wrap = false
+    private var wrapText = true     // As setWrapText sets it
+    private var wrap = false        // A column is narrower than its widest field, so fields wrap
     private(set) var textWidths: [Float] = []
     private(set) var headerLines: [[String]] = []
     private(set) var headerCount: Int = 0        // The most lines of a header field
@@ -243,12 +244,12 @@ public class BigTable {
     /// fields, when the table fits its page; when it does not, the narrow columns keep theirs
     /// and the others share what is left equally. A row that does not fit what is left of a
     /// page starts the next; one taller than a whole page is cut at the lines that fit,
-    /// ending in " ...", its cell keeping the whole of its text. The rows are read once more
-    /// to count the pages, three times in all, and the memory stays flat. It is off unless
-    /// set, and the table is drawn as before.
+    /// ending in " ...", its cell keeping the whole of its text. The rows of a table with a
+    /// field too wide for its column are read once more to count the pages, three times in
+    /// all, and the memory stays flat. The fields wrap unless this is set to false.
     @discardableResult
     public func setWrapText(_ wrap: Bool) -> BigTable {
-        self.wrap = wrap
+        self.wrapText = wrap
         if !vertLines.isEmpty {
             setVertLines()
         }
@@ -942,6 +943,7 @@ public class BigTable {
             points = nil
             pdf.fail("The table has \(self.widths.count) columns, and \(count) widths: give one for each column.")
         }
+        self.wrap = wrapText
         if wrap {
             setWrapWidths()
             return
@@ -1068,7 +1070,9 @@ public class BigTable {
         if let error = readError {
             throw error
         }
-        drawTheVerticalLines()
+        if !startNewPage {      // Else the last row filled the page, whose lines are drawn
+            drawTheVerticalLines()
+        }
         drawFooter()
     }
 
@@ -1129,6 +1133,15 @@ public class BigTable {
                 vertLineX += textWidths[i] + 2 * padding
                 vertLines[i + 1] = vertLineX
             }
+        }
+        // When every field fits its column, the rows are drawn as they are,
+        // without a look at where they wrap
+        self.wrap = false
+        for i in 0..<n where widths[i] > textWidths[i] {
+            self.wrap = true
+        }
+        if !wrap {
+            return
         }
         (headerLines, headerCount) = wrapFields(headerFields, true)
     }

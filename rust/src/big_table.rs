@@ -250,7 +250,7 @@ pub struct BigTable<'a> {
     padding: f64,
     vertical_padding: f64,
     header_color: Option<Rgb>,
-    border_color: Rgb,
+    border_color: Option<Rgb>, // None for no lines
     start_new_page: bool,
     page_number: usize,
     first_row_on_page: bool,
@@ -280,6 +280,14 @@ pub struct BigTable<'a> {
     misuse: Option<String>,
     // The fields of the rows fit their columns on one line: not wrapped
     fields_fit: bool,
+    // false: a field too wide for its column is cut short, not wrapped
+    wrap_text: bool,
+    // Each field is drawn on one line: they all fit, or are cut to fit
+    one_line: bool,
+    // The columns narrower than their widest fields, whose fields are cut
+    cut_columns: Vec<bool>,
+    // The header's fields that were cut, whole
+    header_whole: Option<Vec<String>>,
     // Whether the next row is shaded
     shade_row: bool,
     on_page: Option<OnPage<'a>>,
@@ -335,7 +343,7 @@ impl<'a> BigTable<'a> {
             padding: 2.0,
             vertical_padding: 0.0,
             header_color: None,
-            border_color: color_to_rgb(0xb0b0b0),
+            border_color: Some(color_to_rgb(0xb0b0b0)),
             start_new_page: true,
             page_number: 0,
             first_row_on_page: false,
@@ -353,6 +361,10 @@ impl<'a> BigTable<'a> {
             border_width: BORDER_WIDTH,
             misuse: None,
             fields_fit: false,
+            wrap_text: true,
+            one_line: false,
+            cut_columns: Vec::new(),
+            header_whole: None,
             shade_row: true,
             on_page: None,
             footer: Some("Page {page} of {pages}".into()),
@@ -412,8 +424,10 @@ impl<'a> BigTable<'a> {
         self
     }
 
+    /// SetBorderColor: the color of the lines, 0xb0b0b0 unless set;
+    /// TRANSPARENT leaves them out
     pub fn set_border_color(&mut self, c: i64) -> &mut Self {
-        self.border_color = color_to_rgb(c);
+        self.border_color = (c != TRANSPARENT).then(|| color_to_rgb(c));
         self
     }
 
@@ -436,6 +450,16 @@ impl<'a> BigTable<'a> {
     /// CSV to PDF cuts them, so that each is drawn as it is, not wrapped
     pub fn set_fields_fit(&mut self) -> &mut Self {
         self.fields_fit = true;
+        self
+    }
+
+    /// SetWrapText: whether a field too wide for its column wraps onto more
+    /// lines, the row as tall as its tallest field, as it does unless this is
+    /// set to false: then it is cut short, ending in " ...", its cell keeping
+    /// the whole of its text, and a table wider than its page has the last of
+    /// its columns cut back to fit it
+    pub fn set_wrap_text(&mut self, wrap: bool) -> &mut Self {
+        self.wrap_text = wrap;
         self
     }
 
@@ -735,7 +759,9 @@ impl<'a> BigTable<'a> {
             header = "TH";
         }
         let lines = std::mem::take(&mut self.header_lines);
-        self.draw_wrapped_fields(pdf, &lines, self.header_count, None, self.f1, header, true);
+        let whole = self.header_whole.take();
+        self.draw_wrapped_fields(pdf, &lines, self.header_count, whole.as_deref(), self.f1, header, true);
+        self.header_whole = whole;
         self.header_lines = lines;
         let extra = self.header_extra(pdf.fonts());
         if extra > 0.0 {
@@ -806,11 +832,12 @@ impl<'a> BigTable<'a> {
 
     fn draw_the_vertical_lines<P: TablePages>(&mut self, pdf: &mut P) {
         let rows = std::mem::take(&mut self.row_lines);
+        let Some(border_color) = self.border_color else { return };
         let bottom = f(f(self.y_text - self.ascent(pdf.fonts(), self.f2)) - self.vertical_padding);
         let mut p = pdf.page(self.page);
         p.add_artifact_bmc();
         let original = p.pen_color();
-        p.set_pen_color_rgb(self.border_color);
+        p.set_pen_color_rgb(border_color);
         p.set_pen_width(self.border_width);
         let hw = f(self.border_width / 2.0);
         let last = self.vert_lines.len() - 1;
@@ -833,8 +860,13 @@ impl<'a> BigTable<'a> {
     /// width of the text of each column, and each vertical line where the
     /// columns before it end
     fn set_wrap_widths<R: AsRef<[S]>, S: AsRef<str>>(&mut self, fonts: &[Font], rows: &[R]) {
-        if self.column_widths.is_none() && self.percents.is_empty() {
-            self.set_widest_widths(fonts, rows);
+        // A field is measured before it is drawn, but for those of a program
+        // that says they fit and those of a JSON document
+        let given = self.column_widths.is_some() || !self.percents.is_empty();
+        let measured = !self.json && !self.fields_fit;
+        let widest = if !given || measured { self.widest_fields(fonts, rows) } else { Vec::new() };
+        if !given {
+            self.set_widest_widths(fonts, &widest);
         } else if let Some(widths) = &self.column_widths {
             let n = widths.len();
             self.text_widths = vec![0.0; n];
@@ -868,7 +900,13 @@ impl<'a> BigTable<'a> {
                 self.vert_lines[i + 1] = x;
             }
         }
-        let (lines, count) = self.wrap_fields(fonts, &self.header_fields, self.f1);
+        // When every field fits its column, the rows are drawn as they are,
+        // without a look at where they wrap
+        let narrow: Vec<bool> = widest.iter().zip(&self.text_widths).map(|(&w, &room)| w > room).collect();
+        self.one_line = measured && (!self.wrap_text || !narrow.contains(&true));
+        self.cut_columns = if self.one_line { narrow } else { Vec::new() };
+        let (mut lines, count) = self.wrap_fields(fonts, &self.header_fields, self.f1);
+        self.header_whole = self.cut_fields(fonts, &mut lines, self.f1);
         self.header_lines = lines;
         self.header_count = count;
     }
@@ -879,31 +917,23 @@ impl<'a> BigTable<'a> {
     /// narrower than an equal share of what is left keep their widths, from
     /// the narrowest, and the others share the rest equally (13 December
     /// 2026: the table had no columns, and drew none of its fields)
-    fn set_widest_widths<R: AsRef<[S]>, S: AsRef<str>>(&mut self, fonts: &[Font], rows: &[R]) {
-        let n = self.header_fields.len();
-        let mut widths = vec![0.0f64; n];
-        let mut text = Vec::new();
-        let mut widen = |fields: &[S], m: Measure, widths: &mut Vec<f64>| {
-            for (i, field) in fields.iter().take(n).enumerate() {
-                field_text_into(field.as_ref(), &mut text);
-                widths[i] = widths[i].max(width(fonts, m, &text));
-            }
-        };
-        let header: Vec<&str> = self.header_fields.iter().map(String::as_str).collect();
-        for (i, field) in header.iter().enumerate() {
-            widths[i] = width(fonts, self.measure_of(self.f1), &field_text(field));
-        }
-        let m2 = self.measure_of(self.f2);
-        for fields in rows {
-            let fields = fields.as_ref();
-            if fields.len() >= n {
-                widen(fields, m2, &mut widths);
-            }
-        }
-        let mut text_widths = widths.clone();
+    fn set_widest_widths(&mut self, fonts: &[Font], widths: &[f64]) {
+        let n = widths.len();
+        let mut text_widths = widths.to_vec();
         let room = f(f(f(self.page_size.0) - f(2.0 * self.x)) - f(n as f64 * f(2.0 * self.padding)));
-        let total = widths.iter().fold(0.0, |t, &w| f(t + w));
-        if total > room {
+        let mut total = widths.iter().fold(0.0, |t, &w| f(t + w));
+        if total > room && !self.wrap_text {
+            // Cut back from the last column, each to the mark at least
+            let mark = |font: FontId| fonts[font].string_width(fonts[font].size, &ELLIPSIS);
+            let least = mark(self.f1).max(mark(self.f2));
+            for w in text_widths.iter_mut().rev() {
+                let cut = f(total - room).min(f(*w - least).max(0.0));
+                if total > room && cut > 0.0 {
+                    *w = f(*w - cut);
+                    total = f(total - cut);
+                }
+            }
+        } else if total > room {
             // From the narrowest column, the columns as wide in their order
             let mut order: Vec<usize> = (0..n).collect();
             order.sort_by(|&a, &b| widths[a].total_cmp(&widths[b]));
@@ -931,6 +961,32 @@ impl<'a> BigTable<'a> {
         self.text_widths = text_widths;
     }
 
+    /// The width of the widest field of each column, the header's in its font
+    /// and the rows' in theirs
+    fn widest_fields<R: AsRef<[S]>, S: AsRef<str>>(&self, fonts: &[Font], rows: &[R]) -> Vec<f64> {
+        let n = self.header_fields.len();
+        let mut widths = vec![0.0f64; n];
+        let mut text = Vec::new();
+        let mut widen = |fields: &[S], m: Measure, widths: &mut Vec<f64>| {
+            for (i, field) in fields.iter().take(n).enumerate() {
+                field_text_into(field.as_ref(), &mut text);
+                widths[i] = widths[i].max(width(fonts, m, &text));
+            }
+        };
+        let header: Vec<&str> = self.header_fields.iter().map(String::as_str).collect();
+        for (i, field) in header.iter().enumerate() {
+            widths[i] = width(fonts, self.measure_of(self.f1), &field_text(field));
+        }
+        let m2 = self.measure_of(self.f2);
+        for fields in rows {
+            let fields = fields.as_ref();
+            if fields.len() >= n {
+                widen(fields, m2, &mut widths);
+            }
+        }
+        widths
+    }
+
     /// wrapFields: the lines of each field, wrapped to the width of its
     /// column in the font, and the most lines of any of them; the rows'
     /// fields one line each when they fit
@@ -949,7 +1005,7 @@ impl<'a> BigTable<'a> {
         lines: &mut Vec<Vec<Vec<u32>>>,
     ) -> usize {
         let n = self.text_widths.len();
-        if self.fields_fit && font == self.f2 {
+        if self.one_line || self.fields_fit && font == self.f2 {
             lines.resize_with(n, Vec::new);
             for (i, field) in lines.iter_mut().enumerate() {
                 field.truncate(1);
@@ -969,6 +1025,21 @@ impl<'a> BigTable<'a> {
             lines.push(l);
         }
         count
+    }
+
+    /// The fields of the columns that are cut, each to the width of its
+    /// column, ending in " ...": the whole of those that did not fit, or None
+    fn cut_fields(&self, fonts: &[Font], lines: &mut [Vec<Vec<u32>>], font: FontId) -> Option<Vec<String>> {
+        let m = self.measure_of(font);
+        let mut whole = None;
+        for i in (0..lines.len()).filter(|&i| self.cut_columns.get(i) == Some(&true)) {
+            let room = self.text_widths[i];
+            if width(fonts, m, &lines[i][0]) > room {
+                whole.get_or_insert_with(|| vec![String::new(); lines.len()])[i] = text_of(&lines[i][0]);
+                lines[i][0] = cut(&lines[i][0], fonts, m, room);
+            }
+        }
+        whole
     }
 
     fn first_row_y(&self, fonts: &[Font], top: f64) -> f64 {
@@ -993,6 +1064,7 @@ impl<'a> BigTable<'a> {
         let lh = f(self.ascent(pdf.fonts(), font) + self.descent(pdf.fonts(), font));
         let mut lines = std::mem::take(&mut self.field_lines);
         let wrapped = self.wrap_fields_into(pdf.fonts(), fields, font, &mut lines);
+        let mut whole = self.cut_fields(pdf.fonts(), &mut lines, font);
         let mut count = wrapped;
         let mut limit = f(pdf.height(self.page) - self.bottom_margin);
         if count > 1 && f(self.y_text + f((count - 1) as f64 * lh)) > limit && !self.first_row_on_page {
@@ -1000,7 +1072,6 @@ impl<'a> BigTable<'a> {
             self.new_page(pdf)?;
             limit = f(pdf.height(self.page) - self.bottom_margin);
         }
-        let mut whole: Option<Vec<String>> = None;
         if count > 1 && f(self.y_text + f((count - 1) as f64 * lh)) > limit {
             let most = most_lines(self.y_text, limit, lh);
             if most < count {

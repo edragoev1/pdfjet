@@ -16,8 +16,8 @@ import java.util.*;
 /**
  * Use this class for a table of plain rows of any length, a statement, a list
  * or an export: every row has one style, and a field too wide for its column
- * is cut short, or, with setWrapText, wraps onto more lines, the row as tall
- * as its tallest field. For drawables in cells, spanned cells or page totals,
+ * wraps onto more lines, the row as tall as its tallest field, or, with
+ * setWrapText(false), is cut short. For drawables in cells, spanned cells or page totals,
  * use Table. The rows are read from a
  * delimited text file, or from an Iterable, one at a time, and each page is
  * written as soon as it is full, so the memory stays flat however many rows
@@ -86,7 +86,8 @@ public class BigTable {
     // With setWrapText: the fields wrap within their columns, textWidths the
     // width of the text of each column, headerLines the header's lines, and
     // firstRowOnPage whether no row is drawn yet on the page.
-    private boolean wrap;
+    private boolean wrapText = true;        // As setWrapText sets it
+    private boolean wrap;                   // A column is narrower than its widest field, so fields wrap
     private float[] textWidths;
     private String[][] headerLines;
     private int headerCount;        // The most lines of a header field
@@ -203,8 +204,9 @@ public class BigTable {
     /**
      * Gives the columns, in the order setColumns draws them, their widths in
      * points, as Table's cells have them, the padding of each side in them;
-     * the table is as wide as their sum. A field wider than its column is cut
-     * to fit it, its text ending in " ...", or wraps in it with setWrapText.
+     * the table is as wide as their sum. A field wider than its column wraps
+     * in it, or is cut to fit it, its text ending in " ...", with
+     * setWrapText(false).
      * It takes the place of setColumnWidthsInPercent, as that takes the place
      * of it. Call it after setColumns or setNumberOfColumns: widths that are
      * not one for each column, or one that is negative or not a number, are
@@ -276,15 +278,15 @@ public class BigTable {
      * and the others share what is left equally. A row that does not fit what
      * is left of a page starts the next; one taller than a whole page is cut
      * at the lines that fit, ending in " ...", its cell keeping the whole of
-     * its text. The rows are read once more to count the pages, three times
-     * in all, and the memory stays flat. It is off unless set, and the table
-     * is drawn as before.
+     * its text. The rows of a table with a field too wide for its column are
+     * read once more to count the pages, three times in all, and the memory
+     * stays flat. The fields wrap unless this is set to false.
      *
-     * @param wrap true for the fields to wrap.
+     * @param wrap true for the fields to wrap, false for them to be cut short.
      * @return this BigTable object.
      */
     public BigTable setWrapText(boolean wrap) {
-        this.wrap = wrap;
+        this.wrapText = wrap;
         if (this.vertLines != null) {
             setVertLines();
         }
@@ -1074,6 +1076,7 @@ public class BigTable {
             pdf.fail(new IllegalArgumentException("The table has " + this.widths.length + " columns, and "
                     + count + " widths: give one for each column."));
         }
+        this.wrap = wrapText;
         if (wrap) {
             setWrapWidths();
             return;
@@ -1247,7 +1250,9 @@ public class BigTable {
         } finally {
             close(iterator);
         }
-        drawTheVerticalLines();
+        if (!startNewPage) {    // Else the last row filled the page, whose lines are drawn
+            drawTheVerticalLines();
+        }
         drawFooter();
     }
 
@@ -1312,6 +1317,15 @@ public class BigTable {
                 vertLineX += this.textWidths[i] + 2*this.padding;
                 this.vertLines[i + 1] = vertLineX;
             }
+        }
+        // When every field fits its column, the rows are drawn as they are,
+        // without a look at where they wrap
+        this.wrap = false;
+        for (int i = 0; i < n; i++) {
+            this.wrap |= this.widths[i] > this.textWidths[i];
+        }
+        if (!wrap) {
+            return;
         }
         this.headerLines = wrapFields(headerFields, true);
         this.headerCount = mostLines(headerLines);

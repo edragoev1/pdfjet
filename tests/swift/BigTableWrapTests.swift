@@ -230,10 +230,28 @@ import Testing
         let pdf = TestSupport.newPDF()
         let font = TestSupport.helvetica(pdf)
         let table = BigTable(pdf, font, font, Letter.PORTRAIT).setNumberOfColumns(3)
-                .setTableData(header, source).setWrapText(true)
+                .setTableData(header, source).setColumnWidths(20, 20, 20)
         table.setLocation(10, 10)
         try table.complete()
         #expect(counter.opened == 3)
+    }
+
+    // A field too long for its column wraps unless setWrapText turns it off.
+    @Test func theFieldsWrapUnlessTurnedOff() throws {
+        func draw(_ wrap: Bool?) throws -> String {
+            let pdf = TestSupport.newPDF()
+            let font = TestSupport.helvetica(pdf)
+            let table = BigTable(pdf, font, font, Letter.PORTRAIT).setNumberOfColumns(1)
+            if let wrap = wrap {
+                table.setWrapText(wrap)
+            }
+            table.setTableData(["Notes"], [[String(repeating: "word ", count: 80)]])
+            try table.complete()
+            return TestSupport.content(table.getPages()[0])
+        }
+        let unset = try draw(nil)
+        #expect(try unset == draw(true), "the fields do not wrap unless it is set")
+        #expect(try unset != draw(false), "the fields are not cut when wrapping is off")
     }
 
     // Wrapping turned off again draws the table as it was never on.

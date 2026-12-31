@@ -63,7 +63,7 @@ func Example24(fileName string, pdfUA bool) {
 
 func main() {
 	// The 10-page sample, or the file given as the first argument: the full
-	// Electric Vehicle Population Data, 124,716 rows, makes 2,546 pages and
+	// Electric Vehicle Population Data, 124,716 rows, makes 3,138 pages and
 	// is used for performance testing.
 	fileName := "resources/data/Electric_Vehicle_Population_10_Pages.csv"
 	if len(os.Args) > 1 {

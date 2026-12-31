@@ -547,7 +547,10 @@ export declare class BigTable {
     setHeaderColor(color: ColorValue): this;
     /** The color of every other row, the header the first on each page: 0xf0f0f0 unless set; null for none */
     setShadingColor(color: ColorValue | null): this;
-    setBorderColor(color: ColorValue): this;
+    /** Whether a field too long for its column wraps, as unless set, or is cut short, ending in " ..." */
+    setWrapText(on: boolean): this;
+    /** The color of the lines: 0xb0b0b0 unless set; null for none */
+    setBorderColor(color: ColorValue | null): this;
     setBorderWidth(width: number): this;
     setVerticalLines(on: boolean): this;
     setTopLine(on: boolean): this;

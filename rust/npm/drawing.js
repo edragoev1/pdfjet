@@ -1562,6 +1562,12 @@ export class BigTable {
         this.#o.shadingColor = color;
         return this;
     }
+    /** Whether a field too long for its column wraps, as unless set, or is cut short, ending in " ..." */
+    setWrapText(on) {
+        this.#o.wrapText = on;
+        return this;
+    }
+    /** The color of the lines: 0xb0b0b0 unless set; null for none */
     setBorderColor(color) {
         this.#o.borderColor = color;
         return this;

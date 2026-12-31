@@ -31,9 +31,9 @@ import (
 )
 
 // BigTable is a table of plain rows of any length, a statement, a list or an
-// export: every row has one style, and a field too wide for its column is cut
-// short, or, with SetWrapText, wraps onto more lines, the row as tall as its
-// tallest field. For drawables in cells, spanned cells or page totals, use
+// export: every row has one style, and a field too wide for its column wraps
+// onto more lines, the row as tall as its tallest field, or, with
+// SetWrapText(false), is cut short. For drawables in cells, spanned cells or page totals, use
 // Table. The rows are read row by row from a delimited text
 // file or from an iterator. Each page is written as soon as it
 // is full, so the memory stays flat however many rows there are. A PDF/UA
@@ -104,7 +104,8 @@ type BigTable struct {
 	// With SetWrapText: the fields wrap within their columns, textWidths the
 	// width of the text of each column, headerLines the header's lines, and
 	// firstRowOnPage whether no row is drawn yet on the page.
-	wrap           bool
+	noWrapText     bool // As SetWrapText sets it
+	wrap           bool // A column is narrower than its widest field, so fields wrap
 	textWidths     []float32
 	headerLines    [][]string
 	headerCount    int // The most lines of a header field
@@ -271,10 +272,11 @@ func (bt *BigTable) SetTextAlignment(column int, alignment alignment.Alignment) 
 // others share what is left equally. A row that does not fit what is left of
 // a page starts the next; one taller than a whole page is cut at the lines
 // that fit, ending in " ...", its cell keeping the whole of its text. The rows
-// are read once more to count the pages, three times in all, and the memory
-// stays flat. It is off unless set, and the table is drawn as before.
+// of a table with a field too wide for its column are read once more to count
+// the pages, three times in all, and the memory stays flat. The fields wrap
+// unless this is set to false.
 func (bt *BigTable) SetWrapText(wrap bool) *BigTable {
-	bt.wrap = wrap
+	bt.noWrapText = !wrap
 	if bt.vertLines != nil {
 		bt.setVertLines()
 	}
@@ -985,6 +987,7 @@ func (bt *BigTable) setVertLines() {
 			strconv.Itoa(len(bt.points)) + " widths: give one for each column.")
 		bt.points = nil
 	}
+	bt.wrap = !bt.noWrapText
 	if bt.wrap {
 		bt.setWrapWidths()
 		return
@@ -1147,7 +1150,9 @@ func (bt *BigTable) Complete() error {
 		return bt.readErr
 	}
 
-	bt.drawTheVerticalLines()
+	if !bt.startNewPage { // Else the last row filled the page, whose lines are drawn
+		bt.drawTheVerticalLines()
+	}
 	bt.drawFooter()
 	return nil
 }
@@ -1207,6 +1212,15 @@ func (bt *BigTable) setWrapWidths() {
 			vertLineX += bt.textWidths[i] + float32(2*bt.padding)
 			bt.vertLines[i+1] = vertLineX
 		}
+	}
+	// When every field fits its column, the rows are drawn as they are,
+	// without a look at where they wrap
+	bt.wrap = false
+	for i, width := range bt.widths {
+		bt.wrap = bt.wrap || width > bt.textWidths[i]
+	}
+	if !bt.wrap {
+		return
 	}
 	bt.headerLines, bt.headerCount = bt.wrapFields(bt.headerFields, true)
 }

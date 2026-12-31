@@ -43,7 +43,7 @@ public class Example_24 {
 }   // End of Example_24.swift
 
 // The 10-page sample, or the file given as the first argument: the full
-// Electric Vehicle Population Data, 124,716 rows, makes 2,546 pages and is
+// Electric Vehicle Population Data, 124,716 rows, makes 3,138 pages and is
 // used for performance testing.
 let fileName = (CommandLine.arguments.count > 1) ?
         CommandLine.arguments[1] : "resources/data/Electric_Vehicle_Population_10_Pages.csv"

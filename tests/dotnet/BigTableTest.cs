@@ -502,7 +502,7 @@ public sealed class BigTableTest : IDisposable {
         // are not one for each column, or a negative one, are refused.
         PDF pdf = TestSupport.NewPDF();
         Font font = new Font(pdf, CoreFont.HELVETICA);
-        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT);
+        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).SetWrapText(false);
         table.SetNumberOfColumns(3);
         table.SetColumnWidthsInPercent(20f, 30f, 50f);
         List<string[]> rows = new List<string[]>();
@@ -542,7 +542,7 @@ public sealed class BigTableTest : IDisposable {
         // the place of it.
         PDF pdf = TestSupport.NewPDF();
         Font font = new Font(pdf, CoreFont.HELVETICA);
-        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT);
+        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).SetWrapText(false);
         table.SetNumberOfColumns(3);
         table.SetColumnWidths(60f, 80f, 100f);
         List<string[]> rows = new List<string[]>();
@@ -605,7 +605,7 @@ public sealed class BigTableTest : IDisposable {
     }
 
     private static BigTable TooWide(PDF pdf, Font font, string text) {
-        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT);
+        BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).SetWrapText(false);
         table.SetNumberOfColumns(1);
         List<string[]> rows = new List<string[]>();
         rows.Add(new string[] {text});

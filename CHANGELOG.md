@@ -17,6 +17,14 @@ This is the first entry in this file; earlier releases were not tracked here.
   header, when most of its values are numbers, and to the left otherwise; empty
   fields do not count. The first row alone decided before, so a column of prices
   that began with "N/A" was on the left. `setTextAlignment` sets a column's own.
+- **BigTable wraps a field too long for its column**, in the five ports.
+  Behavior change: it was cut short, ending in " ...", unless `setWrapText`
+  was called; now `setWrapText(false)` cuts it. A table whose fields all fit
+  their columns is drawn as before. Rust and JavaScript, which always wrapped,
+  have `set_wrap_text` and `setWrapText`; and a border color of `TRANSPARENT`,
+  `null` in JavaScript, leaves the lines out, as in the other ports.
+- Fixed, in the four ports: the vertical lines of a BigTable's last page were
+  drawn twice when the last row filled it.
 - **Rust and JavaScript: BigTable is drawn as in the other four ports.** The
   tables of a JSON document are drawn as before. Behavior change: every other
   row is shaded, starting with the header, unless `set_shading_color` is given

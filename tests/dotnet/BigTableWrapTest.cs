@@ -207,10 +207,28 @@ public sealed class BigTableWrapTest {
         PDF pdf = TestSupport.NewPDF();
         Font font = TestSupport.Helvetica(pdf);
         BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).SetNumberOfColumns(3)
-                .SetTableData(BigTableTest.Header, Source()).SetWrapText(true);
+                .SetTableData(BigTableTest.Header, Source()).SetColumnWidths(20f, 20f, 20f);
         table.SetLocation(10f, 10f);
         table.Complete();
         Assert.Equal(3, opened);
+    }
+
+    [Fact]
+    public void TheFieldsWrapUnlessTurnedOff() {
+        string Draw(bool? wrap) {
+            PDF pdf = TestSupport.NewPDF();
+            Font font = TestSupport.Helvetica(pdf);
+            BigTable table = new BigTable(pdf, font, font, Letter.PORTRAIT).SetNumberOfColumns(1);
+            if (wrap.HasValue) {
+                table.SetWrapText(wrap.Value);
+            }
+            table.SetTableData(new string[] {"Notes"}, new List<string[]> { new string[] {Repeat("word ", 80)} });
+            table.Complete();
+            return TestSupport.Content(table.GetPages()[0]);
+        }
+        string unset = Draw(null);
+        Assert.Equal(unset, Draw(true));
+        Assert.NotEqual(unset, Draw(false));
     }
 
     [Fact]
