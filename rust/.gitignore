@@ -5,3 +5,5 @@
 /npm/*.tgz
 /npm/node_modules
 /npm/package-lock.json
+# The PDFs of the JSON examples are kept, which ../.gitignore leaves out
+!/json-examples/*.pdf

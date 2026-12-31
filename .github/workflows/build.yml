@@ -322,6 +322,30 @@ jobs:
                   javac -encoding utf-8 -Xlint -Xlint:-options -Werror \
                       -cp out/production examples/Example_*.java -d out/examples
 
+    # The Rust port, rust/: test-rust.sh, its formatting, lints and tests, then
+    # the WebAssembly of @pdfjet/core, built by npm/build.sh as a release is.
+    # The build makes npm/THIRD-PARTY-NOTICES.txt again from the crates built
+    # in; the job fails if it is not the file in the repository, so that a
+    # crate added or updated is not shipped without its license. The Rust is
+    # the one of rust/rust-toolchain.toml, which rustup installs.
+    rust:
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - name: Rust of rust-toolchain.toml, with rustfmt and clippy
+              working-directory: rust
+              run: rustup toolchain install --no-self-update && rustup component add rustfmt clippy
+
+            - name: Formatting, lints and tests
+              run: ./test-rust.sh
+
+            - name: The WebAssembly of @pdfjet/core
+              run: rust/npm/build.sh
+
+            - name: The third-party notices are those of the crates built in
+              run: git diff --exit-code rust/npm/THIRD-PARTY-NOTICES.txt
+
     # Checks the PDFs of all four ports with .github/scripts/check-example-pdfs.py,
     # what the tags of the tagged ones stand for with check-pdfua-tags.py, and
     # their structure, with the encrypted ones, with check-qpdf.sh.

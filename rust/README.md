@@ -12,8 +12,8 @@ This is the source of two packages:
   WebAssembly, for Node, Bun, Deno, Cloudflare Workers and browsers. Its
   README, with the whole JSON of a document, is [npm/README.md](npm/README.md).
 
-PDFjet has made PDFs since 2001, in Java, C#, Go and Swift. This is its
-engine in Rust, with an API of its own: a document is JSON.
+PDFjet has made PDFs since 2001, in [Java, C#, Go and
+Swift](https://github.com/edragoev1/pdfjet). This is its engine in Rust, with an API of its own: a document is JSON.
 
 ## Rust
 

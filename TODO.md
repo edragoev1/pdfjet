@@ -1,7 +1,7 @@
 # PDFjet — the plan
 
-The library work that is open, in the four ports (Java, C#, Go and Swift),
-and the checks that hold before each release. What each release brought is in
+The library work that is open, in the four ports (Java, C#, Go and Swift)
+and in Rust (rust/), and the checks that hold before each release. What each release brought is in
 CHANGELOG.md; the work that is done is in the history of this file.
 
 The library takes fixes and what belongs to writing a correct, compact PDF;
@@ -42,14 +42,16 @@ their tests.
 ## Parity: the five ports
 
 The aim is the same features in all five: Java, C#, Go and Swift, which are
-in step, and Rust (pdfjet-rust, also PDFjet.wasm and @pdfjet/core), which
+in step, and Rust (rust/, also PDFjet.wasm and @pdfjet/core), which
 was the smaller one. Go leads; a feature is done when every column has it,
 or the row says why one does not. Rust's API is its own (JSON first, a
 builder, and drawing classes), so a row is about what the PDF can have, not
 about the same class names. ✓ has it, — does not.
 
 Checked 22 December 2026, against pdfjet main (9.2.10) and pdfjet-rust main
-(1.0.13).
+(1.0.13). The Rust port moved into this repository on 31 December 2026: the
+work is done in rust/, and .packaging/package-rust.sh copies each release to
+pdfjet-rust.
 
 | Feature | Java | C# | Go | Swift | Rust |
 |---|---|---|---|---|---|

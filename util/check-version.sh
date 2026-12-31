@@ -3,7 +3,8 @@
 # and that CHANGELOG.md gives it a date: the producer strings of the four
 # ports, Example_37's Data Matrix text in its four versions, and the tests of
 # the producer string. Prints the version, as v9.1.1 (its tag), or the places
-# that differ and fails. The producer is "PDFjet 9.2.3" since 9.2.3, without the
+# that differ and fails; and the Rust port's crate, npm package and lock
+# files, in rust/. The producer is "PDFjet 9.2.3" since 9.2.3, without the
 # v of before ("PDFjet v9.2.1"), which --at an older tag still reads (the
 # owner, 7 December 2026). The package scripts run it, as the version was read from one file
 # of each and nothing saw a port left behind (review of 17 October 2026).
@@ -130,6 +131,24 @@ for file in tests/java/com/pdfjet/ReviewWriterTest.java tests/dotnet/ReviewWrite
         src/review_writer_test.go tests/swift/ReviewWriterTests.swift; do
     expect "$file" "$PRODUCER"
 done
+# The Rust port, in rust/ since 31 December 2026: a commit before has none
+if content rust/Cargo.toml > /dev/null 2>&1; then
+    expect rust/src/pdf.rs "\"$PRODUCER\""
+    expect rust/npm/package.json "\"version\": \"$NUMBER\""
+    # The version of a Cargo.toml is a line of its own; in a Cargo.lock it is
+    # the line after the crate's name
+    if ! content rust/Cargo.toml | grep -qxF "version = \"$NUMBER\""; then
+        echo "rust/Cargo.toml does not give the version $NUMBER" >&2
+        failed=1
+    fi
+    for file in rust/Cargo.lock rust/fuzz/Cargo.lock; do
+        if ! content "$file" | grep -A1 '^name = "pdfjet"$' | grep -qxF "version = \"$NUMBER\""; then
+            echo "$file does not give pdfjet the version $NUMBER" >&2
+            failed=1
+        fi
+    done
+fi
+
 # An even number is the customer builds between two releases (TODO.md, "The
 # numbers"): its CHANGELOG heading says so, and README.md's install lines
 # keep naming the last release, which is what the public installs

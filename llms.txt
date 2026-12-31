@@ -11,6 +11,9 @@ Each guide below is for AI coding assistants: how to install PDFjet in that lang
 - [Go](https://github.com/edragoev1/pdfjet/blob/main/llms-go.txt): `github.com/edragoev1/pdfjet/v9`
 - [Swift](https://github.com/edragoev1/pdfjet/blob/main/llms-swift.txt): Swift Package Manager, macOS, iOS and Linux
 
+- [Rust](https://github.com/edragoev1/pdfjet/blob/main/rust/llms.txt): the crate `pdfjet`, from github.com/edragoev1/pdfjet-rust; its API is its own, a document as JSON
+- [JavaScript and TypeScript](https://github.com/edragoev1/pdfjet/blob/main/rust/npm/llms.txt): npm `@pdfjet/core`, for Node, Workers and browsers; the same JSON
+
 ## More
 
 - [README](https://github.com/edragoev1/pdfjet/blob/main/README.md): every port, its install, the fonts, and how the ports differ

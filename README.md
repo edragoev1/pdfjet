@@ -503,6 +503,24 @@ It writes one booklet for each port and one with the code of the four ports,
 programs in `booklet/snippets`. `booklet/check-snippets.sh` builds and runs the
 snippets in the four ports and checks that they write the same PDFs.
 
+## PDFjet for Rust and JavaScript
+
+[rust/](rust/README.md) is PDFjet in Rust: the crate `pdfjet`, and the npm
+package [`@pdfjet/core`](https://www.npmjs.com/package/@pdfjet/core), the same
+engine compiled to WebAssembly, for Node, Bun, Deno, Cloudflare Workers and
+browsers. Its version is PDFjet's. Its API is its own: a document is JSON, or
+is built a step at a time, or drawn with classes such as `TextLine` and
+`Table`. It does not have every feature of the four ports yet; [TODO.md](TODO.md)
+has the table. A Rust program takes it from
+[pdfjet-rust](https://github.com/edragoev1/pdfjet-rust), a copy of each
+release, small to clone:
+
+```toml
+pdfjet = { git = "https://github.com/edragoev1/pdfjet-rust", tag = "v9.3.3" }
+```
+
+`./test-rust.sh` checks it, and `rust/npm/build.sh` builds the WebAssembly.
+
 ## Builds
 
 The `Build` GitHub Actions workflow runs `build-java.sh`, `build-dotnet.sh`,
@@ -510,8 +528,8 @@ The `Build` GitHub Actions workflow runs `build-java.sh`, `build-dotnet.sh`,
 requests, one job per port. A job fails if the library or an example does not
 compile or compiles with a warning, `go vet` reports a problem in the Go port,
 an example exits with an error, an example does not create its PDF file, or a
-unit test fails. A
-second job then checks the PDFs with `.github/scripts/check-example-pdfs.py`:
+unit test fails. The job `rust` does the same for the Rust port, with
+`test-rust.sh` and `rust/npm/build.sh`. Another job then checks the PDFs with `.github/scripts/check-example-pdfs.py`:
 each example must render the same, with its text in the same fonts, sizes,
 colors and positions and the same drawing instructions on every page, in the
 C#, Go and Swift ports as in Java, and
