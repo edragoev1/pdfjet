@@ -40,6 +40,8 @@ internal sealed class WebPLossy {
     private readonly int[] segmentChances = {255, 255, 255};
 
     private bool simpleFilter;
+    private readonly int width;     // Of the image, in pixels
+    private readonly int height;
     private int filterLevel;
     private int sharpness;
     private bool filterDeltas;
@@ -181,6 +183,8 @@ internal sealed class WebPLossy {
 
     // Decodes the image into its planes.
     internal WebPLossy(byte[] buf, int at, int end, int width, int height) {
+        this.width = width;
+        this.height = height;
         columns = (width + 15) >> 4;
         rows = (height + 15) >> 4;
         ReadHeader(buf, at, end);
@@ -803,16 +807,14 @@ internal sealed class WebPLossy {
         int level = filterLevel;
         if (segmented) {
             level = segmentLevel[segment] + (segmentAbsolute ? 0 : level);
-            level = Math.Min(63, Math.Max(0, level));
         }
         if (filterDeltas) {
             level += intraDelta;
             if (mode == BLOCKS_4) {
                 level += blocks4Delta;
             }
-            level = Math.Min(63, Math.Max(0, level));
         }
-        filterLevels[macroblock] = level;
+        filterLevels[macroblock] = Math.Min(63, Math.Max(0, level));
         filterInner[macroblock] = coded || mode == BLOCKS_4;
     }
 
@@ -974,34 +976,29 @@ internal sealed class WebPLossy {
         }
     }
 
-    // Returns the red, green and blue of the pixels. The chroma, a pixel for two by two
-    // of the luma, is weighed by its distance: 9 parts of the nearest, 3 of each of the
-    // two beside it and 1 of the one across.
-    internal byte[] Colors(int width, int height) {
-        byte[] rgb = new byte[3*width*height];
+    // Writes the red, green and blue of the pixels of a row, from the index on. The
+    // chroma, a pixel for two by two of the luma, is weighed by its distance: 9 parts of
+    // the nearest, 3 of each of the two beside it and 1 of the one across.
+    internal void Colors(int y, byte[] rgb, int j) {
         int lastX = (width + 1)/2 - 1;
         int lastY = (height + 1)/2 - 1;
-        int j = 0;
-        for (int y = 0; y < height; y++) {
-            int luma = (y + 1)*yStride + 1;
-            int near = y/2;
-            int far = ((y & 1) == 1) ? Math.Min(lastY, near + 1) : Math.Max(0, near - 1);
-            near = (near + 1)*uvStride + 1;
-            far = (far + 1)*uvStride + 1;
-            for (int x = 0; x < width; x++) {
-                int a = x/2;
-                int b = ((x & 1) == 1) ? Math.Min(lastX, a + 1) : Math.Max(0, a - 1);
-                int u = Chroma(uPlane, near, far, a, b);
-                int v = Chroma(vPlane, near, far, a, b);
-                // ITU-R BT.601, whose luma is 16 to 235, in parts of 65,536
-                int c = 76309*((yPlane[luma + x] & 0xFF) - 16) + 32768;
-                rgb[j] = (byte) WebPImage.Clamp((c + 104597*v) >> 16);
-                rgb[j + 1] = (byte) WebPImage.Clamp((c - 25675*u - 53279*v) >> 16);
-                rgb[j + 2] = (byte) WebPImage.Clamp((c + 132201*u) >> 16);
-                j += 3;
-            }
+        int luma = (y + 1)*yStride + 1;
+        int near = y/2;
+        int far = ((y & 1) == 1) ? Math.Min(lastY, near + 1) : Math.Max(0, near - 1);
+        near = (near + 1)*uvStride + 1;
+        far = (far + 1)*uvStride + 1;
+        for (int x = 0; x < width; x++) {
+            int a = x/2;
+            int b = ((x & 1) == 1) ? Math.Min(lastX, a + 1) : Math.Max(0, a - 1);
+            int u = Chroma(uPlane, near, far, a, b);
+            int v = Chroma(vPlane, near, far, a, b);
+            // ITU-R BT.601, whose luma is 16 to 235, in parts of 65,536
+            int c = 76309*((yPlane[luma + x] & 0xFF) - 16) + 32768;
+            rgb[j] = (byte) WebPImage.Clamp((c + 104597*v) >> 16);
+            rgb[j + 1] = (byte) WebPImage.Clamp((c - 25675*u - 53279*v) >> 16);
+            rgb[j + 2] = (byte) WebPImage.Clamp((c + 132201*u) >> 16);
+            j += 3;
         }
-        return rgb;
     }
 
     private static int Chroma(byte[] plane, int near, int far, int a, int b) {

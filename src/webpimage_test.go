@@ -67,7 +67,7 @@ func TestWebPPixels(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(expected)), "\n")
-	if len(lines) != 21 {
+	if len(lines) != 28 {
 		t.Errorf("%d files", len(lines))
 	}
 	for _, line := range lines {
@@ -111,7 +111,7 @@ func TestWebPDamagedIsReadOrRefused(t *testing.T) {
 			for _, change := range []byte{0xFF, 0x10, 0x01} {
 				damaged := bytes.Clone(data)
 				damaged[i] ^= change
-				// One made large is not decoded, as that of a few bytes can be of 256 MB
+				// One made large is not decoded, as that of a few bytes can be of 50 million pixels
 				size, err := ReadImageSize(bytes.NewReader(damaged))
 				if err != nil || size.GetPixelWidth()*size.GetPixelHeight() < 1<<20 {
 					testWebPLine(t, name, damaged)
@@ -153,7 +153,7 @@ func TestWebPDamagedAtRandomIsReadAsInTheOtherPorts(t *testing.T) {
 			sum = sum*31 + uint32(ch)
 		}
 	}
-	if sum != 1265607542 {
+	if sum != 451930813 {
 		t.Errorf("the sum is %d", sum)
 	}
 }
@@ -181,7 +181,8 @@ func TestWebPRefused(t *testing.T) {
 		data    []byte
 		message string
 	}{
-		{canvas(16384, 16384), "The WebP image is larger than 268435456 bytes."},
+		{canvas(16384, 16384), "The WebP image is larger than 50331648 pixels."},
+		{canvas(8193, 6144), "The WebP image is larger than 50331648 pixels."},
 		{canvas(38, 21), "The WebP image is not of the size of its header."},
 		{append(testWebP(t, "lossless-two")[:12], "ABCD\x04\x00\x00\x00abcd"...),
 			"The WebP file does not start with its image."},
@@ -193,8 +194,58 @@ func TestWebPRefused(t *testing.T) {
 		}
 	}
 	if _, err := ReadImageSize(bytes.NewReader(canvas(16384, 16384))); err == nil ||
-		err.Error() != "The WebP image is larger than 268435456 bytes." {
+		err.Error() != "The WebP image is larger than 50331648 pixels." {
 		t.Errorf("the size: %v", err)
+	}
+}
+
+// The largest images, each a file of less than 100 bytes: every code has one
+// symbol, which takes no bits, and the transforms are undone all the same.
+func TestWebPOfAFewBytesTakesLessThan256MB(t *testing.T) {
+	const predictor, color, green, table = 0, 1, 2, 3
+	for _, transforms := range [][]int{{}, {predictor, color, green}, {table, predictor, color, green}} {
+		var bits []byte
+		put := func(value, n int) {
+			for ; n > 0; n-- {
+				bits = append(bits, byte(value&1))
+				value >>= 1
+			}
+		}
+		codes := func() { // Of one symbol, 0
+			for i := 0; i < 5; i++ {
+				put(1, 4)
+			}
+		}
+		put(8192-1, 14)
+		put(6144-1, 14)
+		put(0, 4)
+		for _, kind := range transforms {
+			put(1, 1)
+			put(kind, 2)
+			switch kind {
+			case predictor, color:
+				put(0, 3)
+			case table:
+				put(2-1, 8)
+			}
+			if kind != green {
+				put(0, 1)
+				codes()
+			}
+		}
+		put(0, 3)
+		codes()
+		data := make([]byte, (len(bits)+7)/8)
+		for i, bit := range bits {
+			data[i/8] |= bit << (i % 8)
+		}
+		length := binary.LittleEndian.AppendUint32(nil, uint32(1+len(data)))
+		data = append(append([]byte("RIFF\xFF\xFF\x00\x00WEBPVP8L"), length...), append([]byte{0x2F}, data...)...)
+		fuzzRun(t, len(data), func() {
+			if webp := newWebPImage(data); webp.w != 8192 || webp.h != 6144 {
+				t.Errorf("%d by %d", webp.w, webp.h)
+			}
+		})
 	}
 }
 
@@ -211,8 +262,8 @@ func TestWebPInAnSVG(t *testing.T) {
 //
 //	go test ./src -run '^$' -fuzz '^FuzzWebPImage$' -fuzztime 5m -fuzzminimizetime 5s
 //
-// A small file can be of an image of 256 MB, as that of a PNG can, so the
-// large ones are left out.
+// An image of a few bytes can be of 50 million pixels, which take a second, so
+// the large ones are left out: TestWebPOfAFewBytesTakesLessThan256MB reads some.
 func FuzzWebPImage(f *testing.F) {
 	for _, name := range append([]string{"lossy-simple-filter", "lossy-partitions", "lossless-alpha",
 		"lossless-many", "lossy-alpha-best", "lossy-alpha-raw"}, testSmallWebPs...) {
@@ -225,7 +276,14 @@ func FuzzWebPImage(f *testing.F) {
 		}
 		fuzzRun(t, len(data), func() {
 			pdf := NewPDF(bufio.NewWriter(io.Discard))
-			NewImage(pdf, bytes.NewReader(data)).DrawOn(NewPage(pdf, letter.Portrait()))
+			image := NewImage(pdf, bytes.NewReader(data))
+			if err != nil || image.GetWidth() != float32(size.GetPixelWidth()) ||
+				image.GetHeight() != float32(size.GetPixelHeight()) {
+				t.Fatalf("the size is read otherwise: %v", err)
+			}
+			objects := make([]*PDFobj, 0)
+			NewImageForObjects(&objects, bytes.NewReader(data))
+			image.DrawOn(NewPage(pdf, letter.Portrait()))
 			if err := pdf.Complete(); err != nil {
 				t.Fatal(err)
 			}

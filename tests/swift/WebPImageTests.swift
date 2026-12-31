@@ -13,7 +13,7 @@ import Testing
 /// of its colors and of its alpha, or - for an opaque one.
 @Suite struct WebPImageTests {
     private static let end = "Unexpected end of the WebP stream."
-    private static let tooLarge = "The WebP image is larger than 268435456 bytes."
+    private static let tooLarge = "The WebP image is larger than 50331648 pixels."
 
     // The small files, of which every start and every change of a byte is read
     private static let small = [
@@ -44,7 +44,7 @@ import Testing
     @Test func thePixelsAreThoseExpected() throws {
         let path = TestSupport.path("tests/data/webp/expected.txt")
         let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").map { String($0) }
-        #expect(lines.count == 21)
+        #expect(lines.count == 28)
         for expected in lines {
             let name = String(expected.prefix { $0 != "." })
             let data = try WebPImageTests.webp(name)
@@ -75,7 +75,7 @@ import Testing
             for change: UInt8 in [0xFF, 0x10, 0x01] {
                 var damaged = data
                 damaged[i] ^= change
-                // One made large is not decoded, as that of a few bytes can be of 256 MB
+                // One made large is not decoded, as that of a few bytes can be of 50 million pixels
                 let size = try? WebPImage(damaged, headerOnly: true)
                 if size.map({ $0.getWidth()*$0.getHeight() < 1 << 20 }) ?? true {
                     _ = try WebPImageTests.line(name, damaged)
@@ -110,7 +110,7 @@ import Testing
                 sum = sum &* 31 &+ UInt32(byte)
             }
         }
-        #expect(sum == 1265607542)
+        #expect(sum == 451930813)
     }
 
     // No writer makes data of a lossy image that starts with the byte 255.
@@ -143,6 +143,7 @@ import Testing
     @Test func whatIsNotReadIsRefusedWithAMessage() throws {
         let large = try WebPImageTests.canvas(16384, 16384)
         refuses(large, WebPImageTests.tooLarge)
+        refuses(try WebPImageTests.canvas(8193, 6144), WebPImageTests.tooLarge)
         do {
             _ = try ImageSize.read(InputStream(data: Data(large)))
             Issue.record("the size of a large one is read")

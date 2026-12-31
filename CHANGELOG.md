@@ -27,9 +27,10 @@ This is the first entry in this file; earlier releases were not tracked here.
   computes in integers alone, and the ports give the same pixels. Of an animation
   the first frame is drawn, where it is on its canvas. A color profile and the
   metadata, an Exif orientation among it, are passed over, and an image has no
-  size of its own but its pixels. An image is 268,435,456 bytes of red, green and
-  blue at most, as the others are, and a lossy one is embedded without loss, so it
-  is larger in the PDF than in its file: a photo is smaller as a JPEG.
+  size of its own but its pixels. An image is 50,331,648 pixels at most, 8192
+  by 6144, as a file of a few bytes can be of that many. A lossy one is embedded
+  without loss, so it is larger in the PDF than in its file: a photo is smaller
+  as a JPEG.
   Behavior change: the message for a file that is none of them is "The image is
   not a PNG, JPEG, BMP or WebP file."
 - **SVG: much more of SVG 1.1 and SVG 2 is drawn, as browsers draw it, in every

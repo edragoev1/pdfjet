@@ -22,13 +22,23 @@ internal sealed class WebPImage {
     // the first chunk and the size of the image in it.
     internal const int HEADER_LENGTH = 30;
 
+    // The most pixels of an image, 8192 by 6144. The file of one can be of a few
+    // bytes, and its pixels are in memory whole, 4 or 5 bytes each, as each is made
+    // from others: these take less than 256 MB.
+    private const int MAX_PIXELS = 3 << 24;
+
     internal const String END = "Unexpected end of the WebP stream.";
 
     private readonly byte[] buf;
     private int w = 0;              // Image width in pixels
     private int h = 0;              // Image height in pixels
-    private byte[] rgb;             // The red, green and blue of the pixels
-    private byte[] alpha;           // The alpha of the pixels, or null
+    private int frameX = 0;         // The first frame of an animation on its canvas, or the image
+    private int frameY = 0;
+    private int frameWidth;
+    private int frameHeight;
+    private int[] pixels;           // Of a lossless one, each its alpha, red, green and blue
+    private WebPLossy planes;       // Of a lossy one
+    private byte[] alpha;           // Of a lossy one, or null
     private byte[] deflated;
     private byte[] deflatedAlpha;   // Or null when all of the pixels are opaque
 
@@ -42,11 +52,9 @@ internal sealed class WebPImage {
             return;
         }
         Decode();
-        deflated = Compressor.Deflate(rgb);
-        if (alpha != null && !BMPImage.AllBytesAre(alpha, (byte) 255)) {
-            deflatedAlpha = Compressor.Deflate(alpha);
-        }
-        rgb = null;
+        Deflate();
+        pixels = null;
+        planes = null;
         alpha = null;
     }
 
@@ -115,8 +123,8 @@ internal sealed class WebPImage {
         }
         w = size[0];
         h = size[1];
-        if (3L * w * h > Decompressor.MAX_DECODED_LENGTH) {
-            throw new NotSupportedException("The WebP image is larger than " + Decompressor.MAX_DECODED_LENGTH + " bytes.");
+        if ((long) w * h > MAX_PIXELS) {
+            throw new NotSupportedException("The WebP image is larger than " + MAX_PIXELS + " pixels.");
         }
     }
 
@@ -165,8 +173,7 @@ internal sealed class WebPImage {
         }
     }
 
-    // Makes the pixels those of the canvas with the first frame of the animation
-    // on it. The canvas is transparent where the frame is not.
+    // Decodes the first frame of the animation.
     private void DecodeFirstFrame(int at, int end) {
         if (end - at < 16) {
             throw new EndOfStreamException(END);
@@ -178,26 +185,61 @@ internal sealed class WebPImage {
         if (x + width > w || y + height > h) {
             throw new InvalidDataException("The frame of the WebP animation is not in its canvas.");
         }
+        frameX = x;
+        frameY = y;
         DecodeFrame(at + 16, end, width, height);
-        if (width == w && height == h) {
+    }
+
+    // Deflates the colors and the alpha of the canvas a row at a time. The canvas is
+    // transparent where the frame is not.
+    private void Deflate() {
+        using (var color = new Compressor.ImageWriter())
+        using (var mask = new Compressor.ImageWriter()) {
+            byte[] rgb = new byte[3*w];
+            byte[] opacity = new byte[w];
+            for (int y = 0; y < h; y++) {
+                if (y >= frameY && y < frameY + frameHeight) {
+                    ReadRow(y - frameY, rgb, opacity);
+                } else {
+                    Array.Clear(rgb, 0, rgb.Length);
+                    Array.Clear(opacity, 0, opacity.Length);
+                }
+                color.Write(rgb);
+                mask.Write(opacity);
+            }
+            deflated = color.ToArray();
+            if (!mask.AllAre(255)) {
+                deflatedAlpha = mask.ToArray();
+            }
+        }
+    }
+
+    // Writes the colors and the alpha of a row of the frame, which are at x.
+    private void ReadRow(int y, byte[] rgb, byte[] opacity) {
+        int from = y*frameWidth;
+        if (planes != null) {
+            planes.Colors(y, rgb, 3*frameX);
+            for (int x = 0; x < frameWidth; x++) {
+                opacity[frameX + x] = (alpha != null) ? alpha[from + x] : (byte) 255;
+            }
             return;
         }
-        byte[] frame = rgb;
-        byte[] frameAlpha = alpha;
-        rgb = new byte[3*w*h];
-        alpha = new byte[w*h];
-        for (int row = 0; row < height; row++) {
-            int to = (y + row)*w + x;
-            Array.Copy(frame, 3*row*width, rgb, 3*to, 3*width);
-            for (int i = 0; i < width; i++) {
-                alpha[to + i] = (frameAlpha != null) ? frameAlpha[row*width + i] : (byte) 255;
-            }
+        int j = 3*frameX;
+        for (int x = 0; x < frameWidth; x++) {
+            int pixel = pixels[from + x];
+            rgb[j] = (byte) (pixel >> 16);
+            rgb[j + 1] = (byte) (pixel >> 8);
+            rgb[j + 2] = (byte) pixel;
+            opacity[frameX + x] = (byte) (pixel >> 24);
+            j += 3;
         }
     }
 
     // Decodes the lossy or the lossless image of the chunks, of the size given,
     // with the alpha of the ALPH chunk before a lossy one.
     private void DecodeFrame(int at, int end, int width, int height) {
+        frameWidth = width;
+        frameHeight = height;
         int alphaAt = -1;
         int alphaEnd = 0;
         while (true) {
@@ -213,14 +255,15 @@ internal sealed class WebPImage {
                 }
             } else if (IsKind(buf, at, "VP8L")) {
                 CheckSize(WebPLossless.SizeOf(buf, data, chunkEnd), width, height);
-                Split(WebPLossless.Decode(buf, data + 5, chunkEnd, width, height));
+                pixels = WebPLossless.Decode(buf, data + 5, chunkEnd, width, height);
                 return;
             } else if (IsKind(buf, at, "VP8 ")) {
                 CheckSize(WebPLossy.SizeOf(buf, data, chunkEnd), width, height);
-                rgb = new WebPLossy(buf, data, chunkEnd, width, height).Colors(width, height);
+                // The alpha first, which takes the more memory while it is decoded
                 if (alphaAt >= 0) {
                     DecodeAlpha(alphaAt, alphaEnd, width, height);
                 }
+                planes = new WebPLossy(buf, data, chunkEnd, width, height);
                 return;
             }
             at = NextOf(at, chunkEnd, end);
@@ -230,21 +273,6 @@ internal sealed class WebPImage {
     private static void CheckSize(int[] size, int width, int height) {
         if (size[0] != width || size[1] != height) {
             throw new InvalidDataException("The WebP image is not of the size of its header.");
-        }
-    }
-
-    // Makes the colors and the alpha those of the pixels.
-    private void Split(int[] pixels) {
-        rgb = new byte[3*pixels.Length];
-        alpha = new byte[pixels.Length];
-        int j = 0;
-        for (int i = 0; i < pixels.Length; i++) {
-            int pixel = pixels[i];
-            rgb[j] = (byte) (pixel >> 16);
-            rgb[j + 1] = (byte) (pixel >> 8);
-            rgb[j + 2] = (byte) pixel;
-            alpha[i] = (byte) (pixel >> 24);
-            j += 3;
         }
     }
 
@@ -264,9 +292,9 @@ internal sealed class WebPImage {
             }
             Array.Copy(buf, at + 1, a, 0, a.Length);
         } else if (method == 1) {
-            int[] pixels = WebPLossless.Decode(buf, at + 1, end, width, height);
+            int[] greens = WebPLossless.Decode(buf, at + 1, end, width, height);
             for (int i = 0; i < a.Length; i++) {
-                a[i] = (byte) (pixels[i] >> 8);
+                a[i] = (byte) (greens[i] >> 8);
             }
         } else {
             throw new NotSupportedException("Unknown compression of the alpha of the WebP image.");

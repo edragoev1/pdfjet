@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
  */
 class WebPImageTest {
     private static final String END = "Unexpected end of the WebP stream.";
-    private static final String TOO_LARGE = "The WebP image is larger than 268435456 bytes.";
+    private static final String TOO_LARGE = "The WebP image is larger than 50331648 pixels.";
 
     // The small files, of which every start and every change of a byte is read
     private static final String[] SMALL = {
@@ -61,7 +61,7 @@ class WebPImageTest {
     @Test
     void thePixelsAreThoseExpected() throws Exception {
         List<String> lines = Files.readAllLines(TestSupport.file("tests/data/webp/expected.txt").toPath());
-        assertEquals(21, lines.size());
+        assertEquals(28, lines.size());
         List<String> problems = new ArrayList<>();
         for (String expected : lines) {
             String name = expected.substring(0, expected.indexOf('.'));
@@ -86,7 +86,7 @@ class WebPImageTest {
         }
     }
 
-    // One made large is not decoded, as that of a few bytes can be of 256 MB.
+    // One made large is not decoded, as that of a few bytes can be of 50 million pixels.
     private static boolean isLarge(byte[] data) {
         try {
             WebPImage image = new WebPImage(data, true);
@@ -142,7 +142,7 @@ class WebPImageTest {
                 sum = 31*sum + line.charAt(k);
             }
         }
-        assertEquals(1265607542L, sum & 0xFFFFFFFFL);
+        assertEquals(451930813L, sum & 0xFFFFFFFFL);
     }
 
     // No writer makes data of a lossy image that starts with the byte 255.
@@ -173,6 +173,7 @@ class WebPImageTest {
     @Test
     void whatIsNotReadIsRefusedWithAMessage() throws Exception {
         refuses(canvas(16384, 16384), TOO_LARGE);
+        refuses(canvas(8193, 6144), TOO_LARGE);
         assertEquals(TOO_LARGE, assertThrows(Exception.class,
                 () -> ImageSize.read(new ByteArrayInputStream(canvas(16384, 16384)))).getMessage());
         refuses(canvas(38, 21), "The WebP image is not of the size of its header.");

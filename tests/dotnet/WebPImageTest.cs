@@ -18,7 +18,7 @@ namespace PDFjet.NET {
 /// </summary>
 public class WebPImageTest {
     private const string END = "Unexpected end of the WebP stream.";
-    private const string TOO_LARGE = "The WebP image is larger than 268435456 bytes.";
+    private const string TOO_LARGE = "The WebP image is larger than 50331648 pixels.";
 
     // The small files, of which every start and every change of a byte is read
     private static readonly string[] SMALL = {
@@ -49,7 +49,7 @@ public class WebPImageTest {
     [Fact]
     public void ThePixelsAreThoseExpected() {
         string[] lines = File.ReadAllLines(TestSupport.RepoPath("tests/data/webp/expected.txt"));
-        Assert.Equal(21, lines.Length);
+        Assert.Equal(28, lines.Length);
         foreach (string expected in lines) {
             string name = expected.Substring(0, expected.IndexOf('.'));
             byte[] data = WebP(name);
@@ -76,7 +76,7 @@ public class WebPImageTest {
         }
     }
 
-    // One made large is not decoded, as that of a few bytes can be of 256 MB.
+    // One made large is not decoded, as that of a few bytes can be of 50 million pixels.
     private static bool IsLarge(byte[] data) {
         try {
             WebPImage image = new WebPImage(data, true);
@@ -127,7 +127,7 @@ public class WebPImageTest {
                 sum = unchecked(31*sum + ch);
             }
         }
-        Assert.Equal(1265607542u, sum);
+        Assert.Equal(451930813u, sum);
     }
 
     // No writer makes data of a lossy image that starts with the byte 255.
@@ -157,6 +157,7 @@ public class WebPImageTest {
     [Fact]
     public void WhatIsNotReadIsRefusedWithAMessage() {
         Refuses(Canvas(16384, 16384), TOO_LARGE);
+        Refuses(Canvas(8193, 6144), TOO_LARGE);
         Assert.Equal(TOO_LARGE, Assert.ThrowsAny<Exception>(
                 () => ImageSize.Read(new MemoryStream(Canvas(16384, 16384)))).Message);
         Refuses(Canvas(38, 21), "The WebP image is not of the size of its header.");

@@ -138,6 +138,7 @@ type webpFilter struct {
 
 // webpLossy is the state of the decoder of a lossy image.
 type webpLossy struct {
+	width, height int // Of the image, in pixels
 	columns, rows int // Of macroblocks, 16 by 16 pixels
 
 	header *webpBools   // The header and the predictions
@@ -176,8 +177,8 @@ type webpLossy struct {
 	hasBlock          [25]bool   // The blocks with coefficients other than 0
 }
 
-// webpDecodeLossy returns the red, green and blue of the pixels of a lossy image.
-func webpDecodeLossy(data []byte, width, height int) []byte {
+// webpDecodeLossy returns the planes of a lossy image.
+func webpDecodeLossy(data []byte, width, height int) *webpLossy {
 	d := new(webpLossy)
 	d.columns, d.rows = (width+15)>>4, (height+15)>>4
 	d.readHeader(data)
@@ -195,7 +196,8 @@ func webpDecodeLossy(data []byte, width, height int) []byte {
 	if d.filterLevel > 0 {
 		d.smooth()
 	}
-	return d.colors(width, height)
+	d.width, d.height = width, height
+	return d
 }
 
 // readHeader reads the header of the frame.
@@ -814,16 +816,14 @@ func (d *webpLossy) filterOf(segment, mode int, coded bool) webpFilter {
 		} else {
 			level += d.segmentLevel[segment]
 		}
-		level = min(63, max(0, level))
 	}
 	if d.filterDeltas {
 		level += d.intraDelta
 		if mode == webpBlocks4 {
 			level += d.blocks4Delta
 		}
-		level = min(63, max(0, level))
 	}
-	return webpFilter{level, coded || mode == webpBlocks4}
+	return webpFilter{min(63, max(0, level)), coded || mode == webpBlocks4}
 }
 
 // smooth smooths the edges of the macroblocks and of the blocks in them, once
@@ -991,38 +991,34 @@ func webpSmoothInner(plane []byte, at, across, along, length, limit, inside, ste
 	}
 }
 
-// colors returns the red, green and blue of the pixels. The chroma, a pixel for
+// colors writes the red, green and blue of the pixels of a row. The chroma, a pixel for
 // two by two of the luma, is weighed by its distance: 9 parts of the nearest, 3 of
 // each of the two beside it and 1 of the one across.
-func (d *webpLossy) colors(width, height int) []byte {
-	rgb := make([]byte, 3*width*height)
-	lastX, lastY := (width+1)/2-1, (height+1)/2-1
-	j := 0
-	for y := 0; y < height; y++ {
-		luma := d.y[(y+1)*d.yStride+1:]
-		near := y / 2
-		far := max(0, near-1)
-		if y&1 == 1 {
-			far = min(lastY, near+1)
-		}
-		near, far = (near+1)*d.uvStride+1, (far+1)*d.uvStride+1
-		u0, u1 := d.u[near:], d.u[far:]
-		v0, v1 := d.v[near:], d.v[far:]
-		for x := 0; x < width; x++ {
-			a := x / 2
-			b := max(0, a-1)
-			if x&1 == 1 {
-				b = min(lastX, a+1)
-			}
-			u := (9*int(u0[a])+3*int(u0[b])+3*int(u1[a])+int(u1[b])+8)>>4 - 128
-			v := (9*int(v0[a])+3*int(v0[b])+3*int(v1[a])+int(v1[b])+8)>>4 - 128
-			// ITU-R BT.601, whose luma is 16 to 235, in parts of 65,536
-			c := 76309*(int(luma[x])-16) + 32768
-			rgb[j] = webpClamp((c + 104597*v) >> 16)
-			rgb[j+1] = webpClamp((c - 25675*u - 53279*v) >> 16)
-			rgb[j+2] = webpClamp((c + 132201*u) >> 16)
-			j += 3
-		}
+func (d *webpLossy) colors(y int, rgb []byte) {
+	lastX, lastY := (d.width+1)/2-1, (d.height+1)/2-1
+	luma := d.y[(y+1)*d.yStride+1:]
+	near := y / 2
+	far := max(0, near-1)
+	if y&1 == 1 {
+		far = min(lastY, near+1)
 	}
-	return rgb
+	near, far = (near+1)*d.uvStride+1, (far+1)*d.uvStride+1
+	u0, u1 := d.u[near:], d.u[far:]
+	v0, v1 := d.v[near:], d.v[far:]
+	j := 0
+	for x := 0; x < d.width; x++ {
+		a := x / 2
+		b := max(0, a-1)
+		if x&1 == 1 {
+			b = min(lastX, a+1)
+		}
+		u := (9*int(u0[a])+3*int(u0[b])+3*int(u1[a])+int(u1[b])+8)>>4 - 128
+		v := (9*int(v0[a])+3*int(v0[b])+3*int(v1[a])+int(v1[b])+8)>>4 - 128
+		// ITU-R BT.601, whose luma is 16 to 235, in parts of 65,536
+		c := 76309*(int(luma[x])-16) + 32768
+		rgb[j] = webpClamp((c + 104597*v) >> 16)
+		rgb[j+1] = webpClamp((c - 25675*u - 53279*v) >> 16)
+		rgb[j+2] = webpClamp((c + 132201*u) >> 16)
+		j += 3
+	}
 }

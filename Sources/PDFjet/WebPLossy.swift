@@ -164,6 +164,8 @@ final class WebPLossy {
     private var segmentChances: [UInt8] = [255, 255, 255]
 
     private var simpleFilter = false
+    private let width: Int      // Of the image, in pixels
+    private let height: Int
     private var filterLevel = 0
     private var sharpness = 0
     private var filterDeltas = false
@@ -210,6 +212,8 @@ final class WebPLossy {
 
     // Decodes the image into its planes.
     init(_ buf: [UInt8], _ at: Int, _ end: Int, _ width: Int, _ height: Int) throws {
+        self.width = width
+        self.height = height
         let size = WebPImage.uint24(buf, at) >> 5
         let headerAt = at + 10
         if size > end - headerAt {
@@ -812,16 +816,14 @@ final class WebPLossy {
         var level = filterLevel
         if segmented {
             level = segmentLevel[segment] + (segmentAbsolute ? 0 : level)
-            level = min(63, max(0, level))
         }
         if filterDeltas {
             level += intraDelta
             if mode == .blocks4 {
                 level += blocks4Delta
             }
-            level = min(63, max(0, level))
         }
-        return level
+        return min(63, max(0, level))
     }
 
     // Smooths the edges of the macroblocks and of the blocks in them, once all of
@@ -1000,33 +1002,28 @@ final class WebPLossy {
         }
     }
 
-    // Returns the red, green and blue of the pixels. The chroma, a pixel for two by two
-    // of the luma, is weighed by its distance: 9 parts of the nearest, 3 of each of the
-    // two beside it and 1 of the one across.
-    func colors(_ width: Int, _ height: Int) -> [UInt8] {
+    // Writes the red, green and blue of the pixels of a row, from the index on. The
+    // chroma, a pixel for two by two of the luma, is weighed by its distance: 9 parts of
+    // the nearest, 3 of each of the two beside it and 1 of the one across.
+    func colors(_ y: Int, _ rgb: UnsafeMutableBufferPointer<UInt8>, _ from: Int) {
         let luma = yPlane.pixels
         let lastX = (width + 1)/2 - 1
         let lastY = (height + 1)/2 - 1
-        return [UInt8](unsafeUninitializedCapacity: 3*width*height) { rgb, count in
-            var j = 0
-            for y in 0..<height {
-                let row = yPlane.at(0, y)
-                let near = uPlane.at(0, y/2)
-                let far = uPlane.at(0, (y & 1 == 1) ? min(lastY, y/2 + 1) : max(0, y/2 - 1))
-                for x in 0..<width {
-                    let a = x/2
-                    let b = (x & 1 == 1) ? min(lastX, a + 1) : max(0, a - 1)
-                    let u = WebPLossy.chroma(uPlane.pixels, near, far, a, b)
-                    let v = WebPLossy.chroma(vPlane.pixels, near, far, a, b)
-                    // ITU-R BT.601, whose luma is 16 to 235, in parts of 65,536
-                    let c = 76309*(Int(luma[row + x]) - 16) + 32768
-                    rgb[j] = WebPImage.clamp((c + 104597*v) >> 16)
-                    rgb[j + 1] = WebPImage.clamp((c - 25675*u - 53279*v) >> 16)
-                    rgb[j + 2] = WebPImage.clamp((c + 132201*u) >> 16)
-                    j += 3
-                }
-            }
-            count = j
+        let row = yPlane.at(0, y)
+        let near = uPlane.at(0, y/2)
+        let far = uPlane.at(0, (y & 1 == 1) ? min(lastY, y/2 + 1) : max(0, y/2 - 1))
+        var j = from
+        for x in 0..<width {
+            let a = x/2
+            let b = (x & 1 == 1) ? min(lastX, a + 1) : max(0, a - 1)
+            let u = WebPLossy.chroma(uPlane.pixels, near, far, a, b)
+            let v = WebPLossy.chroma(vPlane.pixels, near, far, a, b)
+            // ITU-R BT.601, whose luma is 16 to 235, in parts of 65,536
+            let c = 76309*(Int(luma[row + x]) - 16) + 32768
+            rgb[j] = WebPImage.clamp((c + 104597*v) >> 16)
+            rgb[j + 1] = WebPImage.clamp((c - 25675*u - 53279*v) >> 16)
+            rgb[j + 2] = WebPImage.clamp((c + 132201*u) >> 16)
+            j += 3
         }
     }
 

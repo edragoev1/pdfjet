@@ -18,13 +18,21 @@ final class WebPImage {
     // the first chunk and the size of the image in it.
     static let headerLength = 30
 
+    // The most pixels of an image, 8192 by 6144. The file of one can be of a few
+    // bytes, and its pixels are in memory whole, 4 or 5 bytes each, as each is made
+    // from others, and then its colors beside them.
+    private static let maxPixels = 3 << 24
+
     static let end = PDFjetError(message: "Unexpected end of the WebP stream.")
 
     private let buf: [UInt8]
     private var w = 0                       // Image width in pixels
     private var h = 0                       // Image height in pixels
-    private var rgb = [UInt8]()             // The red, green and blue of the pixels
-    private var alpha: [UInt8]?             // The alpha of the pixels, or nil
+    // The first frame of an animation on its canvas, or the image
+    private var (frameX, frameY, frameWidth, frameHeight) = (0, 0, 0, 0)
+    private var pixels = [UInt32]()         // Of a lossless one, each its alpha, red, green and blue
+    private var planes: WebPLossy?          // Of a lossy one
+    private var alpha: [UInt8]?             // Of a lossy one, or nil
     private var deflated = [UInt8]()
     private var deflatedAlpha = [UInt8]()   // Or empty when all of the pixels are opaque
 
@@ -38,12 +46,9 @@ final class WebPImage {
             return
         }
         try decode()
-        FlateEncode(&deflated, rgb)
-        if let alpha = alpha, !BMPImage.allBytesAre(alpha, 255) {
-            FlateEncode(&deflatedAlpha, alpha)
-        }
-        rgb = []
-        alpha = nil
+        // The alpha is let go of before the colors are made
+        deflateAlpha()
+        FlateEncode(&deflated, takeColors())
     }
 
     func getWidth() -> Int {
@@ -112,8 +117,8 @@ final class WebPImage {
         } else {
             throw PDFjetError(message: "The WebP file does not start with its image.")
         }
-        if 3*Int64(w)*Int64(h) > Int64(MAX_DECODED_LENGTH) {
-            throw PDFjetError(message: "The WebP image is larger than \(MAX_DECODED_LENGTH) bytes.")
+        if w*h > WebPImage.maxPixels {
+            throw PDFjetError(message: "The WebP image is larger than \(WebPImage.maxPixels) pixels.")
         }
     }
 
@@ -162,8 +167,7 @@ final class WebPImage {
         }
     }
 
-    // Makes the pixels those of the canvas with the first frame of the animation
-    // on it. The canvas is transparent where the frame is not.
+    // Decodes the first frame of the animation.
     private func decodeFirstFrame(_ at: Int, _ end: Int) throws {
         if end - at < 16 {
             throw WebPImage.end
@@ -175,32 +179,73 @@ final class WebPImage {
         if x + width > w || y + height > h {
             throw PDFjetError(message: "The frame of the WebP animation is not in its canvas.")
         }
+        (frameX, frameY) = (x, y)
         try decodeFrame(at + 16, end, width, height)
-        if width == w && height == h {
+    }
+
+    // Deflates the alpha of the canvas, which is transparent where the frame is
+    // not, unless all of it is opaque.
+    private func deflateAlpha() {
+        let isWhole = frameWidth == w && frameHeight == h
+        if isWhole && planes != nil && alpha == nil {
             return
         }
-        let frame = rgb
-        let frameAlpha = alpha
-        var canvas = [UInt8](repeating: 0, count: 3*w*h)
-        var canvasAlpha = [UInt8](repeating: 0, count: w*h)
-        for row in 0..<height {
-            let from = row*width
-            let to = (y + row)*w + x
-            for i in 0..<3*width {
-                canvas[3*to + i] = frame[3*from + i]
-            }
-            for i in 0..<width {
-                canvasAlpha[to + i] = frameAlpha?[from + i] ?? 255
+        var canvas = [UInt8](repeating: 0, count: w*h)
+        canvas.withUnsafeMutableBufferPointer { canvas in
+            for y in 0..<frameHeight {
+                let from = y*frameWidth
+                let to = (frameY + y)*w + frameX
+                if planes == nil {
+                    for x in 0..<frameWidth {
+                        canvas[to + x] = UInt8(truncatingIfNeeded: pixels[from + x] >> 24)
+                    }
+                } else if let alpha = alpha {
+                    for x in 0..<frameWidth {
+                        canvas[to + x] = alpha[from + x]
+                    }
+                } else {
+                    for x in 0..<frameWidth {
+                        canvas[to + x] = 255
+                    }
+                }
             }
         }
-        rgb = canvas
-        alpha = canvasAlpha
+        alpha = nil
+        if !BMPImage.allBytesAre(canvas, 255) {
+            FlateEncode(&deflatedAlpha, canvas)
+        }
+    }
+
+    // Returns the red, green and blue of the pixels of the canvas, and lets go of
+    // those of the frame.
+    private func takeColors() -> [UInt8] {
+        var canvas = [UInt8](repeating: 0, count: 3*w*h)
+        canvas.withUnsafeMutableBufferPointer { canvas in
+            for y in 0..<frameHeight {
+                var j = 3*((frameY + y)*w + frameX)
+                if let planes = planes {
+                    planes.colors(y, canvas, j)
+                    continue
+                }
+                for i in (y*frameWidth)..<((y + 1)*frameWidth) {
+                    let pixel = pixels[i]
+                    canvas[j] = UInt8(truncatingIfNeeded: pixel >> 16)
+                    canvas[j + 1] = UInt8(truncatingIfNeeded: pixel >> 8)
+                    canvas[j + 2] = UInt8(truncatingIfNeeded: pixel)
+                    j += 3
+                }
+            }
+        }
+        pixels = []
+        planes = nil
+        return canvas
     }
 
     // Decodes the lossy or the lossless image of the chunks, of the size given,
     // with the alpha of the ALPH chunk before a lossy one.
     private func decodeFrame(_ from: Int, _ end: Int, _ width: Int, _ height: Int) throws {
         var at = from
+        (frameWidth, frameHeight) = (width, height)
         var alphaChunk: (Int, Int)?
         while true {
             if at == end {
@@ -212,14 +257,15 @@ final class WebPImage {
                 alphaChunk = alphaChunk ?? (data, chunkEnd)
             } else if isKind(at, "VP8L") {
                 try checkSize(WebPLossless.sizeOf(buf, data, chunkEnd), width, height)
-                split(try WebPLossless.decode(buf, data + 5, chunkEnd, width, height))
+                pixels = try WebPLossless.decode(buf, data + 5, chunkEnd, width, height)
                 return
             } else if isKind(at, "VP8 ") {
                 try checkSize(WebPLossy.sizeOf(buf, data, chunkEnd), width, height)
-                rgb = try WebPLossy(buf, data, chunkEnd, width, height).colors(width, height)
+                // The alpha first, which takes the more memory while it is decoded
                 if let (alphaAt, alphaEnd) = alphaChunk {
                     alpha = try decodeAlpha(alphaAt, alphaEnd, width, height)
                 }
+                planes = try WebPLossy(buf, data, chunkEnd, width, height)
                 return
             }
             at = nextOf(at, chunkEnd, end)
@@ -230,22 +276,6 @@ final class WebPImage {
         if size != (width, height) {
             throw PDFjetError(message: "The WebP image is not of the size of its header.")
         }
-    }
-
-    // Makes the colors and the alpha those of the pixels.
-    private func split(_ pixels: [UInt32]) {
-        rgb = [UInt8](repeating: 0, count: 3*pixels.count)
-        var a = [UInt8](repeating: 0, count: pixels.count)
-        rgb.withUnsafeMutableBufferPointer { rgb in
-            for i in 0..<pixels.count {
-                let pixel = pixels[i]
-                rgb[3*i] = UInt8(truncatingIfNeeded: pixel >> 16)
-                rgb[3*i + 1] = UInt8(truncatingIfNeeded: pixel >> 8)
-                rgb[3*i + 2] = UInt8(truncatingIfNeeded: pixel)
-                a[i] = UInt8(truncatingIfNeeded: pixel >> 24)
-            }
-        }
-        alpha = a
     }
 
     // Returns the alpha of a lossy image from its ALPH chunk: as it is or as the

@@ -274,8 +274,9 @@ func webpBlocks(size, bits int) int {
 }
 
 // readPixels reads the pixels of an image, or of one of the small images of its
-// transforms and its groups of codes, which has a single group.
-func (r *webpBits) readPixels(width, height int, main bool) []uint32 {
+// transforms and its groups of codes, which has a single group. The slice has
+// room for the pixels of the capacity.
+func (r *webpBits) readPixels(width, height int, main bool, capacity int) []uint32 {
 	cacheBits := 0
 	var cache []uint32
 	if r.read(1) == 1 {
@@ -292,7 +293,7 @@ func (r *webpBits) readPixels(width, height int, main bool) []uint32 {
 	if main && r.read(1) == 1 {
 		blockBits = r.read(3) + 2
 		blockColumns = webpBlocks(width, blockBits)
-		blocks = r.readPixels(blockColumns, webpBlocks(height, blockBits), false)
+		blocks = r.readPixels(blockColumns, webpBlocks(height, blockBits), false, 0)
 		last := 0
 		for i, pixel := range blocks {
 			blocks[i] = pixel >> 8 & 0xFFFF
@@ -315,7 +316,7 @@ func (r *webpBits) readPixels(width, height int, main bool) []uint32 {
 		groups[0] = r.readGroup(len(cache))
 	}
 
-	pixels := make([]uint32, width*height)
+	pixels := make([]uint32, width*height, max(capacity, width*height))
 	group := groups[0]
 	cached := 0 // The pixels in the color cache
 	for at, x, y := 0, 0, 0; at < len(pixels); {
@@ -398,10 +399,10 @@ func webpDecodeLossless(data []byte, width, height int) []uint32 {
 		switch t.kind {
 		case webpPredictor, webpColor:
 			t.bits = r.read(3) + 2
-			t.pixels = r.readPixels(webpBlocks(columns, t.bits), webpBlocks(height, t.bits), false)
+			t.pixels = r.readPixels(webpBlocks(columns, t.bits), webpBlocks(height, t.bits), false, 0)
 		case webpColorTable:
 			size := r.read(8) + 1
-			colors := r.readPixels(size, 1, false)
+			colors := r.readPixels(size, 1, false, 0)
 			for i := 1; i < size; i++ {
 				colors[i] = webpAdd(colors[i], colors[i-1])
 			}
@@ -419,7 +420,7 @@ func webpDecodeLossless(data []byte, width, height int) []uint32 {
 		}
 		transforms = append(transforms, t)
 	}
-	pixels := r.readPixels(columns, height, true)
+	pixels := r.readPixels(columns, height, true, width*height)
 	r.check()
 	for i := len(transforms) - 1; i >= 0; i-- {
 		t := &transforms[i]
@@ -464,7 +465,7 @@ func (t *webpTransform) undoPredictor(pixels []uint32, height int) {
 		pixels[row] = webpAdd(pixels[row], pixels[row-width]) // The left column, from above
 		modes := t.pixels[(y>>t.bits)*blockColumns:]
 		for x := 1; x < width; {
-			mode := modes[x>>t.bits] >> 8 & 0xFF
+			mode := modes[x>>t.bits] >> 8 & 0x0F
 			end := min(width, (x>>t.bits+1)<<t.bits)
 			for i := row + x; i < row+end; i++ {
 				// The pixel after the one above the last of a row is the
@@ -572,20 +573,21 @@ func (t *webpTransform) undoColor(pixels []uint32, height int) {
 }
 
 // undoColorTable returns the pixels whose colors are those of the table at
-// their green, which has 1, 2, 4 or 8 of them.
+// their green, which has 1, 2, 4 or 8 of them. They are written over the others,
+// from the last to the first, as none is before the one it is made of.
 func (t *webpTransform) undoColorTable(pixels []uint32, height int) []uint32 {
 	columns := webpBlocks(t.width, t.bits)
 	each := 8 >> t.bits // The bits of a pixel
-	colors := make([]uint32, t.width*height)
-	i := 0
-	for y := 0; y < height; y++ {
-		row := pixels[y*columns:]
-		for x := 0; x < t.width; x++ {
-			green := row[x>>t.bits] >> 8 & 0xFF
+	pixels = pixels[:t.width*height]
+	i := len(pixels) - 1
+	for y := height - 1; y >= 0; y-- {
+		row := y * columns
+		for x := t.width - 1; x >= 0; x-- {
+			green := pixels[row+x>>t.bits] >> 8 & 0xFF
 			shift := (x & (1<<t.bits - 1)) * each
-			colors[i] = t.pixels[green>>shift&(1<<each-1)]
-			i++
+			pixels[i] = t.pixels[green>>shift&(1<<each-1)]
+			i--
 		}
 	}
-	return colors
+	return pixels
 }

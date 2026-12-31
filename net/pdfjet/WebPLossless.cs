@@ -314,7 +314,8 @@ internal sealed class WebPLossless {
 
     // Reads the pixels of an image, or of one of the small images of its
     // transforms and its groups of codes, which has a single group.
-    private int[] ReadPixels(int width, int height, bool main) {
+    // The array has room for the pixels of the capacity, when they are more.
+    private int[] ReadPixels(int width, int height, bool main, int capacity) {
         int cacheBits = 0;
         int[] cache = new int[0];
         if (Read(1) == 1) {
@@ -332,7 +333,7 @@ internal sealed class WebPLossless {
         if (main && Read(1) == 1) {
             blockBits = Read(3) + 2;
             blockColumns = BlocksOf(width, blockBits);
-            blocks = ReadPixels(blockColumns, BlocksOf(height, blockBits), false);
+            blocks = ReadPixels(blockColumns, BlocksOf(height, blockBits), false, 0);
             int last = 0;
             for (int i = 0; i < blocks.Length; i++) {
                 blocks[i] = (blocks[i] >> 8) & 0xFFFF;
@@ -356,13 +357,14 @@ internal sealed class WebPLossless {
             groups[0] = ReadGroup(cache.Length);
         }
 
-        int[] pixels = new int[width*height];
+        int size = width*height;
+        int[] pixels = new int[Math.Max(capacity, size)];
         Code[] group = groups[0];
         int cached = 0;         // The pixels in the color cache
         int at = 0;
         int x = 0;
         int y = 0;
-        while (at < pixels.Length) {
+        while (at < size) {
             if (blocks != null) {
                 group = groups[blocks[(y >> blockBits)*blockColumns + (x >> blockBits)]];
             }
@@ -383,7 +385,7 @@ internal sealed class WebPLossless {
                     distance = Math.Max(1,
                             WebPTables.DISTANCES[2*distance - 2] + WebPTables.DISTANCES[2*distance - 1]*width);
                 }
-                if (distance > at || length > pixels.Length - at) {
+                if (distance > at || length > size - at) {
                     Check();
                     throw new InvalidDataException("Invalid distance in the WebP image.");
                 }
@@ -438,10 +440,10 @@ internal sealed class WebPLossless {
             seen |= 1 << t.kind;
             if (t.kind == PREDICTOR || t.kind == COLOR) {
                 t.bits = r.Read(3) + 2;
-                t.pixels = r.ReadPixels(BlocksOf(columns, t.bits), BlocksOf(height, t.bits), false);
+                t.pixels = r.ReadPixels(BlocksOf(columns, t.bits), BlocksOf(height, t.bits), false, 0);
             } else if (t.kind == COLOR_TABLE) {
                 int size = r.Read(8) + 1;
-                int[] colors = r.ReadPixels(size, 1, false);
+                int[] colors = r.ReadPixels(size, 1, false, 0);
                 for (int i = 1; i < size; i++) {
                     colors[i] = Add(colors[i], colors[i - 1]);
                 }
@@ -452,7 +454,7 @@ internal sealed class WebPLossless {
             }
             transforms.Add(t);
         }
-        int[] pixels = r.ReadPixels(columns, height, true);
+        int[] pixels = r.ReadPixels(columns, height, true, width*height);
         r.Check();
         for (int i = transforms.Count - 1; i >= 0; i--) {
             Transform t = transforms[i];
@@ -467,7 +469,7 @@ internal sealed class WebPLossless {
                     pixels[j] = (pixel & ALPHA_GREEN) | (((pixel & RED_BLUE) + (green << 16) + green) & RED_BLUE);
                 }
             } else {
-                pixels = UndoColorTable(t, pixels, height);
+                UndoColorTable(t, pixels, height);
             }
         }
         return pixels;
@@ -499,7 +501,7 @@ internal sealed class WebPLossless {
             int modes = (y >> t.bits)*blockColumns;
             int x = 1;
             while (x < width) {
-                int mode = (t.pixels[modes + (x >> t.bits)] >> 8) & 0xFF;
+                int mode = (t.pixels[modes + (x >> t.bits)] >> 8) & 0x0F;
                 int to = Math.Min(width, ((x >> t.bits) + 1) << t.bits);
                 for (int i = row + x; i < row + to; i++) {
                     // The pixel after the one above the last of a row is the
@@ -600,22 +602,21 @@ internal sealed class WebPLossless {
         }
     }
 
-    // Returns the pixels whose colors are those of the table at their green, which
-    // has 1, 2, 4 or 8 of them.
-    private static int[] UndoColorTable(Transform t, int[] pixels, int height) {
+    // Makes the pixels those whose colors are those of the table at their green,
+    // which has 1, 2, 4 or 8 of them. They are written over the others, from the last
+    // to the first, as none is before the one it is made of.
+    private static void UndoColorTable(Transform t, int[] pixels, int height) {
         int columns = BlocksOf(t.width, t.bits);
         int each = 8 >> t.bits;     // The bits of a pixel
-        int[] colors = new int[t.width*height];
-        int i = 0;
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < t.width; x++) {
+        int i = t.width*height - 1;
+        for (int y = height - 1; y >= 0; y--) {
+            for (int x = t.width - 1; x >= 0; x--) {
                 int green = (pixels[y*columns + (x >> t.bits)] >> 8) & 0xFF;
                 int shift = (x & ((1 << t.bits) - 1))*each;
-                colors[i] = t.pixels[(green >> shift) & ((1 << each) - 1)];
-                i++;
+                pixels[i] = t.pixels[(green >> shift) & ((1 << each) - 1)];
+                i--;
             }
         }
-        return colors;
     }
 }
 }   // End of namespace PDFjet.NET

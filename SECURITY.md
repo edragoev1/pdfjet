@@ -54,8 +54,10 @@ someone else is untrusted input, and PDFjet is written on that footing.
 ### The limits it holds to
 
 - **256 MB** is the most anything decompresses to, whether it is Flate, LZW
-  or run length. A small stream cannot expand without bound. A BMP or
-  a WebP image larger than that is refused before it is decoded rather than after.
+  or run length. A small stream cannot expand without bound. A BMP image
+  larger than that is refused before it is decoded rather than after.
+- **50,331,648 pixels**, 8192 by 6144, is the most of a WebP image, whose file can
+  be of a few bytes at any size. A larger one is refused before it is decoded.
 - **64 KB** is the most of the text of a font's name records that is kept,
   for each platform, as its copyright, license and other information.
 - **32 levels** is as deep as the blocks of a Markdown text may nest. Deeper

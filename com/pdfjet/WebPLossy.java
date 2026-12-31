@@ -38,6 +38,8 @@ final class WebPLossy {
     private final int[] segmentChances = {255, 255, 255};
 
     private boolean simpleFilter;
+    private final int width;     // Of the image, in pixels
+    private final int height;
     private int filterLevel;
     private int sharpness;
     private boolean filterDeltas;
@@ -179,6 +181,8 @@ final class WebPLossy {
 
     // Decodes the image into its planes.
     WebPLossy(byte[] buf, int at, int end, int width, int height) throws Exception {
+        this.width = width;
+        this.height = height;
         columns = (width + 15) >> 4;
         rows = (height + 15) >> 4;
         readHeader(buf, at, end);
@@ -801,16 +805,14 @@ final class WebPLossy {
         int level = filterLevel;
         if (segmented) {
             level = segmentLevel[segment] + (segmentAbsolute ? 0 : level);
-            level = Math.min(63, Math.max(0, level));
         }
         if (filterDeltas) {
             level += intraDelta;
             if (mode == BLOCKS_4) {
                 level += blocks4Delta;
             }
-            level = Math.min(63, Math.max(0, level));
         }
-        filterLevels[macroblock] = level;
+        filterLevels[macroblock] = Math.min(63, Math.max(0, level));
         filterInner[macroblock] = coded || mode == BLOCKS_4;
     }
 
@@ -972,34 +974,29 @@ final class WebPLossy {
         }
     }
 
-    // Returns the red, green and blue of the pixels. The chroma, a pixel for two by two
-    // of the luma, is weighed by its distance: 9 parts of the nearest, 3 of each of the
-    // two beside it and 1 of the one across.
-    byte[] colors(int width, int height) {
-        byte[] rgb = new byte[3*width*height];
+    // Writes the red, green and blue of the pixels of a row, from the index on. The
+    // chroma, a pixel for two by two of the luma, is weighed by its distance: 9 parts of
+    // the nearest, 3 of each of the two beside it and 1 of the one across.
+    void colors(int y, byte[] rgb, int j) {
         int lastX = (width + 1)/2 - 1;
         int lastY = (height + 1)/2 - 1;
-        int j = 0;
-        for (int y = 0; y < height; y++) {
-            int luma = (y + 1)*yStride + 1;
-            int near = y/2;
-            int far = ((y & 1) == 1) ? Math.min(lastY, near + 1) : Math.max(0, near - 1);
-            near = (near + 1)*uvStride + 1;
-            far = (far + 1)*uvStride + 1;
-            for (int x = 0; x < width; x++) {
-                int a = x/2;
-                int b = ((x & 1) == 1) ? Math.min(lastX, a + 1) : Math.max(0, a - 1);
-                int u = chroma(uPlane, near, far, a, b);
-                int v = chroma(vPlane, near, far, a, b);
-                // ITU-R BT.601, whose luma is 16 to 235, in parts of 65,536
-                int c = 76309*((yPlane[luma + x] & 0xFF) - 16) + 32768;
-                rgb[j] = (byte) WebPImage.clamp((c + 104597*v) >> 16);
-                rgb[j + 1] = (byte) WebPImage.clamp((c - 25675*u - 53279*v) >> 16);
-                rgb[j + 2] = (byte) WebPImage.clamp((c + 132201*u) >> 16);
-                j += 3;
-            }
+        int luma = (y + 1)*yStride + 1;
+        int near = y/2;
+        int far = ((y & 1) == 1) ? Math.min(lastY, near + 1) : Math.max(0, near - 1);
+        near = (near + 1)*uvStride + 1;
+        far = (far + 1)*uvStride + 1;
+        for (int x = 0; x < width; x++) {
+            int a = x/2;
+            int b = ((x & 1) == 1) ? Math.min(lastX, a + 1) : Math.max(0, a - 1);
+            int u = chroma(uPlane, near, far, a, b);
+            int v = chroma(vPlane, near, far, a, b);
+            // ITU-R BT.601, whose luma is 16 to 235, in parts of 65,536
+            int c = 76309*((yPlane[luma + x] & 0xFF) - 16) + 32768;
+            rgb[j] = (byte) WebPImage.clamp((c + 104597*v) >> 16);
+            rgb[j + 1] = (byte) WebPImage.clamp((c - 25675*u - 53279*v) >> 16);
+            rgb[j + 2] = (byte) WebPImage.clamp((c + 132201*u) >> 16);
+            j += 3;
         }
-        return rgb;
     }
 
     private static int chroma(byte[] plane, int near, int far, int a, int b) {

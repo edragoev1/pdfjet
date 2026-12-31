@@ -303,7 +303,8 @@ final class WebPLossless {
 
     // Reads the pixels of an image, or of one of the small images of its
     // transforms and its groups of codes, which has a single group.
-    private func readPixels(_ width: Int, _ height: Int, main: Bool) throws -> [UInt32] {
+    // The array has room for the pixels of the capacity, when they are more.
+    private func readPixels(_ width: Int, _ height: Int, main: Bool, capacity: Int = 0) throws -> [UInt32] {
         var cacheBits = 0
         var cache = [UInt32]()
         if read(1) == 1 {
@@ -342,7 +343,9 @@ final class WebPLossless {
         }
 
         let size = width*height
-        var pixels = [UInt32](repeating: 0, count: size)
+        var pixels = [UInt32]()
+        pixels.reserveCapacity(max(capacity, size))
+        pixels.append(contentsOf: repeatElement(0, count: size))
         try pixels.withUnsafeMutableBufferPointer { pixels in
             var cached = 0          // The pixels in the color cache
             var at = 0
@@ -453,7 +456,7 @@ final class WebPLossless {
                 columns = blocksOf(columns, bits)
             }
         }
-        var pixels = try r.readPixels(columns, height, main: true)
+        var pixels = try r.readPixels(columns, height, main: true, capacity: width*height)
         try r.check()
         for transform in transforms.reversed() {
             switch transform {
@@ -470,7 +473,7 @@ final class WebPLossless {
                     }
                 }
             case .colorTable(let bits, let width, let colors):
-                pixels = undoColorTable(pixels, bits, width, height, colors)
+                undoColorTable(&pixels, bits, width, height, colors)
             }
         }
         return pixels
@@ -505,7 +508,7 @@ final class WebPLossless {
             let modes = (y >> bits)*blockColumns
             var x = 1
             while x < width {
-                let mode = (blocks[modes + (x >> bits)] >> 8) & 0xFF
+                let mode = (blocks[modes + (x >> bits)] >> 8) & 0x0F
                 let to = min(width, ((x >> bits) + 1) << bits)
                 for i in (row + x)..<(row + to) {
                     // The pixel after the one above the last of a row is the
@@ -621,22 +624,23 @@ final class WebPLossless {
         }
     }
 
-    // Returns the pixels whose colors are those of the table at their green, which
-    // has 1, 2, 4 or 8 of them.
+    // Makes the pixels those whose colors are those of the table at their green,
+    // which has 1, 2, 4 or 8 of them. They are written over the others, from the last
+    // to the first, as none is before the one it is made of.
     private static func undoColorTable(
-            _ pixels: [UInt32], _ bits: Int, _ width: Int, _ height: Int, _ table: [UInt32]) -> [UInt32] {
+            _ pixels: inout [UInt32], _ bits: Int, _ width: Int, _ height: Int, _ table: [UInt32]) {
         let columns = blocksOf(width, bits)
         let each = 8 >> bits    // The bits of a pixel
-        var colors = [UInt32](repeating: 0, count: width*height)
-        var i = 0
-        for y in 0..<height {
-            for x in 0..<width {
+        pixels.append(contentsOf: repeatElement(0, count: width*height - pixels.count))
+        pixels.withUnsafeMutableBufferPointer { pixels in
+            var i = width*height - 1
+            while i >= 0 {
+                let (y, x) = (i/width, i % width)
                 let green = part(pixels[y*columns + (x >> bits)], 8)
                 let shift = (x & ((1 << bits) - 1))*each
-                colors[i] = table[(green >> shift) & ((1 << each) - 1)]
-                i += 1
+                pixels[i] = table[(green >> shift) & ((1 << each) - 1)]
+                i -= 1
             }
         }
-        return colors
     }
 }

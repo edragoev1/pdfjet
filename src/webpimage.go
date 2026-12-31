@@ -14,7 +14,6 @@ import (
 	"fmt"
 
 	"github.com/edragoev1/pdfjet/v9/src/internal/compressor"
-	"github.com/edragoev1/pdfjet/v9/src/internal/decompressor"
 )
 
 // webpImage is a WebP image: lossy, lossless, with alpha or without. Of an
@@ -26,6 +25,11 @@ type webpImage struct {
 	deflated      []byte // The deflated red, green and blue of the pixels
 	deflatedAlpha []byte // The deflated alpha of the pixels, or nil when all are opaque
 }
+
+// webpMaxPixels is the most pixels of an image, 8192 by 6144. The file of one
+// can be of a few bytes, and its pixels are in memory whole, 4 or 5 bytes each,
+// as each is made from others: these take less than 256 MB.
+const webpMaxPixels = 3 << 24
 
 const errWebPEnd = "Unexpected end of the WebP stream."
 
@@ -99,10 +103,10 @@ func webpSize(buf []byte) (width, height int) {
 	return width, height
 }
 
-// webpCheckSize panics when the pixels are more than an image may decode to.
+// webpCheckSize panics when the pixels are more than an image may have.
 func webpCheckSize(width, height int) {
-	if 3*int64(width)*int64(height) > decompressor.MaxDecodedLength {
-		panic(fmt.Sprintf("The WebP image is larger than %d bytes.", decompressor.MaxDecodedLength))
+	if int64(width)*int64(height) > webpMaxPixels {
+		panic(fmt.Sprintf("The WebP image is larger than %d pixels.", webpMaxPixels))
 	}
 }
 
@@ -129,17 +133,67 @@ func newWebPImage(buf []byte) *webpImage {
 	if end := webpUint32(buf, 4) + 8; end < int64(len(buf)) {
 		buf = buf[:max(end, 12)]
 	}
-	rgb, alpha := image.decode(buf[12:])
-	image.deflated = compressor.DeflateImage(rgb)
-	if alpha != nil && !allBytesAre(alpha, 255) {
-		image.deflatedAlpha = compressor.DeflateImage(alpha)
-	}
+	image.deflate(image.decode(buf[12:]))
 	return image
 }
 
-// decode returns the red, green and blue of the pixels, and their alpha, or nil
-// for an image without one.
-func (image *webpImage) decode(buf []byte) (rgb, alpha []byte) {
+// webpFrame is the pixels of the image, or of the first frame of an animation
+// and where it is on its canvas.
+type webpFrame struct {
+	x, y          int
+	width, height int
+	pixels        []uint32   // Of a lossless one, each its alpha, red, green and blue
+	planes        *webpLossy // Of a lossy one
+	alpha         []byte     // Of a lossy one, or nil
+}
+
+// row writes the colors and the alpha of a row.
+func (frame *webpFrame) row(y int, rgb, alpha []byte) {
+	if frame.planes != nil {
+		frame.planes.colors(y, rgb)
+		if frame.alpha != nil {
+			copy(alpha, frame.alpha[y*frame.width:])
+			return
+		}
+		for i := range alpha {
+			alpha[i] = 255
+		}
+		return
+	}
+	for i, pixel := range frame.pixels[y*frame.width : (y+1)*frame.width] {
+		rgb[3*i] = byte(pixel >> 16)
+		rgb[3*i+1] = byte(pixel >> 8)
+		rgb[3*i+2] = byte(pixel)
+		alpha[i] = byte(pixel >> 24)
+	}
+}
+
+// deflate deflates the colors and the alpha of the canvas a row at a time. The
+// canvas is transparent where the frame is not.
+func (image *webpImage) deflate(frame *webpFrame) {
+	color, mask := compressor.NewImageWriter(), compressor.NewImageWriter()
+	rgb, alpha := make([]byte, 3*image.w), make([]byte, image.w)
+	right := frame.x + frame.width
+	for y := 0; y < image.h; y++ {
+		if y >= frame.y && y < frame.y+frame.height {
+			frame.row(y-frame.y, rgb[3*frame.x:3*right], alpha[frame.x:right])
+		} else {
+			clear(rgb)
+			clear(alpha)
+		}
+		color.Write(rgb)
+		mask.Write(alpha)
+	}
+	image.deflated = color.Bytes()
+	if mask.AllAre(255) {
+		mask.Discard()
+	} else {
+		image.deflatedAlpha = mask.Bytes()
+	}
+}
+
+// decode returns the pixels of the image, or of the first frame of an animation.
+func (image *webpImage) decode(buf []byte) *webpFrame {
 	chunk, rest := webpNextChunk(buf)
 	if chunk.kind != "VP8X" {
 		return webpDecodeFrame(buf, image.w, image.h)
@@ -158,9 +212,8 @@ func (image *webpImage) decode(buf []byte) (rgb, alpha []byte) {
 	}
 }
 
-// decodeFirstFrame returns the pixels of the canvas with the first frame of the
-// animation on it. The canvas is transparent where the frame is not.
-func (image *webpImage) decodeFirstFrame(data []byte) (rgb, alpha []byte) {
+// decodeFirstFrame returns the first frame of the animation.
+func (image *webpImage) decodeFirstFrame(data []byte) *webpFrame {
 	if len(data) < 16 {
 		panic(errWebPEnd)
 	}
@@ -169,29 +222,15 @@ func (image *webpImage) decodeFirstFrame(data []byte) (rgb, alpha []byte) {
 	if x+w > image.w || y+h > image.h {
 		panic("The frame of the WebP animation is not in its canvas.")
 	}
-	frame, frameAlpha := webpDecodeFrame(data[16:], w, h)
-	if w == image.w && h == image.h {
-		return frame, frameAlpha
-	}
-	rgb = make([]byte, 3*image.w*image.h)
-	alpha = make([]byte, image.w*image.h)
-	for row := 0; row < h; row++ {
-		to := (y+row)*image.w + x
-		copy(rgb[3*to:], frame[3*row*w:3*(row+1)*w])
-		if frameAlpha != nil {
-			copy(alpha[to:], frameAlpha[row*w:(row+1)*w])
-		} else {
-			for i := to; i < to+w; i++ {
-				alpha[i] = 255
-			}
-		}
-	}
-	return rgb, alpha
+	frame := webpDecodeFrame(data[16:], w, h)
+	frame.x, frame.y = x, y
+	return frame
 }
 
 // webpDecodeFrame returns the pixels of the lossy or the lossless image of the
 // chunks, of the size given, with the alpha of the ALPH chunk before a lossy one.
-func webpDecodeFrame(buf []byte, width, height int) (rgb, alpha []byte) {
+func webpDecodeFrame(buf []byte, width, height int) *webpFrame {
+	frame := &webpFrame{width: width, height: height}
 	var alphaData []byte
 	hasAlpha := false
 	for {
@@ -210,34 +249,21 @@ func webpDecodeFrame(buf []byte, width, height int) (rgb, alpha []byte) {
 			if w != width || h != height {
 				panic("The WebP image is not of the size of its header.")
 			}
-			return webpSplit(webpDecodeLossless(chunk.data[5:], w, h))
+			frame.pixels = webpDecodeLossless(chunk.data[5:], w, h)
+			return frame
 		case "VP8 ":
 			w, h := webpLossySize(chunk.data)
 			if w != width || h != height {
 				panic("The WebP image is not of the size of its header.")
 			}
-			rgb = webpDecodeLossy(chunk.data, w, h)
+			// The alpha first, which takes the more memory while it is decoded
 			if hasAlpha {
-				alpha = webpDecodeAlpha(alphaData, w, h)
+				frame.alpha = webpDecodeAlpha(alphaData, w, h)
 			}
-			return rgb, alpha
+			frame.planes = webpDecodeLossy(chunk.data, w, h)
+			return frame
 		}
 	}
-}
-
-// webpSplit returns the colors and the alpha of the pixels.
-func webpSplit(pixels []uint32) (rgb, alpha []byte) {
-	rgb = make([]byte, 3*len(pixels))
-	alpha = make([]byte, len(pixels))
-	j := 0
-	for i, pixel := range pixels {
-		rgb[j] = byte(pixel >> 16)
-		rgb[j+1] = byte(pixel >> 8)
-		rgb[j+2] = byte(pixel)
-		alpha[i] = byte(pixel >> 24)
-		j += 3
-	}
-	return rgb, alpha
 }
 
 // webpDecodeAlpha returns the alpha of a lossy image from its ALPH chunk: as it
