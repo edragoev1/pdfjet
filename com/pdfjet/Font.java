@@ -57,7 +57,7 @@ final public class Font {
 
     // Font attributes
     /** The number of font units per em. */
-    protected int unitsPerEm = 1000; // The default for core fonts.
+    protected int unitsPerEm = 1000;
     /**
      * The units per em of the ascent, the descent, the line gap and the
      * underline: those of the font, or 1000 for one asked for by the name of a
@@ -81,9 +81,9 @@ final public class Font {
     /** The y coordinate of the upper right corner of the font bounding box. */
     protected int bBoxURy;
     /** The first character code. */
-    protected int firstChar = 32; // The default for core fonts.
+    protected int firstChar = 32;
     /** The last character code. */
-    protected int lastChar = 255; // The default for core fonts.
+    protected int lastChar = 255;
     /** The cap height in font units. */
     protected int capHeight;
     /** The underline position in font units. */

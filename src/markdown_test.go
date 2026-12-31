@@ -249,7 +249,7 @@ func testFillOf(c int32) string {
 
 // testFillerAndTable returns the text of k short paragraphs, p0, p1 and so on,
 // then the lead-in, then a table of the rows, the cells of row r named r1, r2
-// and so on: words of no letters that the core fonts kern, so that each is
+// and so on: words of no letters that are kerned, so that each is
 // drawn whole.
 func testFillerAndTable(k int, leadIn string, rows int) string {
 	var text strings.Builder
@@ -392,7 +392,7 @@ func TestMarkdownATableIsAsWideAsTheTextWhenSet(t *testing.T) {
 }
 
 func TestMarkdownATableGoesOnOnTheNextPageWithItsHeaderRow(t *testing.T) {
-	// Letters of the core fonts that are kerned are drawn apart, so the
+	// Letters that are kerned are drawn apart, so the
 	// header is one letter a column.
 	var text strings.Builder
 	text.WriteString("Some text first.\n\n| N | S |\n|---:|---:|\n")

@@ -263,7 +263,7 @@ public sealed class SimpleLineChartTest {
         Assert.Contains("from 0.001 to 0.004", chart.AltDescription());
     }
 
-    // The number of times the text is drawn in a core font at the start of a
+    // The number of times the text is drawn at the start of a
     // string.
     internal static int Drawn(string content, string text) {
         string hex = "<" + TestSupport.Hex(text);

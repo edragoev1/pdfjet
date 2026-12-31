@@ -6,7 +6,6 @@
  */
 using System;
 using System.Globalization;
-using PDFjet.NET.CoreFonts;
 
 namespace PDFjet.NET {
 /// <summary>The 14 standard PDF fonts: their names, and the measures up and down of the
@@ -41,6 +40,42 @@ public class CoreFont {
     /// <summary>Zapf Dingbats.</summary>
     public static readonly int ZAPF_DINGBATS = 14;
 
+    // The measures of each font, in thousandths of the font size: the bounding
+    // box, left, bottom, right and top, and the underline, position and thickness.
+    // The numbers of the fonts, from 1, are their places in the two tables.
+    private static readonly string[] NAMES = {
+        "Courier",
+        "Courier-Bold",
+        "Courier-Oblique",
+        "Courier-BoldOblique",
+        "Helvetica",
+        "Helvetica-Bold",
+        "Helvetica-Oblique",
+        "Helvetica-BoldOblique",
+        "Times-Roman",
+        "Times-Bold",
+        "Times-Italic",
+        "Times-BoldItalic",
+        "Symbol",
+        "ZapfDingbats",
+    };
+    private static readonly int[][] MEASURES = {
+        new int[] {-23, -250, 715, 805, -100, 50},     // Courier
+        new int[] {-113, -250, 749, 801, -100, 50},    // Courier-Bold
+        new int[] {-27, -250, 849, 805, -100, 50},     // Courier-Oblique
+        new int[] {-57, -250, 869, 801, -100, 50},     // Courier-BoldOblique
+        new int[] {-166, -225, 1000, 931, -100, 50},   // Helvetica
+        new int[] {-170, -228, 1003, 962, -100, 50},   // Helvetica-Bold
+        new int[] {-170, -225, 1116, 931, -100, 50},   // Helvetica-Oblique
+        new int[] {-174, -228, 1114, 962, -100, 50},   // Helvetica-BoldOblique
+        new int[] {-168, -218, 1000, 898, -100, 50},   // Times-Roman
+        new int[] {-168, -218, 1000, 935, -100, 50},   // Times-Bold
+        new int[] {-169, -217, 1010, 883, -100, 50},   // Times-Italic
+        new int[] {-200, -218, 996, 921, -100, 50},    // Times-BoldItalic
+        new int[] {-180, -293, 1090, 1010, -100, 50},  // Symbol
+        new int[] {-1, -143, 981, 820, -100, 50},      // ZapfDingbats
+    };
+
     internal string name;
     internal int bBoxLLx;
     internal int bBoxLLy;
@@ -51,152 +86,19 @@ public class CoreFont {
 
     /// <summary>Loads the metrics of the specified standard font, for example CoreFont.HELVETICA.</summary>
     public CoreFont(int coreFont) {
-        switch (coreFont) {
-            case 1: // CoreFont.COURIER
-            this.name = Courier.name;
-            this.bBoxLLx = Courier.bBoxLLx;
-            this.bBoxLLy = Courier.bBoxLLy;
-            this.bBoxURx = Courier.bBoxURx;
-            this.bBoxURy = Courier.bBoxURy;
-            this.underlinePosition = Courier.underlinePosition;
-            this.underlineThickness = Courier.underlineThickness;
-            break;
-
-            case 2: // CoreFont.COURIER_BOLD
-            this.name = Courier_Bold.name;
-            this.bBoxLLx = Courier_Bold.bBoxLLx;
-            this.bBoxLLy = Courier_Bold.bBoxLLy;
-            this.bBoxURx = Courier_Bold.bBoxURx;
-            this.bBoxURy = Courier_Bold.bBoxURy;
-            this.underlinePosition = Courier_Bold.underlinePosition;
-            this.underlineThickness = Courier_Bold.underlineThickness;
-            break;
-
-            case 3: // CoreFont.COURIER_OBLIQUE
-            this.name = Courier_Oblique.name;
-            this.bBoxLLx = Courier_Oblique.bBoxLLx;
-            this.bBoxLLy = Courier_Oblique.bBoxLLy;
-            this.bBoxURx = Courier_Oblique.bBoxURx;
-            this.bBoxURy = Courier_Oblique.bBoxURy;
-            this.underlinePosition = Courier_Oblique.underlinePosition;
-            this.underlineThickness = Courier_Oblique.underlineThickness;
-            break;
-
-            case 4: // CoreFont.COURIER_BOLD_OBLIQUE
-            this.name = Courier_BoldOblique.name;
-            this.bBoxLLx = Courier_BoldOblique.bBoxLLx;
-            this.bBoxLLy = Courier_BoldOblique.bBoxLLy;
-            this.bBoxURx = Courier_BoldOblique.bBoxURx;
-            this.bBoxURy = Courier_BoldOblique.bBoxURy;
-            this.underlinePosition = Courier_BoldOblique.underlinePosition;
-            this.underlineThickness = Courier_BoldOblique.underlineThickness;
-            break;
-
-            case 5: // case CoreFont.HELVETICA:
-            this.name = Helvetica.name;
-            this.bBoxLLx = Helvetica.bBoxLLx;
-            this.bBoxLLy = Helvetica.bBoxLLy;
-            this.bBoxURx = Helvetica.bBoxURx;
-            this.bBoxURy = Helvetica.bBoxURy;
-            this.underlinePosition = Helvetica.underlinePosition;
-            this.underlineThickness = Helvetica.underlineThickness;
-            break;
-
-            case 6: // CoreFont.HELVETICA_BOLD:
-            this.name = Helvetica_Bold.name;
-            this.bBoxLLx = Helvetica_Bold.bBoxLLx;
-            this.bBoxLLy = Helvetica_Bold.bBoxLLy;
-            this.bBoxURx = Helvetica_Bold.bBoxURx;
-            this.bBoxURy = Helvetica_Bold.bBoxURy;
-            this.underlinePosition = Helvetica_Bold.underlinePosition;
-            this.underlineThickness = Helvetica_Bold.underlineThickness;
-            break;
-
-            case 7: // CoreFont.HELVETICA_OBLIQUE:
-            this.name = Helvetica_Oblique.name;
-            this.bBoxLLx = Helvetica_Oblique.bBoxLLx;
-            this.bBoxLLy = Helvetica_Oblique.bBoxLLy;
-            this.bBoxURx = Helvetica_Oblique.bBoxURx;
-            this.bBoxURy = Helvetica_Oblique.bBoxURy;
-            this.underlinePosition = Helvetica_Oblique.underlinePosition;
-            this.underlineThickness = Helvetica_Oblique.underlineThickness;
-            break;
-
-            case 8: // CoreFont.HELVETICA_BOLD_OBLIQUE:
-            this.name = Helvetica_BoldOblique.name;
-            this.bBoxLLx = Helvetica_BoldOblique.bBoxLLx;
-            this.bBoxLLy = Helvetica_BoldOblique.bBoxLLy;
-            this.bBoxURx = Helvetica_BoldOblique.bBoxURx;
-            this.bBoxURy = Helvetica_BoldOblique.bBoxURy;
-            this.underlinePosition = Helvetica_BoldOblique.underlinePosition;
-            this.underlineThickness = Helvetica_BoldOblique.underlineThickness;
-            break;
-
-            case 9: // CoreFont.TIMES_ROMAN:
-            this.name = Times_Roman.name;
-            this.bBoxLLx = Times_Roman.bBoxLLx;
-            this.bBoxLLy = Times_Roman.bBoxLLy;
-            this.bBoxURx = Times_Roman.bBoxURx;
-            this.bBoxURy = Times_Roman.bBoxURy;
-            this.underlinePosition = Times_Roman.underlinePosition;
-            this.underlineThickness = Times_Roman.underlineThickness;
-            break;
-
-            case 10: // CoreFont.TIMES_BOLD:
-            this.name = Times_Bold.name;
-            this.bBoxLLx = Times_Bold.bBoxLLx;
-            this.bBoxLLy = Times_Bold.bBoxLLy;
-            this.bBoxURx = Times_Bold.bBoxURx;
-            this.bBoxURy = Times_Bold.bBoxURy;
-            this.underlinePosition = Times_Bold.underlinePosition;
-            this.underlineThickness = Times_Bold.underlineThickness;
-            break;
-
-            case 11: // CoreFont.TIMES_ITALIC:
-            this.name = Times_Italic.name;
-            this.bBoxLLx = Times_Italic.bBoxLLx;
-            this.bBoxLLy = Times_Italic.bBoxLLy;
-            this.bBoxURx = Times_Italic.bBoxURx;
-            this.bBoxURy = Times_Italic.bBoxURy;
-            this.underlinePosition = Times_Italic.underlinePosition;
-            this.underlineThickness = Times_Italic.underlineThickness;
-            break;
-
-            case 12: // CoreFont.TIMES_BOLD_ITALIC:
-            this.name = Times_BoldItalic.name;
-            this.bBoxLLx = Times_BoldItalic.bBoxLLx;
-            this.bBoxLLy = Times_BoldItalic.bBoxLLy;
-            this.bBoxURx = Times_BoldItalic.bBoxURx;
-            this.bBoxURy = Times_BoldItalic.bBoxURy;
-            this.underlinePosition = Times_BoldItalic.underlinePosition;
-            this.underlineThickness = Times_BoldItalic.underlineThickness;
-            break;
-
-            case 13: // CoreFont.SYMBOL:
-            this.name = Symbol.name;
-            this.bBoxLLx = Symbol.bBoxLLx;
-            this.bBoxLLy = Symbol.bBoxLLy;
-            this.bBoxURx = Symbol.bBoxURx;
-            this.bBoxURy = Symbol.bBoxURy;
-            this.underlinePosition = Symbol.underlinePosition;
-            this.underlineThickness = Symbol.underlineThickness;
-            break;
-
-            case 14: // CoreFont.ZAPF_DINGBATS:
-            this.name = ZapfDingbats.name;
-            this.bBoxLLx = ZapfDingbats.bBoxLLx;
-            this.bBoxLLy = ZapfDingbats.bBoxLLy;
-            this.bBoxURx = ZapfDingbats.bBoxURx;
-            this.bBoxURy = ZapfDingbats.bBoxURy;
-            this.underlinePosition = ZapfDingbats.underlinePosition;
-            this.underlineThickness = ZapfDingbats.underlineThickness;
-            break;
-
-            default:
+        if (coreFont < 1 || coreFont > NAMES.Length) {
             throw new ArgumentException(
                     "Invalid core font number: " + coreFont.ToString(CultureInfo.InvariantCulture)
                     + ". Use a constant of the CoreFont class.");
         }
+        int[] measures = MEASURES[coreFont - 1];
+        this.name = NAMES[coreFont - 1];
+        this.bBoxLLx = measures[0];
+        this.bBoxLLy = measures[1];
+        this.bBoxURx = measures[2];
+        this.bBoxURy = measures[3];
+        this.underlinePosition = measures[4];
+        this.underlineThickness = measures[5];
     }
 }
 }   // End of namespace PDFjet.NET

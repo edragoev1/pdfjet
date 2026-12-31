@@ -298,7 +298,7 @@ final public class Page {
     }
 
     /**
-     * Adds core font resource to the page.
+     * Adds a standard font to the resources of this page.
      *
      * @param coreFont the core font.
      * @param objects the objects list.

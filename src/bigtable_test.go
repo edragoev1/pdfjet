@@ -543,7 +543,7 @@ func testTooWideBigTable(t *testing.T, pdf *PDF, font *Font, text string) *BigTa
 }
 
 // testDrawnText returns the strings the page draws, in the order they are
-// drawn. A core font draws a character as the one byte of its code.
+// drawn.
 func testDrawnText(page *Page) []string {
 	re := regexp.MustCompile(`<([0-9A-F]*)> Tj`)
 	out := make([]string, 0)

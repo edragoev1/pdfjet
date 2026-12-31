@@ -258,7 +258,7 @@ class SimpleLineChartTest {
         assertTrue(chart.altDescription().contains("from 0.001 to 0.004"), chart.altDescription());
     }
 
-    // The number of times the text is drawn in a core font at the start of a
+    // The number of times the text is drawn at the start of a
     // string.
     static int drawn(String content, String text) {
         String hex = "<" + TestSupport.hex(text);

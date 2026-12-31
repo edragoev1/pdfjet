@@ -16,7 +16,7 @@ import (
 // The findings of the review of BarChart, DonutChart and ChartScale, of 28
 // October 2026.
 
-// testCountOf returns how many times the text is drawn in a core font.
+// testCountOf returns how many times the text is drawn.
 func testCountOf(content, text string) int {
 	return strings.Count(content, "<"+testHex(text)+">")
 }

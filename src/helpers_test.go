@@ -73,7 +73,7 @@ func testHelvetica(pdf *PDF) *Font {
 }
 
 // testPlexSans returns IBM Plex Sans, a font that is embedded, as a document
-// of PDF/A or PDF/UA needs: a core font is refused in one (review of
+// of PDF/A or PDF/UA needs: a CJK font that is not embedded is refused in one (review of
 // 11 October 2026, #6).
 func testPlexSans(pdf *PDF) *Font {
 	dir, err := os.Getwd()
@@ -228,8 +228,8 @@ func testUnhex(glyphs string) string {
 	return string(text)
 }
 
-// testFillColorBefore returns the fill color set last before the text, drawn
-// in a core font, as its operator, for example "1 1 1 rg".
+// testFillColorBefore returns the fill color set last before the text,
+// as its operator, for example "1 1 1 rg".
 func testFillColorBefore(content, text string) string {
 	i := strings.Index(content, "<"+testHex(text)+">")
 	if i == -1 {
@@ -243,7 +243,7 @@ func testFillColorBefore(content, text string) string {
 }
 
 // testPositionOf returns the x and the y of the Td before the first text,
-// drawn in a core font, that starts with the text.
+// that starts with the text.
 func testPositionOf(t *testing.T, content, text string) [2]float32 {
 	t.Helper()
 	i := strings.Index(content, "<"+testHex(text))

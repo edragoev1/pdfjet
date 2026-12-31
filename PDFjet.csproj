@@ -25,7 +25,6 @@
     <Compile Include="net/pdfjet/QRCode/*.cs" />
     <Compile Include="net/pdfjet/DataMatrix/*.cs" />
     <Compile Include="net/pdfjet/PDF417/*.cs" />
-    <Compile Include="net/pdfjet/CoreFonts/*.cs" />
     <Compile Include="net/pdfjet/Fonts/*.cs" />
     <Compile Include="net/pdfjet/Encryption/*.cs" />
     <!-- The fonts PDFjet carries, which a font path is read from when there

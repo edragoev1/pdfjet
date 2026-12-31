@@ -38,6 +38,26 @@ public class CoreFont {
     /// Zapf Dingbats.
     public static let ZAPF_DINGBATS = 14
 
+    // The measures of each font, in thousandths of the font size: the bounding
+    // box, left, bottom, right and top, and the underline, position and thickness.
+    // The numbers of the fonts, from 1, are their places in the table.
+    private static let fonts: [(name: String, measures: [Int16])] = [
+        ("Courier", [-23, -250, 715, 805, -100, 50]),
+        ("Courier-Bold", [-113, -250, 749, 801, -100, 50]),
+        ("Courier-Oblique", [-27, -250, 849, 805, -100, 50]),
+        ("Courier-BoldOblique", [-57, -250, 869, 801, -100, 50]),
+        ("Helvetica", [-166, -225, 1000, 931, -100, 50]),
+        ("Helvetica-Bold", [-170, -228, 1003, 962, -100, 50]),
+        ("Helvetica-Oblique", [-170, -225, 1116, 931, -100, 50]),
+        ("Helvetica-BoldOblique", [-174, -228, 1114, 962, -100, 50]),
+        ("Times-Roman", [-168, -218, 1000, 898, -100, 50]),
+        ("Times-Bold", [-168, -218, 1000, 935, -100, 50]),
+        ("Times-Italic", [-169, -217, 1010, 883, -100, 50]),
+        ("Times-BoldItalic", [-200, -218, 996, 921, -100, 50]),
+        ("Symbol", [-180, -293, 1090, 1010, -100, 50]),
+        ("ZapfDingbats", [-1, -143, 981, 820, -100, 50]),
+    ]
+
     var name: String?
     var bBoxLLx: Int16?
     var bBoxLLy: Int16?
@@ -49,121 +69,17 @@ public class CoreFont {
     /// Loads the metrics of the specified standard font, for example CoreFont.HELVETICA.
     /// - Throws: PDFjetError when the number is not one of the fourteen core fonts.
     public init(_ coreFont: Int) throws {
-        if coreFont == CoreFont.COURIER {
-            self.name = Courier.name
-            self.bBoxLLx = Courier.bBoxLLx
-            self.bBoxLLy = Courier.bBoxLLy
-            self.bBoxURx = Courier.bBoxURx
-            self.bBoxURy = Courier.bBoxURy
-            self.underlinePosition = Courier.underlinePosition
-            self.underlineThickness = Courier.underlineThickness
-        } else if coreFont == CoreFont.COURIER_BOLD {
-            self.name = Courier_Bold.name
-            self.bBoxLLx = Courier_Bold.bBoxLLx
-            self.bBoxLLy = Courier_Bold.bBoxLLy
-            self.bBoxURx = Courier_Bold.bBoxURx
-            self.bBoxURy = Courier_Bold.bBoxURy
-            self.underlinePosition = Courier_Bold.underlinePosition
-            self.underlineThickness = Courier_Bold.underlineThickness
-        } else if coreFont == CoreFont.COURIER_OBLIQUE {
-            self.name = Courier_Oblique.name
-            self.bBoxLLx = Courier_Oblique.bBoxLLx
-            self.bBoxLLy = Courier_Oblique.bBoxLLy
-            self.bBoxURx = Courier_Oblique.bBoxURx
-            self.bBoxURy = Courier_Oblique.bBoxURy
-            self.underlinePosition = Courier_Oblique.underlinePosition
-            self.underlineThickness = Courier_Oblique.underlineThickness
-        } else if coreFont == CoreFont.COURIER_BOLD_OBLIQUE {
-            self.name = Courier_BoldOblique.name
-            self.bBoxLLx = Courier_BoldOblique.bBoxLLx
-            self.bBoxLLy = Courier_BoldOblique.bBoxLLy
-            self.bBoxURx = Courier_BoldOblique.bBoxURx
-            self.bBoxURy = Courier_BoldOblique.bBoxURy
-            self.underlinePosition = Courier_BoldOblique.underlinePosition
-            self.underlineThickness = Courier_BoldOblique.underlineThickness
-        } else if coreFont == CoreFont.HELVETICA {
-            self.name = Helvetica.name
-            self.bBoxLLx = Helvetica.bBoxLLx
-            self.bBoxLLy = Helvetica.bBoxLLy
-            self.bBoxURx = Helvetica.bBoxURx
-            self.bBoxURy = Helvetica.bBoxURy
-            self.underlinePosition = Helvetica.underlinePosition
-            self.underlineThickness = Helvetica.underlineThickness
-        } else if coreFont == CoreFont.HELVETICA_BOLD {
-            self.name = Helvetica_Bold.name
-            self.bBoxLLx = Helvetica_Bold.bBoxLLx
-            self.bBoxLLy = Helvetica_Bold.bBoxLLy
-            self.bBoxURx = Helvetica_Bold.bBoxURx
-            self.bBoxURy = Helvetica_Bold.bBoxURy
-            self.underlinePosition = Helvetica_Bold.underlinePosition
-            self.underlineThickness = Helvetica_Bold.underlineThickness
-        } else if coreFont == CoreFont.HELVETICA_OBLIQUE {
-            self.name = Helvetica_Oblique.name
-            self.bBoxLLx = Helvetica_Oblique.bBoxLLx
-            self.bBoxLLy = Helvetica_Oblique.bBoxLLy
-            self.bBoxURx = Helvetica_Oblique.bBoxURx
-            self.bBoxURy = Helvetica_Oblique.bBoxURy
-            self.underlinePosition = Helvetica_Oblique.underlinePosition
-            self.underlineThickness = Helvetica_Oblique.underlineThickness
-        } else if coreFont == CoreFont.HELVETICA_BOLD_OBLIQUE {
-            self.name = Helvetica_BoldOblique.name
-            self.bBoxLLx = Helvetica_BoldOblique.bBoxLLx
-            self.bBoxLLy = Helvetica_BoldOblique.bBoxLLy
-            self.bBoxURx = Helvetica_BoldOblique.bBoxURx
-            self.bBoxURy = Helvetica_BoldOblique.bBoxURy
-            self.underlinePosition = Helvetica_BoldOblique.underlinePosition
-            self.underlineThickness = Helvetica_BoldOblique.underlineThickness
-        } else if coreFont == CoreFont.TIMES_ROMAN {
-            self.name = Times_Roman.name
-            self.bBoxLLx = Times_Roman.bBoxLLx
-            self.bBoxLLy = Times_Roman.bBoxLLy
-            self.bBoxURx = Times_Roman.bBoxURx
-            self.bBoxURy = Times_Roman.bBoxURy
-            self.underlinePosition = Times_Roman.underlinePosition
-            self.underlineThickness = Times_Roman.underlineThickness
-        } else if coreFont == CoreFont.TIMES_BOLD {
-            self.name = Times_Bold.name
-            self.bBoxLLx = Times_Bold.bBoxLLx
-            self.bBoxLLy = Times_Bold.bBoxLLy
-            self.bBoxURx = Times_Bold.bBoxURx
-            self.bBoxURy = Times_Bold.bBoxURy
-            self.underlinePosition = Times_Bold.underlinePosition
-            self.underlineThickness = Times_Bold.underlineThickness
-        } else if coreFont == CoreFont.TIMES_ITALIC {
-            self.name = Times_Italic.name
-            self.bBoxLLx = Times_Italic.bBoxLLx
-            self.bBoxLLy = Times_Italic.bBoxLLy
-            self.bBoxURx = Times_Italic.bBoxURx
-            self.bBoxURy = Times_Italic.bBoxURy
-            self.underlinePosition = Times_Italic.underlinePosition
-            self.underlineThickness = Times_Italic.underlineThickness
-        } else if coreFont == CoreFont.TIMES_BOLD_ITALIC {
-            self.name = Times_BoldItalic.name
-            self.bBoxLLx = Times_BoldItalic.bBoxLLx
-            self.bBoxLLy = Times_BoldItalic.bBoxLLy
-            self.bBoxURx = Times_BoldItalic.bBoxURx
-            self.bBoxURy = Times_BoldItalic.bBoxURy
-            self.underlinePosition = Times_BoldItalic.underlinePosition
-            self.underlineThickness = Times_BoldItalic.underlineThickness
-        } else if coreFont == CoreFont.SYMBOL {
-            self.name = Symbol.name
-            self.bBoxLLx = Symbol.bBoxLLx
-            self.bBoxLLy = Symbol.bBoxLLy
-            self.bBoxURx = Symbol.bBoxURx
-            self.bBoxURy = Symbol.bBoxURy
-            self.underlinePosition = Symbol.underlinePosition
-            self.underlineThickness = Symbol.underlineThickness
-        } else if coreFont == CoreFont.ZAPF_DINGBATS {
-            self.name = ZapfDingbats.name
-            self.bBoxLLx = ZapfDingbats.bBoxLLx
-            self.bBoxLLy = ZapfDingbats.bBoxLLy
-            self.bBoxURx = ZapfDingbats.bBoxURx
-            self.bBoxURy = ZapfDingbats.bBoxURy
-            self.underlinePosition = ZapfDingbats.underlinePosition
-            self.underlineThickness = ZapfDingbats.underlineThickness
-        } else {
+        guard coreFont >= 1 && coreFont <= CoreFont.fonts.count else {
             throw PDFjetError(message:
                     "Invalid core font number: \(coreFont). Use a constant of the CoreFont class.")
         }
+        let font = CoreFont.fonts[coreFont - 1]
+        self.name = font.name
+        self.bBoxLLx = font.measures[0]
+        self.bBoxLLy = font.measures[1]
+        self.bBoxURx = font.measures[2]
+        self.bBoxURy = font.measures[3]
+        self.underlinePosition = font.measures[4]
+        self.underlineThickness = font.measures[5]
     }
 }
