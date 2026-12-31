@@ -100,6 +100,7 @@ internal sealed class WebPLossy {
     private sealed class Bools {
         private readonly byte[] data;
         private readonly int end;
+        private readonly bool invalid;
         private int next;           // The next byte
         private long value = 0;     // The bits read, less the start of the interval
         private int count = -8;     // How many of them are past the first 8
@@ -110,6 +111,8 @@ internal sealed class WebPLossy {
             this.data = data;
             this.next = at;
             this.end = end;
+            // The number the data is starts below the interval's width, which is 255
+            this.invalid = at < end && data[at] == 255;
         }
 
         // Reads a bit that is 0 with the probability, of 256.
@@ -165,8 +168,11 @@ internal sealed class WebPLossy {
         }
 
         // Throws when the reader went past the end of its data. A writer may leave
-        // out the last bytes when they are 0.
+        // out the last bytes when they are 0. Throws too when no writer makes the data.
         internal void Check() {
+            if (invalid) {
+                throw new InvalidDataException("Invalid data of the lossy WebP image.");
+            }
             if (past > 8) {
                 throw new EndOfStreamException(WebPImage.END);
             }
@@ -228,6 +234,7 @@ internal sealed class WebPLossy {
         Bools r = new Bools(buf, at, at + size);
         header = r;
         at += size;
+        r.Check();
         r.Number(2);    // The color space, of which there is one, and if values can be past 255
         segmented = r.Flag();
         if (segmented) {

@@ -84,6 +84,44 @@ import Testing
         }
     }
 
+    // Files damaged at random, the same ones in every port, are read alike in
+    // them: the sum is of the lines of all of them.
+    @Test func oneDamagedAtRandomIsReadAsInTheOtherPorts() throws {
+        var random = 1
+        func next(_ n: Int) -> Int {
+            random = (random*1103515245 + 12345) & 0x7FFFFFFF
+            return (random >> 8) % n
+        }
+        let files = try WebPImageTests.small.map { try WebPImageTests.webp($0) }
+        var sum: UInt32 = 0
+        for i in 0..<2000 {
+            var data = files[i % files.count]
+            for _ in 0..<(1 + next(6)) {
+                let at = 12 + next(data.count - 12)
+                data[at] = next(4) == 0 ? 255 : UInt8(next(256))
+            }
+            if next(8) == 0 {
+                data = Array(data[..<(30 + next(data.count - 30))])
+            }
+            let size = try? WebPImage(data, headerOnly: true)
+            let isSmall = size.map({ $0.getWidth()*$0.getHeight() < 1 << 20 }) ?? true
+            let line = isSmall ? try WebPImageTests.line(WebPImageTests.small[i % files.count], data) : "large"
+            for byte in line.utf8 {
+                sum = sum &* 31 &+ UInt32(byte)
+            }
+        }
+        #expect(sum == 1265607542)
+    }
+
+    // No writer makes data of a lossy image that starts with the byte 255.
+    @Test func lossyDataOf255IsRefused() throws {
+        var data = try WebPImageTests.webp("lossy-low")
+        // The coefficients come after the header of the frame, whose length is
+        // in its first three bytes
+        data[30 + (Int(data[20]) >> 5 | Int(data[21]) << 3 | Int(data[22]) << 11)] = 255
+        #expect(try WebPImageTests.line("", data) == "Invalid data of the lossy WebP image.")
+    }
+
     private static func canvas(_ width: Int, _ height: Int) throws -> [UInt8] {
         var data = try webp("metadata")
         for i in 0..<3 {

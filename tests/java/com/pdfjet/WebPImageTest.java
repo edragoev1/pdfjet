@@ -114,6 +114,48 @@ class WebPImageTest {
         }
     }
 
+    private long random;
+
+    private int next(int n) {
+        random = (random*1103515245 + 12345) & 0x7FFFFFFF;
+        return (int) (random >> 8) % n;
+    }
+
+    // Files damaged at random, the same ones in every port, are read alike in
+    // them: the sum is of the lines of all of them.
+    @Test
+    void oneDamagedAtRandomIsReadAsInTheOtherPorts() throws Exception {
+        random = 1;
+        int sum = 0;
+        for (int i = 0; i < 2000; i++) {
+            String name = SMALL[i % SMALL.length];
+            byte[] data = webp(name);
+            for (int changes = 1 + next(6); changes > 0; changes--) {
+                int at = 12 + next(data.length - 12);
+                data[at] = (byte) (next(4) == 0 ? 255 : next(256));
+            }
+            if (next(8) == 0) {
+                data = Arrays.copyOf(data, 30 + next(data.length - 30));
+            }
+            String line = isLarge(data) ? "large" : line(name, data);
+            for (int k = 0; k < line.length(); k++) {
+                sum = 31*sum + line.charAt(k);
+            }
+        }
+        assertEquals(1265607542L, sum & 0xFFFFFFFFL);
+    }
+
+    // No writer makes data of a lossy image that starts with the byte 255.
+    @Test
+    void lossyDataOf255IsRefused() throws Exception {
+        byte[] data = webp("lossy-low");
+        // The coefficients come after the header of the frame, whose length is
+        // in its first three bytes
+        int header = (data[20] & 0xFF) >> 5 | (data[21] & 0xFF) << 3 | (data[22] & 0xFF) << 11;
+        data[30 + header] = (byte) 255;
+        assertEquals("Invalid data of the lossy WebP image.", line("", data));
+    }
+
     private static byte[] canvas(int width, int height) throws Exception {
         byte[] data = webp("metadata");
         for (int i = 0; i < 3; i++) {

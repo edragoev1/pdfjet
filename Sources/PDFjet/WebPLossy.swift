@@ -29,6 +29,7 @@ final class WebPLossy {
     private final class Bools {
         private let data: [UInt8]
         private let end: Int
+        private let invalid: Bool
         private var next: Int           // The next byte
         private var value: UInt64 = 0   // The bits read, less the start of the interval
         private var count = -8          // How many of them are past the first 8
@@ -39,6 +40,8 @@ final class WebPLossy {
             self.data = data
             self.next = at
             self.end = end
+            // The number the data is starts below the interval's width, which is 255
+            self.invalid = at < end && data[at] == 255
         }
 
         // Reads a bit that is 0 with the probability, of 256.
@@ -99,8 +102,11 @@ final class WebPLossy {
         }
 
         // Throws when the reader went past the end of its data. A writer may leave
-        // out the last bytes when they are 0.
+        // out the last bytes when they are 0. Throws too when no writer makes the data.
         func check() throws {
+            if invalid {
+                throw PDFjetError(message: "Invalid data of the lossy WebP image.")
+            }
             if past > 8 {
                 throw WebPImage.end
             }
@@ -240,6 +246,7 @@ final class WebPLossy {
     // Reads the header of the frame, whose parts of coefficients are at the offset.
     private func readHeader(_ buf: [UInt8], _ at: Int, _ end: Int) throws {
         let r = header
+        try r.check()
         _ = r.number(2)     // The color space, of which there is one, and if values can be past 255
         segmented = r.flag()
         if segmented {

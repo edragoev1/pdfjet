@@ -103,6 +103,43 @@ public class WebPImageTest {
         }
     }
 
+    // Files damaged at random, the same ones in every port, are read alike in
+    // them: the sum is of the lines of all of them.
+    [Fact]
+    public void OneDamagedAtRandomIsReadAsInTheOtherPorts() {
+        long random = 1;
+        int Next(int n) {
+            random = (random*1103515245 + 12345) & 0x7FFFFFFF;
+            return (int) (random >> 8) % n;
+        }
+        uint sum = 0;
+        for (int i = 0; i < 2000; i++) {
+            string name = SMALL[i % SMALL.Length];
+            byte[] data = WebP(name);
+            for (int changes = 1 + Next(6); changes > 0; changes--) {
+                int at = 12 + Next(data.Length - 12);
+                data[at] = (byte) (Next(4) == 0 ? 255 : Next(256));
+            }
+            if (Next(8) == 0) {
+                data = data.Take(30 + Next(data.Length - 30)).ToArray();
+            }
+            foreach (char ch in IsLarge(data) ? "large" : Line(name, data)) {
+                sum = unchecked(31*sum + ch);
+            }
+        }
+        Assert.Equal(1265607542u, sum);
+    }
+
+    // No writer makes data of a lossy image that starts with the byte 255.
+    [Fact]
+    public void LossyDataOf255IsRefused() {
+        byte[] data = WebP("lossy-low");
+        // The coefficients come after the header of the frame, whose length is
+        // in its first three bytes
+        data[30 + (data[20] >> 5 | data[21] << 3 | data[22] << 11)] = 255;
+        Assert.Equal("Invalid data of the lossy WebP image.", Line("", data));
+    }
+
     private static byte[] Canvas(int width, int height) {
         byte[] data = WebP("metadata");
         for (int i = 0; i < 3; i++) {

@@ -97,8 +97,12 @@ func (r *webpBools) optional(n int) int {
 }
 
 // check panics when the reader went past the end of its data. A writer may leave
-// out the last bytes when they are 0.
+// out the last bytes when they are 0. It panics too when the first byte is 255:
+// the number the data is starts below the interval's width, which is 255.
 func (r *webpBools) check() {
+	if len(r.data) > 0 && r.data[0] == 255 {
+		panic("Invalid data of the lossy WebP image.")
+	}
 	if r.past > 8 {
 		panic(errWebPEnd)
 	}
@@ -204,6 +208,7 @@ func (d *webpLossy) readHeader(data []byte) {
 	r := newWebPBools(data[:size])
 	d.header = r
 	data = data[size:]
+	r.check()
 	r.number(2) // The color space, of which there is one, and if values can be past 255
 	d.segmentChances = [3]uint8{255, 255, 255}
 	if d.segmented = r.bit(128) == 1; d.segmented {

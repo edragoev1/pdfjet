@@ -121,6 +121,55 @@ func TestWebPDamagedIsReadOrRefused(t *testing.T) {
 	}
 }
 
+// Files damaged at random, the same ones in every port, are read alike in them:
+// the sum is of the lines of all of them.
+func TestWebPDamagedAtRandomIsReadAsInTheOtherPorts(t *testing.T) {
+	random := int64(1)
+	next := func(n int) int {
+		random = (random*1103515245 + 12345) & 0x7FFFFFFF
+		return int(random>>8) % n
+	}
+	sum := uint32(0)
+	for i := 0; i < 2000; i++ {
+		name := testSmallWebPs[i%len(testSmallWebPs)]
+		data := testWebP(t, name)
+		for changes := 1 + next(6); changes > 0; changes-- {
+			at := 12 + next(len(data)-12)
+			if next(4) == 0 {
+				data[at] = 255
+			} else {
+				data[at] = byte(next(256))
+			}
+		}
+		if next(8) == 0 {
+			data = data[:30+next(len(data)-30)]
+		}
+		line := "large"
+		size, err := ReadImageSize(bytes.NewReader(data))
+		if err != nil || size.GetPixelWidth()*size.GetPixelHeight() < 1<<20 {
+			line = testWebPLine(t, name, data)
+		}
+		for _, ch := range []byte(line) {
+			sum = sum*31 + uint32(ch)
+		}
+	}
+	if sum != 1265607542 {
+		t.Errorf("the sum is %d", sum)
+	}
+}
+
+// No writer makes data of a lossy image that starts with the byte 255.
+func TestWebPLossyDataOf255IsRefused(t *testing.T) {
+	data := testWebP(t, "lossy-low")
+	// The coefficients come after the header of the frame, whose length is in
+	// its first three bytes
+	at := 30 + (int(data[20])>>5 | int(data[21])<<3 | int(data[22])<<11)
+	data[at] = 255
+	if got := testWebPLine(t, "", data); got != "Invalid data of the lossy WebP image." {
+		t.Error(got)
+	}
+}
+
 func TestWebPRefused(t *testing.T) {
 	canvas := func(width, height uint32) []byte {
 		data := testWebP(t, "metadata")
