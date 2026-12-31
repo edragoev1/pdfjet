@@ -19,3 +19,10 @@ lossy-partitions.webp 75 53 b01cdc83 -
 lossy-sharp.webp 75 53 b1ac0a0f -
 lossy-simple-filter.webp 75 53 f12f0e2b -
 metadata.webp 37 21 8b2cc38e -
+alpha-gradient-lossless.webp 28 28 2f5c3baf cf9d48df
+alpha-gradient-raw.webp 32 13 87dfdd a182965b
+alpha-horizontal-lossless.webp 28 29 556c7495 166fd45e
+alpha-horizontal-raw.webp 17 13 2bd2aae1 67f2e2d1
+alpha-vertical-lossless.webp 21 32 2ff01575 4802dc34
+alpha-vertical-raw.webp 19 18 6d4b1416 8244d24
+lossy-segments-skips.webp 34 19 7358bb95 -

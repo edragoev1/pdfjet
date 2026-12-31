@@ -263,7 +263,7 @@ impl Bits<'_> {
 
     /// Reads the pixels of an image, or of one of the small images of its
     /// transforms and its groups of codes, which has a single group
-    fn read_pixels(&mut self, width: usize, height: usize, main: bool) -> R<Vec<u32>> {
+    fn read_pixels(&mut self, width: usize, height: usize, main: bool, capacity: usize) -> R<Vec<u32>> {
         let mut cache_bits = 0;
         let mut cache = Vec::new();
         if self.read(1) == 1 {
@@ -280,7 +280,7 @@ impl Bits<'_> {
         if main && self.read(1) == 1 {
             block_bits = self.read(3) + 2;
             block_columns = blocks_of(width, block_bits);
-            blocks = self.read_pixels(block_columns, blocks_of(height, block_bits), false)?;
+            blocks = self.read_pixels(block_columns, blocks_of(height, block_bits), false, 0)?;
             for block in &mut blocks {
                 *block = *block >> 8 & 0xFFFF;
             }
@@ -300,7 +300,7 @@ impl Bits<'_> {
         }
 
         let size = width * height;
-        let mut pixels: Vec<u32> = Vec::with_capacity(size);
+        let mut pixels: Vec<u32> = Vec::with_capacity(size.max(capacity));
         let mut group_at = 0;
         let mut cached = 0; // The pixels in the color cache
         let (mut x, mut y) = (0, 0);
@@ -388,7 +388,7 @@ pub(crate) fn decode(data: &[u8], width: usize, height: usize) -> R<Vec<u32>> {
         transforms.push(match kind {
             0 | 1 => {
                 let bits = r.read(3) + 2;
-                let blocks = r.read_pixels(blocks_of(columns, bits), blocks_of(height, bits), false)?;
+                let blocks = r.read_pixels(blocks_of(columns, bits), blocks_of(height, bits), false, 0)?;
                 if kind == 0 {
                     Transform::Predictor { bits, width: columns, blocks }
                 } else {
@@ -398,7 +398,7 @@ pub(crate) fn decode(data: &[u8], width: usize, height: usize) -> R<Vec<u32>> {
             2 => Transform::SubtractGreen,
             _ => {
                 let size = r.read(8) + 1;
-                let mut colors = r.read_pixels(size, 1, false)?;
+                let mut colors = r.read_pixels(size, 1, false, 0)?;
                 for i in 1..size {
                     colors[i] = add(colors[i], colors[i - 1]);
                 }
@@ -415,7 +415,7 @@ pub(crate) fn decode(data: &[u8], width: usize, height: usize) -> R<Vec<u32>> {
             }
         });
     }
-    let mut pixels = r.read_pixels(columns, height, true)?;
+    let mut pixels = r.read_pixels(columns, height, true, width * height)?;
     r.check()?;
     for transform in transforms.iter().rev() {
         match transform {
@@ -428,7 +428,7 @@ pub(crate) fn decode(data: &[u8], width: usize, height: usize) -> R<Vec<u32>> {
                 }
             }
             Transform::ColorTable { bits, width, colors } => {
-                pixels = undo_color_table(&pixels, *bits, *width, height, colors);
+                undo_color_table(&mut pixels, *bits, *width, height, colors);
             }
         }
     }
@@ -459,7 +459,7 @@ fn undo_predictor(pixels: &mut [u32], bits: usize, width: usize, blocks: &[u32])
         let modes = &blocks[(y >> bits) * block_columns..];
         let mut x = 1;
         while x < width {
-            let mode = modes[x >> bits] >> 8 & 0xFF;
+            let mode = modes[x >> bits] >> 8 & 0x0F;
             let end = width.min(((x >> bits) + 1) << bits);
             for i in row + x..row + end {
                 // The pixel after the one above the last of a row is the first of
@@ -530,17 +530,18 @@ fn undo_color(pixels: &mut [u32], bits: usize, width: usize, blocks: &[u32]) {
     }
 }
 
-/// The pixels whose colors are those of the table at their green, which has 1,
-/// 2, 4 or 8 of them
-fn undo_color_table(pixels: &[u32], bits: usize, width: usize, height: usize, table: &[u32]) -> Vec<u32> {
+/// Makes the pixels those whose colors are those of the table at their green,
+/// which has 1, 2, 4 or 8 of them. They are written over the others, from the
+/// last to the first, as none is before the one it is made of.
+fn undo_color_table(pixels: &mut Vec<u32>, bits: usize, width: usize, height: usize, table: &[u32]) {
+    let columns = blocks_of(width, bits);
     let each = 8 >> bits; // The bits of a pixel
-    let mut colors = Vec::with_capacity(width * height);
-    for row in pixels.chunks_exact(blocks_of(width, bits)) {
-        for x in 0..width {
-            let green = (row[x >> bits] >> 8 & 0xFF) as usize;
+    pixels.resize(width * height, 0);
+    for y in (0..height).rev() {
+        for x in (0..width).rev() {
+            let green = (pixels[y * columns + (x >> bits)] >> 8 & 0xFF) as usize;
             let shift = (x & ((1 << bits) - 1)) * each;
-            colors.push(table[green >> shift & ((1 << each) - 1)]);
+            pixels[y * width + x] = table[green >> shift & ((1 << each) - 1)];
         }
     }
-    colors
 }

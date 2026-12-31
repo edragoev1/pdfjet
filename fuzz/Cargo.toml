@@ -122,3 +122,10 @@ path = "fuzz_targets/image_size.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "image_webp"
+path = "fuzz_targets/image_webp.rs"
+test = false
+doc = false
+bench = false

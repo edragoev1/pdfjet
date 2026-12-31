@@ -343,16 +343,14 @@ impl Header {
         let mut level = self.filter_level;
         if self.segmented {
             level = self.segment_level[segment] + if self.segment_absolute { 0 } else { level };
-            level = level.clamp(0, 63);
         }
         if self.filter_deltas {
             level += self.intra_delta;
             if mode == Mode::Blocks4 {
                 level += self.blocks4_delta;
             }
-            level = level.clamp(0, 63);
         }
-        level
+        level.clamp(0, 63)
     }
 }
 

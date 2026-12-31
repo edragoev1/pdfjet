@@ -39,7 +39,7 @@ fn line(name: &str, data: &[u8]) -> String {
 #[test]
 fn the_pixels_are_those_expected() {
     let expected = std::fs::read_to_string("tests/testdata/webp/expected.txt").unwrap();
-    assert_eq!(expected.lines().count(), 21);
+    assert_eq!(expected.lines().count(), 28);
     for expected in expected.lines() {
         let name = expected.split('.').next().unwrap();
         assert_eq!(line(name, &webp(name)), expected);
@@ -69,7 +69,7 @@ fn one_damaged_is_read_or_refused() {
             for change in [0xFF, 0x10, 0x01] {
                 let mut damaged = data.clone();
                 damaged[i] ^= change;
-                // One made large is not decoded, as that of a few bytes can be of 256 MB
+                // One made large is not decoded, as that of a few bytes can be of 50 million pixels
                 if pdfjet::webp::size_of(&damaged).map_or(true, |(w, h)| w * h < 1 << 20) {
                     line(name, &damaged);
                 }
@@ -102,7 +102,7 @@ fn one_damaged_at_random_is_read_as_in_the_ports() {
         let line = if small { line(name, &data) } else { "large".into() };
         sum = line.bytes().fold(sum, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte as u32));
     }
-    assert_eq!(sum, 1265607542);
+    assert_eq!(sum, 451930813);
 }
 
 /// No writer makes data of a lossy image that starts with the byte 255.
@@ -125,7 +125,8 @@ fn what_is_not_read_is_refused_with_a_message() {
         data
     };
     for (data, message) in [
-        (&canvas(16384, 16384)[..], "The WebP image is larger than 268435456 bytes."),
+        (&canvas(16384, 16384)[..], "The WebP image is larger than 50331648 pixels."),
+        (&canvas(8193, 6144), "The WebP image is larger than 50331648 pixels."),
         (&canvas(38, 21), "The WebP image is not of the size of its header."),
         (b"RIFF    WEBPABCD\x04\0\0\0abcd", "The WebP file does not start with its image."),
         (b"GIF89a and the rest of it, which is not read", "The image is not a PNG, a JPEG, a BMP or a WebP."),

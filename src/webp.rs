@@ -7,8 +7,13 @@
 //! format of the lossy one (webp_lossy.rs). It computes in integers alone, so
 //! the ports of PDFjet give the same pixels.
 
-use crate::image::{Deflater, ImageData, MAX_DECODED_LENGTH, image_level};
+use crate::image::{Deflater, ImageData, image_level};
 use crate::{webp_lossless, webp_lossy};
+
+/// The most pixels of an image, 8192 by 6144. The file of one can be of a few
+/// bytes, and its pixels are in memory whole, 4 or 5 bytes each, as each is made
+/// from others: these take less than 256 MB.
+const MAX_PIXELS: u64 = 3 << 24;
 
 pub(crate) const END: &str = "Unexpected end of the WebP stream.";
 
@@ -67,8 +72,8 @@ pub fn size_of(data: &[u8]) -> Result<(usize, usize), String> {
         b"VP8 " => webp_lossy::size_of(first)?,
         _ => return Err("The WebP file does not start with its image.".into()),
     };
-    if 3 * width as u64 * height as u64 > MAX_DECODED_LENGTH as u64 {
-        return Err(format!("The WebP image is larger than {MAX_DECODED_LENGTH} bytes."));
+    if width as u64 * height as u64 > MAX_PIXELS {
+        return Err(format!("The WebP image is larger than {MAX_PIXELS} pixels."));
     }
     Ok((width, height))
 }
@@ -213,8 +218,9 @@ fn read_frame(mut data: &[u8], width: usize, height: usize) -> Result<Frame, Str
             }
             b"VP8 " => {
                 sized(webp_lossy::size_of(chunk)?)?;
-                let planes = webp_lossy::decode(chunk, width, height)?;
+                // The alpha first, which takes the more memory while it is decoded
                 let alpha = alpha.map(|a| decode_alpha(a, width, height)).transpose()?;
+                let planes = webp_lossy::decode(chunk, width, height)?;
                 return Ok(Frame { width, pixels: Pixels::Lossy(Box::new(planes), alpha) });
             }
             _ => {}

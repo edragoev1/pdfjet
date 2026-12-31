@@ -9,6 +9,7 @@ panic in the WebAssembly of @pdfjet/core is a trap.
 |---|---|
 | `document` | the JSON of a document, `flow::write_json`, with the image `logo` |
 | `image_png`, `image_jpeg`, `image_svg` | the image of a document of one image (the same target; the seeds differ; BMPs and WebPs too are seeds of `image_png`) |
+| `image_webp` | a WebP image of up to a million pixels, `image::read_image`, whose size is that of its header |
 | `font` | the user's font (its regular and bold face) of a document of a heading and paragraphs, with `ligatures` on for half of the inputs |
 | `markdown` | (lossy UTF-8) the markdown element of a document |
 | `request` | a request of the engine's own format, `request::write_request`, with every face of fonts/ |
@@ -46,8 +47,8 @@ or None for a PDF: `FUZZ_DEBUG=1 target/x86_64-unknown-linux-gnu/release/documen
 
 Seed the corpus (`corpus/<target>/`, not in git) with the files of its kind:
 json-examples/*.json and the documents of the samples of npm/README.md and
-npm/llms.txt for `document`; PNGs, JPEGs, BMPs, WebPs and SVGs of tests/testdata/images,
-json-examples and testdata/markdown-images; small .otf and .ttf fonts;
+npm/llms.txt for `document`; PNGs, JPEGs, BMPs and SVGs of tests/testdata/images,
+json-examples and testdata/markdown-images; the WebPs of tests/testdata/webp; small .otf and .ttf fonts;
 Markdown files; small PDFs. A finding is written to `artifacts/<target>/`;
 `cargo +nightly fuzz tmin -O -s none <target> <file>` makes it smaller. Each
 one fixed has its regression test, with its input under testdata/fuzz/ or in
